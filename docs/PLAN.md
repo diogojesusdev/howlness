@@ -15,14 +15,14 @@ Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature b
 | D2 | Engine integration | PI **SDK in-process**, pinned npm version, behind a thin adapter; our behaviour lives in PI extensions + custom tools |
 | D3 | UI stack | **Vite + Svelte 5 + TypeScript** SPA |
 | D4 | Shell / distribution | **Tauri 2 desktop app** (Windows first), supervising the Node engine as a child process |
-| D5 | Providers | OpenRouter only in the UI; provider layer stays generic so another provider is a local change |
+| D5 | Providers | **OpenRouter (PI) is the default; an optional GitHub Copilot CLI backend is selected in Settings** (revisited 2026-12-08, see [COPILOT-BACKEND.md](COPILOT-BACKEND.md)); the provider layer stays generic so another provider is a local change |
 | D6 | Credentials | OS secret store (Windows Credential Manager) |
 | D7 | Feature scope | Every Harness-tab capability **except Jira and Figma**; **PR Reviews included** |
 | D8 | Engine changes expected | prompts, tools, providers, agent loop/compaction/retries, session storage → adapter seams + a documented local-package path to a patched PI |
 | D9 | Node runtime | **Node ≥ 22.19 required on the machine** (not bundled); preflight check + setup screen; optional bundled runtime later |
 | D10 | Attachments | **Images + documents (PDF/Word/Excel/PowerPoint) + text files in 1.0** |
 
-Non-goals for 1.0: Jira, Figma, OpenSpec/PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login.
+Non-goals for 1.0: Jira, Figma, OpenSpec/PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login (delegated to the Copilot CLI itself; howlness never stores the token).
 
 ---
 
@@ -482,6 +482,7 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Area | Status |
 |---|---|
 | PI SDK integration (pinned 1.8.0), one adapter directory | shipped |
+| Copilot CLI backend (ACP): Settings toggle + CLI status, streaming/tool cards, blocking approvals, elicitation questions (CLI 1.0.115+), stop, queue, model/effort, resume | shipped |
 | Sessions: create/resume/rename/archive/delete, streaming, tool cards, thinking, stop, steering, follow-ups | shipped |
 | Questions (`ask_user`, blocking) and tool approvals (once/session/always/deny, deny list) | shipped |
 | Presets (Default, Code reviewer, Developer, Explorer, Orchestrator) + editor, skills, model/effort pickers | shipped |

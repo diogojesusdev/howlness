@@ -5,6 +5,12 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
 
+// The Copilot backend tests run against a deterministic ACP server instead of
+// the real CLI, so the suite stays offline and needs no Copilot licence.
+process.env.HOWLNESS_COPILOT_ACP_ENTRY = path.resolve(import.meta.dirname, 'helpers', 'fake-copilot-acp.mjs');
+process.env.HOWLNESS_COPILOT_VERSION = '1.0.115';
+
+
 /**
  * The whole engine surface, on one booted engine with the deterministic mock
  * provider: sessions, questions, quotes, cancellation, retry, steering,
@@ -544,4 +550,170 @@ rl.on('line', (line) => {
     });
     expect(chosen).toBe('🛠️');
   }, 60_000);
+
+  /**
+   * The second backend. The fake ACP server (helpers/fake-copilot-acp.mjs) speaks
+   * the same wire protocol as the real `copilot --acp`, so these tests prove the
+   * whole adapter: status probe, backend switch, streaming, approvals, questions,
+   * stop, queueing and model switching, plus that OpenRouter sessions survive.
+   */
+  describe('Copilot CLI backend', () => {
+    type State = {
+      backend?: string;
+      models: Array<{ provider: string; id: string; copilotUsage?: string | null; pricing: unknown }>;
+      copilot?: { installed: boolean; signedIn: boolean; version: string | null; questions: boolean } | null;
+      settings: { backend: string };
+      sessions: Array<{ id: string; backend?: string; model?: string | null; state: string }>;
+    };
+    type CopilotChat = {
+      items: TimelineLike[];
+      metrics: { costUsd: number; contextTokens: number };
+      questions: Array<{ id: string; question: string; choices: Array<{ label: string }>; answeredAt?: string | null }>;
+      approvals: Array<{ id: string; toolName: string; title: string; decision?: string | null }>;
+      capabilities?: { costUnit: string; steering: boolean; approvals: boolean; questions: boolean };
+    };
+    const copilotChat = (id: string) => harness.api<CopilotChat>('GET', `/api/sessions/${id}/chat`);
+    const state = () => harness.api<State>('GET', '/api/state');
+
+    it('detects the CLI, switches the backend and serves its models', async () => {
+      const status = await harness.api<{ installed: boolean; signedIn: boolean; version: string | null; questions: boolean }>(
+        'GET',
+        '/api/copilot/status',
+      );
+      expect(status.installed).toBe(true);
+      expect(status.signedIn).toBe(true);
+      expect(status.version).toContain('1.0.115');
+      expect(status.questions).toBe(true);
+
+      await harness.api('POST', '/api/settings', { backend: 'copilot' });
+      const switched = await harness.waitFor(async () => {
+        const current = await state();
+        return current.backend === 'copilot' && current.copilot?.signedIn ? current : null;
+      });
+      expect(switched.settings.backend).toBe('copilot');
+      const fast = switched.models.find((model) => model.id === 'fake-fast');
+      expect(fast?.provider).toBe('copilot');
+      expect(fast?.copilotUsage).toBe('0.33x');
+      expect(fast?.pricing).toBeNull();
+    }, 60_000);
+
+    it('streams a Copilot answer with token metrics and honest capabilities', async () => {
+      const session = await createSession('Hello Copilot backend.');
+      const assistant = await waitForAssistant(session.id);
+      expect(assistant.text).toContain('fake Copilot backend');
+      const data = await copilotChat(session.id);
+      expect(data.metrics.costUsd).toBe(0);
+      expect(data.metrics.contextTokens).toBeGreaterThan(0);
+      expect(data.capabilities?.costUnit).toBe('credits');
+      expect(data.capabilities?.steering).toBe(false);
+      expect(data.capabilities?.approvals).toBe(true);
+      const summary = (await state()).sessions.find((item) => item.id === session.id);
+      expect(summary?.backend).toBe('copilot');
+      expect(summary?.model).toContain('copilot/');
+    }, 60_000);
+
+    it('gates a Copilot tool call with an approval card and continues after allowing it', async () => {
+      const session = await createSession('[tool] run the gated command');
+      const approval = await harness.waitFor(async () => {
+        const data = await copilotChat(session.id);
+        return data.approvals.find((item) => !item.decision) ?? null;
+      });
+      expect(approval.toolName).toBe('bash');
+      expect(approval.title).toContain('echo fake-tool-output');
+      await harness.api('POST', `/api/sessions/${session.id}/approval`, {
+        approvalId: approval.id,
+        decision: 'allow_once',
+      });
+      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === true);
+      expect(tool.resultText).toContain('fake tool output');
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Tool finished'));
+    }, 60_000);
+
+    it('denies a Copilot tool call and reports the failure in the card', async () => {
+      const session = await createSession('[tool] run the gated command');
+      const approval = await harness.waitFor(async () => {
+        const data = await copilotChat(session.id);
+        return data.approvals.find((item) => !item.decision) ?? null;
+      });
+      await harness.api('POST', `/api/sessions/${session.id}/approval`, {
+        approvalId: approval.id,
+        decision: 'deny',
+      });
+      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false);
+      expect(tool.resultText).toContain('denied');
+    }, 60_000);
+
+    it('shows a Copilot elicitation as a question card and answers it', async () => {
+      const session = await createSession('[ask] pick a colour');
+      const question = await harness.waitFor(async () => {
+        const data = await copilotChat(session.id);
+        return data.questions.find((item) => !item.answeredAt) ?? null;
+      });
+      expect(question.choices.map((choice) => choice.label)).toEqual(['red', 'blue']);
+      await harness.api('POST', `/api/sessions/${session.id}/answer`, {
+        questionId: question.id,
+        answer: 'red',
+      });
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Picked red'));
+    }, 60_000);
+
+    it('stops a running Copilot turn into a cancelled message', async () => {
+      const session = await createSession('[slow] wait for me');
+      await harness.waitFor(async () => {
+        const current = await state();
+        return current.sessions.find((item) => item.id === session.id)?.state === 'running' ? true : null;
+      });
+      await harness.api('POST', `/api/sessions/${session.id}/abort`);
+      const cancelled = await waitForItem(harness, session.id, (item) => item.kind === 'cancelled');
+      expect(cancelled.text).toContain('[slow]');
+      const current = await state();
+      expect(current.sessions.find((item) => item.id === session.id)?.state).toBe('interrupted');
+    }, 60_000);
+
+    it('queues a message while a Copilot turn runs, then drains it', async () => {
+      const session = await createSession('[slow] first');
+      await harness.waitFor(async () => {
+        const current = await state();
+        return current.sessions.find((item) => item.id === session.id)?.state === 'running' ? true : null;
+      });
+      const queued = await harness.api<{ queued: boolean; item?: { text: string } }>(
+        'POST',
+        `/api/sessions/${session.id}/message`,
+        { text: 'the queued question' },
+      );
+      expect(queued.queued).toBe(true);
+      expect(queued.item?.text).toBe('the queued question');
+      const before = await copilotChat(session.id);
+      expect(before.items.some((item) => item.kind === 'user' && item.text === 'the queued question')).toBe(false);
+      // The slow turn finishes on its own, then the queued message runs next.
+      await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'the queued question', 30_000);
+      await harness.waitFor(async () => {
+        const data = await copilotChat(session.id);
+        return data.items.some((item) => item.kind === 'user' && item.text === 'the queued question') ? true : null;
+      });
+    }, 60_000);
+
+    it('changes the Copilot model for the session', async () => {
+      const session = await createSession('Hello with a model.');
+      await waitForAssistant(session.id);
+      const summary = await harness.api<{ model: string | null }>('POST', `/api/sessions/${session.id}/config`, {
+        model: 'copilot/fake-think',
+      });
+      expect(summary.model).toBe('copilot/fake-think');
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[model] which model is this?' });
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('model=fake-think'));
+    }, 60_000);
+
+    it('restores OpenRouter sessions after the Copilot backend is switched away', async () => {
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+      const restored = await harness.waitFor(async () => {
+        const current = await state();
+        return current.backend === 'openrouter' ? current : null;
+      });
+      expect(restored.settings.backend).toBe('openrouter');
+      const session = await createSession('Say hello in the mock provider.');
+      const assistant = await waitForAssistant(session.id);
+      expect(assistant.text).toContain('mock provider');
+    }, 60_000);
+  });
 });

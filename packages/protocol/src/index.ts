@@ -5,6 +5,56 @@
 
 export type ScopeKind = 'repo' | 'folder';
 
+/**
+ * Which agent loop runs a session. OpenRouter (PI) is the default; the Copilot
+ * backend drives the locally installed GitHub Copilot CLI over ACP.
+ */
+export type BackendId = 'openrouter' | 'copilot';
+
+/** What a backend can do, so the UI never offers a control that cannot work. */
+export interface BackendCapabilities {
+  /** Inject text into a turn that is already running. */
+  steering: boolean;
+  /** The agent can ask the user through choice cards inside a turn. */
+  questions: boolean;
+  /** The agent can maintain the visible goal/todo plan. */
+  plan: boolean;
+  /** Sub-agents are drawn as their own cards. */
+  subagents: boolean;
+  /** Skills picked for the session reach the model. */
+  skills: boolean;
+  /** Tool calls can be blocked until the user approves them. */
+  approvals: boolean;
+  /** The model and effort can be changed mid-session. */
+  modelSwitch: boolean;
+  /** What the spend figure means: real USD, or tokens only. */
+  costUnit: 'usd' | 'credits';
+}
+
+/** Settings for the GitHub Copilot CLI backend. The CLI owns its own login. */
+export interface CopilotSettings {
+  /** Full path to `copilot` when it is not on PATH (GUI launches miss PATH). */
+  path?: string | null;
+}
+
+/** What the engine found out about the local Copilot CLI. */
+export interface CopilotStatus {
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  /** A session can be created: the CLI is signed in (or uses a BYOK provider). */
+  signedIn: boolean;
+  /** GitHub account the CLI last signed in with, when readable. */
+  account: string | null;
+  /** GitHub host that account is on (github.com or a GHE host). */
+  host: string | null;
+  /** The CLI is new enough to surface ask_user as ACP elicitation. */
+  questions: boolean;
+  /** Why the backend cannot be used, when it cannot. */
+  error: string | null;
+}
+
+
 export interface Scope {
   id: string;
   kind: ScopeKind;
@@ -101,6 +151,8 @@ export interface SessionSummary {
   branch?: string | null;
   worktree?: string | null;
   cwd: string;
+  /** The agent loop behind this session; absent on records written before backends existed. */
+  backend?: BackendId;
   model?: string | null;
   thinking?: string | null;
   presetId?: string | null;
@@ -136,6 +188,10 @@ export interface ModelInfo {
   reasoning: boolean;
   thinkingLevels: string[];
   pricing: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  /** Copilot billing multiplier, e.g. "1x" or "0.33x" (Copilot models only). */
+  copilotUsage?: string | null;
+  /** Copilot price class: low, medium, high (Copilot models only). */
+  copilotPriceCategory?: string | null;
 }
 
 /** Where a skill or agent definition comes from. */
@@ -452,6 +508,8 @@ export interface ChatPayload {
   plan: SessionPlan;
   /** Last user prompt, so the UI can offer "retry" after a failure. */
   lastPrompt?: string | null;
+  /** What this session's backend can actually do. */
+  capabilities?: BackendCapabilities;
 }
 
 export interface SubagentInfo {
@@ -568,6 +626,10 @@ export interface AppState {
   openrouter: boolean;
   /** True when the engine runs with the built-in mock provider (no real key needed). */
   mock?: boolean;
+  /** The backend new sessions use. */
+  backend?: BackendId;
+  /** The Copilot CLI, when it is the selected backend (or has been checked). */
+  copilot?: CopilotStatus | null;
   /** New per engine process: the UI resets its event cursor when it changes. */
   bootId: string;
   /** The harness changing itself (null in tests and when disabled). */
@@ -575,6 +637,7 @@ export interface AppState {
   scopes: Scope[];
   sessions: SessionSummary[];
   runs: RunState[];
+  /** Models of the selected backend. */
   models: ModelInfo[];
   presets: Preset[];
   settings: Settings;
@@ -590,6 +653,10 @@ export interface Settings {
   theme: 'dark' | 'light';
   searchRoots: string[];
   harness?: HarnessSettings;
+  /** Which agent loop new sessions use. OpenRouter (PI) is the default. */
+  backend: BackendId;
+  /** GitHub Copilot CLI options. */
+  copilot?: CopilotSettings;
 }
 
 export interface ApprovalPolicy {

@@ -292,6 +292,9 @@ async function saveRename() {
 }
 
 const metrics = $derived(store.metrics);
+// What the spend figure means: the loaded payload says it, and a draft on the
+// Copilot backend has no payload yet but will not be billed in USD either.
+const costUnit = $derived(store.chat?.capabilities?.costUnit ?? (store.backend === 'copilot' ? 'credits' : 'usd'));
 const contextPct = $derived.by(() => {
   if (!metrics.contextWindow) return null;
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
@@ -379,8 +382,9 @@ const kindLabel = $derived(session
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
         {#if session.branch}<span class="hl-chip"><Icon name="git-branch" size={12} />{session.branch}</span>{/if}
         {#if session.model}<span class="hl-chip info"><Icon name="cpu" size={12} />{shortModel(session.model)}</span>{/if}
+        {#if session.backend === 'copilot'}<span class="hl-chip info" title="This session runs on the GitHub Copilot CLI backend"><Icon name="terminal" size={12} />Copilot</span>{/if}
         {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
-        {#if session.costUsd > 0}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
+        {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
       </div>
       <PlanPanel />
     {:else}
@@ -584,7 +588,11 @@ const kindLabel = $derived(session
       {/if}
       <span class="hl-metric-strong">{fmtTokens(metrics.inputTokens)} in · {fmtTokens(metrics.outputTokens)} out</span>
       {#if metrics.cacheReadTokens > 0}<span>cache {fmtTokens(metrics.cacheReadTokens)}</span>{/if}
-      <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
+      {#if costUnit === 'credits'}
+        <span class="hl-metric-strong" title="The Copilot CLI reports tokens, not a dollar amount">Copilot tokens</span>
+      {:else}
+        <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
+      {/if}
       {#if metrics.compactions > 0}<span>{metrics.compactions} compaction{metrics.compactions === 1 ? '' : 's'}</span>{/if}
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}

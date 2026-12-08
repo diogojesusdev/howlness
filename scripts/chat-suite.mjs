@@ -81,7 +81,7 @@ function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/emoji.test.ts'],
+    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });

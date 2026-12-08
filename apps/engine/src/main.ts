@@ -13,6 +13,7 @@ import { SessionHost } from './sessions.js';
 import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
+import { CopilotHost } from './copilot/host.js';
 import type { HarnessBridge } from './pi/tools.js';
 import { HarnessHost } from './harness.js';
 import { ReviewStore } from './reviews.js';
@@ -52,6 +53,9 @@ async function main(): Promise<void> {
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
   const models = new ModelHost();
+  // The Copilot CLI backend is independent of the PI runtime: it starts its own
+  // ACP server lazily, so switching backends never needs an engine restart.
+  const copilot = new CopilotHost({ settings });
   // Loading the PI SDK is by far the slowest part of boot (its entry point
   // re-exports the whole CLI and TUI, seconds of module evaluation), so it is
   // started after the HTTP server is reachable; see `bootModels` below.
@@ -82,6 +86,7 @@ async function main(): Promise<void> {
     scopes,
     settings,
     models,
+    copilot,
     attachments,
     secrets,
     ui,
@@ -115,11 +120,13 @@ async function main(): Promise<void> {
     openrouter: !!openRouterKey(),
     mock: FAKE_MODEL,
     bootId: BOOT_ID,
+    backend: settings.get().backend,
+    copilot: copilot.cachedStatus(),
     harness: harness?.snapshot() ?? null,
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
-    models: models.cached(),
+    models: settings.get().backend === 'copilot' ? copilot.cachedModels() : models.cached(),
     presets: sessions.presets(),
     settings: settings.get(),
   });
@@ -127,7 +134,10 @@ async function main(): Promise<void> {
   server
     .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
     .get('/api/state', () => state())
-    .get('/api/models', async () => ({ models: await models.list() }))
+    .get('/api/models', async () => ({
+      models: settings.get().backend === 'copilot' ? await copilot.listModels() : await models.list(),
+    }))
+    .get('/api/copilot/status', async () => copilot.status(true))
     .get('/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '') }))
     .get('/api/skills/:name/content', ({ params, url }) => readSkill(url.searchParams.get('cwd') ?? '', params.name))
     .put('/api/skills/:name/content', ({ params, body }) => {
@@ -241,7 +251,15 @@ async function main(): Promise<void> {
         const roots = patch.searchRoots.filter(Boolean);
         void hosts.refresh(roots);
       }
-      return settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
+      const before = settings.get().backend;
+      const beforePath = settings.get().copilot?.path ?? null;
+      const saved = settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
+      // A backend/path change invalidates the cached CLI probe; do it in the
+      // background so saving a setting never waits on a process spawn.
+      if (saved.backend !== before || (saved.copilot?.path ?? null) !== beforePath) {
+        void copilot.status(true).catch((error) => console.error('[copilot] probe failed', error));
+      }
+      return saved;
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
 
@@ -555,9 +573,16 @@ async function main(): Promise<void> {
   };
   setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), 1500).unref?.();
 
+  // A Copilot-backed install needs its CLI status before the Settings screen can
+  // say whether it is ready; probe after the engine is reachable, never before.
+  if (settings.get().backend === 'copilot' && process.env.HOWLNESS_PROBE !== '1') {
+    setTimeout(() => void copilot.status().catch((error) => console.error('[copilot] probe failed', error)), 500).unref?.();
+  }
+
   const shutdown = async () => {
     harness?.stop();
     await sessions.dispose();
+    await copilot.dispose();
     await models.close();
     await server.close();
     process.exit(0);

@@ -4,6 +4,12 @@ A desktop harness for coding agents, built on [PI](https://github.com/earendil-w
 sessions over OpenRouter in a Tauri window, with the chat, tools, questions, approvals, sub-agents, git worktrees,
 project runner and pull-request reviews you would expect from a coding agent GUI.
 
+A session can also run on the locally installed **GitHub Copilot CLI** instead of OpenRouter — selected in
+Settings — so enterprise users with a Copilot licence can use the same app. OpenRouter remains the default and
+the main path; the Copilot backend runs the CLI over ACP and keeps streaming, tool cards, approval cards,
+stop and resume. See [docs/COPILOT-BACKEND.md](docs/COPILOT-BACKEND.md) for the design and the honest list of
+what is PI-only (mid-turn steering, the plan panel, sub-agent cards).
+
 ![Harness](docs/images/harness.png)
 
 > **Contributing:** work happens in per-session git worktrees and lands on `main` through a verification gate.
@@ -18,6 +24,11 @@ Working first implementation (0.1):
   and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Messages sent while the agent works join a visible
   queue (edit, reorder, remove, or *Send now* to interrupt and jump ahead). Fork-ready session files,
   rename/archive/delete, resume after restart.
+- **Backends** — OpenRouter (PI, USD) by default, or the GitHub Copilot CLI installed and signed in on the machine.
+  Settings probes the CLI (installed, version, account/host, whether it supports structured questions) and switching
+  only affects new sessions; each session resumes on the backend that created it. Copilot sessions stream text,
+  thinking and tool cards, use the same approval cards and queue, show token/context metrics instead of inventing a
+  dollar figure, and answer questions through ACP elicitation on CLI versions that support it.
 - **Questions & approvals** — the agent asks through `ask_user` (choice cards), and every tool call can be gated
   (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
 - **Agents & skills** — six built-in agents, your own Copilot-style `.agent.md` agents and `SKILL.md` skills, grouped by
@@ -64,6 +75,11 @@ Working first implementation (0.1):
 - **Node.js 22.19 or newer** on the machine. The app checks at launch and shows what to install.
 - **An OpenRouter API key.** Settings → OpenRouter. It is stored in Windows Credential Manager and passed to the engine
   as an environment variable; it is never written to a config file.
+- Optional: **the GitHub Copilot CLI** (`copilot`), signed in with `copilot login`, for the Copilot backend. Settings →
+  Agent backend finds it (including common WinGet/npm install locations), shows the version and account, and takes a
+  manual path when a GUI launch cannot see it on `PATH`. howlness never stores the Copilot token: the CLI owns its own
+  login, including GitHub Enterprise Cloud hosts. A manually installed CLI older than 1.0.115 works, but asks questions
+  as chat text rather than structured cards.
 - Optional: **`gh`** signed in, for pull-request status and PR reviews.
 - **Google Chrome or Microsoft Edge** for UI testing (the agent drives the browser you already have — nothing is
   downloaded). `HOWLNESS_BROWSER_PATH` overrides which executable is used.
@@ -256,7 +272,11 @@ npm run tauri -w @howlness/desktop build # installer (NSIS/MSI) in src-tauri/tar
 
 ## Known limits
 
-- OpenRouter only (the provider layer is generic; adding another provider is a local change).
+- OpenRouter (PI) is the default backend; the optional Copilot CLI backend cannot do mid-turn steering, the visible
+  plan panel, sub-agent cards, agent-picked emoji, session links, My Notes tools or the agent-driven UI testing tools
+  (they are PI custom tools). It reports what it can do to the UI, so those controls are absent rather than silently
+  broken. Structured questions over ACP need Copilot CLI 1.0.115+; on older CLIs the agent asks in chat text. ACP
+  reports tokens/context but not AI credits, so Copilot sessions never show a made-up dollar cost.
 - No Jira or Figma integrations (chosen scope).
 - Document attachments are extracted to text (PDF, Word, Excel, PowerPoint); images go through PI as image blocks.
 - The permission gate runs inside the engine process: it is a guardrail, not a sandbox.

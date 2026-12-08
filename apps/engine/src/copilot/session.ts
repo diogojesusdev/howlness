@@ -1,0 +1,428 @@
+import type { AcpClient } from './acp.js';
+import {
+  effortFromThinking,
+  effortsFromConfig,
+  elicitationContent,
+  extractText,
+  mapElicitation,
+  mapModels,
+  mapToolName,
+  permissionPreview,
+  toolArgs,
+  toolTitle,
+  usageFromPrompt,
+  type CopilotConfigOption,
+  type CopilotElicitationRequest,
+  type CopilotEvent,
+  type CopilotModelCatalog,
+  type CopilotPermissionRequest,
+  type CopilotUsage,
+} from './types.js';
+
+/**
+ * One ACP conversation with the Copilot CLI. The CLI owns the transcript and
+ * the model context; this class owns the wire session and turns its updates into
+ * the small event set the session host understands.
+ */
+export interface CopilotSessionOptions {
+  client: AcpClient;
+  cwd: string;
+  /** Resume this CLI session; omit to create a new one. */
+  sessionId?: string | null;
+  /** Preferred model id (`claude-sonnet-5`); the CLI keeps its current one if unknown. */
+  model?: string | null;
+  /** Our thinking level (off/minimal/...) or a Copilot effort name. */
+  effort?: string | null;
+  mcpServers: Array<Record<string, unknown>>;
+  onEvent: (event: CopilotEvent) => void;
+  onPermission: (request: CopilotPermissionRequest) => Promise<'allow_once' | 'allow_always' | 'deny'>;
+  onQuestion: (request: CopilotElicitationRequest) => Promise<
+    | { action: 'accept'; content: Record<string, unknown> }
+    | { action: 'decline' }
+    | { action: 'cancel' }
+  >;
+}
+
+export class CopilotSessionGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CopilotSessionGoneError';
+  }
+}
+
+export interface CopilotPromptResult {
+  stopReason: string;
+  usage: CopilotUsage | null;
+}
+
+const MODEL_OPTION = 'model';
+const EFFORT_OPTION = 'reasoning_effort';
+
+export class CopilotSession {
+  readonly id: string;
+  readonly client: AcpClient;
+  #options: CopilotSessionOptions;
+  #configOptions: CopilotConfigOption[] = [];
+  #catalog: CopilotModelCatalog = { currentModelId: null, models: [] };
+  #commands: Array<{ name: string; description?: string }> = [];
+  #running = false;
+  #idleWaiters: Array<() => void> = [];
+  #segment = '';
+  #toolStarts = new Map<string, number>();
+  #closed = false;
+
+  private constructor(id: string, options: CopilotSessionOptions) {
+    this.id = id;
+    this.client = options.client;
+    this.#options = options;
+  }
+
+  static async open(options: CopilotSessionOptions): Promise<CopilotSession> {
+    const { client, cwd, mcpServers } = options;
+    if (options.sessionId) {
+      let result: Record<string, unknown>;
+      try {
+        result = await client.request<Record<string, unknown>>('session/load', {
+          sessionId: options.sessionId,
+          cwd,
+          mcpServers,
+        }, 120_000);
+      } catch (error) {
+        throw new CopilotSessionGoneError(`could not resume the Copilot session: ${messageOf(error)}`);
+      }
+      const session = new CopilotSession(options.sessionId, options);
+      session.#ingestResult(result);
+      await session.#applyPreferences(options.model ?? null, options.effort ?? null);
+      return session;
+    }
+    const result = await client.request<Record<string, unknown>>('session/new', { cwd, mcpServers }, 120_000);
+    const id = typeof result?.sessionId === 'string' ? result.sessionId : '';
+    if (!id) throw new Error('the Copilot CLI did not return a session id');
+    const session = new CopilotSession(id, options);
+    session.#ingestResult(result);
+    await session.#applyPreferences(options.model ?? null, options.effort ?? null);
+    return session;
+  }
+
+  /** Feed buffered updates that arrived before this object existed (session/new). */
+  ingestBuffered(updates: Record<string, unknown>[]): void {
+    for (const params of updates) this.ingest(params, true);
+  }
+
+  get running(): boolean {
+    return this.#running;
+  }
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  currentModelId(): string | null {
+    const option = this.#configOptions.find((candidate) => candidate.id === MODEL_OPTION);
+    if (option && typeof option.currentValue === 'string' && option.currentValue) return option.currentValue;
+    return this.#catalog.currentModelId;
+  }
+
+  catalog(): CopilotModelCatalog {
+    return this.#catalog;
+  }
+
+  commands(): Array<{ name: string; description?: string }> {
+    return this.#commands;
+  }
+
+  configOptions(): CopilotConfigOption[] {
+    return this.#configOptions;
+  }
+
+  /** Is the current model able to take a reasoning effort? */
+  supportsEffort(): boolean {
+    return this.#configOptions.some((option) => option.id === EFFORT_OPTION);
+  }
+
+  async setModel(model: string): Promise<void> {
+    const result = await this.client.request<Record<string, unknown>>(
+      'session/set_config_option',
+      { sessionId: this.id, configId: MODEL_OPTION, value: model },
+      30_000,
+    );
+    this.#ingestConfig(result);
+  }
+
+  async setEffort(effort: string): Promise<void> {
+    const option = this.#configOptions.find((candidate) => candidate.id === EFFORT_OPTION);
+    if (!option) throw new Error('the selected Copilot model does not accept a reasoning effort');
+    const result = await this.client.request<Record<string, unknown>>(
+      'session/set_config_option',
+      { sessionId: this.id, configId: EFFORT_OPTION, value: effort },
+      30_000,
+    );
+    this.#ingestConfig(result);
+  }
+
+  async prompt(text: string, images: Array<{ data: string; mimeType: string }> = []): Promise<CopilotPromptResult> {
+    if (this.#running) throw new Error('the Copilot session is already running a turn');
+    this.#running = true;
+    this.#segment = '';
+    const prompt: Array<Record<string, unknown>> = [{ type: 'text', text }];
+    for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
+    try {
+      const result = await this.client.request<Record<string, unknown>>(
+        'session/prompt',
+        { sessionId: this.id, prompt },
+        0,
+      );
+      this.#flushSegment();
+      const usage = usageFromPrompt(result);
+      if (usage) this.#emit({ type: 'usage', usage });
+      return {
+        stopReason: typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn',
+        usage,
+      };
+    } catch (error) {
+      this.#flushSegment();
+      throw error;
+    } finally {
+      this.#running = false;
+      for (const resolve of this.#idleWaiters.splice(0)) resolve();
+    }
+  }
+
+  /** Ask the CLI to cancel the running turn. The prompt promise then resolves with `cancelled`. */
+  cancel(): void {
+    this.client.notify('session/cancel', { sessionId: this.id });
+  }
+
+  whenIdle(timeoutMs = 10_000): Promise<void> {
+    if (!this.#running) return Promise.resolve();
+    return new Promise((resolve) => {
+      const waiter = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        const index = this.#idleWaiters.indexOf(waiter);
+        if (index >= 0) this.#idleWaiters.splice(index, 1);
+        resolve();
+      }, timeoutMs);
+      timer.unref?.();
+      this.#idleWaiters.push(waiter);
+    });
+  }
+
+  /** ACP notifications for this session. `replaying` skips transcript events from `session/load`. */
+  ingest(params: Record<string, unknown>, replaying = false): void {
+    const update = params.update;
+    if (!update || typeof update !== 'object') return;
+    const value = update as Record<string, unknown>;
+    const kind = typeof value.sessionUpdate === 'string' ? value.sessionUpdate : '';
+    switch (kind) {
+      case 'available_commands_update': {
+        const commands = Array.isArray(value.availableCommands) ? value.availableCommands : [];
+        this.#commands = commands
+          .filter((command): command is Record<string, unknown> => !!command && typeof command === 'object')
+          .map((command) => ({
+            name: typeof command.name === 'string' ? command.name : '',
+            description: typeof command.description === 'string' ? command.description : undefined,
+          }))
+          .filter((command) => command.name);
+        return;
+      }
+      case 'config_option_update': {
+        this.#ingestConfig(value);
+        return;
+      }
+      case 'session_info_update':
+        return;
+      case 'agent_message_chunk': {
+        if (replaying) return;
+        const text = extractText(value.content);
+        if (!text) return;
+        this.#segment += text;
+        this.#emit({ type: 'text', text });
+        return;
+      }
+      case 'agent_thought_chunk': {
+        if (replaying) return;
+        const text = extractText(value.content);
+        if (text) this.#emit({ type: 'thinking', text });
+        return;
+      }
+      case 'tool_call': {
+        if (replaying) return;
+        const toolCall = value as unknown as { toolCallId?: string; title?: string; kind?: string; rawInput?: unknown };
+        const callId = typeof toolCall.toolCallId === 'string' ? toolCall.toolCallId : '';
+        if (!callId) return;
+        this.#flushSegment();
+        this.#toolStarts.set(callId, Date.now());
+        this.#emit({
+          type: 'tool.start',
+          callId,
+          name: mapToolName(toolCall.kind),
+          title: toolTitle(toolCall),
+          args: toolArgs(toolCall),
+        });
+        return;
+      }
+      case 'tool_call_update': {
+        if (replaying) return;
+        const toolCall = value as unknown as { toolCallId?: string; status?: string; content?: unknown; rawOutput?: unknown; title?: string; kind?: string };
+        const callId = typeof toolCall.toolCallId === 'string' ? toolCall.toolCallId : '';
+        if (!callId) return;
+        const status = typeof toolCall.status === 'string' ? toolCall.status : '';
+        const started = this.#toolStarts.get(callId);
+        if (!this.#toolStarts.has(callId)) {
+          // Some tool kinds only report an update; draw the card now.
+          this.#flushSegment();
+          this.#toolStarts.set(callId, Date.now());
+          this.#emit({
+            type: 'tool.start',
+            callId,
+            name: mapToolName(toolCall.kind),
+            title: toolTitle(toolCall),
+            args: {},
+          });
+        }
+        if (status === 'completed' || status === 'failed') {
+          const resultText = extractText(toolCall.content) || extractText(toolCall.rawOutput);
+          this.#toolStarts.delete(callId);
+          this.#emit({
+            type: 'tool.end',
+            callId,
+            ok: status === 'completed',
+            resultText,
+            durationMs: Math.max(0, Date.now() - (started ?? Date.now())),
+          });
+          return;
+        }
+        const text = extractText(toolCall.content);
+        if (text) this.#emit({ type: 'tool.update', callId, text });
+        return;
+      }
+      case 'usage_update': {
+        if (replaying) return;
+        const used = typeof value.used === 'number' ? value.used : 0;
+        const size = typeof value.size === 'number' ? value.size : 0;
+        if (size > 0) this.#emit({ type: 'context', used, size });
+        return;
+      }
+      case 'plan':
+      case 'plan_update':
+      case 'plan_removed':
+      case 'current_mode_update':
+      case 'compaction_update':
+      case 'compaction_summary_chunk':
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Server → client permission request; the host routes it here. */
+  async handlePermission(request: CopilotPermissionRequest): Promise<unknown> {
+    const answer = await this.#options.onPermission(request);
+    const wanted = answer === 'deny'
+      ? ['reject_once', 'reject_always']
+      : answer === 'allow_always'
+        ? ['allow_always', 'allow_once']
+        : ['allow_once', 'allow_always'];
+    let option = request.options.find((candidate) => wanted.includes(candidate.kind));
+    if (!option) {
+      option = answer === 'deny'
+        ? request.options.find((candidate) => candidate.kind.startsWith('reject'))
+        : request.options.find((candidate) => candidate.kind.startsWith('allow'));
+    }
+    if (!option) return { outcome: { outcome: 'cancelled' } };
+    return { outcome: { outcome: 'selected', optionId: option.optionId } };
+  }
+
+  /** Server → client question (ACP elicitation). Older CLIs never send one. */
+  async handleElicitation(request: CopilotElicitationRequest): Promise<unknown> {
+    const mapping = mapElicitation(request);
+    if (!mapping) return { action: 'decline' };
+    const answer = await this.#options.onQuestion(request);
+    if (answer.action !== 'accept') return { action: answer.action };
+    return { action: 'accept', content: answer.content };
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    try {
+      await this.client.request('session/close', { sessionId: this.id }, 10_000);
+    } catch {
+      // a session that is already gone needs no closing
+    }
+  }
+
+  async #applyPreferences(model: string | null, thinking: string | null): Promise<void> {
+    if (model && model !== this.currentModelId()) {
+      try {
+        await this.setModel(model);
+      } catch (error) {
+        this.#emit({
+          type: 'notice',
+          level: 'warn',
+          text: `Copilot kept its default model: ${messageOf(error)}`,
+        });
+      }
+    }
+    const effort = effortFromThinking(thinking);
+    if (!effort) return;
+    const option = this.#configOptions.find((candidate) => candidate.id === EFFORT_OPTION);
+    if (!option) {
+      // Most models have no effort setting; the engine's default "medium" is not a
+      // user choice there, so it must not produce a warning every session.
+      if (effort !== 'medium') {
+        this.#emit({ type: 'notice', level: 'warn', text: 'This Copilot model does not accept a reasoning effort.' });
+      }
+      return;
+    }
+    if (option.currentValue === effort) return;
+    try {
+      await this.setEffort(effort);
+    } catch (error) {
+      this.#emit({ type: 'notice', level: 'warn', text: `Copilot kept its reasoning effort: ${messageOf(error)}` });
+    }
+  }
+
+  #ingestResult(result: Record<string, unknown>): void {
+    this.#ingestConfig(result);
+  }
+
+  #ingestConfig(result: Record<string, unknown>): void {
+    const options = Array.isArray(result.configOptions) ? result.configOptions : [];
+    if (options.length) this.#configOptions = options as CopilotConfigOption[];
+    const models = result.models;
+    if (models && typeof models === 'object') {
+      this.#catalog = mapModels(models, this.#configOptions, effortsFromConfig(this.#configOptions));
+    } else if (this.#catalog.models.length === 0) {
+      this.#catalog = mapModels(null, this.#configOptions, effortsFromConfig(this.#configOptions));
+    }
+  }
+
+  #flushSegment(): void {
+    const text = this.#segment;
+    this.#segment = '';
+    if (text.trim()) this.#emit({ type: 'assistant.end', text });
+  }
+
+  #emit(event: CopilotEvent): void {
+    try {
+      this.#options.onEvent(event);
+    } catch {
+      // a UI/timeline failure must not break the wire session
+    }
+  }
+}
+
+/** Human-readable tool preview used by the approval card in the host. */
+export { permissionPreview };
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/** Re-exported so tests can assert the elicitation path without the session class. */
+export { elicitationContent };

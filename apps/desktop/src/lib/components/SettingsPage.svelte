@@ -15,6 +15,17 @@ let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 
 const settings = $derived(store.app?.settings ?? null);
+const backend = $derived(settings?.backend ?? 'openrouter');
+const copilot = $derived(store.app?.copilot ?? null);
+/** "account · host" for the signed-in CLI, e.g. "Diogo-Jesus · bmw.ghe.com". */
+const copilotAccount = $derived([copilot?.account, copilot?.host].filter(Boolean).join(' · '));
+/** One line fit for the OpenRouter view, where the Copilot block is collapsed. */
+const copilotSummary = $derived.by(() => {
+  if (!copilot) return '';
+  const version = copilot.installed ? `copilot ${copilot.version ?? ''}`.trim() : 'not installed';
+  const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not signed in' : '';
+  return [version, account].filter(Boolean).join(' · ');
+});
 const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
 const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !preset.hidden).map((preset) => ({
   id: preset.id,
@@ -52,6 +63,10 @@ const modes = [
   { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
   { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
   { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
+];
+const backendOptions = [
+  { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
+  { id: 'copilot' as const, label: 'GitHub Copilot CLI', icon: 'terminal' as const, note: 'Uses the Copilot CLI installed and signed in on this machine.' },
 ];
 
 $effect(() => {
@@ -107,6 +122,16 @@ async function refreshHosts() {
   await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
 }
 
+/**
+ * A backend switch is not a restart: the Copilot host initialises on its own.
+ * Probing right after the switch means the status block and the top bar are
+ * accurate without needing the user to press "Check again".
+ */
+async function chooseBackend(id: 'openrouter' | 'copilot'): Promise<void> {
+  await patch({ backend: id }, 'backend');
+  if (id === 'copilot') await store.checkCopilot();
+}
+
 const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
 </script>
 
@@ -120,6 +145,70 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <span class="ws-faint small">{store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
     </span>
   </header>
+
+  <section class="ws-group" aria-label="Agent backend">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="bot" size={14} /> Agent backend</span>
+      <span class="ws-count">{backend === 'copilot' ? 'copilot cli' : 'openrouter'}</span>
+    </header>
+    <div class="hl-row" role="radiogroup" aria-label="Agent backend">
+      {#each backendOptions as option (option.id)}
+        <button type="button" role="radio" aria-checked={backend === option.id} class="ws-btn-small" class:on={backend === option.id}
+          class:is-busy={saving === 'backend'} title={option.note} onclick={() => void chooseBackend(option.id)}>
+          {#if saving === 'backend'}<Spinner size={11} />{:else}<Icon name={option.icon} size={13} />{/if}
+          {option.label}
+        </button>
+      {/each}
+    </div>
+    <small class="ws-faint">{backendOptions.find((option) => option.id === backend)?.note} New sessions use this backend; existing sessions keep the one they started on.</small>
+
+    {#if backend === 'copilot'}
+      <div class="copilot-status">
+        <div class="copilot-status-head">
+          <span>Copilot CLI</span>
+          <button type="button" class="ws-btn-small" class:is-busy={store.copilotBusy} disabled={store.copilotBusy} onclick={() => store.checkCopilot()}>
+            {#if store.copilotBusy}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
+            Check again
+          </button>
+        </div>
+        {#if !copilot}
+          <small class="ws-faint">Not checked yet.</small>
+        {:else}
+          <div class="hl-chips">
+            {#if copilot.installed}
+              <span class="hl-chip ok" title={copilot.path ?? undefined}><Icon name="check" size={11} />copilot {copilot.version ?? '(version unknown)'}</span>
+            {:else}
+              <span class="hl-chip warn"><Icon name="circle-alert" size={11} />not installed</span>
+            {/if}
+            {#if copilot.signedIn}
+              <span class="hl-chip ok"><Icon name="circle-check" size={11} />{copilotAccount || 'signed in'}</span>
+            {:else if copilot.installed}
+              <span class="hl-chip warn"><Icon name="circle-alert" size={11} />not signed in</span>
+            {/if}
+          </div>
+          {#if copilot.path}
+            <small class="ws-faint" title={copilot.path}>path: {copilot.path}</small>
+          {/if}
+          {#if !copilot.installed}
+            <small class="ws-faint">Install the GitHub Copilot CLI, then check again (or point howlness at the binary below).</small>
+          {:else if !copilot.signedIn}
+            <small class="ws-faint">Not signed in — run <code>copilot login</code> in a terminal, then check again. howlness never sees the token.</small>
+          {/if}
+          {#if copilot.installed && !copilot.questions}
+            <small class="ws-faint">This CLI version asks questions as chat text (structured question cards need Copilot CLI 1.0.115+).</small>
+          {/if}
+          {#if copilot.error}<small class="copilot-error">{copilot.error}</small>{/if}
+        {/if}
+        <label class="hl-field">
+          <span>CLI path</span>
+          <input value={settings?.copilot?.path ?? ''} placeholder={copilot?.path ?? 'copilot (found on PATH)'} autocomplete="off" spellcheck="false"
+            onchange={(event) => patch({ copilot: { ...(settings?.copilot ?? {}), path: event.currentTarget.value.trim() || null } }, 'copilot')} />
+          <small class="ws-faint">Only needed when the desktop app cannot find <code>copilot</code> on PATH.</small>
+        </label>
+      </div>
+    {:else if copilot}
+      <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
+    {/if}
+  </section>
 
   <section class="ws-group" aria-label="OpenRouter">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="key-round" size={14} /> OpenRouter</span>
@@ -257,4 +346,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   section.ws-group .ws-group-head { padding: 2px 0 4px; }
   .hl-settings-meta { justify-content: flex-end; gap: 10px; }
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
+  .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
+  .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .copilot-status-head > span { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .copilot-error { color: var(--error); }
 </style>

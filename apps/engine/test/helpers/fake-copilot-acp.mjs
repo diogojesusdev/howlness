@@ -1,0 +1,349 @@
+#!/usr/bin/env node
+/**
+ * Deterministic stand-in for `copilot --acp --stdio`, used by the integration
+ * suite through `HOWLNESS_COPILOT_ACP_ENTRY`. It speaks the ACP subset the
+ * engine adapter implements: initialize, session/new, session/load, prompt,
+ * cancel, set_config_option, close, permission requests and elicitation.
+ *
+ * Prompt keywords drive behaviour:
+ *   [tool]  a gated shell tool (permission request)
+ *   [ask]   a structured question (elicitation/create)
+ *   [slow]  a turn that only finishes on session/cancel (or after 6s)
+ *   [model] what model/effort the CLI currently has
+ * Anything else answers with a fixed sentence.
+ */
+import process from 'node:process';
+
+let nextSession = 1;
+let nextServerRequest = 100;
+const sessions = new Map();
+const pendingServerRequests = new Map();
+let buffer = '';
+
+const MODELS = {
+  availableModels: [
+    { modelId: 'fake-fast', name: 'Fake Fast', description: 'Cheap fake model', _meta: { copilotUsage: '0.33x', copilotPriceCategory: 'low', copilotEnablement: 'enabled' } },
+    { modelId: 'fake-think', name: 'Fake Think', description: 'Reasoning fake model', _meta: { copilotUsage: '1x', copilotPriceCategory: 'medium', copilotEnablement: 'enabled' } },
+  ],
+  currentModelId: 'fake-fast',
+};
+
+function configOptions(session) {
+  return [
+    {
+      type: 'select',
+      id: 'model',
+      name: 'Model',
+      currentValue: session.model,
+      options: MODELS.availableModels.map((model) => ({
+        value: model.modelId,
+        name: model.name,
+        description: model.description,
+        _meta: model._meta,
+      })),
+    },
+    {
+      type: 'select',
+      id: 'reasoning_effort',
+      name: 'Reasoning Effort',
+      currentValue: session.effort,
+      options: [
+        { value: 'none', name: 'none' },
+        { value: 'low', name: 'low' },
+        { value: 'medium', name: 'medium' },
+        { value: 'high', name: 'high' },
+      ],
+    },
+    {
+      type: 'select',
+      id: 'mode',
+      name: 'Mode',
+      currentValue: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+      options: [{ value: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' }],
+    },
+    {
+      type: 'select',
+      id: 'allow_all',
+      name: 'Allow All',
+      currentValue: 'off',
+      options: [{ value: 'off', name: 'Off' }, { value: 'on', name: 'On' }],
+    },
+  ];
+}
+
+function write(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
+function respond(id, result) {
+  write({ jsonrpc: '2.0', id, result });
+}
+
+function respondError(id, code, message) {
+  write({ jsonrpc: '2.0', id, error: { code, message } });
+}
+
+function notify(sessionId, update) {
+  write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } });
+}
+
+function requestClient(method, params) {
+  const id = nextServerRequest++;
+  return new Promise((resolve) => {
+    pendingServerRequests.set(id, resolve);
+    write({ jsonrpc: '2.0', id, method, params });
+  });
+}
+
+function sessionState(sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error(`unknown session ${sessionId}`);
+  return session;
+}
+
+function commands() {
+  return [
+    { name: 'compact', description: 'Summarize conversation history.' },
+    { name: 'usage', description: 'Display session usage metrics.' },
+    { name: 'fake-skill', description: 'A fake skill from the fake CLI.', input: { hint: 'instructions' } },
+  ];
+}
+
+async function streamText(sessionId, text) {
+  for (const chunk of text.match(/.{1,12}/gs) ?? [text]) {
+    notify(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } });
+  }
+}
+
+async function runPrompt(session, promptId, text) {
+  const sessionId = session.id;
+  session.current = promptId;
+  session.cancelled = false;
+  notify(sessionId, { sessionUpdate: 'usage_update', used: 1500, size: 128_000 });
+  notify(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Fake Copilot is thinking.' } });
+
+  const finish = (stopReason, extra = {}) => {
+    if (session.current !== promptId) return;
+    session.current = null;
+    respond(promptId, {
+      stopReason,
+      usage: { inputTokens: 200, outputTokens: 12, totalTokens: 212, cachedReadTokens: 150, cachedWriteTokens: 0 },
+      ...extra,
+    });
+  };
+
+  if (text.includes('[slow]')) {
+    session.slowFinish = finish;
+    setTimeout(() => {
+      if (session.cancelled || session.current !== promptId) return;
+      void streamText(sessionId, 'Slow turn finished.').then(() => finish('end_turn'));
+    }, 6000).unref?.();
+    return;
+  }
+
+  if (text.includes('[tool]')) {
+    const callId = 'call_fake_tool';
+    notify(sessionId, {
+      sessionUpdate: 'tool_call',
+      toolCallId: callId,
+      title: 'Run a gated command',
+      kind: 'execute',
+      status: 'pending',
+      rawInput: { command: 'echo fake-tool-output', description: 'fake tool' },
+      locations: [],
+    });
+    const decision = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: {
+        toolCallId: callId,
+        title: 'Run a gated command',
+        kind: 'execute',
+        status: 'pending',
+        rawInput: { command: 'echo fake-tool-output', description: 'fake tool' },
+      },
+      options: [
+        { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+        { optionId: 'allow_always', kind: 'allow_always', name: 'Always allow' },
+        { optionId: 'reject_once', kind: 'reject_once', name: 'Deny' },
+      ],
+    });
+    const selected = decision?.outcome?.outcome === 'selected' ? decision.outcome.optionId : '';
+    const allowed = selected === 'allow_once' || selected === 'allow_always';
+    notify(sessionId, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: callId,
+      status: allowed ? 'completed' : 'failed',
+      content: [{ type: 'content', content: { type: 'text', text: allowed ? 'fake tool output' : 'the user denied this command' } }],
+      rawOutput: { content: allowed ? 'fake tool output' : 'the user denied this command' },
+    });
+    await streamText(sessionId, allowed ? 'Tool finished.' : 'Tool denied.');
+    finish('end_turn');
+    return;
+  }
+
+  if (text.includes('[ask]')) {
+    const answer = await requestClient('elicitation/create', {
+      sessionId,
+      toolCallId: 'call_fake_question',
+      mode: 'form',
+      message: 'Which colour should the fake Copilot use?',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          colour: { type: 'string', title: 'Colour', enum: ['red', 'blue'], enumNames: ['Red', 'Blue'] },
+        },
+        required: ['colour'],
+      },
+    });
+    const picked = answer?.action === 'accept' ? answer.content?.colour : null;
+    await streamText(sessionId, picked ? `Picked ${picked}` : 'No answer arrived.');
+    finish('end_turn');
+    return;
+  }
+
+  if (text.includes('[model]')) {
+    await streamText(sessionId, `model=${session.model} effort=${session.effort}`);
+    finish('end_turn');
+    return;
+  }
+
+  await streamText(sessionId, 'Hello from the fake Copilot backend.');
+  finish('end_turn');
+}
+
+function handleRequest(message) {
+  const method = message.method;
+  const params = message.params ?? {};
+  const id = message.id;
+
+  if (method === 'initialize') {
+    respond(id, {
+      protocolVersion: 1,
+      agentCapabilities: {
+        loadSession: true,
+        mcpCapabilities: { http: true, sse: true },
+        promptCapabilities: { image: true, audio: false, embeddedContext: true },
+        sessionCapabilities: { close: {}, list: {} },
+      },
+      agentInfo: { name: 'Fake Copilot', title: 'Fake Copilot', version: '1.0.115-fake' },
+      authMethods: [{ id: 'copilot-login', name: 'Log in with Copilot CLI', description: 'Fake CLI is always signed in.' }],
+    });
+    return true;
+  }
+
+  if (method === 'session/new') {
+    const session = {
+      id: `fake-session-${nextSession++}`,
+      model: MODELS.currentModelId,
+      effort: 'medium',
+      current: null,
+      cancelled: false,
+      slowFinish: null,
+      cwd: typeof params.cwd === 'string' ? params.cwd : '',
+    };
+    sessions.set(session.id, session);
+    notify(session.id, { sessionUpdate: 'available_commands_update', availableCommands: commands() });
+    respond(id, { sessionId: session.id, models: MODELS, configOptions: configOptions(session) });
+    return true;
+  }
+
+  if (method === 'session/load') {
+    const sessionId = String(params.sessionId ?? '');
+    if (!sessions.has(sessionId)) {
+      respondError(id, -32002, 'Resource not found: session');
+      return true;
+    }
+    const session = sessionState(sessionId);
+    notify(session.id, { sessionUpdate: 'available_commands_update', availableCommands: commands() });
+    respond(id, { sessionId: session.id, models: MODELS, configOptions: configOptions(session) });
+    return true;
+  }
+
+  if (method === 'session/set_config_option') {
+    const session = sessionState(String(params.sessionId ?? ''));
+    const configId = String(params.configId ?? '');
+    const value = String(params.value ?? '');
+    if (configId === 'model') session.model = value;
+    else if (configId === 'reasoning_effort') session.effort = value;
+    else {
+      respondError(id, -32602, `Unknown config option '${configId}'`);
+      return true;
+    }
+    const options = configOptions(session);
+    notify(session.id, { sessionUpdate: 'config_option_update', configOptions: options });
+    respond(id, { configOptions: options });
+    return true;
+  }
+
+  if (method === 'session/prompt') {
+    const session = sessionState(String(params.sessionId ?? ''));
+    if (session.current) {
+      respond(session.current, { stopReason: 'cancelled', usage: { inputTokens: 1, outputTokens: 0 } });
+      session.current = null;
+    }
+    const text = Array.isArray(params.prompt)
+      ? params.prompt.map((block) => (block && block.type === 'text' ? String(block.text ?? '') : '')).join('\n')
+      : '';
+    void runPrompt(session, id, text).catch((error) => {
+      respondError(id, -32603, error instanceof Error ? error.message : String(error));
+    });
+    return true;
+  }
+
+  if (method === 'session/close') {
+    const sessionId = String(params.sessionId ?? '');
+    sessions.delete(sessionId);
+    respond(id, {});
+    return true;
+  }
+
+  respondError(id, -32601, `Method not found: ${method}`);
+  return true;
+}
+
+function handleNotification(message) {
+  if (message.method === 'session/cancel') {
+    const session = sessions.get(String(message.params?.sessionId ?? ''));
+    if (!session) return;
+    session.cancelled = true;
+    const finish = session.slowFinish;
+    session.slowFinish = null;
+    if (finish) finish('cancelled');
+    return;
+  }
+}
+
+function handleMessage(message) {
+  if (message.id !== undefined && message.id !== null && ('result' in message || 'error' in message)) {
+    const pending = pendingServerRequests.get(message.id);
+    if (!pending) return;
+    pendingServerRequests.delete(message.id);
+    if (message.error) pending({ action: 'decline' });
+    else pending(message.result);
+    return;
+  }
+  if (typeof message.method === 'string') {
+    if (message.id === undefined || message.id === null) handleNotification(message);
+    else handleRequest(message);
+  }
+}
+
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, index).trim();
+    buffer = buffer.slice(index + 1);
+    if (!line) continue;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    handleMessage(message);
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));

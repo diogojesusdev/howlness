@@ -5,6 +5,16 @@ import Spinner from './Spinner.svelte';
 
 let busyTab = $state<'reviews' | null>(null);
 
+/** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
+const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'openrouter');
+const copilot = $derived(store.app?.copilot ?? null);
+const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
+const copilotWarning = $derived.by(() => {
+  if (!copilot || !copilot.installed) return 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.';
+  if (!copilot.signedIn) return 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.';
+  return '';
+});
+
 async function go(tab: 'harness' | 'reviews' | 'settings') {
   store.tab = tab;
   if (tab !== 'reviews') return;
@@ -38,7 +48,13 @@ async function go(tab: 'harness' | 'reviews' | 'settings') {
     </button>
   </nav>
   <div class="hl-top-right">
-    {#if store.app && !store.app.openrouter && !store.app.mock}
+    {#if backend === 'copilot'}
+      {#if !copilotReady}
+        <button type="button" class="ws-chip warn" title={copilotWarning} onclick={() => go('settings')}>
+          <Icon name="terminal" size={12} />Copilot CLI not ready
+        </button>
+      {/if}
+    {:else if store.app && !store.app.openrouter && !store.app.mock}
       <button type="button" class="ws-chip warn" title="Add an OpenRouter key in Settings" onclick={() => go('settings')}>
         <Icon name="key-round" size={12} />no API key
       </button>

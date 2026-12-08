@@ -1,0 +1,354 @@
+import type { ModelInfo } from '@howlness/protocol';
+
+/**
+ * Wire shapes and pure mappers for the Copilot CLI ACP backend. Keeping the
+ * mapping here (instead of inside the process/session code) makes the protocol
+ * behaviour unit-testable without spawning the CLI.
+ */
+
+export interface CopilotUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface CopilotConfigOption {
+  type?: string;
+  id: string;
+  name?: string;
+  category?: string;
+  description?: string;
+  currentValue?: unknown;
+  options?: Array<{ value: string; name?: string; description?: string; _meta?: Record<string, unknown> }>;
+}
+
+export interface CopilotToolCall {
+  /** Present on tool_call/tool_call_update updates; permission requests also carry it. */
+  toolCallId?: string;
+  title?: string;
+  name?: string;
+  kind?: string;
+  status?: string;
+  rawInput?: unknown;
+  rawOutput?: unknown;
+  content?: unknown;
+  locations?: unknown;
+}
+
+export interface CopilotPermissionOption {
+  optionId: string;
+  kind: string;
+  name?: string;
+}
+
+export interface CopilotPermissionRequest {
+  sessionId: string;
+  toolCall: CopilotToolCall;
+  options: CopilotPermissionOption[];
+}
+
+export interface CopilotElicitationRequest {
+  sessionId: string;
+  toolCallId?: string | null;
+  mode?: string;
+  message?: string;
+  requestedSchema?: unknown;
+  url?: string;
+}
+
+/** Normalized events the session host consumes; PI produces an analogous set. */
+export type CopilotEvent =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'assistant.end'; text: string }
+  | { type: 'tool.start'; callId: string; name: string; title: string; args: unknown }
+  | { type: 'tool.update'; callId: string; text: string }
+  | { type: 'tool.end'; callId: string; ok: boolean; resultText: string; durationMs: number }
+  | { type: 'usage'; usage: CopilotUsage }
+  | { type: 'context'; used: number; size: number }
+  | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string };
+
+export const FALLBACK_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+/** The Copilot effort setting `--reasoning-effort` accepts, mapped from our levels. */
+export function effortFromThinking(thinking: string | null | undefined): string | null {
+  if (!thinking) return null;
+  if (thinking === 'off') return 'none';
+  return FALLBACK_EFFORTS.includes(thinking) ? thinking : null;
+}
+
+/** ACP tool kinds → the engine's tool vocabulary (icons, titles, policy). */
+export function mapToolName(kind: string | undefined): string {
+  switch (kind) {
+    case 'execute': return 'bash';
+    case 'edit': return 'edit';
+    case 'delete': return 'delete';
+    case 'move': return 'move';
+    case 'search': return 'grep';
+    case 'read': return 'read';
+    case 'fetch': return 'webfetch';
+    case 'think': return 'think';
+    case 'switch_mode': return 'mode';
+    default: return 'tool';
+  }
+}
+
+export function toolTitle(toolCall: { title?: string; kind?: string; name?: string }): string {
+  const title = typeof toolCall.title === 'string' ? toolCall.title.trim() : '';
+  if (title) return title.slice(0, 300);
+  return mapToolName(toolCall.kind);
+}
+
+export function toolArgs(toolCall: { rawInput?: unknown }): Record<string, unknown> {
+  if (toolCall.rawInput && typeof toolCall.rawInput === 'object' && !Array.isArray(toolCall.rawInput)) {
+    return toolCall.rawInput as Record<string, unknown>;
+  }
+  return {};
+}
+
+/** Text a tool call produced: plain text, diffs and resource blocks become readable text. */
+export function extractText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!content || typeof content !== 'object') return '';
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => extractText(block))
+      .filter((part) => part.trim().length > 0)
+      .join('\n');
+  }
+  const value = content as Record<string, unknown>;
+  if (typeof value.type === 'string') {
+    if (value.type === 'text' && typeof value.text === 'string') return value.text;
+    if (value.type === 'content' || value.type === 'resource') return extractText(value.content ?? value.resource);
+    if (value.type === 'diff') {
+      const path = typeof value.path === 'string' ? value.path : 'file';
+      const oldText = typeof value.oldText === 'string' ? value.oldText : '';
+      const newText = typeof value.newText === 'string' ? value.newText : '';
+      if (!oldText && !newText) return `changed ${path}`;
+      const lines: string[] = [`--- ${path}`];
+      if (oldText) lines.push(...oldText.split('\n').map((line) => `- ${line}`));
+      if (newText) lines.push(...newText.split('\n').map((line) => `+ ${line}`));
+      return lines.join('\n');
+    }
+    if (value.type === 'terminal' && typeof value.terminalId === 'string') return `terminal ${value.terminalId}`;
+    return '';
+  }
+  if (typeof value.text === 'string') return value.text;
+  if (typeof value.content === 'string') return value.content;
+  return '';
+}
+
+export function usageFromPrompt(result: unknown): CopilotUsage | null {
+  if (!result || typeof result !== 'object') return null;
+  const usage = (result as { usage?: Record<string, unknown> }).usage;
+  if (!usage || typeof usage !== 'object') return null;
+  const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  const input = number(usage.inputTokens ?? usage.input);
+  const output = number(usage.outputTokens ?? usage.output);
+  const cacheRead = number(usage.cachedReadTokens ?? usage.cacheReadTokens ?? usage.cacheRead);
+  const cacheWrite = number(usage.cachedWriteTokens ?? usage.cacheWriteTokens ?? usage.cacheWrite);
+  if (!input && !output && !cacheRead && !cacheWrite) return null;
+  return { input, output, cacheRead, cacheWrite };
+}
+
+export interface CopilotModelCatalog {
+  currentModelId: string | null;
+  models: ModelInfo[];
+}
+
+/**
+ * The model list from `session/new`/`session/load`: `models.availableModels` plus
+ * the billing `_meta` on the `model` config option's choices. Copilot models
+ * report a credit multiplier and a price class, never a dollar price.
+ */
+export function mapModels(
+  rawModels: unknown,
+  configOptions: CopilotConfigOption[],
+  efforts?: string[],
+): CopilotModelCatalog {
+  const levels = efforts ?? effortsFromConfig(configOptions);
+  const byId = new Map<string, ModelInfo>();
+  const add = (id: unknown, name: unknown, description: unknown, meta: unknown) => {
+    if (typeof id !== 'string' || !id.trim()) return;
+    const key = id.trim();
+    const metaObject = meta && typeof meta === 'object' ? meta as Record<string, unknown> : {};
+    const existing = byId.get(key);
+    const usage = typeof metaObject.copilotUsage === 'string' ? metaObject.copilotUsage : null;
+    const priceCategory = typeof metaObject.copilotPriceCategory === 'string' ? metaObject.copilotPriceCategory : null;
+    const info: ModelInfo = {
+      provider: 'copilot',
+      id: key,
+      name: typeof name === 'string' && name.trim() ? name.trim() : key,
+      contextWindow: existing?.contextWindow ?? null,
+      maxTokens: null,
+      reasoning: key === 'auto' ? false : levels.length > 0,
+      thinkingLevels: key === 'auto' ? ['off'] : [...levels],
+      pricing: null,
+      copilotUsage: usage ?? existing?.copilotUsage ?? null,
+      copilotPriceCategory: priceCategory ?? existing?.copilotPriceCategory ?? null,
+    };
+    if (!existing || (!existing.copilotUsage && info.copilotUsage)) byId.set(key, info);
+    void description;
+  };
+
+  const catalog = (rawModels && typeof rawModels === 'object' ? rawModels as Record<string, unknown> : {});
+  const available = Array.isArray(catalog.availableModels) ? catalog.availableModels : [];
+  for (const raw of available) {
+    if (!raw || typeof raw !== 'object') continue;
+    const value = raw as Record<string, unknown>;
+    add(value.modelId ?? value.id, value.name, value.description, value._meta);
+  }
+  const modelOption = configOptions.find((option) => option.id === 'model');
+  for (const choice of modelOption?.options ?? []) {
+    add(choice.value, choice.name, choice.description, choice._meta);
+  }
+  const currentModelId = typeof catalog.currentModelId === 'string' && catalog.currentModelId
+    ? catalog.currentModelId
+    : (typeof modelOption?.currentValue === 'string' ? modelOption.currentValue : null);
+  return { currentModelId, models: [...byId.values()].filter((model) => model.id) };
+}
+
+/** Reasoning efforts the CLI advertises for the current model (empty when it has none). */
+export function effortsFromConfig(configOptions: CopilotConfigOption[]): string[] {
+  const option = configOptions.find((candidate) => candidate.id === 'reasoning_effort');
+  const values = (option?.options ?? []).map((choice) => choice.value).filter(Boolean);
+  return values.length ? values : [];
+}
+
+/** Does this CLI version surface `ask_user` as ACP elicitation? (>= 1.0.115) */
+export function versionSupportsQuestions(version: string | null): boolean {
+  if (!version) return false;
+  const match = version.match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return false;
+  const [, major, minor, patch] = match;
+  const value = Number(major) * 1_000_000 + Number(minor) * 1_000 + Number(patch);
+  return value >= 1_000_115;
+}
+
+export interface ElicitationMapping {
+  question: string;
+  choices: string[];
+  allowFreeform: boolean;
+  /** The schema property the answer goes into, when it is a single text field. */
+  textKey: string | null;
+  /** choice label → schema value. */
+  choiceValues: Map<string, string>;
+  /** Required properties that must be filled for the response to be valid. */
+  requiredKeys: string[];
+  properties: Record<string, Record<string, unknown>>;
+}
+
+/** Turn an ACP elicitation (form mode) into what our question card can render. */
+export function mapElicitation(request: CopilotElicitationRequest): ElicitationMapping | null {
+  if ((request.mode ?? 'form') !== 'form') return null;
+  const schema = request.requestedSchema;
+  if (!schema || typeof schema !== 'object') return null;
+  const value = schema as Record<string, unknown>;
+  const properties = (value.properties && typeof value.properties === 'object')
+    ? value.properties as Record<string, Record<string, unknown>>
+    : {};
+  const required = Array.isArray(value.required) ? value.required.filter((key): key is string => typeof key === 'string') : [];
+  const choices: string[] = [];
+  const choiceValues = new Map<string, string>();
+  let textKey: string | null = null;
+  for (const [key, property] of Object.entries(properties)) {
+    if (!property || typeof property !== 'object') continue;
+    const enums = enumValues(property);
+    if (enums.length) {
+      for (const item of enums) {
+        const label = item.label ?? item.value;
+        if (!choices.includes(label)) choices.push(label);
+        if (!choiceValues.has(label)) choiceValues.set(label, item.value);
+      }
+      continue;
+    }
+    if (property.type === 'string' && !textKey) textKey = key;
+  }
+  const question = typeof request.message === 'string' && request.message.trim()
+    ? request.message.trim()
+    : 'The agent has a question.';
+  return {
+    question,
+    choices,
+    allowFreeform: !!textKey || choices.length === 0,
+    textKey,
+    choiceValues,
+    requiredKeys: required,
+    properties,
+  };
+}
+
+/**
+ * The answer the question card produced → the elicitation content object.
+ * Returns null when it cannot be expressed within the schema (the agent is then
+ * told the user declined instead of receiving a made-up answer).
+ */
+export function elicitationContent(
+  mapping: ElicitationMapping,
+  answer: string,
+): Record<string, unknown> | null {
+  const content: Record<string, unknown> = {};
+  const trimmed = answer.trim();
+  const matched = [...mapping.choiceValues.entries()].find(([label, value]) => (
+    label.toLowerCase() === trimmed.toLowerCase() || value.toLowerCase() === trimmed.toLowerCase()
+  ));
+  if (matched) {
+    const choiceProperty = [...Object.entries(mapping.properties)].find(([, property]) => {
+      const enums = enumValues(property);
+      return enums.some((item) => item.value === matched[1]);
+    });
+    if (!choiceProperty) return null;
+    content[choiceProperty[0]] = matched[1];
+  } else if (mapping.textKey) {
+    const property = mapping.properties[mapping.textKey];
+    if (property?.type !== 'string') return null;
+    content[mapping.textKey] = trimmed;
+  } else {
+    return null;
+  }
+  for (const key of mapping.requiredKeys) {
+    if (key in content) continue;
+    const property = mapping.properties[key];
+    if (!property) return null;
+    if (property.type === 'boolean') content[key] = false;
+    else if (property.type === 'number' || property.type === 'integer') content[key] = 0;
+    else if (property.type === 'string' && !enumValues(property).length) content[key] = trimmed;
+    else return null;
+  }
+  return content;
+}
+
+function enumValues(property: Record<string, unknown>): Array<{ value: string; label?: string }> {
+  const fromEnum = Array.isArray(property.enum)
+    ? property.enum.filter((item): item is string => typeof item === 'string').map((item) => ({ value: item }))
+    : [];
+  if (fromEnum.length) return fromEnum;
+  const variants = Array.isArray(property.oneOf)
+    ? property.oneOf
+    : (Array.isArray(property.anyOf) ? property.anyOf : []);
+  const out: Array<{ value: string; label?: string }> = [];
+  for (const variant of variants) {
+    if (!variant || typeof variant !== 'object') continue;
+    const item = variant as Record<string, unknown>;
+    const firstEnum = Array.isArray(item.enum) && typeof item.enum[0] === 'string' ? item.enum[0] : null;
+    const value = typeof item.const === 'string' ? item.const : firstEnum;
+    if (!value) continue;
+    out.push({ value, label: typeof item.title === 'string' ? item.title : undefined });
+  }
+  return out;
+}
+
+/** A short text for the approval card explaining what the tool will do. */
+export function permissionPreview(toolCall: CopilotToolCall): string {
+  const args = toolArgs(toolCall);
+  for (const key of ['command', 'commands', 'path', 'fileName', 'filePath', 'diff', 'url', 'query', 'description']) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 400);
+    if (Array.isArray(value)) {
+      const joined = value.filter((item): item is string => typeof item === 'string').join('\n').trim();
+      if (joined) return joined.slice(0, 400);
+    }
+  }
+  return toolTitle(toolCall);
+}

@@ -5,8 +5,11 @@ import type {
   ApprovalDecision,
   ApprovalPolicy,
   AttachmentRef,
+  BackendCapabilities,
+  BackendId,
   ChatPayload,
   GoalStatus,
+  ModelInfo,
   Preset,
   QueuedMessage,
   Question,
@@ -41,11 +44,28 @@ import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import { createCustomTools, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
+import { sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
+import { notesWriteDenial } from './policy.js';
+import type { CopilotHost } from './copilot/host.js';
+import type { CopilotSession } from './copilot/session.js';
+import {
+  effortFromThinking,
+  elicitationContent,
+  mapElicitation,
+  mapToolName,
+  permissionPreview,
+  toolArgs,
+  type CopilotElicitationRequest,
+  type CopilotEvent,
+  type CopilotPermissionRequest,
+  type CopilotUsage,
+} from './copilot/types.js';
+
 
 export interface SessionRecord {
   id: string;
@@ -57,6 +77,12 @@ export interface SessionRecord {
   emoji?: string;
   cwd: string;
   piFile?: string | null;
+  /** Which agent loop runs this session; old records were all OpenRouter/PI. */
+  backend?: BackendId;
+  /** The Copilot CLI's session id, used to resume the conversation. */
+  copilotSessionId?: string | null;
+  /** The preset prompt was already injected into the first Copilot turn. */
+  copilotGreeted?: boolean;
   branch?: string | null;
   worktree?: string | null;
   presetId: string;
@@ -96,7 +122,10 @@ interface SessionMeta {
 
 interface LiveSession {
   record: SessionRecord;
-  session: AgentSession;
+  /** PI session (OpenRouter sessions). */
+  session: AgentSession | null;
+  /** Copilot CLI session (Copilot sessions). */
+  copilot: CopilotSession | null;
   runId: string | null;
   running: boolean;
   settleResolve: (() => void) | null;
@@ -106,7 +135,13 @@ interface LiveSession {
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
   sessionAllowed: Set<string>;
-  questions: Map<string, { question: Question; resolve: (reply: AskUserReply) => void; timer: NodeJS.Timeout }>;
+  questions: Map<string, {
+    question: Question;
+    resolve: (reply: AskUserReply) => void;
+    timer: NodeJS.Timeout;
+    /** The caller wants the plain answer (elicitation), not the tool-result wrapper. */
+    raw?: boolean;
+  }>;
   approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
   unsubscribe: () => void;
   meta: SessionMeta;
@@ -146,6 +181,8 @@ export interface SessionHostOptions {
   scopes: ScopeStore;
   settings: SettingsStore;
   models: ModelHost;
+  /** The locally installed GitHub Copilot CLI backend (second agent loop). */
+  copilot: CopilotHost;
   attachments: AttachmentStore;
   /** The user's stored secrets: sessions are told the names, never the values. */
   secrets: SecretStore;
@@ -167,6 +204,7 @@ export class SessionHost {
   #scopes: ScopeStore;
   #settings: SettingsStore;
   #models: ModelHost;
+  #copilot: CopilotHost;
   #attachments: AttachmentStore;
   #secrets: SecretStore;
   #ui?: BrowserHost;
@@ -184,6 +222,7 @@ export class SessionHost {
     this.#scopes = options.scopes;
     this.#settings = options.settings;
     this.#models = options.models;
+    this.#copilot = options.copilot;
     this.#attachments = options.attachments;
     this.#secrets = options.secrets;
     this.#ui = options.ui;
@@ -277,7 +316,7 @@ export class SessionHost {
 
   /** Tool names currently declared to a live session; used by tests and diagnostics. */
   toolNames(id: string): string[] {
-    return this.#live.get(id)?.session.getActiveToolNames() ?? [];
+    return this.#live.get(id)?.session?.getActiveToolNames() ?? [];
   }
 
   preset(id: string | null | undefined, cwd = ''): Preset {
@@ -307,6 +346,7 @@ export class SessionHost {
       branch: record.branch ?? null,
       worktree: record.worktree ?? null,
       cwd: record.cwd,
+      backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
       thinking: record.thinking,
       presetId: record.presetId,
@@ -383,6 +423,7 @@ export class SessionHost {
       steering: live?.steering ?? [],
       plan: meta.plan,
       lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
+      capabilities: this.#capabilities(record),
     };
   }
 
@@ -397,6 +438,8 @@ export class SessionHost {
     model?: string | null;
     thinking?: string | null;
     skills?: string[];
+    /** Override the default backend for this session (tests, orchestrator tools). */
+    backend?: BackendId;
     attachments?: AttachmentRef[];
     worktree?: boolean;
     cwd?: string;
@@ -408,10 +451,18 @@ export class SessionHost {
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
-    // The PI runtime loads lazily after boot: wait for it instead of failing a
-    // session the user starts in the first seconds after the window appears.
-    if (!this.#models.runtime) await this.#models.whenReady();
-    if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+    const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
+    if (backend === 'copilot') {
+      if (!(await this.#copilot.ready())) {
+        const status = this.#copilot.cachedStatus();
+        throw fail(status?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
+      }
+    } else {
+      // The PI runtime loads lazily after boot: wait for it instead of failing a
+      // session the user starts in the first seconds after the window appears.
+      if (!this.#models.runtime) await this.#models.whenReady();
+      if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+    }
     const scope = input.scope;
     const kind: SessionKind = input.kind ?? 'work';
     let cwd = input.cwd ?? null;
@@ -439,11 +490,19 @@ export class SessionHost {
     const preset = this.preset(input.presetId ?? (scope.self ? 'harness' : this.#settings.get().defaultPresetId), cwd);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
-    const policy = this.#settings.get();
-    void policy;
-    const model = this.#models.find(modelRef) ?? (await this.#fallbackModel());
-    if (!model) throw fail('No model is available. Add an OpenRouter key in Settings.', 409);
-    const modelId = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
+    const model = backend === 'copilot'
+      ? this.#copilotModel(modelRef)
+      : (this.#models.find(modelRef) ?? (await this.#fallbackModel()));
+    if (!model) {
+      throw fail(
+        backend === 'copilot'
+          ? 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.'
+          : 'No model is available. Add an OpenRouter key in Settings.',
+        409,
+      );
+    }
+    const resolved = model as { provider?: string; id?: string; contextWindow?: number };
+    const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
     const thinkingRaw = input.thinking ?? this.#settings.get().defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
 
@@ -455,6 +514,9 @@ export class SessionHost {
       state: 'idle',
       emoji: defaultEmoji(kind, preset.id),
       cwd,
+      backend,
+      copilotSessionId: null,
+      copilotGreeted: false,
       branch,
       worktree,
       presetId: preset.id,
@@ -505,6 +567,7 @@ export class SessionHost {
   }
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
+    if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
     const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
     const permissionPolicy = this.#settings.get().approvalPolicy;
@@ -571,6 +634,7 @@ export class SessionHost {
     const live: LiveSession = {
       record,
       session,
+      copilot: null,
       runId: null,
       running: false,
       settleResolve: null,
@@ -599,10 +663,74 @@ export class SessionHost {
     return live;
   }
 
+  /**
+   * Open (or resume) the Copilot CLI side of a session. The CLI keeps the model
+   * context; our `.timeline.jsonl` stays the app's own transcript.
+   */
+  async #openCopilot(record: SessionRecord, preset: Preset, model: ModelInfo | null): Promise<LiveSession> {
+    void preset;
+    const meta = this.#meta(record);
+    const liveRef: { current: LiveSession | null } = { current: null };
+    const session = await this.#copilot.reopenSession({
+      cwd: record.cwd,
+      sessionId: record.copilotSessionId ?? null,
+      model: model?.id ?? null,
+      thinking: record.thinking,
+      mcpServers: copilotMcpServers(record.cwd),
+      onEvent: (event) => {
+        const live = liveRef.current;
+        if (live) this.#onCopilotEvent(live, event);
+      },
+      onPermission: (request) => this.#copilotApproval(liveRef.current, request),
+      onQuestion: (request) => this.#copilotQuestion(liveRef.current, request),
+      onExit: () => {
+        const live = liveRef.current;
+        if (live) this.#copilotExited(live);
+      },
+    });
+    const live: LiveSession = {
+      record,
+      session: null,
+      copilot: session,
+      runId: null,
+      running: false,
+      settleResolve: null,
+      settleReject: null,
+      lastText: '',
+      lastPrompt: '',
+      lastAttachments: [],
+      lastQuotes: [],
+      sessionAllowed: new Set(),
+      questions: new Map(),
+      approvals: new Map(),
+      unsubscribe: () => undefined,
+      meta,
+      steering: [],
+      holdQueue: false,
+    };
+    liveRef.current = live;
+    record.copilotSessionId = session.id;
+    const actualModel = session.currentModelId();
+    if (actualModel) record.model = `copilot/${actualModel}`;
+    const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
+    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    this.#save();
+    return live;
+  }
+
+  /** Resolve a model reference for a Copilot session, falling back to the CLI's current model. */
+  #copilotModel(reference: string | null | undefined): ModelInfo | null {
+    const found = this.#copilot.findModel(reference ?? null);
+    if (found) return found;
+    return this.#copilot.findModel(this.#copilot.defaultModelReference());
+  }
+
   async #ensureLive(record: SessionRecord): Promise<LiveSession> {
     const existing = this.#live.get(record.id);
     if (existing) return existing;
-    const model = this.#models.find(record.model);
+    const model = record.backend === 'copilot'
+      ? this.#copilotModel(record.model)
+      : this.#models.find(record.model);
     const live = await this.#open(record, this.preset(record.presetId, record.cwd), model);
     this.#live.set(record.id, live);
     return live;
@@ -633,8 +761,11 @@ export class SessionHost {
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running) {
       if (mode === 'steer') {
+        if (live.copilot) {
+          throw fail('The Copilot CLI backend cannot take steering text mid-turn. It can be queued instead.', 409);
+        }
         const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
-        await live.session.steer(prompt);
+        await live.session!.steer(prompt);
         this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes);
         return { queued: false };
       }
@@ -847,6 +978,12 @@ export class SessionHost {
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
+    if (record.backend === 'copilot' && !record.copilotGreeted) {
+      const append = this.preset(record.presetId, record.cwd).systemPromptAppend?.trim();
+      if (append) prompt = `${append}\n\n${prompt}`;
+      record.copilotGreeted = true;
+      this.#save();
+    }
     const images = await this.#imagesOf(attachments);
     live.lastPrompt = text;
     live.lastAttachments = attachments;
@@ -880,13 +1017,38 @@ export class SessionHost {
       thinking: record.thinking,
     });
     this.#publishSummary(record);
-    void live.session.prompt(prompt, {
+    if (record.backend === 'copilot') {
+      void this.#copilotPrompt(live, prompt, images);
+      return;
+    }
+    void live.session!.prompt(prompt, {
       images: images.length ? (images as never) : undefined,
       expandPromptTemplates: true,
       source: 'interactive',
     }).catch((error) => {
       this.#failRun(live, error);
     });
+  }
+
+  /** One Copilot turn: stream events arrive through `#onCopilotEvent`. */
+  async #copilotPrompt(
+    live: LiveSession,
+    prompt: string,
+    images: Array<{ data: string; mimeType: string }>,
+  ): Promise<void> {
+    const session = live.copilot;
+    if (!session) {
+      this.#failRun(live, new Error('the Copilot session is not open'));
+      return;
+    }
+    try {
+      const result = await session.prompt(prompt, images);
+      if (!live.running) return;
+      this.#settle(live, result.stopReason === 'cancelled');
+    } catch (error) {
+      if (!live.running) return;
+      this.#failRun(live, error);
+    }
   }
 
   #settle(live: LiveSession, aborted: boolean): void {
@@ -953,7 +1115,14 @@ export class SessionHost {
     const wasRunning = live.running;
     const runId = live.runId ?? '';
     const prompt = live.lastPrompt;
-    await live.session.abort().catch(() => undefined);
+    if (live.copilot) {
+      // ACP has no mid-turn injection: stop the wire turn, then keep the cancelled
+      // bubble the user can edit-and-resend.
+      live.copilot.cancel();
+      await live.copilot.whenIdle(8_000);
+    } else {
+      await live.session!.abort().catch(() => undefined);
+    }
     // The turn the user stopped stays in the thread as a cancelled message they can resend or delete.
     if (wasRunning && prompt) {
       this.#timeline.append(live.record.id, {
@@ -1178,6 +1347,233 @@ export class SessionHost {
     }
   }
 
+  // ---------- Copilot backend events ----------
+
+  #onCopilotEvent(live: LiveSession, event: CopilotEvent): void {
+    const record = live.record;
+    const sessionId = record.id;
+    switch (event.type) {
+      case 'text': {
+        this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: event.text });
+        return;
+      }
+      case 'thinking': {
+        this.#hub.publish({ type: 'thinking.delta', sessionId, runId: live.runId ?? '', text: event.text });
+        return;
+      }
+      case 'assistant.end': {
+        live.lastText = event.text;
+        if (event.text.trim()) {
+          this.#timeline.append(sessionId, {
+            kind: 'assistant',
+            id: timelineItemId('a'),
+            at: nowIso(),
+            text: event.text,
+            model: record.model ?? undefined,
+          });
+        }
+        this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text: event.text });
+        return;
+      }
+      case 'tool.start': {
+        const item: TimelineItem = {
+          kind: 'tool',
+          id: `t_${event.callId}`,
+          at: nowIso(),
+          callId: event.callId,
+          name: event.name,
+          title: event.title,
+          args: event.args,
+        };
+        this.#timeline.append(sessionId, item);
+        this.#hub.publish({
+          type: 'tool.start',
+          sessionId,
+          runId: live.runId ?? '',
+          callId: event.callId,
+          name: event.name,
+          title: event.title,
+          args: event.args,
+        });
+        return;
+      }
+      case 'tool.update': {
+        this.#hub.publish({ type: 'tool.update', sessionId, runId: live.runId ?? '', callId: event.callId, text: event.text });
+        return;
+      }
+      case 'tool.end': {
+        this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
+          item.kind === 'tool'
+            ? { ...item, ok: event.ok, resultText: event.resultText, durationMs: event.durationMs }
+            : item
+        ));
+        this.#hub.publish({
+          type: 'tool.end',
+          sessionId,
+          runId: live.runId ?? '',
+          callId: event.callId,
+          ok: event.ok,
+          resultText: event.resultText,
+          durationMs: event.durationMs,
+        });
+        return;
+      }
+      case 'usage': {
+        this.#copilotUsage(live, event.usage);
+        return;
+      }
+      case 'context': {
+        record.contextTokens = event.used;
+        record.contextWindow = event.size;
+        record.updatedAt = nowIso();
+        this.#save();
+        this.#publishSummary(record);
+        return;
+      }
+      case 'notice': {
+        this.#hub.publish({ type: 'notice', sessionId, level: event.level, text: event.text });
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Copilot token usage is reported as prompt/response token counts; there is no
+   * USD price over ACP, so the ledger stays in tokens and the UI says so.
+   */
+  #copilotUsage(live: LiveSession, usage: CopilotUsage): void {
+    const record = live.record;
+    const cacheRead = usage.cacheRead;
+    const uncachedInput = Math.max(0, usage.input - cacheRead);
+    record.inputTokens = (record.inputTokens ?? 0) + uncachedInput;
+    record.outputTokens = (record.outputTokens ?? 0) + usage.output;
+    record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
+    record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + usage.cacheWrite;
+    record.tokens += uncachedInput + cacheRead + usage.output;
+    record.contextTokens = usage.input;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#hub.publish({
+      type: 'usage',
+      sessionId: record.id,
+      runId: live.runId ?? '',
+      input: uncachedInput,
+      output: usage.output,
+      cacheRead,
+      cacheWrite: usage.cacheWrite,
+      costUsd: 0,
+    });
+  }
+
+  /** The shared CLI process died: keep the session, reopen it on the next message. */
+  #copilotExited(live: LiveSession): void {
+    if (this.#live.get(live.record.id) === live) this.#live.delete(live.record.id);
+    this.#hub.publish({
+      type: 'notice',
+      sessionId: live.record.id,
+      level: 'error',
+      text: 'The Copilot CLI stopped unexpectedly. The next message starts it again and resumes the conversation.',
+    });
+    this.#publishSummary(live.record);
+  }
+
+  /** ACP asks before every gated tool call: our policy decides, the card asks the user. */
+  async #copilotApproval(
+    live: LiveSession | null,
+    request: CopilotPermissionRequest,
+  ): Promise<'allow_once' | 'allow_always' | 'deny'> {
+    if (!live) return 'deny';
+    const policy = this.#settings.get().approvalPolicy;
+    const toolName = mapToolName(request.toolCall.kind);
+    const args = toolArgs(request.toolCall);
+    const denial = notesWriteDenial(toolName, args, paths.notes());
+    if (denial) {
+      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
+      return 'deny';
+    }
+    const decision = classify(toolName, args, policy, live.sessionAllowed);
+    if (decision === 'allow') return 'allow_once';
+    if (decision === 'deny') {
+      this.#hub.publish({
+        type: 'notice',
+        sessionId: live.record.id,
+        level: 'warn',
+        text: `The approval policy blocked this tool (${toolName}).`,
+      });
+      return 'deny';
+    }
+    const answer = await this.#requestApproval(live, {
+      toolName,
+      input: args,
+      title: permissionPreview(request.toolCall) || request.toolCall.title || toolName,
+      runId: live.runId ?? '',
+      callId: request.toolCall.toolCallId ?? 'copilot-call',
+    });
+    if (answer === 'allow_session') {
+      live.sessionAllowed.add(toolName);
+      return 'allow_once';
+    }
+    return answer === 'allow_always' ? 'allow_always' : answer === 'allow_once' ? 'allow_once' : 'deny';
+  }
+
+  /**
+   * ACP elicitation is how newer Copilot CLIs surface `ask_user`. It becomes the
+   * same choice card PI sessions use; an answer the schema cannot express is
+   * reported as a decline instead of being guessed.
+   */
+  async #copilotQuestion(
+    live: LiveSession | null,
+    request: CopilotElicitationRequest,
+  ): Promise<{ action: 'accept'; content: Record<string, unknown> } | { action: 'decline' } | { action: 'cancel' }> {
+    if (!live) return { action: 'decline' };
+    const mapping = mapElicitation(request);
+    if (!mapping) return { action: 'decline' };
+    const reply = await this.askUser(live, {
+      question: mapping.question,
+      choices: mapping.choices,
+      allowFreeform: mapping.allowFreeform,
+    }, { rawAnswer: true });
+    if (isDismissedAnswer(reply.text)) return { action: 'cancel' };
+    const content = elicitationContent(mapping, reply.text);
+    if (!content) {
+      this.#hub.publish({
+        type: 'notice',
+        sessionId: live.record.id,
+        level: 'warn',
+        text: 'The answer did not fit the question the Copilot agent asked; it was told the user declined.',
+      });
+      return { action: 'decline' };
+    }
+    return { action: 'accept', content };
+  }
+
+  #capabilities(record: SessionRecord): BackendCapabilities {
+    if (record.backend === 'copilot') {
+      return {
+        steering: false,
+        questions: this.#copilot.cachedStatus()?.questions ?? false,
+        plan: false,
+        subagents: false,
+        skills: true,
+        approvals: true,
+        modelSwitch: true,
+        costUnit: 'credits',
+      };
+    }
+    return {
+      steering: true,
+      questions: true,
+      plan: true,
+      subagents: true,
+      skills: true,
+      approvals: true,
+      modelSwitch: true,
+      costUnit: 'usd',
+    };
+  }
+
   /** Screenshots (and any other image tool result) become attachments the chat can show. */
   #captureImages(content: unknown): ToolImage[] {
     if (!Array.isArray(content)) return [];
@@ -1239,7 +1635,11 @@ export class SessionHost {
 
   // ---------- questions ----------
 
-  async askUser(live: LiveSession, input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }): Promise<AskUserReply> {
+  async askUser(
+    live: LiveSession,
+    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean },
+    options: { rawAnswer?: boolean } = {},
+  ): Promise<AskUserReply> {
     const question: Question = {
       id: shortId('q'),
       sessionId: live.record.id,
@@ -1265,6 +1665,7 @@ export class SessionHost {
           resolve(reply);
         },
         timer,
+        raw: options.rawAnswer === true,
       });
       live.meta.questions.push(question);
       this.#saveMeta(live.record, live.meta);
@@ -1284,7 +1685,7 @@ export class SessionHost {
     if (!pending) throw fail('that question is not waiting for an answer', 409);
     const text = answer.trim();
     if (!text && attachments.length === 0) throw fail('the answer is empty', 400);
-    const reply = await this.#answerReply(text, attachments);
+    const reply = pending.raw ? { text, images: [] } : await this.#answerReply(text, attachments);
     pending.question.answer = text;
     pending.question.answeredAt = nowIso();
     if (attachments.length) pending.question.answerAttachments = attachments;
@@ -1389,15 +1790,38 @@ export class SessionHost {
       const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
       record.thinking = thinking;
       const live = this.#live.get(sessionId);
-      if (live) live.session.setThinkingLevel(thinking as never);
+      if (live?.copilot) {
+        try {
+          await live.copilot.setEffort(effortFromThinking(thinking) ?? thinking);
+        } catch (error) {
+          throw fail(`The Copilot model does not accept that reasoning effort: ${messageOf(error)}`, 400);
+        }
+      } else if (live?.session) {
+        live.session.setThinkingLevel(thinking as never);
+      }
     }
     if (patch.model) {
-      const model = this.#models.find(patch.model);
-      if (!model) throw fail(`Model not found: ${patch.model}`);
-      record.model = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
-      record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
-      const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
-      await live.session.setModel(model as never);
+      if (record.backend === 'copilot') {
+        const next = this.#copilot.findModel(patch.model);
+        if (!next) throw fail(`Model not found: ${patch.model}`);
+        record.model = `copilot/${next.id}`;
+        record.contextWindow = next.contextWindow ?? record.contextWindow ?? null;
+        const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
+        if (!live.copilot) throw fail('the Copilot session is not open', 409);
+        try {
+          await live.copilot.setModel(next.id);
+        } catch (error) {
+          throw fail(`Copilot could not select that model: ${messageOf(error)}`, 400);
+        }
+      } else {
+        const model = this.#models.find(patch.model);
+        if (!model) throw fail(`Model not found: ${patch.model}`);
+        record.model = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
+        record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
+        const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
+        if (!live.session) throw fail('the PI session is not open', 409);
+        await live.session.setModel(model as never);
+      }
     }
     record.updatedAt = nowIso();
     this.#save();
@@ -1453,7 +1877,8 @@ export class SessionHost {
     const live = this.#live.get(sessionId);
     if (live) {
       live.unsubscribe();
-      live.session.dispose();
+      if (live.session) live.session.dispose();
+      if (live.copilot) await this.#copilot.deleteSession(live.copilot.id);
       this.#live.delete(sessionId);
     }
     this.#records.delete(sessionId);
@@ -1733,10 +2158,13 @@ export class SessionHost {
   }
 
   async dispose(): Promise<void> {
+    const closing: Promise<void>[] = [];
     for (const live of this.#live.values()) {
       live.unsubscribe();
-      live.session.dispose();
+      if (live.session) live.session.dispose();
+      if (live.copilot) closing.push(this.#copilot.closeSession(live.copilot.id));
     }
+    await Promise.allSettled(closing);
     this.#live.clear();
     this.#save();
     this.#flush();
@@ -1785,6 +2213,55 @@ const secretsGuidance = (names: string[]): string =>
   + 'You never see their values and must not try to: never print, echo, log, write to a file or send them anywhere other than '
   + 'the service the user asked you to call. If you need a secret that is not in this list, tell the user to add it with the '
   + 'key button next to the message box, and never ask them to paste it in the chat.';
+
+/**
+ * The user's enabled MCP servers in the ACP `session/new` shape. Copilot CLI
+ * versions before ~1.0.120 ignore this list (they load their own config); newer
+ * ones start the servers for the session.
+ */
+function copilotMcpServers(cwd: string): Array<Record<string, unknown>> {
+  try {
+    const { servers } = sessionMcpConfig(cwd);
+    const out: Array<Record<string, unknown>> = [];
+    for (const server of servers.filter((entry) => entry.enabled)) {
+      const config = server.config as Record<string, unknown>;
+      if (config.type === 'stdio') {
+        const command = typeof config.command === 'string' ? config.command : '';
+        if (!command) continue;
+        const args = Array.isArray(config.args) ? config.args.filter((value): value is string => typeof value === 'string') : [];
+        const env = config.env && typeof config.env === 'object'
+          ? Object.entries(config.env as Record<string, unknown>)
+            .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+            .map(([name, value]) => ({ name, value }))
+          : [];
+        out.push({ name: server.name, command, args, env });
+      } else if (typeof config.url === 'string') {
+        const headers = config.headers && typeof config.headers === 'object'
+          ? Object.entries(config.headers as Record<string, unknown>)
+            .filter(([, value]) => typeof value === 'string')
+            .map(([name, value]) => ({ name, value: String(value) }))
+          : [];
+        out.push({ type: 'http', name: server.name, url: config.url, headers });
+      }
+    }
+    return out;
+  } catch {
+    // a broken mcp.json must not stop a session from starting
+    return [];
+  }
+}
+
+/** The engine's own texts for "the user did not answer"; an elicitation cannot use them. */
+function isDismissedAnswer(text: string): boolean {
+  return text.startsWith('The user dismissed the question')
+    || text.startsWith('No answer arrived in time')
+    || text.startsWith('The user stopped the turn');
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
 
 interface UsageLike {
   input?: number;

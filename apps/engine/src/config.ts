@@ -32,6 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   searchRoots: [],
   harness: DEFAULT_HARNESS,
+  backend: 'openrouter',
+  copilot: { path: null },
 };
 
 export class SettingsStore {
@@ -41,6 +43,8 @@ export class SettingsStore {
     this.#settings = { ...DEFAULT_SETTINGS, ...readJson<Partial<Settings>>(paths.settings(), {}) };
     this.#settings.approvalPolicy = { ...DEFAULT_POLICY, ...(this.#settings.approvalPolicy ?? {}) };
     this.#settings.harness = { ...DEFAULT_HARNESS, ...(this.#settings.harness ?? {}) };
+    this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
+    this.#settings.backend = this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
   }
 
   get(): Settings {
@@ -53,7 +57,9 @@ export class SettingsStore {
       ...patch,
       approvalPolicy: { ...this.#settings.approvalPolicy, ...(patch.approvalPolicy ?? {}) },
       harness: { ...(this.#settings.harness ?? DEFAULT_HARNESS), ...(patch.harness ?? {}) },
+      copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
     };
+    if (this.#settings.backend !== 'copilot') this.#settings.backend = 'openrouter';
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
   }

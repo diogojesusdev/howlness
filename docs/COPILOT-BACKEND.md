@@ -1,0 +1,193 @@
+# Copilot CLI backend
+
+**Status:** implementation plan, v1 · 2026-12-08
+**Companion to:** [PLAN.md](PLAN.md), [GAP-ANALYSIS.md](GAP-ANALYSIS.md)
+
+howlness is built on PI + OpenRouter. Enterprise users have GitHub Copilot licences, not OpenRouter keys.
+This document adds a **second backend**: a session can run against the locally installed GitHub Copilot CLI
+instead of OpenRouter, selected in Settings. OpenRouter stays the default and the main focus; the Copilot
+backend is a compatibility path for licensed users.
+
+## 1. Decision: ACP, not per-turn `copilot -p`
+
+The Copilot CLI exposes two programmatic interfaces:
+
+| | `copilot --acp` (Agent Client Protocol) | `copilot -p --output-format json --stream on` |
+|---|---|---|
+| Process model | one long-lived server, many sessions (`session/new`, `session/load`) | one process per turn, resume by `--session-id` |
+| Streaming text/thinking | `agent_message_chunk`, `agent_thought_chunk` | `assistant.message_delta`, reasoning deltas |
+| Tool cards | `tool_call` / `tool_call_update` (kind, title, diff/content, status) | `tool.execution_start/complete` |
+| **Approvals** | **`session/request_permission` can block the tool call until the user answers** | no channel: pre-authorise with flags, or run with `--allow-all-tools` |
+| Questions | `elicitation/create` (CLI ≥ 1.0.115, when the client advertises form elicitation) | no answer channel in `-p` |
+| Stop | `session/cancel` → `stopReason: cancelled` | kill the process |
+| Models / effort | `session/new` → `configOptions` (`model`, `reasoning_effort`, …) + `session/set_config_option` | flags only |
+| Context usage | `usage_update {used,size}` (verified on 1.0.92) | usage events in JSONL |
+| Cost | tokens only; no AI-credit figure | `session.usage_checkpoint.totalNanoAiu` |
+| Maturity | public preview | stable |
+
+**We implement ACP.** It preserves the two features that make howlness's chat different from a terminal:
+blocking approval cards and blocking questions. Per-turn JSON mode cannot gate a tool call after it starts,
+which would quietly turn "safe" mode into `--allow-all-tools` — a security regression we refuse to ship.
+The cost/credit gap is honest and visible in the UI instead.
+
+Reference: <https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server>
+and the local wire probe captured while building this (`initialize`, `session/new`, `session/prompt`,
+`session/request_permission`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`,
+`tool_call_update`, `usage_update`, `session/load`, `session/cancel`).
+
+## 2. Architecture
+
+```
+SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, queue, plan, skills, scopes)
+   │
+   ├─ backend 'openrouter' ── pi/ (PI SDK in-process, unchanged default)
+   │
+   └─ backend 'copilot' ───── copilot/  (new)
+                              ├─ host.ts     resolve binary, status probe, one long-lived
+                              │              `copilot --acp --stdio`, session registry
+                              ├─ acp.ts      NDJSON JSON-RPC 2.0 client over the child's stdio
+                              ├─ session.ts  session/new | session/load, prompt, cancel,
+                              │              config options, replay suppression, update mapping
+                              └─ policy.ts   ACP permission request → our approval policy
+```
+
+- **One ACP server per engine process**, spawned lazily on the first Copilot session or status check.
+  Sessions are independent (`session/new`/`session/load`/`session/close`), so this is cheap and keeps the
+  engine's state model simple. Server-level flags (`--available-tools`, `--excluded-tools`, `--effort`)
+  are avoided; per-session model/effort go through `session/set_config_option` instead.
+- **Nothing PI is replaced.** The app-owned layer in `SessionHost` (timeline, questions, approvals,
+  queue, retries, scopes, worktrees, skills history, plan) is reused. Only the agent loop is swapped.
+- **Session records carry `backend`** and `copilotSessionId`, so a session resumes on the backend that
+  created it, across engine and app restarts (`session/load`).
+- **Status is probed, not guessed**: `copilot --version`, then `initialize` + a throwaway `session/new`.
+  A signed-in account returns models/configOptions; a signed-out CLI returns a session with no models
+  (`configOptions` only `mode`/`allow_all`), which is what the probe reports. No token ever touches
+  howlness: the CLI owns its own login (`copilot login`), including GHEC data-residency hosts.
+- **No new Rust**: the engine spawns the CLI itself. A manual path setting covers GUI-PATH misses; no
+  Credential Manager entry is needed. Restarting the engine is **not** needed to switch backends, because
+  the Copilot host initialises independently of PI's ModelRuntime.
+
+## 3. Feature mapping (honest list)
+
+| howlness feature | Copilot backend | Notes |
+|---|---|---|
+| Streaming text, thinking | ✅ | `agent_message_chunk`, `agent_thought_chunk` |
+| Tool cards (title/args/status/result/diff) | ✅ | `tool_call`, `tool_call_update`; diff blocks become text |
+| Approval cards (once/session/always/deny) | ✅ | `session/request_permission`; our policy classifies first; deny patterns and sensitive paths still apply; decisions map to options |
+| Questions (choice cards) | ✅ CLI ≥ 1.0.115 | `elicitation/create` form → our question card; on 1.0.92 the model asks in prose and the next message continues. Capability is advertised, so newer CLIs work with no code change |
+| Stop | ✅ | `session/cancel`, cancelled message, edit-and-resend |
+| Queued messages, send-now | ✅ | app-owned queue; send-now cancels the turn and starts the next |
+| Steering | ❌ | ACP has no mid-turn injection (a second prompt replaces the turn). The UI never called steer anyway; the endpoint returns 409 for Copilot sessions |
+| Models, reasoning effort | ✅ | Copilot model ids + `reasoning_effort`; per-model availability read from `configOptions` |
+| Presets | partial | model/effort defaults + `systemPromptAppend` injected into the first prompt; PI tool allowlists are not translatable to Copilot tools |
+| Skills | partial | picked howlness skills are still inlined into the prompt (same mechanism as PI); Copilot's own `/skill` commands are advertised by the CLI and future work can surface them |
+| Plan panel (goal/todos) | ❌ | those are PI custom tools; Copilot has its own plan tools that ACP does not surface to us |
+| Sub-agent cards | ❌ | internal delegation appears as ordinary tool calls |
+| Emoji / next steps / session links / My Notes tool / ui_* tools | ❌ | PI custom tools; no ACP equivalent |
+| MCP servers | partial | passed in `session/new` for CLIs that support it (≥ ~1.0.120); 1.0.92 ignores them |
+| Cost | tokens, not USD | prompt `usage` gives tokens, `usage_update` gives context; AI credits are not exposed over ACP. The metrics line shows tokens/context and says "Copilot" instead of inventing a dollar figure |
+| Resume after restart | ✅ | `session/load`; if the CLI state is gone, a new session starts and the UI timeline is unchanged |
+
+These are reported to the UI as backend **capabilities**, so nothing lies: the cost line, plan panel and
+steer affordances are hidden or annotated from data, not from hard-coded backend checks.
+
+## 4. Data model changes
+
+`packages/protocol` (additive):
+
+```ts
+export type BackendId = 'openrouter' | 'copilot';
+
+export interface CopilotSettings { path?: string | null; }
+export interface CopilotStatus {
+  installed: boolean; path: string | null; version: string | null;
+  signedIn: boolean; account: string | null; host: string | null;
+  questions: boolean;      // CLI new enough for ACP elicitation (>= 1.0.115)
+  error: string | null;
+}
+export interface BackendCapabilities {
+  steering: boolean; questions: boolean; plan: boolean; subagents: boolean;
+  skills: boolean; approvals: boolean; modelSwitch: boolean; costUnit: 'usd' | 'credits';
+}
+// Settings: backend: BackendId; copilot?: CopilotSettings
+// SessionSummary: backend?: BackendId
+// AppState: backend?: BackendId; copilot?: CopilotStatus | null
+// ChatPayload: capabilities?: BackendCapabilities
+// ModelInfo: copilotUsage?: string | null; priceCategory?: string | null
+```
+
+`SessionRecord` (engine, persisted in `sessions/index.json`): `backend?: BackendId`,
+`copilotSessionId?: string | null`, `copilotGreeted?: boolean`. Old records default to `openrouter`.
+
+## 5. Engine changes
+
+### 5.1 New `apps/engine/src/copilot/`
+
+- `acp.ts` — spawn `copilot --acp --stdio`, NDJSON JSON-RPC client: pending-id map, notification and
+  server-request dispatch, stderr tail for error messages, kill on dispose. No npm dependency.
+- `host.ts` — binary resolution (`settings.copilot.path` → `HOWLNESS_COPILOT_PATH` → common install
+  locations → `copilot` on PATH), version, account from `~/.copilot/config.json`, status probe
+  (initialize + throwaway session), model catalog cache, shared server lifecycle, session registry,
+  request routing (`session/request_permission`, `elicitation/create`), crash handling.
+- `session.ts` — one Copilot conversation: `new` or `load`, replay suppression, prompt with text/image
+  blocks, cancel, model/effort setters, ACP update → normalized event mapping (text, thinking, tool
+  lifecycle, usage, context), permission routing, elicitation → question bridge.
+- `policy.ts` — ACP tool kinds → our policy vocabulary (`execute`→bash, `edit`→edit, …) and the
+  `classify`/`notesWriteDenial` decision, reused from the engine's permission policy (moved out of
+  `pi/permissions.ts` into a backend-neutral `apps/engine/src/policy.ts`).
+- `types.ts` — normalized `CopilotEvent` union and capability constants.
+
+### 5.2 `sessions.ts`
+
+- `LiveSession` becomes a small union: PI sessions keep `session: AgentSession`, Copilot sessions add
+  `copilot: CopilotSession`; `#open`/`#ensureLive` branch on `record.backend`.
+- `#promptNow`/`abort`/`configure`/`remove`/`dispose` branch; the shared prelude (run id, state,
+  `run.start`, `run.end`, usage accounting, timeline) stays one implementation.
+- `#onCopilotEvent` maps text/tool/usage/context into the same timeline + events as `#onEvent`.
+- First Copilot prompt carries `preset.systemPromptAppend` (once, persisted via `copilotGreeted`).
+- `steer` throws 409 for Copilot sessions; queue/abort/retry keep working.
+- `chat()` returns `capabilities`; `summary()` returns `backend`.
+
+### 5.3 `main.ts` / `config.ts`
+
+- `CopilotHost` constructed once, `GET /api/copilot/status` (probe + refresh), `/api/models` and
+  `AppState.models` are backend-aware, `POST /api/settings` re-probes when the backend/path changes.
+- `DEFAULT_SETTINGS.backend = 'openrouter'`; settings merge keeps old files valid.
+- Graceful shutdown closes the ACP server.
+
+### 5.4 Tests
+
+- Unit: ACP NDJSON framing/error handling, update→event mapping (text/thinking/tool/diff/usage),
+  permission policy mapping (allow/deny/ask), model/capability mapping, version → questions capability.
+- Integration: a deterministic fake ACP server (`test/helpers/fake-copilot-acp.mjs`) spawned through
+  `HOWLNESS_COPILOT_ACP_ENTRY`; the real engine switches backend in Settings, creates a session, streams
+  text, runs a gated tool with an approval card (allow + deny), shows a question from elicitation and
+  answers it, stops a turn, switches model/effort, and still serves an OpenRouter/mock session in the
+  same process. This keeps `npm run verify` offline and fast.
+
+## 6. UI changes
+
+- Settings → **Backend**: radio OpenRouter / GitHub Copilot CLI, Copilot status (installed version,
+  signed-in account/host, structured-question support), **Check again**, optional CLI path field. The
+  OpenRouter section stays; it is what OpenRouter sessions use.
+- Top bar readiness chip becomes backend-aware (OpenRouter key vs Copilot CLI status).
+- Model/effort pickers are data-driven: the engine serves Copilot models when that backend is selected;
+  `pricing: null` already hides the per-token price line.
+- Chat metrics: for `costUnit: 'credits'` hide the USD figure and label the line Copilot tokens/context;
+  scope totals and About spend only show USD that actually exists.
+- New-session draft model starts empty for Copilot so the engine resolves its default model.
+
+## 7. Risks and limits
+
+- **ACP is public preview.** Pinned behaviour is covered by tests and the adapter; a CLI update can change
+  it. The probe catches the obvious breakage (session creation) and the error banner names the CLI version.
+- **Questions on old CLIs.** Structured questions need ≥ 1.0.115. On 1.0.92 the agent asks in prose; this
+  is visible in the status card and documented. The elicitation code path is already implemented, so the
+  feature appears when the CLI updates.
+- **No AI-credit figure over ACP.** We show tokens/context from the CLI and never fabricate dollars.
+- **Copilot sessions are stored by the Copilot CLI** (`~/.copilot/session-state`); deleting a howlness
+  session does not delete the CLI's copy. The howlness timeline remains our source of truth for the chat.
+- **No mid-turn steering, plan panel, sub-agent cards, or harness tools** for Copilot sessions; the
+  capabilities field makes that visible instead of silently empty.
+- **Enterprise policy still applies**: we run the real CLI, so managed permission/sandbox/model policy
+  is enforced by it; we never pass `--allow-all` unless the user's own policy asks for it.

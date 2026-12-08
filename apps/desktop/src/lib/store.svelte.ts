@@ -3,7 +3,9 @@ import type {
   Approval,
   ApprovalDecision,
   AttachmentRef,
+  BackendId,
   ChatPayload,
+  CopilotStatus,
   EngineEvent,
   Finding,
   HarnessCheck,
@@ -78,8 +80,12 @@ class Store {
   steering = $state<string[]>([]);
   /** The goal and todo list the agent keeps visible for this session. */
   plan = $state<SessionPlan>({ goal: null, todos: [] });
+  /** The loaded chat payload: it says what this session's backend can do. */
+  chat = $state<ChatPayload | null>(null);
   /** Text snippets the user selected in the thread and attached to the next message. */
   quotes = $state<string[]>([]);
+  /** A Copilot CLI status probe is running (the Settings "Check again" button). */
+  copilotBusy = $state(false);
 
   models = $state<ModelInfo[]>([]);
   presets = $state<Preset[]>([]);
@@ -537,6 +543,11 @@ class Store {
     return this.session(this.sessionId);
   }
 
+  /** The backend new sessions use. Older engine states only carry it in settings. */
+  get backend(): BackendId {
+    return this.app?.backend ?? this.app?.settings.backend ?? 'openrouter';
+  }
+
   get scopeSessions(): SessionSummary[] {
     if (!this.app || !this.scopeId) return [];
     return this.app.sessions
@@ -650,6 +661,7 @@ class Store {
 
   resetChat(): void {
     this.timeline = [];
+    this.chat = null;
     this.metrics = { ...EMPTY_METRICS };
     this.questions = [];
     this.approvals = [];
@@ -666,6 +678,7 @@ class Store {
     try {
       const data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
       if (this.sessionId !== id) return;
+      this.chat = data;
       this.timeline = data.items;
       this.metrics = data.metrics;
       this.questions = data.questions;
@@ -695,7 +708,8 @@ class Store {
       : this.activeScope?.self ? 'harness' : (settings?.defaultPresetId ?? 'default');
     this.picks = {
       presetId,
-      model: settings?.defaultModel ?? null,
+      // The stored default is an OpenRouter ref: Copilot sessions let the CLI pick its model.
+      model: this.backend === 'copilot' ? null : (settings?.defaultModel ?? null),
       thinking: settings?.defaultThinking ?? 'medium',
       skills: [],
     };
@@ -752,10 +766,13 @@ class Store {
   }): Promise<void> {
     if (!this.scopeId) return;
     const scopeId = this.scopeId;
+    const model = payload.model ?? this.picks.model;
+    // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
+    const backendModel = this.backend === 'copilot' && model && !model.startsWith('copilot/') ? null : model;
     const session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
       ...payload,
       presetId: payload.presetId ?? this.picks.presetId,
-      model: payload.model ?? this.picks.model,
+      model: backendModel,
       thinking: payload.thinking ?? this.picks.thinking,
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
     });
@@ -907,6 +924,25 @@ class Store {
   async saveSettings(patch: Partial<Settings>): Promise<void> {
     const settings = await api.post<Settings>('/api/settings', patch);
     if (this.app) this.app.settings = settings;
+  }
+
+  /**
+   * Probe the local GitHub Copilot CLI (installed, signed in, version, account)
+   * and refresh the app state, since the probe can change the backend's models.
+   */
+  async checkCopilot(): Promise<void> {
+    if (this.copilotBusy) return;
+    this.copilotBusy = true;
+    try {
+      const status = await api.get<CopilotStatus>('/api/copilot/status');
+      await this.refreshState();
+      // The probe just ran: its answer is fresher than whatever /api/state cached.
+      if (this.app) this.app.copilot = status;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      this.copilotBusy = false;
+    }
   }
 
   // ---------- scopes ----------
