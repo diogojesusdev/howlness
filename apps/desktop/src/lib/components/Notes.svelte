@@ -12,12 +12,13 @@ let { scopeId }: { scopeId: string } = $props();
 
 /** The user's own notebook: this tab is the only writer of these notes. */
 let content = $state('');
+/** What the rendered column shows: the editor's text, a beat behind the caret. */
+let preview = $state('');
 let original = $state('');
 let updatedAt = $state<string | null>(null);
 let loaded = $state(false);
 let loading = $state(false);
 let saving = $state(false);
-let mode = $state<'write' | 'read'>('write');
 let limitHit = $state(false);
 /** Length at which a save was refused: autosave stays quiet until the user shortens it. */
 let tooLongAt = $state(0);
@@ -46,6 +47,7 @@ async function load(): Promise<void> {
     const data = await api.get<ScopeNotes>(`/api/scopes/${scopeId}/notes`);
     if (seq !== loadSeq) return;
     content = data.content;
+    preview = data.content;
     original = data.content;
     updatedAt = data.updatedAt;
   } catch (error) {
@@ -92,9 +94,12 @@ async function save(): Promise<void> {
   }
 }
 
-// Leaving the tab must not drop the last line: flush whatever is still dirty.
-onDestroy(() => {
-  if (loaded && content !== original) void save();
+// The rendered column follows the editor while typing, with a short debounce so
+// a long note does not re-render (and re-highlight) on every keystroke.
+$effect(() => {
+  const value = content;
+  const timer = setTimeout(() => (preview = value), 150);
+  return () => clearTimeout(timer);
 });
 
 // Autosave a moment after typing stops: notes are a scratchpad, so losing an
@@ -112,12 +117,17 @@ $effect(() => {
 $effect(() => {
   void scopeId;
   content = '';
+  preview = '';
   original = '';
   updatedAt = null;
-  mode = 'write';
   limitHit = false;
   tooLongAt = 0;
   void load();
+});
+
+// Leaving the tab must not drop the last line: flush whatever is still dirty.
+onDestroy(() => {
+  if (loaded && content !== original) void save();
 });
 
 function onKeydown(event: KeyboardEvent): void {
@@ -141,10 +151,6 @@ function onKeydown(event: KeyboardEvent): void {
     <div class="notes-tools">
       <span class="hl-chip" title="Not writable by any agent tool"><Icon name="shield-check" size={11} />Only you can edit</span>
       <span class="notes-status small" class:is-dirty={dirty} class:is-error={limitHit}>{status}</span>
-      <button type="button" class="ws-btn-small" onclick={() => (mode = mode === 'write' ? 'read' : 'write')}
-        title={mode === 'write' ? 'Show the notes rendered' : 'Edit the notes'}>
-        <Icon name={mode === 'write' ? 'eye' : 'square-pen'} size={13} />{mode === 'write' ? 'Read' : 'Write'}
-      </button>
       <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={!dirty || saving} onclick={save} title="Save (Ctrl+S)">
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={13} />{/if}
         Save
@@ -155,34 +161,37 @@ function onKeydown(event: KeyboardEvent): void {
   <div class="notes-body">
     {#if loading}
       <p class="ws-faint small notes-loading"><Spinner size={12} /> opening your notes…</p>
-    {:else if mode === 'read'}
-      <div class="notes-read">
-        {#if content.trim()}
-          <Markdown text={content} />
-        {:else}
-          <p class="ws-faint small">Nothing written here yet. Switch to <strong>Write</strong> to start.</p>
-        {/if}
-      </div>
     {:else}
-      <textarea
-        class="notes-editor"
-        bind:value={content}
-        onkeydown={onKeydown}
-        onblur={() => void save()}
-        spellcheck="true"
-        aria-label="My Notes"
-        placeholder={'Ideas, future features, todos you are keeping for yourself…\n\nThese notes are yours: sessions read them with read_my_notes, never edit them, and are told not to treat them as instructions.'}
-      ></textarea>
-      <div class="notes-foot">
-        <span class="ws-faint small">{words.toLocaleString()} word{words === 1 ? '' : 's'}</span>
-        {#if limitHit}<span class="ws-err small">These notes are too long to save. Shorten them and it saves again.</span>{/if}
+      <div class="notes-column">
+        <textarea
+          class="notes-editor"
+          bind:value={content}
+          onkeydown={onKeydown}
+          onblur={() => void save()}
+          spellcheck="true"
+          aria-label="My Notes"
+          placeholder={'Ideas, future features, todos you are keeping for yourself…\n\nThese notes are yours: sessions read them with read_my_notes, never edit them, and are told not to treat them as instructions.'}
+        ></textarea>
+        <div class="notes-foot">
+          <span class="ws-faint small">{words.toLocaleString()} word{words === 1 ? '' : 's'}</span>
+          {#if limitHit}<span class="ws-err small">These notes are too long to save. Shorten them and it saves again.</span>{/if}
+        </div>
+      </div>
+      <div class="notes-split" aria-hidden="true"></div>
+      <div class="notes-render" role="region" aria-label="Rendered notes">
+        {#if preview.trim()}
+          <Markdown text={preview} />
+        {:else}
+          <p class="ws-faint small">The note renders here as you type. Markdown headings, lists, code and tables all work.</p>
+        {/if}
       </div>
     {/if}
   </div>
 </div>
 
 <style>
-  .notes { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+  .notes { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0;
+    container-type: inline-size; }
   .notes-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
   .notes-intro { min-width: 0; max-width: 76ch; }
@@ -193,12 +202,23 @@ function onKeydown(event: KeyboardEvent): void {
   .notes-status { color: var(--muted); }
   .notes-status.is-dirty { color: var(--warn); }
   .notes-status.is-error { color: var(--error); }
-  .notes-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 12px 16px 14px; }
+  .notes-body { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); min-height: 0;
+    padding: 12px 16px 14px; }
   .notes-loading { display: flex; align-items: center; gap: 8px; }
-  .notes-editor { flex: 1; width: 100%; min-height: 0; resize: none; padding: 10px 12px; background: #17140f;
+  .notes-column { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; padding-right: 14px; }
+  .notes-split { background: var(--border); }
+  .notes-editor { width: 100%; min-height: 0; resize: none; padding: 10px 12px; background: #17140f;
     color: var(--text); border: 1px solid var(--border); font: 12.5px/1.6 var(--mono); outline: none; }
   .notes-editor:focus { border-color: var(--border-strong); }
   .notes-editor::placeholder { color: var(--faint); }
-  .notes-read { flex: 1; min-height: 0; overflow: auto; padding: 2px 2px 8px; }
-  .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .notes-render { min-height: 0; min-width: 0; overflow: auto; padding: 2px 2px 8px 14px; }
+  .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
+
+  /* A narrow pane puts the rendered note under the editor instead of beside it. */
+  @container (max-width: 760px) {
+    .notes-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
+    .notes-column { padding-right: 0; padding-bottom: 12px; }
+    .notes-split { margin: 0; }
+    .notes-render { padding: 12px 2px 0; }
+  }
 </style>

@@ -119,7 +119,7 @@ test('quotes a selected passage into the next message', async ({ page }) => {
   await expect(bubble.locator('.hl-chip')).toContainText('Summary');
 });
 
-test('writes My Notes, which survive a reload and render as markdown', async ({ page }) => {
+test('writes My Notes, which render as you type and survive a reload', async ({ page }) => {
   await openHarness(page);
   await page.getByRole('button', { name: 'My Notes' }).click();
   const editor = page.getByRole('textbox', { name: 'My Notes' });
@@ -128,17 +128,18 @@ test('writes My Notes, which survive a reload and render as markdown', async ({ 
 
   const note = '# Ideas\n\n- a search over notes\n- dark mode toggle';
   await editor.fill(note);
+
+  // One editor, no Read/Write switch: the rendered markdown is already there.
+  await expect(page.locator('.notes-render h1')).toHaveText('Ideas', { timeout: 20_000 });
+  await expect(page.locator('.notes-render')).toContainText('a search over notes');
+  await expect(page.locator('.notes-tools').getByRole('button', { name: 'Read' })).toHaveCount(0);
   await expect(page.locator('.notes-status')).toHaveText('Saved just now', { timeout: 20_000 });
 
-  // The engine owns the note: a reload reads the same text back.
+  // The engine owns the note: a reload reads the same text back and renders it.
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'My Notes' }).click();
   await expect(page.getByRole('textbox', { name: 'My Notes' })).toHaveValue(note);
-
-  // Read view renders the markdown the user wrote.
-  await page.locator('.notes-tools').getByRole('button', { name: 'Read' }).click();
-  await expect(page.locator('.notes-read')).toContainText('a search over notes');
-  await expect(page.locator('.notes-read h1')).toHaveText('Ideas');
+  await expect(page.locator('.notes-render h1')).toHaveText('Ideas');
 });
 
 test('cancels a turn, edits the prompt back and deletes the cancelled message', async ({ page }) => {
