@@ -18,6 +18,10 @@ data/
 .tools/
 .demo-workspace/
 .worktrees/
+
+# Local scratch. Agents: put throwaway scripts and screenshots in a .tmp-<name>/
+# directory (ignored above) instead of the repository root.
+/.ui-shot.mjs
 secrets.local.json
 .DS_Store
 Thumbs.db

@@ -14,6 +14,11 @@ export interface Scope {
   host?: string;
   repo?: string;
   addedAt: string;
+  /**
+   * The harness's own source checkout: sessions here change the app that is
+   * running them. Always listed, never removable, and never isolated in a worktree.
+   */
+  self?: boolean;
 }
 
 export interface ScopeGitRepo {
@@ -114,6 +119,72 @@ export interface SkillInfo {
   description: string;
   source: string;
   path: string;
+}
+
+/** Which part of the app a changed file belongs to. */
+export type HarnessArea = 'engine' | 'types' | 'ui' | 'rust' | 'other';
+
+export interface HarnessChange {
+  /** Path relative to the harness root. */
+  path: string;
+  area: HarnessArea;
+}
+
+/** A session a restart would interrupt. */
+export interface HarnessPendingSession {
+  id: string;
+  title: string;
+  state: SessionState;
+}
+
+export interface HarnessCheck {
+  ok: boolean;
+  at: string;
+  durationMs: number;
+  /** Boot output or the error that stopped the new engine from starting. */
+  output: string;
+}
+
+/**
+ * State of "the harness can change itself": what differs from the code the
+ * engine booted with, what a restart would interrupt, and whether one is due.
+ */
+export interface HarnessStatus {
+  /** Absolute path of the source checkout, or null when the app runs packaged. */
+  root: string | null;
+  available: boolean;
+  /** Why sessions cannot change the harness (packaged build, missing checkout…). */
+  reason?: string | null;
+  scopeId: string | null;
+  branch?: string | null;
+  changed: HarnessChange[];
+  /** Engine or wire-type files changed: only a restart applies them. */
+  requiresRestart: boolean;
+  /** src-tauri changed: only a full `tauri dev` rebuild applies it. */
+  requiresRebuild: boolean;
+  /** UI-only changes: Vite has already picked them up. */
+  uiChanged: boolean;
+  pending: HarnessPendingSession[];
+  autoApply: boolean;
+  /** ISO time at which the auto-restart fires, when autoApply is on and idle. */
+  autoApplyAt: string | null;
+  /** ISO time at which a requested restart is due. */
+  scheduledAt: string | null;
+  /** Who asked for the restart (a session id, `ui`, or `auto`). */
+  scheduledBy?: string | null;
+  /** A restart has been requested and is waiting on the shell. */
+  restarting: boolean;
+  /** When auto-restart is paused (see the Later button). */
+  snoozedUntil?: string | null;
+  check: HarnessCheck | null;
+  bootedAt: string;
+  /** Persisted across restarts: when the code running now was applied. */
+  appliedAt?: string | null;
+}
+
+export interface HarnessSettings {
+  /** Restart on its own when the code changed and every session is idle. */
+  autoApply: boolean;
 }
 
 export interface AttachmentRef {
@@ -231,6 +302,7 @@ export interface Statement {
   version: string;
   node: string;
   openrouter: boolean;
+  bootId?: string;
 }
 
 export type EngineEvent =
@@ -258,7 +330,9 @@ export type EngineEvent =
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
-  | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; followUp: string[]; };
+  | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; followUp: string[]; }
+  | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
+  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; };
 
 export interface RunState {
   scopeId: string;
@@ -278,6 +352,10 @@ export interface AppState {
   openrouter: boolean;
   /** True when the engine runs with the built-in mock provider (no real key needed). */
   mock?: boolean;
+  /** New per engine process: the UI resets its event cursor when it changes. */
+  bootId: string;
+  /** The harness changing itself (null in tests and when disabled). */
+  harness?: HarnessStatus | null;
   scopes: Scope[];
   sessions: SessionSummary[];
   runs: RunState[];
@@ -295,6 +373,7 @@ export interface Settings {
   approvalPolicy: ApprovalPolicy;
   theme: 'dark' | 'light';
   searchRoots: string[];
+  harness?: HarnessSettings;
 }
 
 export interface ApprovalPolicy {
