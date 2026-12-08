@@ -132,6 +132,50 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
   await expect(history.locator('.hl-skills-time')).toHaveCount(1);
 });
 
+test('deletes selected sessions, and every archived one of a scope', async ({ page }) => {
+  const scope = await ensureScope();
+  const create = async (title: string): Promise<{ id: string }> => {
+    const response = await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: `${title} work`, title }),
+    });
+    expect(response.ok).toBe(true);
+    return response.json() as Promise<{ id: string }>;
+  };
+  await create('Bulk first');
+  await create('Bulk second');
+  const archived = await create('Bulk archived');
+  const archivedResponse = await fetch(`${ENGINE}/api/sessions/${archived.id}/archive`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ archived: true }),
+  });
+  expect(archivedResponse.ok).toBe(true);
+
+  // Deleting asks for confirmation; every dialog in this test is accepted.
+  page.on('dialog', (dialog) => void dialog.accept());
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page.locator('.hz-scope', { hasText: scopeName }).first().click();
+  const scopeRow = page.locator('.hz-scope-row', { hasText: scopeName }).first();
+  await scopeRow.locator('.hz-scope-more').click();
+  await page.getByRole('menuitem', { name: 'Select sessions' }).click();
+
+  await page.locator('.hz-sess', { hasText: 'Bulk first' }).click();
+  await page.locator('.hz-sess', { hasText: 'Bulk second' }).click();
+  await expect(page.locator('.hz-bulk-count')).toHaveText('2 selected');
+  await page.locator('.hz-bulk-delete').click();
+  await expect(page.locator('.hz-sess', { hasText: 'Bulk first' })).toHaveCount(0);
+  await expect(page.locator('.hz-sess', { hasText: 'Bulk second' })).toHaveCount(0);
+
+  // The archived sessions of the same scope go in one click.
+  const fold = page.locator('.hz-sess-archived');
+  await expect(fold.locator('.hz-sess-count')).toHaveText('1');
+  await fold.locator('.hz-archived-clear').click();
+  await expect(page.locator('.hz-sess-archived')).toHaveCount(0);
+});
+
 test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await openHarness(page);
   await startSession(page, '[rich] show me everything');

@@ -33,6 +33,11 @@ let archivedOpen = $state<Record<string, boolean>>({});
 let skillsFor = $state<string | null>(null);
 let skillsBusy = $state<string | null>(null);
 let skillPanel = $state<SessionSkills | null>(null);
+/** The scope whose sessions are in multi-select mode, and the ones ticked. */
+let selectingFor = $state<string | null>(null);
+let selected = $state<string[]>([]);
+/** The scope a bulk delete is running on. */
+let bulkBusy = $state<string | null>(null);
 
 /** The sessions under each scope: the orchestrator first, temporary runs last, newest first otherwise. */
 const sessionsByScope = $derived.by(() => {
@@ -114,7 +119,63 @@ function isOpen(scope: Scope): boolean {
 }
 
 function toggleOpen(scope: Scope) {
-  expanded = { ...expanded, [scope.id]: !isOpen(scope) };
+  const next = !isOpen(scope);
+  expanded = { ...expanded, [scope.id]: next };
+  if (!next && selectingFor === scope.id) stopSelecting();
+}
+
+/** Multi-select stays inside one repo/folder: the bar under its list can only delete its own sessions. */
+function startSelecting(scopeId: string) {
+  menu = null;
+  closeSkills();
+  selectingFor = scopeId;
+  selected = [];
+  expanded = { ...expanded, [scopeId]: true };
+}
+
+function stopSelecting() {
+  selectingFor = null;
+  selected = [];
+}
+
+function toggleSelected(id: string) {
+  selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
+}
+
+function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
+  if (selectingFor !== scopeId) return;
+  selected = selected.length === sessions.length ? [] : sessions.map((session) => session.id);
+}
+
+async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
+  const ids = selected.filter((id) => sessions.some((session) => session.id === id));
+  if (ids.length === 0) return;
+  const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
+  if (!window.confirm(`Delete ${count} from ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.`)) return;
+  bulkBusy = scope.id;
+  try {
+    await store.deleteSessions(ids);
+    stopSelecting();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    bulkBusy = null;
+  }
+}
+
+async function deleteArchived(scope: Scope, sessions: SessionSummary[]) {
+  if (sessions.length === 0) return;
+  const count = `${sessions.length} archived session${sessions.length === 1 ? '' : 's'}`;
+  if (!window.confirm(`Delete all ${count} in ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.`)) return;
+  bulkBusy = scope.id;
+  try {
+    await store.deleteSessions(sessions.map((session) => session.id));
+    archivedOpen = { ...archivedOpen, [scope.id]: false };
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    bulkBusy = null;
+  }
 }
 
 function toggleMenu(kind: 'scope' | 'session' | 'archived', id: string) {
@@ -195,16 +256,19 @@ async function newTopLevel() {
 /** The + on a row: a new session inside that repo or folder. */
 function startIn(id: string) {
   menu = null;
+  stopSelecting();
   store.newSessionIn(id);
 }
 
 function startOrchestrator(id: string) {
   menu = null;
+  stopSelecting();
   store.newSessionIn(id, 'orchestrator');
 }
 
 async function openScope(id: string) {
   if (id === store.scopeId) return;
+  stopSelecting();
   busyId = id;
   try {
     await store.selectScope(id);
@@ -279,7 +343,7 @@ async function drop(targetId: string) {
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
     if (skillsFor && target && !target.closest('.hz-sess-skills') && !target.closest('.hl-skills-pop')) closeSkills();
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; closeSkills(); } }} />
+  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; closeSkills(); if (selectingFor) stopSelecting(); } }} />
 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived')}
   <span class="ws-head-menu hz-sess-menu">
@@ -313,58 +377,72 @@ async function drop(targetId: string) {
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
-  <li class="hz-sess" class:on={active} class:dim={archived || session.kind === 'temporary'} class:hz-sess-archived-row={archived}>
-    <button type="button" class="hz-sess-open" title={session.title}
-      onclick={() => void openSession(scopeId, session)}>
-      {#if openingId === session.id}
-        <Spinner size={10} />
-      {:else if archived}
-        <Icon name="archive" size={11} />
-      {:else}
-        <span class="hz-sess-mark">{#if stateDot(session)}<span class={`ws-status ${stateDot(session) === 'error' ? 'failed' : stateDot(session)}`}></span>{/if}</span>
-      {/if}
-      {#if session.kind === 'orchestrator'}<span class="hz-sess-kind" title="Orchestrator"><Icon name="workflow" size={11} /></span>{/if}
-      {#if session.launchedBy}<span class="hz-sess-kind" title="Started by the orchestrator"><Icon name="orbit" size={11} /></span>{/if}
-      {#if session.kind === 'temporary'}<span class="hz-sess-kind" title="Temporary session (Run)"><Icon name="play" size={11} /></span>{/if}
-      <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
-      {#if !archived && (session.queued ?? 0) > 0}
-        <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
-      {/if}
-    </button>
-    {#if !archived && (session.skillsUsed?.length ?? 0) > 0}
-      <button type="button" class="hz-sess-skills" aria-expanded={skillsFor === session.id}
-        aria-label={`Skills used in ${session.title}: ${session.skillsUsed!.join(', ')}`}
-        title={`Skills used: ${session.skillsUsed!.join(', ')}`}
-        onclick={(event) => { event.stopPropagation(); void toggleSkills(session); }}>
-        {#if skillsBusy === session.id}<Spinner size={9} />{:else}<Icon name="sparkles" size={10} />{/if}{session.skillsUsed!.length}
-      </button>
-    {/if}
-    <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
-    {@render sessionMenu(session, archived ? 'archived' : 'session')}
-    {#if skillsFor === session.id}
-      <div class="ws-menu hl-skills-pop" role="dialog" tabindex="-1" aria-label={`Skills used in ${session.title}`}>
-        <div class="hl-skills-head"><span>Skills used</span><span class="hl-skills-count">{skillGroups.length}</span></div>
-        {#if skillsBusy === session.id}
-          <div class="hl-skills-busy"><Spinner size={11} /> Loading…</div>
-        {:else if skillGroups.length === 0}
-          <div class="hl-skills-busy">Nothing recorded yet.</div>
-        {:else}
-          {#each skillGroups as group (group.name)}
-            <div class="hl-skills-row">
-              <div class="hl-skills-name">
-                <Icon name="sparkles" size={12} />
-                <span class="hl-skills-title" title={group.info?.path ?? group.name}>{group.name}</span>
-                <span class="hl-skills-src" title={group.info?.path ?? 'This skill is no longer on disk'}>{group.info?.source ?? 'gone'}</span>
-              </div>
-              <div class="hl-skills-times">
-                {#each group.uses as use}
-                  <span class="hl-skills-time" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>{fmtClock(use.at, true)}</span>
-                {/each}
-              </div>
-            </div>
-          {/each}
+  {@const selecting = !archived && selectingFor === scopeId}
+  {@const checked = selecting && selected.includes(session.id)}
+  <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
+    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting}>
+    {#if selecting}
+      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={session.title}
+        onclick={() => toggleSelected(session.id)}>
+        <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
+        <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+        {#if (session.queued ?? 0) > 0}
+          <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
         {/if}
-      </div>
+      </button>
+    {:else}
+      <button type="button" class="hz-sess-open" title={session.title}
+        onclick={() => void openSession(scopeId, session)}>
+        {#if openingId === session.id}
+          <Spinner size={10} />
+        {:else if archived}
+          <Icon name="archive" size={11} />
+        {:else}
+          <span class="hz-sess-mark">{#if stateDot(session)}<span class={`ws-status ${stateDot(session) === 'error' ? 'failed' : stateDot(session)}`}></span>{/if}</span>
+        {/if}
+        {#if session.kind === 'orchestrator'}<span class="hz-sess-kind" title="Orchestrator"><Icon name="workflow" size={11} /></span>{/if}
+        {#if session.launchedBy}<span class="hz-sess-kind" title="Started by the orchestrator"><Icon name="orbit" size={11} /></span>{/if}
+        {#if session.kind === 'temporary'}<span class="hz-sess-kind" title="Temporary session (Run)"><Icon name="play" size={11} /></span>{/if}
+        <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+        {#if (session.queued ?? 0) > 0}
+          <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
+        {/if}
+      </button>
+      {#if !archived && (session.skillsUsed?.length ?? 0) > 0}
+        <button type="button" class="hz-sess-skills" aria-expanded={skillsFor === session.id}
+          aria-label={`Skills used in ${session.title}: ${session.skillsUsed!.join(', ')}`}
+          title={`Skills used: ${session.skillsUsed!.join(', ')}`}
+          onclick={(event) => { event.stopPropagation(); void toggleSkills(session); }}>
+          {#if skillsBusy === session.id}<Spinner size={9} />{:else}<Icon name="sparkles" size={10} />{/if}{session.skillsUsed!.length}
+        </button>
+      {/if}
+      <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
+      {@render sessionMenu(session, archived ? 'archived' : 'session')}
+      {#if skillsFor === session.id}
+        <div class="ws-menu hl-skills-pop" role="dialog" tabindex="-1" aria-label={`Skills used in ${session.title}`}>
+          <div class="hl-skills-head"><span>Skills used</span><span class="hl-skills-count">{skillGroups.length}</span></div>
+          {#if skillsBusy === session.id}
+            <div class="hl-skills-busy"><Spinner size={11} /> Loading…</div>
+          {:else if skillGroups.length === 0}
+            <div class="hl-skills-busy">Nothing recorded yet.</div>
+          {:else}
+            {#each skillGroups as group (group.name)}
+              <div class="hl-skills-row">
+                <div class="hl-skills-name">
+                  <Icon name="sparkles" size={12} />
+                  <span class="hl-skills-title" title={group.info?.path ?? group.name}>{group.name}</span>
+                  <span class="hl-skills-src" title={group.info?.path ?? 'This skill is no longer on disk'}>{group.info?.source ?? 'gone'}</span>
+                </div>
+                <div class="hl-skills-times">
+                  {#each group.uses as use}
+                    <span class="hl-skills-time" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>{fmtClock(use.at, true)}</span>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+      {/if}
     {/if}
   </li>
 {/snippet}
@@ -494,7 +572,7 @@ async function drop(targetId: string) {
               onclick={(event) => { event.stopPropagation(); startIn(scope.id); }}>
               <Icon name="plus" size={14} stroke={2} />
             </button>
-            <button type="button" class="hz-scope-more" aria-label={`Actions for ${scope.label}`} title="New session, rename or remove"
+            <button type="button" class="hz-scope-more" aria-label={`Actions for ${scope.label}`} title="More actions"
               aria-expanded={menu?.kind === 'scope' && menu.id === scope.id}
               onclick={() => toggleMenu('scope', scope.id)}>
               <Icon name="more" size={15} stroke={2} />
@@ -506,6 +584,10 @@ async function drop(targetId: string) {
                 </button>
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startOrchestrator(scope.id)}>
                   <Icon name="workflow" size={14} />Start an orchestrator
+                </button>
+                <button type="button" class="ws-menu-item" role="menuitem" disabled={sessions.length === 0}
+                  onclick={() => startSelecting(scope.id)}>
+                  <Icon name="list-checks" size={14} />Select sessions…
                 </button>
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('folder'); }}>
                   <Icon name="folder-open" size={14} />Open in Explorer
@@ -541,6 +623,12 @@ async function drop(targetId: string) {
                   <span>Archived</span>
                   <span class="hz-sess-count">{archived.length}</span>
                 </button>
+                <button type="button" class="hz-archived-clear" disabled={bulkBusy === scope.id}
+                  aria-label={`Delete all ${archivedAll.length} archived session${archivedAll.length === 1 ? '' : 's'} in ${scope.label}`}
+                  title={`Delete all archived sessions in ${scope.label}`}
+                  onclick={() => void deleteArchived(scope, archivedAll)}>
+                  {#if bulkBusy === scope.id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}
+                </button>
               </li>
               {#if archivedOpen[scope.id]}
                 {#each archived as session (session.id)}
@@ -549,6 +637,20 @@ async function drop(targetId: string) {
               {/if}
             {/if}
           </ul>
+        {/if}
+
+        {#if selectingFor === scope.id}
+          <div class="hz-bulk" role="group" aria-label={`Delete sessions in ${scope.label}`}>
+            <span class="hz-bulk-count">{selected.length} selected</span>
+            <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, sessions)}>
+              {selected.length === sessions.length && sessions.length > 0 ? 'None' : 'All'}
+            </button>
+            <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === scope.id}
+              onclick={() => void deleteSelected(scope, sessions)}>
+              {#if bulkBusy === scope.id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
+            </button>
+            <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
+          </div>
         {/if}
       </li>
     {/each}
@@ -586,11 +688,28 @@ async function drop(targetId: string) {
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; }
-  .hz-sess-archived { margin-top: 2px; }
-  .hz-archived-toggle { display: flex; align-items: center; gap: 5px; width: 100%; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
+  .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+  .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
   .hz-archived-toggle .hz-sess-count { margin-left: auto; }
+  .hz-archived-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
+  .hz-archived-clear:hover:not(:disabled) { color: var(--error); background: rgba(181, 83, 60, 0.15); }
+  .hz-archived-clear:disabled { opacity: .5; cursor: default; }
   .hz-sess.hz-sess-archived-row { opacity: .8; }
+
+  /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
+     list acts on this repo/folder's sessions only */
+  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; border: 1px solid var(--border-strong); color: #201c19; }
+  .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
+  .hz-sess.checked { background: rgba(217, 164, 65, 0.1); }
+  .hz-sess-selecting .hz-sess-name { color: var(--text); }
+  .hz-bulk { display: flex; align-items: center; gap: 6px; margin: 3px 0 2px 15px; padding: 4px 6px; border: 1px solid var(--primary); background: rgba(217, 164, 65, 0.08); }
+  .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
+  .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-delete:hover:not(:disabled) { background: rgba(181, 83, 60, 0.2); }
+  .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
 
   /* A session's skill history hangs under its row, as wide as the rail allows */
   .hl-skills-pop { left: 0; top: calc(100% - 1px); width: 252px; min-width: 0; max-width: 100%; max-height: 320px; overflow-y: auto; z-index: 40; }

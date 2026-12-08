@@ -887,8 +887,18 @@ class Store {
   }
 
   async deleteSession(id: string): Promise<void> {
-    await api.del(`/api/sessions/${id}`);
-    if (this.sessionId === id) await this.selectSession(null);
+    await this.deleteSessions([id]);
+  }
+
+  /**
+   * Deletes several sessions in one go (the rail's multi-select and "delete all
+   * archived"): the engine removes each, then the UI reloads once.
+   */
+  async deleteSessions(ids: string[]): Promise<void> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return;
+    for (const id of unique) await api.del(`/api/sessions/${id}`);
+    if (this.sessionId && unique.includes(this.sessionId)) await this.selectSession(null);
     await this.refreshState();
   }
 
