@@ -1378,12 +1378,6 @@ button.hz-run-state:not(:disabled):hover { color: var(--text); border-color: rgb
 .hz-play { color: var(--ok); border-color: var(--ok); }
 .hz-stop { color: var(--error); border-color: var(--error); }
 
-/* Temporary sessions (they run a folder's project): apart, collapsed and muted */
-.ws-group-temp { background: transparent; border-style: dashed; opacity: .75; }
-.ws-group-temp:hover, .ws-group-temp:focus-within { opacity: 1; }
-.ws-temp-toggle { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: var(--faint); font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
-.ws-temp-toggle:hover { color: var(--text); }
+/* Temporary sessions (they run a folder's project): the group is a caption in the
+   sessions panel, drawn by SessionList; only the worktree note below belongs here */
 .ws-worktree-toggle { margin: 2px 0 6px; }
-.ws-group-temp .ws-card { background: transparent; }
-.ws-group-temp .ws-card.selected { background: #2a2420; }
-.ws-group-temp .ws-card-title { font-size: 12px; font-weight: 500; color: var(--muted); }

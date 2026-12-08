@@ -20,6 +20,47 @@ const plain = $derived(work.filter((session) => !orchestrator || session.launche
 const temporary = $derived(store.temporarySessions);
 const archived = $derived(store.archivedSessions);
 
+type Note = { text: string; tone?: 'warn' | 'error' | 'primary' };
+/** What a card shows under its name and in its trailing column. */
+type CardOptions = { cost: boolean; dim: boolean; menu: boolean };
+
+const PLAIN: CardOptions = { cost: true, dim: false, menu: true };
+const PLAIN_DIM: CardOptions = { cost: false, dim: true, menu: true };
+const PLAIN_ONLY: CardOptions = { cost: false, dim: false, menu: true };
+
+/**
+ * The one line under a session's name: what it needs from you first, then what it
+ * is. It stays on one line, so a narrow panel ellipsizes it instead of reflowing it.
+ */
+function notes(session: SessionSummary): Note[] {
+  const list: Note[] = [];
+  if (session.hasQuestions || session.state === 'needs') list.push({ text: 'needs you', tone: 'warn' });
+  else if (session.state === 'error') list.push({ text: 'error', tone: 'error' });
+  if ((session.queued ?? 0) > 0) list.push({ text: `${session.queued} queued`, tone: 'primary' });
+  if (session.goalStatus === 'blocked') list.push({ text: 'blocked', tone: 'error' });
+  else if (session.goalStatus === 'active') list.push({ text: 'goal', tone: 'primary' });
+  if ((session.todosTotal ?? 0) > 0) list.push({ text: `${session.todosDone ?? 0}/${session.todosTotal} steps` });
+  list.push({ text: session.presetName ?? 'Default' });
+  // Every branch of the app carries the same prefix: without it the branch tells you more per pixel.
+  if (session.branch) list.push({ text: session.branch.replace(/^howl\//, '') });
+  return list;
+}
+
+function orchestratorNote(session: SessionSummary): Note[] {
+  return [{ text: session.state === 'running' ? 'working…' : session.state === 'needs' ? 'waiting for you' : 'idle' }];
+}
+
+function launchedNote(session: SessionSummary): Note[] {
+  return [{ text: (session.branch ?? 'clone').replace(/^howl\//, '') }];
+}
+
+function stateDot(session: SessionSummary) {
+  if (session.state === 'needs') return 'needs';
+  if (session.state === 'running') return 'running';
+  if (session.state === 'error') return 'error';
+  return '';
+}
+
 async function open(session: SessionSummary) {
   menuFor = null;
   if (store.sessionId === session.id && !store.draft) return;
@@ -35,14 +76,7 @@ function start(kind: 'session' | 'orchestrator') {
   store.newSessionDraft(kind);
 }
 
-function stateDot(session: SessionSummary) {
-  if (session.state === 'needs') return 'needs';
-  if (session.state === 'running') return 'running';
-  if (session.state === 'error') return 'error';
-  return '';
-}
-
-async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'delete' | 'orchestrator') {
+async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'delete') {
   menuFor = null;
   if (kind === 'delete' && !window.confirm(`Delete ${session.title}?`)) return;
   busyId = session.id;
@@ -50,7 +84,6 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
     if (kind === 'archive') await store.archiveSession(session.id, true);
     if (kind === 'restore') await store.archiveSession(session.id, false);
     if (kind === 'delete') await store.deleteSession(session.id);
-    if (kind === 'orchestrator') await store.selectSession(session.id);
   } finally {
     busyId = null;
   }
@@ -64,146 +97,149 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
   }}
   onkeydown={(event) => { if (event.key === 'Escape') menuFor = null; }} />
 
+{#snippet cardMenu(session: SessionSummary)}
+  <span class="ws-head-menu hl-sess-menu">
+    <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session actions" title="Open, archive or delete"
+      aria-expanded={menuFor === session.id}
+      onclick={() => (menuFor = menuFor === session.id ? null : session.id)}>
+      {#if busyId === session.id}<Spinner size={11} />{:else}<Icon name="more" size={14} stroke={2} />{/if}
+    </button>
+    {#if menuFor === session.id}
+      <div class="ws-menu" role="menu">
+        <button type="button" class="ws-menu-item" role="menuitem" onclick={() => void open(session)}>
+          <Icon name="message-square" size={14} />Open
+        </button>
+        <button type="button" class="ws-menu-item" role="menuitem" onclick={() => action(session, 'archive')}>
+          <Icon name="archive" size={14} />Archive
+        </button>
+        <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => action(session, 'delete')}>
+          <Icon name="trash" size={14} />Delete…
+        </button>
+      </div>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet sessionCard(session: SessionSummary, line: Note[], options: CardOptions)}
+  <div class="hl-sess-row">
+    <button type="button" class="ws-card hl-sess" class:on={store.sessionId === session.id} class:hl-dim={options.dim}
+      title={session.title} onclick={() => void open(session)}>
+      <span class="hl-sess-mark">
+        {#if openingId === session.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(session)}`}></span>{/if}
+      </span>
+      <span class="hl-sess-body">
+        <span class="hl-sess-line">
+          <span class="hl-sess-title">{session.title || 'Untitled session'}</span>
+          {#if (session.subagentsRunning ?? 0) > 0}<span class="ws-sa-badge" title={`${session.subagentsRunning} sub-agent${session.subagentsRunning === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {session.subagentsRunning}</span>{/if}
+          {#if options.cost && session.costUsd > 0}<span class="hl-sess-num">{fmtUsd(session.costUsd)}</span>{/if}
+        </span>
+        <span class="hl-sess-line hl-sess-meta">
+          <span class="hl-sess-context">
+            {#each line as note, index}{#if index > 0}<span class="hl-sess-dot">·</span>{/if}<span class:hl-warn={note.tone === 'warn'} class:hl-error={note.tone === 'error'} class:hl-primary={note.tone === 'primary'}>{note.text}</span>{/each}
+          </span>
+          <span class="hl-sess-num">{fmtTime(session.updatedAt)}</span>
+        </span>
+      </span>
+    </button>
+    {#if options.menu}{@render cardMenu(session)}{/if}
+  </div>
+{/snippet}
+
 <aside class="ws-sessions" aria-label="Sessions">
   <div class="ws-sessions-head">
     <h3 class="ws-sessions-title">{showArchived ? 'Archived' : 'Sessions'}</h3>
-    <span class="hz-head-actions">
-      <button type="button" class="ws-btn-new" class:on={showArchived} aria-pressed={showArchived}
-        title={showArchived ? 'Back to the sessions' : 'Sessions that were archived'}
-        onclick={() => (showArchived = !showArchived)}>
-        {#if showArchived}<Icon name="arrow-left" size={13} />Sessions{:else}<Icon name="archive" size={13} />Archived{#if archived.length} · {archived.length}{/if}{/if}
-      </button>
-    </span>
+    <button type="button" class="ws-btn-small hl-head-btn" class:on={showArchived} aria-pressed={showArchived}
+      title={showArchived ? 'Back to the sessions' : 'Sessions that were archived'}
+      onclick={() => (showArchived = !showArchived)}>
+      {#if showArchived}<Icon name="arrow-left" size={13} />Sessions{:else}<Icon name="archive" size={13} />Archived{#if archived.length > 0}<span class="hl-head-count">{archived.length}</span>{/if}{/if}
+    </button>
   </div>
 
   {#if showArchived}
-    {#each archived as session (session.id)}
-      <div class="ws-card" role="button" tabindex="0" onclick={() => void open(session)}
-        onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') void open(session); }}>
-        {#if openingId === session.id}<Spinner size={11} />{:else}<span class="ws-state"></span>{/if}
-        <span class="ws-card-body">
-          <span class="ws-card-title">{session.title}</span>
-          <span class="ws-card-meta">archived {fmtTime(session.archivedAt)} · {session.kind}</span>
-        </span>
-        <span class="ws-head-menu">
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title="Restore this session" aria-label="Restore"
-            disabled={busyId === session.id}
-            onclick={(event) => { event.stopPropagation(); void action(session, 'restore'); }}>
-            {#if busyId === session.id}<Spinner size={11} />{:else}<Icon name="archive-restore" size={13} />{/if}
-          </button>
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this session for good" aria-label="Delete"
-            disabled={busyId === session.id}
-            onclick={(event) => { event.stopPropagation(); void action(session, 'delete'); }}>
-            <Icon name="trash" size={13} />
-          </button>
-        </span>
-      </div>
-    {/each}
-    {#if archived.length === 0}<p class="ws-faint small ws-group-empty">Nothing archived.</p>{/if}
+    <section class="hl-group" aria-label="Archived sessions">
+      {#each archived as session (session.id)}
+        <div class="ws-card hl-sess hl-dim" role="button" tabindex="0" title={session.title}
+          onclick={() => void open(session)}
+          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') void open(session); }}>
+          <span class="hl-sess-mark">
+            {#if openingId === session.id}<Spinner size={11} />{:else}<Icon name="archive" size={12} />{/if}
+          </span>
+          <span class="hl-sess-body">
+            <span class="hl-sess-line"><span class="hl-sess-title">{session.title}</span></span>
+            <span class="hl-sess-line hl-sess-meta">
+              <span class="hl-sess-context">{session.kind} · archived {fmtTime(session.archivedAt)}</span>
+            </span>
+          </span>
+          <span class="hl-act">
+            <button type="button" class="ws-btn-tiny ws-btn-icon" title="Restore this session" aria-label="Restore"
+              disabled={busyId === session.id}
+              onclick={(event) => { event.stopPropagation(); void action(session, 'restore'); }}>
+              {#if busyId === session.id}<Spinner size={11} />{:else}<Icon name="archive-restore" size={13} />{/if}
+            </button>
+            <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this session for good" aria-label="Delete"
+              disabled={busyId === session.id}
+              onclick={(event) => { event.stopPropagation(); void action(session, 'delete'); }}>
+              <Icon name="trash" size={13} />
+            </button>
+          </span>
+        </div>
+      {/each}
+      {#if archived.length === 0}<p class="ws-faint small hl-group-empty">Nothing archived.</p>{/if}
+    </section>
   {:else}
     {#if orchestrator}
-      <section class="ws-group" aria-label="Orchestrator">
-        <header class="ws-group-head">
-          <span class="ws-group-name"><Icon name="workflow" size={13} /> Orchestrator</span>
-          <span class="ws-count">{fmtUsd(orchestrator.costUsd)}</span>
+      <section class="hl-group" aria-label="Orchestrator">
+        <header class="hl-group-head">
+          <span class="hl-group-label"><Icon name="workflow" size={12} />Orchestrator</span>
+          {#if orchestrator.costUsd > 0}<span class="hl-group-cost">{fmtUsd(orchestrator.costUsd)}</span>{/if}
         </header>
-        <button type="button" class="ws-card" class:on={store.sessionId === orchestrator.id} onclick={() => void open(orchestrator)}>
-          {#if openingId === orchestrator.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(orchestrator)}`}></span>{/if}
-          <span class="ws-card-body">
-            <span class="ws-card-title">{orchestrator.title || 'Orchestrator'}</span>
-            <span class="ws-card-meta">{orchestrator.state === 'running' ? 'working…' : orchestrator.state === 'needs' ? 'waiting for you' : `updated ${fmtTime(orchestrator.updatedAt)}`}</span>
-          </span>
-        </button>
+        {@render sessionCard(orchestrator, orchestratorNote(orchestrator), PLAIN_ONLY)}
       </section>
     {:else}
-      <button type="button" class="ws-btn-small" style="margin:0 6px" title="A session that knows and drives the other sessions of this scope"
+      <button type="button" class="ws-btn-small hl-start" title="A session that knows and drives the other sessions of this scope"
         onclick={() => start('orchestrator')}>
         <Icon name="workflow" size={14} />Start an orchestrator
       </button>
     {/if}
 
     {#if launched.length > 0}
-      <section class="ws-group" aria-label="Launched by the orchestrator">
-        <header class="ws-group-head"><span class="ws-group-name"><Icon name="orbit" size={13} /> Launched</span><span class="ws-count">{launched.length}</span></header>
+      <section class="hl-group" aria-label="Launched by the orchestrator">
+        <header class="hl-group-head">
+          <span class="hl-group-label"><Icon name="orbit" size={12} />Launched</span>
+          <span class="hl-group-count">{launched.length}</span>
+        </header>
         {#each launched as session (session.id)}
-          <button type="button" class="ws-card" class:on={store.sessionId === session.id} onclick={() => void open(session)}>
-            {#if openingId === session.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(session)}`}></span>{/if}
-            <span class="ws-card-body">
-              <span class="ws-card-title">{session.title}</span>
-              <span class="ws-card-meta">{session.branch ?? 'clone'} · {fmtTime(session.updatedAt)}</span>
-            </span>
-          </button>
+          {@render sessionCard(session, launchedNote(session), PLAIN_ONLY)}
         {/each}
       </section>
     {/if}
 
-    <section class="ws-group" aria-label="Work sessions">
-      <header class="ws-group-head">
-        <span class="ws-group-name">Work sessions</span>
-        <span class="ws-count">{plain.length}</span>
-        <button type="button" class="ws-btn-new" onclick={() => start('session')} title="Start a session in this repo or folder">
-          <Icon name="plus" size={13} />New session
+    <section class="hl-group" aria-label="Work sessions">
+      <header class="hl-group-head">
+        <span class="hl-group-label">Work sessions</span>
+        <span class="hl-group-count">{plain.length}</span>
+        <button type="button" class="ws-btn-tiny ws-btn-icon hl-group-add" title="New session in this repo or folder"
+          aria-label="New session in this repo or folder" onclick={() => start('session')}>
+          <Icon name="plus" size={14} stroke={2} />
         </button>
       </header>
       {#each plain as session (session.id)}
-        <div class="hl-session-row">
-          <button type="button" class="ws-card" class:on={store.sessionId === session.id} onclick={() => void open(session)}>
-            {#if openingId === session.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(session)}`}></span>{/if}
-            <span class="ws-card-body">
-              <span class="ws-card-title">{session.title}</span>
-              <span class="ws-card-meta">
-                {session.presetName ?? 'Default'}{#if session.branch} · {session.branch}{/if} · {fmtTime(session.updatedAt)}
-                {#if session.hasQuestions} · <span style="color: var(--warn)">needs you</span>{/if}
-                {#if (session.queued ?? 0) > 0} · <span style="color: var(--primary)">{session.queued} queued</span>{/if}
-                {#if session.goalStatus === 'blocked'} · <span style="color: var(--error)">blocked</span>{/if}
-                {#if session.goalStatus === 'active'} · <span style="color: var(--primary)">goal</span>{/if}
-                {#if (session.todosTotal ?? 0) > 0} · <span>{session.todosDone}/{session.todosTotal} steps</span>{/if}
-              </span>
-            </span>
-            {#if (session.subagentsRunning ?? 0) > 0}<span class="ws-sa-badge" title="sub-agents working"><Icon name="git-fork" size={11} /> {session.subagentsRunning}</span>{/if}
-            {#if session.costUsd > 0}<span class="ws-card-time">{fmtUsd(session.costUsd)}</span>{/if}
-          </button>
-          <span class="ws-head-menu">
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session actions" title="Open, archive or delete"
-              onclick={() => (menuFor = menuFor === session.id ? null : session.id)}>
-              {#if busyId === session.id}<Spinner size={11} />{:else}<Icon name="more" size={14} stroke={2} />{/if}
-            </button>
-            {#if menuFor === session.id}
-              <div class="ws-menu" role="menu">
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => void open(session)}>
-                  <Icon name="message-square" size={14} />Open
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => action(session, 'archive')}>
-                  <Icon name="archive" size={14} />Archive
-                </button>
-                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => action(session, 'delete')}>
-                  <Icon name="trash" size={14} />Delete…
-                </button>
-              </div>
-            {/if}
-          </span>
-        </div>
+        {@render sessionCard(session, notes(session), PLAIN)}
       {/each}
-      {#if plain.length === 0}<p class="ws-faint small ws-group-empty">No session yet.</p>{/if}
+      {#if plain.length === 0}<p class="ws-faint small hl-group-empty">No session yet.</p>{/if}
     </section>
 
     {#if temporary.length > 0}
-      <section class="ws-group ws-group-temp" aria-label="Temporary sessions">
-        <header class="ws-group-head">
-          <button type="button" class="ws-temp-toggle" aria-expanded={tempOpen} onclick={() => (tempOpen = !tempOpen)}>
-            <Icon name={tempOpen ? 'chevron-down' : 'chevron-right'} size={12} /> Temporary
+      <section class="hl-group" aria-label="Temporary sessions">
+        <header class="hl-group-head">
+          <button type="button" class="hl-group-toggle" aria-expanded={tempOpen} onclick={() => (tempOpen = !tempOpen)}>
+            <Icon name={tempOpen ? 'chevron-down' : 'chevron-right'} size={11} />Temporary
           </button>
-          <span class="ws-count">{temporary.length}</span>
+          <span class="hl-group-count">{temporary.length}</span>
         </header>
         {#if tempOpen}
           {#each temporary as session (session.id)}
-            <button type="button" class="ws-card" class:on={store.sessionId === session.id} onclick={() => void open(session)}>
-              {#if openingId === session.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(session)}`}></span>{/if}
-              <span class="ws-card-body">
-                <span class="ws-card-title">{session.title}</span>
-                <span class="ws-card-meta">run session · {fmtTime(session.updatedAt)}</span>
-              </span>
-            </button>
+            {@render sessionCard(session, [{ text: 'run session' }], PLAIN_DIM)}
           {/each}
         {/if}
       </section>
@@ -212,11 +248,49 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
 </aside>
 
 <style>
-  .hl-session-row { display: flex; align-items: center; gap: 2px; }
-  .hl-session-row .ws-card { flex: 1; min-width: 0; }
+  .ws-sessions-head .hl-head-btn.on { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
+  .hl-head-count { margin-left: 5px; color: var(--faint); }
+  .hl-start { width: 100%; }
+
+  /* One session = a card with its name on one line and one line of context under it:
+     nothing reflows in the narrow column, and nothing is centered by the button. */
+  .hl-sess-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .hl-sess-row > .ws-card { flex: 1; min-width: 0; }
+  .hl-sess { align-items: flex-start; gap: 7px; padding: 6px 9px; text-align: left; }
+  .hl-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 10px; height: 18px; margin-top: 1px; color: var(--faint); }
+  .hl-sess-body { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .hl-sess-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hl-sess-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-sess-meta { color: var(--muted); font-size: 11px; line-height: 1.35; }
+  .hl-sess-context { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-sess-num { flex: none; color: var(--faint); font: 11px var(--mono); white-space: nowrap; }
+  .hl-sess-dot { margin: 0 5px; color: var(--faint); }
+  .hl-warn { color: var(--warn); }
+  .hl-error { color: var(--error); }
+  .hl-primary { color: var(--primary); }
+  .hl-dim { background: transparent; }
+  .hl-dim .hl-sess-title { color: var(--muted); font-weight: 500; }
+  .hl-act { flex: none; display: flex; align-items: center; gap: 3px; }
   .ws-card.on { border-color: var(--primary); background: #2a2413; }
   .ws-state { width: 7px; height: 7px; border: 1px solid var(--faint); flex: 0 0 7px; }
   .ws-state.running { background: var(--info); border-color: var(--info); animation: hl-pulse 1.6s infinite; }
   .ws-state.needs { background: var(--warn); border-color: var(--warn); }
   .ws-state.error { background: var(--error); border-color: var(--error); }
+
+  /* The group a session belongs to is a small caption, not another box: cards keep the panel's width */
+  .hl-group { display: grid; gap: 3px; min-width: 0; }
+  .hl-group-head { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 2px 0; }
+  .hl-group-label { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-group-label :global(.hl-ico) { opacity: .8; }
+  .hl-group-count { flex: none; color: var(--faint); font: 11px var(--mono); }
+  .hl-group-cost { flex: none; color: var(--faint); font: 11px var(--mono); }
+  .hl-group-add { flex: none; width: 24px; min-width: 24px; height: 24px; }
+  .hl-group-toggle { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+  .hl-group-toggle:hover { color: var(--text); }
+  .hl-group-empty { margin: 0; padding: 1px 2px; }
+
+  /* The ··· sits on the panel, not in a box of its own, and stays quiet until the row is used */
+  .hl-sess-menu { flex: none; align-self: center; }
+  .hl-sess-menu > .ws-btn-tiny { border-color: transparent; background: transparent; color: var(--faint); }
+  .hl-sess-row:hover .hl-sess-menu > .ws-btn-tiny, .hl-sess-menu > .ws-btn-tiny:focus-visible, .hl-sess-menu > .ws-btn-tiny[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
 </style>

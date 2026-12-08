@@ -242,7 +242,6 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-tab + .ws-tab { margin-left: 2px; }
 .ws-tab.active { background: #2a2413; border-color: var(--border-strong); border-bottom-color: var(--primary); color: var(--accent); }
 .ws-tab-badge { margin-left: 4px; }
-.hl-session-row .ws-head-menu { align-self: center; }
 
 /* ---------- rich chat widgets (mai-code, mai-tasks, mai-details, mai-diff, mai-tabs) ---------- */
 .rich-head {

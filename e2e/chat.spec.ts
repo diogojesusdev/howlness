@@ -5,7 +5,7 @@ const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
 const scopeName = path.basename(workspace);
-const newSessionButton = '.ws-group-head button.ws-btn-new';
+const newSessionButton = '.ws-sessions .hl-group-add';
 
 test.beforeEach(async ({ page }) => {
   // Point the SPA at the engine this run started, regardless of Vite env.
