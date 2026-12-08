@@ -411,6 +411,9 @@ async function drop(targetId: string) {
           <span class="hz-sess-line">
             {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            {#if session.openspec}
+              <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec.change}${session.openspec.stage ? `, stage ${session.openspec.stage}` : ''}`}>{session.openspec.stage ?? 'change'}</span>
+            {/if}
             {#if (session.queued ?? 0) > 0}
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
             {/if}
@@ -702,6 +705,7 @@ async function drop(targetId: string) {
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
+  .hz-sess-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-skills { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; border: 0; background: transparent; color: var(--faint); font: 9.5px var(--mono); cursor: pointer; }

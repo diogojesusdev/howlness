@@ -4,25 +4,145 @@ import type {
   OpenSpecDoctorReport,
   OpenSpecOverview,
   OpenSpecSaveResult,
+  OpenSpecScopeSettings,
+  OpenSpecSettingsPayload,
+  OpenSpecStageDefaults,
+  SessionSummary,
   SpecDetail,
+  StagePreview,
+  StageStartInput,
+  TaskTickResult,
   ValidationReport,
 } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 
+const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** One change's detail (files, stage actions, sessions), for any scope. */
+export async function fetchChange(scopeId: string, change: string): Promise<ChangeDetail> {
+  return api.get<ChangeDetail>(`${base(scopeId)}/changes/${encodeURIComponent(change)}`);
+}
+
+/** What starting a stage would send (prompt, skill, preset, model), for the start dialog. */
+export async function previewStage(scopeId: string, change: string, stage: string, input: StageStartInput = {}): Promise<StagePreview> {
+  return api.post<StagePreview>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}/preview`, input);
+}
+
+/**
+ * Starts a stage session and lands in the Sessions tab on it. Throws with the
+ * engine's reason when the stage cannot start (409: a clash or a closed gate).
+ */
+export async function startStage(scopeId: string, change: string, stage: string, input: StageStartInput = {}): Promise<SessionSummary> {
+  const { session } = await api.post<{ session: SessionSummary }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}`, input);
+  await landOn(scopeId, session);
+  return session;
+}
+
+/** "Apply anyway": stored per change, so the review gate stays open for it. */
+export async function setReviewOverride(scopeId: string, change: string, on: boolean): Promise<void> {
+  await api.post(`${base(scopeId)}/changes/${encodeURIComponent(change)}/review-override`, { on });
+}
+
+/** Saves an artifact in a scope; throws the engine's message (a 409 says the file changed on disk). */
+export async function saveArtifact(scopeId: string, path: string, text: string, etag: string, force = false): Promise<OpenSpecSaveResult> {
+  return api.put<OpenSpecSaveResult>(`${base(scopeId)}/file`, { path, text, etag, force });
+}
+
+/** Ticks or unticks a task; a 409 means tasks.md changed since it was shown. */
+export async function tickTask(scopeId: string, change: string, line: number, done: boolean, etag: string): Promise<TaskTickResult> {
+  return api.post<TaskTickResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/tasks/${line}`, { done, etag });
+}
+
+/** The scope's change list (and specs), for pickers outside the OpenSpec tab. */
+export async function fetchOverview(scopeId: string): Promise<OpenSpecOverview> {
+  return api.get<OpenSpecOverview>(base(scopeId));
+}
+
+/**
+ * Runs `reload` (debounced) whenever the engine says something under the
+ * scope's openspec/ changed, or one of its tagged sessions changed state.
+ */
+export function onOpenSpecChanged(scopeId: string, reload: (change: string | null) => void, delayMs = 200): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let changes = new Set<string | null>();
+  const unsubscribe = store.onEvent((event) => {
+    if (event.type !== 'openspec.changed' || event.scopeId !== scopeId) return;
+    changes.add(event.change ?? null);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      const batch = changes;
+      changes = new Set();
+      reload(batch.size === 1 ? [...batch][0] ?? null : null);
+    }, delayMs);
+  });
+  return () => {
+    if (timer) clearTimeout(timer);
+    unsubscribe();
+  };
+}
+
+/** One change's detail kept fresh by `openspec.changed`, for views outside the OpenSpec tab. */
+export class ChangeWatch {
+  detail = $state<ChangeDetail | null>(null);
+  error = $state<string | null>(null);
+  #scopeId = '';
+  #change = '';
+
+  attach(scopeId: string, change: string): () => void {
+    if (scopeId !== this.#scopeId || change !== this.#change) {
+      this.detail = null;
+      this.error = null;
+    }
+    this.#scopeId = scopeId;
+    this.#change = change;
+    void this.load();
+    return onOpenSpecChanged(scopeId, (changed) => {
+      if (!changed || changed === this.#change || changed === this.detail?.name) void this.load();
+    });
+  }
+
+  async load(): Promise<void> {
+    const scopeId = this.#scopeId;
+    const change = this.#change;
+    if (!scopeId || !change) return;
+    try {
+      const detail = await fetchChange(scopeId, change);
+      if (scopeId !== this.#scopeId || change !== this.#change) return;
+      this.detail = detail;
+      this.error = null;
+    } catch (error) {
+      if (scopeId === this.#scopeId && change === this.#change) this.error = message(error);
+    }
+  }
+}
+
+/** "New change": creates the change, starts Propose with the description and selects that session. */
+export async function newChange(scopeId: string, description: string, id: string | null, input: StageStartInput = {}): Promise<{ change: string; session: SessionSummary }> {
+  const created = await api.post<{ change: string; session: SessionSummary }>(`${base(scopeId)}/changes`, { ...input, description, id: id || undefined });
+  await landOn(scopeId, created.session);
+  return created;
+}
+
+async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
+  store.upsertSession(session);
+  await store.openSession(scopeId, session.id);
+  void store.refreshState();
+}
+
 /** What the right side of the OpenSpec tab shows. */
-export type OpenSpecView = { kind: 'change'; id: string } | { kind: 'spec'; id: string } | { kind: 'validate' } | null;
+export type OpenSpecView = { kind: 'change'; id: string } | { kind: 'spec'; id: string } | { kind: 'validate' } | { kind: 'settings' } | null;
 
 export const INSTALL_COMMAND = 'npm install -g @fission-ai/openspec@latest';
 
-const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
 const viewKey = (scopeId: string) => `howlness.openspec.${scopeId}`;
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function readView(scopeId: string): OpenSpecView {
   try {
     const value = JSON.parse(localStorage.getItem(viewKey(scopeId)) ?? 'null') as OpenSpecView;
-    if (value && (value.kind === 'validate' || ((value.kind === 'change' || value.kind === 'spec') && typeof value.id === 'string'))) return value;
+    if (value && (value.kind === 'validate' || value.kind === 'settings' || ((value.kind === 'change' || value.kind === 'spec') && typeof value.id === 'string'))) return value;
   } catch {
     // a broken entry just means no selection
   }
@@ -48,6 +168,7 @@ class OpenSpecClient {
   validating = $state(false);
   doctor = $state<OpenSpecDoctorReport | null>(null);
   doctoring = $state(false);
+  settings = $state<OpenSpecSettingsPayload | null>(null);
   /** Bumped on every refresh so views that fetch on their own (the delta) reload too. */
   revision = $state(0);
 
@@ -64,6 +185,7 @@ class OpenSpecClient {
       this.spec = null;
       this.validation = null;
       this.doctor = null;
+      this.settings = null;
       this.view = readView(scopeId);
     }
     void this.load();
@@ -111,11 +233,15 @@ class OpenSpecClient {
       if (!this.validation && !this.validating) await this.validate(null);
       return;
     }
+    if (view.kind === 'settings') {
+      await this.loadSettings();
+      return;
+    }
     const same = (view.kind === 'change' && this.detail?.id === view.id) || (view.kind === 'spec' && this.spec?.id === view.id);
     this.detailLoading = !same;
     try {
       if (view.kind === 'change') {
-        const detail = await api.get<ChangeDetail>(`${base(scopeId)}/changes/${encodeURIComponent(view.id)}`);
+        const detail = await fetchChange(scopeId, view.id);
         if (this.view === view) this.detail = detail;
       } else {
         const spec = await api.get<SpecDetail>(`${base(scopeId)}/specs/${encodeURIComponent(view.id)}`);
@@ -134,7 +260,35 @@ class OpenSpecClient {
 
   async refresh(): Promise<void> {
     this.revision += 1;
-    await Promise.all([this.load(), this.view?.kind === 'validate' ? Promise.resolve() : this.loadView()]);
+    await Promise.all([this.load(), this.view?.kind === 'validate' || this.view?.kind === 'settings' ? Promise.resolve() : this.loadView()]);
+  }
+
+  // ---------- stages ----------
+
+
+  // ---------- settings ----------
+
+  async loadSettings(): Promise<void> {
+    const scopeId = this.scopeId;
+    if (!scopeId) return;
+    try {
+      const settings = await api.get<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`);
+      if (scopeId === this.scopeId) this.settings = settings;
+    } catch (error) {
+      if (scopeId === this.scopeId) this.detailError = message(error);
+    }
+  }
+
+  async saveSettings(patch: {
+    skills?: Record<string, string | null>;
+    templates?: Record<string, string | null>;
+    stageDefaults?: OpenSpecStageDefaults;
+  }): Promise<OpenSpecScopeSettings | null> {
+    const scopeId = this.scopeId;
+    if (!scopeId) return null;
+    const settings = await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, patch);
+    if (scopeId === this.scopeId) this.settings = settings;
+    return settings.scope;
   }
 
   async validate(change: string | null): Promise<void> {

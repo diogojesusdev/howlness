@@ -5,16 +5,19 @@ import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
 import ChangeDetail from './ChangeDetail.svelte';
 import ChangeList from './ChangeList.svelte';
+import NewChangeDialog from './NewChangeDialog.svelte';
+import OpenSpecSettings from './OpenSpecSettings.svelte';
 import CliHint from './CliHint.svelte';
 import SpecBrowser from './SpecBrowser.svelte';
 import ValidationPanel from './ValidationPanel.svelte';
 import { openspec } from './openspec.svelte';
 import './openspec.css';
 
-/** The OpenSpec tab of a scope whose folder is an OpenSpec root. Read-only browsing in Phase 1, plus edits and validate. */
+/** The OpenSpec tab of a scope whose folder is an OpenSpec root: changes, their stages and sessions, specs, validate and settings. */
 let { scopeId }: { scopeId: string } = $props();
 
 let splitWidth = $state(readSize('openspec', 280, 200, 480));
+let creating = $state(false);
 
 $effect(() => openspec.attach(scopeId));
 
@@ -37,6 +40,13 @@ async function validate(change: string | null) {
           {#if overview}<span class="ws-faint" title={overview.schema.error ?? `Schema ${overview.schema.name} (${overview.schema.source})`}>· {overview.schema.name}</span>{/if}
         </span>
         <span class="grow"></span>
+        <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>
+          <Icon name="plus" size={12} />New change
+        </button>
+        <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="OpenSpec settings" title="Stage skills, prompts and models"
+          aria-pressed={openspec.view?.kind === 'settings'} onclick={() => void openspec.open({ kind: 'settings' })}>
+          <Icon name="settings" size={12} />
+        </button>
         <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Reload" title="Reload" onclick={() => void openspec.refresh()}>
           <Icon name="rotate-cw" size={12} />
         </button>
@@ -70,6 +80,8 @@ async function validate(change: string | null) {
         <ValidationPanel report={openspec.validation} running={openspec.validating} doctor={openspec.doctor} doctoring={openspec.doctoring}
           onRun={() => void openspec.validate(openspec.validation?.change ?? null)} onDoctor={() => void openspec.runDoctor()}
           onOpenChange={(id) => void openspec.open({ kind: 'change', id })} />
+      {:else if openspec.view?.kind === 'settings'}
+        <OpenSpecSettings />
       {:else if openspec.detailError}
         <div class="os-banner err" role="alert">{openspec.detailError}</div>
       {:else if openspec.view?.kind === 'change' && openspec.detail}
@@ -89,3 +101,7 @@ async function validate(change: string | null) {
     </div>
   </div>
 </div>
+
+{#if creating}
+  <NewChangeDialog {scopeId} onClose={() => (creating = false)} onCreated={(change) => void openspec.open({ kind: 'change', id: change })} />
+{/if}

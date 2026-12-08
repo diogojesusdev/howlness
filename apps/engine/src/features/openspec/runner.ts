@@ -1,0 +1,253 @@
+import type {
+  ChangeDetail,
+  ChangeFiles,
+  OpenSpecSchemaInfo,
+  Scope,
+  SessionSummary,
+  StagePreview,
+  StageStartInput,
+} from '@howlness/protocol';
+import type { SettingsStore } from '../../config.js';
+import { repoStatus } from '../../git.js';
+import type { SessionHost } from '../../sessions.js';
+import { listSkills } from '../../skills.js';
+import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
+import {
+  actionClashes,
+  actionEnabled,
+  actionWaitText,
+  changeStep,
+  composeFollowUpPrompt,
+  composeStagePrompt,
+  normalizeStageDefaults,
+  resolveStageSkill,
+  stageByName,
+  stageDefaults,
+  stageFollowUp,
+  stageRuns,
+  stageSkillCandidates,
+  stageVariables,
+  stageView,
+  type SkillLike,
+  type StageChange,
+  type StageDef,
+} from './stages.js';
+import type { OpenSpecState } from './state.js';
+
+/**
+ * Starts the sessions of a change's stages: composes the prompt (full or
+ * follow-up), picks the preset, model, thinking and skill, and creates the
+ * session tagged `{ change, stage }`. Refuses with 409 and the reason when the
+ * stage would clash with a running one or its gate is closed: the buttons are
+ * only a convenience, the rules live here.
+ */
+
+/** What the runner needs from the core session host (a structural subset, so tests can pass a fake). */
+export type StageSessionHost = Pick<SessionHost, 'create' | 'summaries'>;
+
+export interface RunnerDeps {
+  sessions: StageSessionHost;
+  state: OpenSpecState;
+  settings: Pick<SettingsStore, 'get'>;
+  /** Skills visible in a folder (default: the engine's `listSkills`). */
+  skills?: (cwd: string) => SkillLike[];
+  /** The branch a folder is on (default: git). */
+  branch?: (cwd: string) => Promise<string | null>;
+}
+
+const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const MAX_NOTES = 20_000;
+const MAX_DESCRIPTION = 8_000;
+
+/** The change as the stage rules see it, from what its files say. */
+export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
+  const artifacts = schema.artifacts.map((artifact) => artifact.id);
+  const present = files.artifacts.filter((artifact) => artifact.present).map((artifact) => artifact.id);
+  if (files.taskList && !present.includes('tasks')) present.push('tasks');
+  const tasks = files.taskList?.total ? { done: files.taskList.done, total: files.taskList.total } : files.tasks;
+  return {
+    name: files.name,
+    title: files.title,
+    step: changeStep({ archived: files.archived, present, tasks, artifacts }),
+    allDone: files.archived,
+    tasks: tasks ?? null,
+    review: files.review,
+    reviewOverride,
+    files: artifacts.map((id) => ({ id, present: present.includes(id) })),
+    artifacts,
+  };
+}
+
+const byNewest = (a: SessionSummary, b: SessionSummary) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+
+export class StageRunner {
+  #deps: RunnerDeps;
+
+  constructor(deps: RunnerDeps) {
+    this.#deps = deps;
+  }
+
+  /** Sessions tagged with a change (by its name, so they stay with it once archived), newest first. */
+  changeSessions(scopeId: string, change: string): SessionSummary[] {
+    return this.#deps.sessions.summaries(scopeId).filter((session) => session.openspec?.change === change).sort(byNewest);
+  }
+
+  #skills(cwd: string): SkillLike[] {
+    return (this.#deps.skills ?? listSkills)(cwd);
+  }
+
+  async #branch(cwd: string): Promise<string | null> {
+    if (this.#deps.branch) return this.#deps.branch(cwd);
+    return (await repoStatus(cwd).catch(() => null))?.branch ?? null;
+  }
+
+  async #load(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<{ files: ChangeFiles; change: StageChange; sessions: SessionSummary[]; override: boolean }> {
+    const files = await changeDetail(root, schema, id);
+    const override = this.#deps.state.get(scope.id).reviewOverrides.includes(files.name);
+    return { files, change: toStageChange(files, schema, override), sessions: this.changeSessions(scope.id, files.name), override };
+  }
+
+  /** The change detail with its stage buttons, Next action, activity and sessions. */
+  async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
+    const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
+    return { ...files, ...stageView(change, sessions), sessions, reviewOverride: override };
+  }
+
+  #stage(name: string): StageDef {
+    const stage = stageByName(name);
+    if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
+    return stage;
+  }
+
+  /** Why the stage cannot start now (409 text), or null. */
+  refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[]): string | null {
+    if (change.allDone) return 'The change is archived.';
+    const runs = stageRuns(sessions.filter((session) => !session.archivedAt).map((session) => ({
+      sessionId: session.id,
+      stage: session.openspec?.stage ?? null,
+      kind: session.state,
+    })));
+    if (actionClashes(stage.name, runs)) {
+      return runs.has(stage.name)
+        ? `${stage.name} is already running for this change. Wait for it, or open its session.`
+        : `${stage.name} waits until the other sessions of this change finish: it moves the change folder away under them.`;
+    }
+    if (!actionEnabled(stage.name, change)) return `${stage.name} cannot start yet: ${actionWaitText(stage.name, change)}.`;
+    return null;
+  }
+
+  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput): Promise<StagePreview> {
+    const saved = this.#deps.state.get(scope.id);
+    const skills = this.#skills(scope.path);
+    const choice = typeof input.skill === 'string' ? input.skill : saved.skills[stage.name];
+    const resolved = resolveStageSkill(stage, skills, choice);
+    const vars = stageVariables({
+      change,
+      name: change.name ?? '',
+      title: change.title,
+      skill: resolved.skill,
+      branch: stage.branch ? await this.#branch(scope.path) : null,
+      store: scope.openspec?.storeId ?? scope.label,
+    });
+    const template = saved.templates[stage.name] ?? null;
+    const picked = !!resolved.skill;
+    const earlier = sessions.filter((session) => !session.archivedAt && session.openspec?.stage === stage.name).length;
+    const followUp = stageFollowUp(stage.name, change, earlier);
+    const fullPrompt = composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked });
+    const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
+    const settings = this.#deps.settings.get();
+    const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults));
+    const refusal = this.refusal(stage, change, sessions);
+    return {
+      change: change.name ?? '',
+      stage: stage.name,
+      prompt,
+      fullPrompt,
+      followUp,
+      skill: resolved.skill?.name ?? null,
+      skillMatchedBy: resolved.matchedBy,
+      skillOptions: stageSkillCandidates(skills).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
+      presetId: input.presetId || defaults.presetId || settings.defaultPresetId || 'default',
+      model: input.model || defaults.model,
+      thinking: input.thinking || defaults.thinking,
+      tier: defaults.tier,
+      enabled: !refusal,
+      waitText: refusal,
+    };
+  }
+
+  /** What starting the stage would send, for the start dialog. */
+  async preview(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, stageName: string, input: StageStartInput = {}): Promise<StagePreview> {
+    const stage = this.#stage(stageName);
+    const { change, sessions } = await this.#load(scope, root, schema, id);
+    return this.#compose(scope, stage, change, sessions, input);
+  }
+
+  /** Starts a stage session, or throws 409 with the reason it cannot start. */
+  async start(
+    scope: Scope,
+    root: string,
+    schema: OpenSpecSchemaInfo,
+    id: unknown,
+    stageName: string,
+    input: StageStartInput & { launchedBy?: string | null } = {},
+  ): Promise<SessionSummary> {
+    const stage = this.#stage(stageName);
+    const { change, sessions } = await this.#load(scope, root, schema, id);
+    const refusal = this.refusal(stage, change, sessions);
+    if (refusal) throw fail(refusal, 409);
+    const plan = await this.#compose(scope, stage, change, sessions, input);
+    const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
+    const base = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim() : plan.prompt;
+    const prompt = notes ? `${base}\n\n${notes}` : base;
+    const created = await this.#deps.sessions.create({
+      scope,
+      title: `${stage.name} · ${plan.change}`,
+      kind: 'work',
+      prompt,
+      presetId: plan.presetId,
+      model: plan.model,
+      thinking: plan.thinking,
+      skills: plan.skill ? [plan.skill] : [],
+      openspec: { change: plan.change, stage: stage.name },
+      launchedBy: input.launchedBy ?? null,
+    });
+    return created.summary;
+  }
+
+  /**
+   * "New change": creates the change folder (id from the description unless
+   * given) and starts Propose with the user's description.
+   */
+  async newChange(scope: Scope, root: string, schema: OpenSpecSchemaInfo, input: { description?: unknown; id?: unknown } & StageStartInput): Promise<{ change: string; session: SessionSummary }> {
+    const description = typeof input.description === 'string' ? input.description.trim() : '';
+    if (!description) throw fail('Describe the change first');
+    if (description.length > MAX_DESCRIPTION) throw fail('The description is too long');
+    const given = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : '';
+    const schemaName = scope.openspec?.schema ?? null;
+    let change = '';
+    if (given) {
+      change = await createChangeFolder(root, given, schemaName);
+    } else {
+      const base = changeIdFrom(description);
+      for (let n = 1; !change; n += 1) {
+        const candidate = n === 1 ? base : `${base}-${n}`;
+        if (this.changeSessions(scope.id, candidate).length) continue;
+        try {
+          change = await createChangeFolder(root, candidate, schemaName);
+        } catch (error) {
+          if ((error as { status?: number }).status !== 409 || n >= 50) throw error;
+        }
+      }
+    }
+    const notes = [`What the change is about, in my words:\n${description}`, typeof input.notes === 'string' ? input.notes.trim() : ''].filter(Boolean).join('\n\n');
+    try {
+      const session = await this.start(scope, root, schema, change, 'Propose', { ...input, notes });
+      return { change, session };
+    } catch (error) {
+      // No session could start (no model, say): do not leave an empty change behind.
+      await removeEmptyChange(root, change);
+      throw error;
+    }
+  }
+}

@@ -223,11 +223,147 @@ export interface DeltaSpec {
   parsed: boolean;
 }
 
-export interface ChangeDetail extends ChangeSummary {
+/** What the files of a change say, without the stage/session layer. */
+export interface ChangeFiles extends ChangeSummary {
   artifacts: ArtifactInfo[];
   documents: OpenSpecDocument[];
   taskList: TaskList | null;
   deltas: DeltaFile[];
+}
+
+/** The tag of a session started for an OpenSpec change (`stage` is null for a change's orchestrator). */
+export interface OpenSpecSessionTag {
+  change: string;
+  stage: string | null;
+}
+
+/** Why a stage would repeat work: its step is done, or earlier sessions of it exist. */
+export interface StageFollowUp {
+  done: boolean;
+  sessions: number;
+  reason: string;
+}
+
+/** One stage button of a change, computed by the engine (`stages.ts`). */
+export interface StageAction {
+  name: string;
+  step: OpenSpecStep;
+  /** `run`: the step's own work; `extra`: a one-off job around the change. */
+  kind: 'run' | 'extra';
+  icon: string | null;
+  enabled: boolean;
+  /** Why it cannot start now (tooltip), or null when enabled. */
+  waitText: string | null;
+  /** A session of this stage is working or waiting for the user. */
+  running: { sessionId: string; state: 'running' | 'needs' } | null;
+  /** The newest session of this stage that still exists. */
+  lastRun: { sessionId: string; at: string } | null;
+  followUp: StageFollowUp | null;
+}
+
+export interface StageNext {
+  name: string;
+  text: string;
+  enabled: boolean;
+  waitText: string | null;
+}
+
+export interface StepActivity {
+  step: OpenSpecStep;
+  state: 'running' | 'needs';
+  sessionId: string;
+  stage: string | null;
+}
+
+export interface ChangeDetail extends ChangeFiles {
+  actions: StageAction[];
+  /** The primary "Next" action, or null once archived. */
+  next: StageNext | null;
+  /** Sessions tagged with this change, newest first. */
+  sessions: SessionSummary[];
+  activity: StepActivity[];
+  /** Why Apply cannot start because of review.md (null when it can). */
+  reviewGate: string | null;
+  /** The user chose "Apply anyway" for this change. */
+  reviewOverride: boolean;
+}
+
+/** What starting a stage would do: the composed prompt and the session set-up. */
+export interface StagePreview {
+  change: string;
+  stage: string;
+  prompt: string;
+  /** The full prompt, when `prompt` is a follow-up. */
+  fullPrompt: string;
+  followUp: StageFollowUp | null;
+  skill: string | null;
+  /** How the skill was chosen (`your choice`, `name has "apply"`, …). */
+  skillMatchedBy: string | null;
+  /** Skills that can run a stage (OpenSpec ones and the folder's own). */
+  skillOptions: string[];
+  presetId: string;
+  model: string | null;
+  thinking: string;
+  tier: 'strong' | 'normal';
+  enabled: boolean;
+  waitText: string | null;
+}
+
+export interface StageStartInput {
+  notes?: string;
+  /** The prompt as the user edited it (replaces the composed one). */
+  prompt?: string;
+  presetId?: string | null;
+  model?: string | null;
+  thinking?: string | null;
+  /** A skill name, or '' for a plain session; absent = the resolved skill. */
+  skill?: string | null;
+  /** false: send the full prompt even when the stage already ran. */
+  followUp?: boolean;
+}
+
+export interface StageInfo {
+  name: string;
+  step: OpenSpecStep;
+  kind: 'run' | 'extra';
+  tier: 'strong' | 'normal';
+  presetId: string | null;
+  template: string;
+}
+
+export interface OpenSpecStageTier {
+  model: string | null;
+  thinking: string;
+}
+
+export interface OpenSpecStageDefaults {
+  strong: OpenSpecStageTier;
+  normal: OpenSpecStageTier;
+}
+
+/** Per-scope OpenSpec choices (`<dataDir>/openspec/<scopeId>.json`). */
+export interface OpenSpecScopeSettings {
+  /** Skill per stage; '' means a plain session. */
+  skills: Record<string, string>;
+  /** Edited prompt templates per stage. */
+  templates: Record<string, string>;
+  /** Changes the user chose to "Apply anyway". */
+  reviewOverrides: string[];
+}
+
+export interface OpenSpecSettingsPayload {
+  scope: OpenSpecScopeSettings;
+  stageDefaults: OpenSpecStageDefaults;
+  stages: StageInfo[];
+  variables: string[];
+  /** Skills that can run a stage, for the per-stage picker. */
+  skillOptions: string[];
+}
+
+export interface TaskTickResult {
+  path: string;
+  etag: string;
+  taskList: TaskList;
 }
 
 export interface SpecRequirement {
@@ -407,6 +543,8 @@ export interface SessionSummary {
   /** Todo progress, for the "2/5" badge. */
   todosDone?: number;
   todosTotal?: number;
+  /** Set on sessions started for an OpenSpec change (features/openspec). */
+  openspec?: OpenSpecSessionTag | null;
 }
 
 export interface ModelInfo {
@@ -889,7 +1027,7 @@ export interface Settings {
   /** GitHub Copilot CLI options. */
   copilot?: CopilotSettings;
   /** OpenSpec feature options. */
-  openspec?: { cliPath?: string | null };
+  openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults };
 }
 
 export interface ApprovalPolicy {

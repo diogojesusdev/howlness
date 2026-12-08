@@ -3,7 +3,7 @@ import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Spinner from '../components/Spinner.svelte';
-import { openspec } from './openspec.svelte';
+import { openspec, saveArtifact } from './openspec.svelte';
 
 /**
  * One file of an OpenSpec root, shown rendered (or through `children`, for
@@ -11,7 +11,19 @@ import { openspec } from './openspec.svelte';
  * started from; when the file changed on disk meanwhile the engine refuses
  * and the user chooses: reload theirs away, or overwrite.
  */
-let { doc, children }: { doc: { path: string; text: string; etag: string; editable: boolean }; children?: Snippet } = $props();
+let {
+  doc,
+  children,
+  scopeId,
+  onConflict,
+}: {
+  doc: { path: string; text: string; etag: string; editable: boolean };
+  children?: Snippet;
+  /** Save in this scope (views outside the OpenSpec tab); without it the tab's client saves. */
+  scopeId?: string;
+  /** Reload the document after a conflict (with `scopeId`). */
+  onConflict?: () => Promise<void> | void;
+} = $props();
 
 let editing = $state(false);
 let draft = $state('');
@@ -51,7 +63,8 @@ async function save(force = false) {
   saving = true;
   error = null;
   try {
-    await openspec.save(doc.path, draft, baseEtag, force);
+    if (scopeId) await saveArtifact(scopeId, doc.path, draft, baseEtag, force);
+    else await openspec.save(doc.path, draft, baseEtag, force);
     editing = false;
     conflict = false;
   } catch (err) {
@@ -59,7 +72,7 @@ async function save(force = false) {
     conflict = /changed on disk/i.test(text);
     error = text;
     // Load the version on disk so "load theirs" shows what is really there.
-    if (conflict) await openspec.refresh();
+    if (conflict) await (scopeId ? onConflict?.() : openspec.refresh());
   } finally {
     saving = false;
   }

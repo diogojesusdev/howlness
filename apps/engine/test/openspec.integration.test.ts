@@ -3,8 +3,18 @@ import net from 'node:net';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, EngineEvent, OpenSpecOverview, Scope, ValidationReport } from '@howlness/protocol';
-import { startEngine, type Harness } from './helpers/engine.js';
+import type {
+  ChangeDetail,
+  EngineEvent,
+  OpenSpecOverview,
+  OpenSpecSettingsPayload,
+  Scope,
+  SessionSummary,
+  StagePreview,
+  TaskTickResult,
+  ValidationReport,
+} from '@howlness/protocol';
+import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
@@ -98,7 +108,7 @@ describe('OpenSpec (engine)', () => {
     const socket = await listen();
     try {
       fs.appendFileSync(path.join(store, 'openspec/changes/harden-auth/tasks.md'), '- [ ] 4.1 one more\n');
-      const event = await harness.waitFor(async () => socket.events.find((item) => item.type === 'openspec.changed'), 15_000);
+      const event = await harness.waitFor(async () => socket.events.find((item) => item.type === 'openspec.changed' && item.change === 'harden-auth'), 15_000);
       expect(event).toMatchObject({ type: 'openspec.changed', scopeId: storeScope.id, change: 'harden-auth' });
       expect(event.type === 'openspec.changed' && event.openspec?.activeChanges).toBe(2);
       const detail = await harness.api<ChangeDetail>('GET', `/api/scopes/${storeScope.id}/openspec/changes/harden-auth`);
@@ -135,5 +145,82 @@ describe('OpenSpec (engine)', () => {
     expect(await status('GET', `/api/scopes/${plainScope.id}/openspec`)).toBe(404);
     expect(await status('POST', `/api/scopes/${plainScope.id}/openspec/validate`, {})).toBe(404);
     expect(await status('GET', '/api/scopes/missing/openspec')).toBe(404);
+    expect(await status('POST', `/api/scopes/${plainScope.id}/openspec/changes/x/stages/Propose`, {})).toBe(404);
+  });
+
+  describe('stages', () => {
+    const base = () => `/api/scopes/${storeScope.id}/openspec`;
+
+    it('starts Propose on a change as a tagged session with the composed prompt, and re-publishes the change', async () => {
+      const socket = await listen();
+      try {
+        const preview = await harness.api<StagePreview>('POST', `${base()}/changes/add-dark-mode/stages/Propose/preview`, {});
+        expect(preview).toMatchObject({ change: 'add-dark-mode', stage: 'Propose', followUp: null, skill: 'openspec-propose', tier: 'strong', enabled: true });
+        const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/stages/Propose`, { notes: 'Keep it small.' });
+        expect(session.openspec).toEqual({ change: 'add-dark-mode', stage: 'Propose' });
+        expect(session.title).toBe('Propose · add-dark-mode');
+        expect(session.skills).toEqual(['openspec-propose']);
+        const message = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+        expect(message.text).toBe(`${preview.prompt}\n\nKeep it small.`);
+        expect(message.text).toMatch(/^Work on change add-dark-mode \("Add a dark mode"\)\.\n.*Before writing anything, ask me every open question/s);
+        // The tag is persisted and comes back in the state and in the change detail.
+        const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+        expect(state.sessions.find((item) => item.id === session.id)?.openspec).toEqual({ change: 'add-dark-mode', stage: 'Propose' });
+        const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/add-dark-mode`);
+        expect(detail.sessions.map((item) => item.id)).toContain(session.id);
+        expect(detail.actions.find((action) => action.name === 'Propose')?.lastRun?.sessionId).toBe(session.id);
+        // The session's state changes reach the tab as openspec.changed for its change.
+        await harness.waitFor(async () => socket.events.find((event) => event.type === 'openspec.changed' && event.change === 'add-dark-mode'), 15_000);
+      } finally {
+        socket.close();
+      }
+    }, 60_000);
+
+    it('refuses Archive (and a second Apply) while Apply runs, with 409 and the reason', async () => {
+      const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Apply`, {});
+      expect(session.openspec).toEqual({ change: 'harden-auth', stage: 'Apply' });
+      // The mock model asks a question for "ask me": the session stays at work.
+      await harness.waitFor(async () => {
+        const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
+        return detail.actions.find((action) => action.name === 'Apply')?.running ? detail : null;
+      }, 30_000);
+      const archive = await fetch(`${harness.base}${base()}/changes/harden-auth/stages/Archive`, {
+        method: 'POST', headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' }, body: '{}',
+      });
+      expect(archive.status).toBe(409);
+      expect((await archive.json() as { error: string }).error).toMatch(/other sessions of this change finish/);
+      expect(await status('POST', `${base()}/changes/harden-auth/stages/Apply`, {})).toBe(409);
+      // add-dark-mode has no tasks yet: its Apply gate is closed.
+      expect(await status('POST', `${base()}/changes/add-dark-mode/stages/Apply`, {})).toBe(409);
+      expect(await status('POST', `${base()}/changes/harden-auth/stages/Open%20PR`, {})).toBe(404);
+    }, 60_000);
+
+    it('ticks a task through the route, guarded by the etag', async () => {
+      const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
+      const tasks = detail.documents.find((doc) => doc.path === detail.taskList!.path)!;
+      const item = detail.taskList!.items.find((entry) => !entry.done)!;
+      const ticked = await harness.api<TaskTickResult>('POST', `${base()}/changes/harden-auth/tasks/${item.line}`, { done: true, etag: tasks.etag });
+      expect(ticked.taskList.done).toBe(detail.taskList!.done + 1);
+      expect(fs.readFileSync(path.join(store, tasks.path), 'utf8').split(/\r?\n/)[item.line - 1]).toMatch(/^\s*- \[x\]/);
+      expect(await status('POST', `${base()}/changes/harden-auth/tasks/${item.line}`, { done: false, etag: tasks.etag })).toBe(409);
+    });
+
+    it('starts a new change with Propose, and keeps per-scope settings and the review override', async () => {
+      const created = await harness.api<{ change: string; session: SessionSummary }>('POST', `${base()}/changes`, { description: 'Add a CSV export' });
+      expect(created.change).toBe('add-a-csv-export');
+      expect(created.session.openspec).toEqual({ change: 'add-a-csv-export', stage: 'Propose' });
+      expect(fs.existsSync(path.join(store, 'openspec/changes/add-a-csv-export/.openspec.yaml'))).toBe(true);
+      const overview = await harness.api<OpenSpecOverview>('GET', base());
+      expect(overview.changes.map((change) => change.id)).toContain('add-a-csv-export');
+      expect(await status('POST', `${base()}/changes`, { description: '' })).toBe(400);
+
+      const settings = await harness.api<OpenSpecSettingsPayload>('PUT', `${base()}/settings`, { skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
+      expect(settings.scope).toMatchObject({ skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
+      expect(settings.stages.map((stage) => stage.name)).not.toContain('Open PR');
+      expect(settings.variables).toContain('target repos');
+      expect(await status('PUT', `${base()}/settings`, { skills: { Nope: 'x' } })).toBe(400);
+      await harness.api('POST', `${base()}/changes/add-dark-mode/review-override`, { on: true });
+      expect((await harness.api<ChangeDetail>('GET', `${base()}/changes/add-dark-mode`)).reviewOverride).toBe(true);
+    }, 60_000);
   });
 });

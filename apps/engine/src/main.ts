@@ -557,7 +557,7 @@ async function main(): Promise<void> {
       return { ok: true };
     });
 
-  registerOpenSpec(server, { scopes, hub, settings });
+  registerOpenSpec(server, { scopes, hub, settings, sessions });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   stage('listen');

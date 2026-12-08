@@ -16,9 +16,16 @@ export class EventHub {
   #seq = 0;
   #ring: EngineEvent[] = [];
   #clients = new Set<WebSocket>();
+  #listeners = new Set<(event: EngineEvent) => void>();
 
   get seq(): number {
     return this.#seq;
+  }
+
+  /** In-process listeners (feature modules); a throwing listener never breaks publishing. */
+  subscribe(listener: (event: EngineEvent) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
   }
 
   publish(event: EventInput): EngineEvent {
@@ -33,6 +40,13 @@ export class EventHub {
       // 1 MB buffered means a stalled client; drop it instead of growing memory.
       if (socket.bufferedAmount > 1_000_000) continue;
       socket.send(payload);
+    }
+    for (const listener of this.#listeners) {
+      try {
+        listener(full);
+      } catch (error) {
+        console.error(`[events] listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
     return full;
   }

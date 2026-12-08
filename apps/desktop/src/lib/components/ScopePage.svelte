@@ -8,6 +8,7 @@ import Artifacts from './Artifacts.svelte';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import Notes from './Notes.svelte';
+import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
 import OpenSpecTab from '../openspec/OpenSpecTab.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
@@ -243,6 +244,7 @@ const tab = $derived(store.scopeView);
 
   <div class="ws-panes">
     {#if tab === 'sessions'}
+      <div class="hz-sessions-row">
       <div class="ws-main hz-chat-pane">
         {#if store.draft}
           <ChatView draft />
@@ -267,6 +269,8 @@ const tab = $derived(store.scopeView);
           </div>
         {/if}
       </div>
+      {#if scope?.openspec}<OpenSpecPanel scopeId={scope.id} />{/if}
+      </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
     {:else if tab === 'notes'}
@@ -282,5 +286,8 @@ const tab = $derived(store.scopeView);
 <style>
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
+  /* The chat, and beside it the OpenSpec panel in an OpenSpec folder. */
+  .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
+  .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; }
   .hz-path { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

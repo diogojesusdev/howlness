@@ -1,0 +1,389 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionSummary } from '@howlness/protocol';
+import {
+  actionClashes,
+  actionEnabled,
+  actionRevisitable,
+  actionWaitText,
+  barStep,
+  changeStep,
+  composeFollowUpPrompt,
+  composeStagePrompt,
+  coordinationGate,
+  DEFAULT_TARGET_REPOS,
+  latestStageSessions,
+  nextAction,
+  nextStageIndex,
+  nextStepText,
+  noChange,
+  normalizeStageDefaults,
+  resolveStageSkill,
+  reviewGate,
+  stageByName,
+  stageDefaults,
+  stageFollowUp,
+  stageRuns,
+  STAGES,
+  stageVariables,
+  stageView,
+  STEP_NAMES,
+  stepActivity,
+  stepOfStage,
+  STEPS,
+  stepState,
+  stepSubLabel,
+  tasksPhaseActive,
+  visibleStages,
+  type SkillLike,
+  type StageChange,
+} from '../../src/features/openspec/stages.js';
+
+// Ported from MAI Workstation test/openspecStages.test.js. Dropped with the
+// features they tested: SonarQube, Local env, Figma, PBI variables, credits,
+// code-check staleness (Phase 4) and the bundled Open PR skill (Phase 4).
+
+const skill = (name: string, origin: SkillLike['origin'] = 'user', extra: Partial<SkillLike> = {}): SkillLike => ({ name, origin, ...extra });
+const skills = [
+  skill('openspec-explore', 'project'), skill('openspec-propose', 'project'), skill('openspec-apply-change', 'project'), skill('openspec-verify-change', 'project'),
+  skill('openspec-archive-change', 'project'), skill('pr-review'), skill('figma-design-system'), skill('openspec-apply-old', 'user', { disabled: true }),
+];
+const APPROVED = { verdict: 'APPROVE' as const, changesApplied: 'n/a' as const, passed: true };
+const DEFAULT_SCHEMA = ['proposal', 'specs', 'design', 'tasks'];
+const at = (step: number, extra: Partial<StageChange> = {}): StageChange => ({ step, ...extra });
+
+describe('stage definitions', () => {
+  it('Apply starts on the default preset and its prompt delegates the coding to the developer preset', () => {
+    const apply = stageByName('Apply')!;
+    expect(apply.preset).toBeUndefined();
+    expect(apply.task).toMatch(/`developer` agent with the task tool/);
+    expect(apply.task).not.toMatch(/mai-workstation/);
+  });
+
+  it('Code review starts on the code-reviewer preset; Code quality on the default one', () => {
+    expect(stageByName('Code review')!.preset).toBe('code-reviewer');
+    expect(stageByName('Code quality')!.preset).toBeUndefined();
+  });
+
+  it('the bar has three steps: Propose has Review, Apply has Update change and the code checks, Archive has Sync', () => {
+    expect(STEP_NAMES).toEqual(['Propose', 'Apply', 'Archive']);
+    expect(STEPS.flatMap((s) => [...s.actions, ...s.extras]).sort()).toEqual(STAGES.map((s) => s.name).sort());
+    expect(STEPS[0]!.actions).toEqual(['Propose', 'Review']);
+    expect(STEPS[0]!.extras).toEqual(['Open PR']);
+    expect(STEPS[1]!.actions).toEqual(['Apply', 'Update change', 'Code review', 'Code quality']);
+    expect(STEPS[2]!.actions).toEqual(['Sync', 'Archive']);
+    expect([-1, 0, 1, 2, 3, 4, 5].map((step) => barStep({ step }))).toEqual([-1, 0, 0, 0, 1, 1, 2]);
+    expect(stepState({ step: 1 }, 0)).toBe('current');
+    expect(stepState({ step: 3 }, 0)).toBe('done');
+    expect(stepState({ step: 4 }, 1)).toBe('current');
+    expect(stepState({ step: -1 }, 0)).toBe('todo');
+    expect(stepState({ step: 5, allDone: true }, 2)).toBe('done');
+  });
+
+  it('Open PR is defined but hidden until Phase 4; no MAI-only stage survives', () => {
+    expect(stageByName('Open PR')?.hidden).toBe(true);
+    expect(visibleStages().map((s) => s.name)).not.toContain('Open PR');
+    for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
+    for (const stage of STAGES) expect(stage.task).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|review folder|env folder)\}|PBI|Jira|Figma|java/i);
+  });
+});
+
+describe('changeStep (schema-aware)', () => {
+  it('follows MAI\'s scale on the tdd-workflow order', () => {
+    expect(changeStep({ present: [] })).toBe(-1);
+    expect(changeStep({ present: ['clarify'] })).toBe(0);
+    expect(changeStep({ present: ['clarify', 'proposal'] })).toBe(1);
+    expect(changeStep({ present: ['proposal', 'design'] })).toBe(2);
+    expect(changeStep({ present: ['proposal', 'design', 'review', 'tasks'], tasks: { done: 1, total: 3 } })).toBe(3);
+    expect(changeStep({ present: ['tasks'], tasks: { done: 3, total: 3 } })).toBe(4);
+    expect(changeStep({ present: ['tasks', 'verify'], tasks: { done: 1, total: 3 } })).toBe(4);
+    expect(changeStep({ archived: true, present: [] })).toBe(5);
+  });
+
+  it('uses the last planning artifact when a schema has no design', () => {
+    expect(changeStep({ present: ['proposal'], artifacts: ['proposal', 'tasks'] })).toBe(2);
+    expect(changeStep({ present: ['proposal', 'specs', 'design'], artifacts: DEFAULT_SCHEMA })).toBe(2);
+    expect(changeStep({ present: ['proposal', 'specs'], artifacts: DEFAULT_SCHEMA })).toBe(1);
+  });
+});
+
+describe('skills', () => {
+  it('each stage takes the skill whose name has the stage word, and Propose falls back to the OpenSpec name', () => {
+    const by = (name: string, saved?: string) => resolveStageSkill(stageByName(name)!, skills, saved);
+    expect(by('Apply').skill?.name).toBe('openspec-apply-change');
+    expect(by('Apply').matchedBy).toBe('name has "apply"');
+    expect(by('Propose').skill?.name).toBe('openspec-propose');
+    expect(by('Update change').skill).toBeNull();
+  });
+
+  it('a saved choice wins, "" means a plain session, and a choice that is gone is ignored', () => {
+    const apply = stageByName('Apply')!;
+    expect(resolveStageSkill(apply, skills, 'pr-review').skill?.name).toBe('pr-review');
+    expect(resolveStageSkill(apply, skills, '').plain).toBe(true);
+    expect(resolveStageSkill(apply, skills, 'gone').skill?.name).toBe('openspec-apply-change');
+    expect(resolveStageSkill(apply, skills, 'openspec-apply-old').skill?.name).toBe('openspec-apply-change');
+    expect(resolveStageSkill(apply, [], undefined).skill).toBeNull();
+  });
+
+  it('the folder\'s own skills win over library ones with the same word', () => {
+    const list = [skill('openspec-review-x', 'user'), skill('openspec-review-change', 'project')];
+    expect(resolveStageSkill(stageByName('Review')!, list).skill?.name).toBe('openspec-review-change');
+  });
+});
+
+describe('model and preset defaults', () => {
+  it('Propose, Review and Code review use the strong tier; the rest the normal one; no model id is hard-coded', () => {
+    const defaults = normalizeStageDefaults({ strong: { model: 'openrouter/strong', thinking: 'xhigh' }, normal: { model: '  ' } });
+    expect(stageDefaults('Propose', defaults)).toEqual({ presetId: null, model: 'openrouter/strong', thinking: 'xhigh', tier: 'strong' });
+    expect(stageDefaults('Review', defaults).tier).toBe('strong');
+    expect(stageDefaults('Code review', defaults)).toEqual({ presetId: 'code-reviewer', model: 'openrouter/strong', thinking: 'xhigh', tier: 'strong' });
+    expect(stageDefaults('Apply', defaults)).toEqual({ presetId: null, model: null, thinking: 'medium', tier: 'normal' });
+    expect(stageDefaults('Apply')).toEqual({ presetId: null, model: null, thinking: 'medium', tier: 'normal' });
+    expect(stageDefaults('Propose').model).toBeNull();
+  });
+});
+
+describe('next stage and Next button', () => {
+  it('follows the change: Propose, Review once the design exists, Apply while tasks are open, Archive after, none once archived', () => {
+    const next = (change: StageChange) => STAGES[nextStageIndex(change) ?? -1]?.name;
+    expect([-1, 0, 1, 2, 3, 4].map((step) => next({ step }))).toEqual(['Propose', 'Propose', 'Propose', 'Review', 'Apply', 'Archive']);
+    expect(nextStageIndex({ step: 5, allDone: true })).toBeNull();
+    const change = { step: 3, label: 'Applying', tasks: { done: 14, total: 20 } };
+    expect(nextStepText(stageByName('Apply')!, change)).toBe('Apply the remaining 6 tasks');
+    expect(stepSubLabel(change, 1)).toBe('14/20 tasks');
+    expect(stepSubLabel(change, 2)).toBe('after Apply');
+    expect(stepSubLabel({ step: 4, label: 'Ready to verify', files: [{ id: 'verify', present: true }] }, 2)).toBe('ready to archive');
+    expect(stepSubLabel(change, 0)).toBe('done');
+  });
+
+  it('verifies once the tasks are done (when the schema has verify)', () => {
+    expect([-1, 1, 2, 3].map((step) => nextAction({ step })?.name)).toEqual(['Propose', 'Propose', 'Review', 'Apply']);
+    expect(nextAction({ step: 4, files: [] })).toEqual({ name: 'Apply', text: 'Verify the change' });
+    expect(nextAction({ step: 4, files: [{ id: 'verify', present: true }] })?.name).toBe('Archive');
+    expect(nextAction({ step: 4, files: [], artifacts: DEFAULT_SCHEMA })?.name).toBe('Archive');
+    expect(nextAction({ step: 5, allDone: true })).toBeNull();
+  });
+});
+
+describe('gates', () => {
+  it('actions are enabled in sequence', () => {
+    const on = (change: StageChange, busy?: boolean) => ['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive'].filter((n) => actionEnabled(n, change, busy));
+    expect(on(noChange('c'))).toEqual(['Propose']);
+    expect(on(at(1))).toEqual(['Propose']);
+    expect(on(at(2))).toEqual(['Propose', 'Review']);
+    expect(on(at(3, { review: APPROVED }))).toEqual(['Propose', 'Review', 'Apply']);
+    expect(on(at(4))).toEqual(['Propose', 'Review', 'Apply', 'Update change', 'Sync']);
+    expect(on(at(4, { files: [{ id: 'verify', present: true }] }))).toEqual(['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive']);
+    expect(on(at(4, { artifacts: DEFAULT_SCHEMA }))).toContain('Archive');
+    expect(on(at(4), true)).toEqual([]);
+    expect(on(at(5, { allDone: true }))).toEqual([]);
+  });
+
+  it('only the same stage twice, or Archive under any working session, clashes', () => {
+    expect(actionClashes('Apply', new Set(['Code review']))).toBe(false);
+    expect(actionClashes('Apply', new Set(['Apply']))).toBe(true);
+    expect(actionClashes('Archive', new Set(['Code review']))).toBe(true);
+    expect(actionClashes('Archive', new Set())).toBe(false);
+    expect(actionEnabled('Update change', at(4), actionClashes('Update change', new Set(['Apply'])))).toBe(true);
+  });
+
+  it('the code checks wait for tasks.md and run on the Apply step', () => {
+    for (const name of ['Code review', 'Code quality']) {
+      expect(actionEnabled(name, at(2))).toBe(false);
+      expect(actionEnabled(name, at(3))).toBe(true);
+      expect(stepOfStage(name, at(3))).toBe(1);
+      expect(actionWaitText(name, at(2))).toMatch(/run Apply first/);
+    }
+  });
+
+  it('Apply waits for a passed review, until it started or the user overrides', () => {
+    const ready = at(3, { tasks: { done: 0, total: 5 } });
+    const lock = (review: StageChange['review'], extra: Partial<StageChange> = {}) => reviewGate({ ...ready, ...(review ? { review } : {}), ...extra });
+    expect(lock(null)).toMatch(/no review\.md/);
+    expect(lock({ verdict: null, changesApplied: null, passed: false })).toMatch(/no "VERDICT:" line/);
+    expect(lock({ verdict: 'REVISE', changesApplied: 'n/a', passed: false })).toMatch(/REVISE/);
+    expect(lock({ verdict: 'APPROVE_WITH_CHANGES', changesApplied: 'no', passed: false })).toMatch(/CHANGES_APPLIED/);
+    expect(lock(APPROVED)).toBeNull();
+    expect(lock({ verdict: 'APPROVE_WITH_CHANGES', changesApplied: 'yes', passed: true })).toBeNull();
+    expect(lock(null, { reviewOverride: true })).toBeNull();
+    expect(lock(null, { tasks: { done: 1, total: 5 } })).toBeNull();
+    expect(lock(null, { artifacts: DEFAULT_SCHEMA })).toBeNull();
+    expect(actionEnabled('Apply', ready)).toBe(false);
+    expect(actionWaitText('Apply', ready)).toMatch(/no review\.md/);
+    expect(actionEnabled('Apply', { ...ready, reviewOverride: true })).toBe(true);
+    expect(actionWaitText('Apply', at(2))).toMatch(/run Review/);
+  });
+
+  it('a coordinating agent starts a stage only when its button would be available (Update change also after the review)', () => {
+    const ready = at(3, { tasks: { done: 0, total: 5 } });
+    expect(coordinationGate('Propose', noChange('c'))).toBeNull();
+    expect(coordinationGate('Review', noChange('c'))).toMatch(/design first/);
+    expect(coordinationGate('Review', at(2))).toBeNull();
+    expect(coordinationGate('Apply', { ...ready, review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } })).toMatch(/REVISE/);
+    expect(coordinationGate('Apply', { ...ready, review: APPROVED })).toBeNull();
+    expect(coordinationGate('Apply', at(2))).toMatch(/needs tasks\.md/);
+    expect(coordinationGate('Update change', at(3))).toBeNull();
+    expect(coordinationGate('Update change', at(1))).toBeTruthy();
+    expect(coordinationGate('Archive', { ...ready, allDone: true })).toMatch(/already archived/);
+  });
+
+  it('completed actions are revisitable, not future actions', () => {
+    expect(actionRevisitable('Propose', noChange('c'))).toBe(false);
+    expect(actionRevisitable('Propose', at(2))).toBe(false);
+    expect(actionRevisitable('Propose', at(3))).toBe(true);
+    expect(actionRevisitable('Review', at(3))).toBe(true);
+    expect(actionRevisitable('Apply', at(3))).toBe(false);
+    expect(actionRevisitable('Apply', at(4))).toBe(true);
+    expect(actionRevisitable('Update change', at(4))).toBe(false);
+    expect(actionRevisitable('Sync', at(4))).toBe(false);
+    expect(actionRevisitable('Propose', at(5, { allDone: true }))).toBe(false);
+  });
+});
+
+describe('activity', () => {
+  it('a running stage session marks its step, and a question wins over a running session on the same step', () => {
+    const none = noChange('c');
+    const propose = stepActivity([{ sessionId: 'a', stage: 'Propose', kind: 'running' }, { sessionId: 'b', stage: null, kind: 'idle' }], none);
+    expect([...propose.keys()]).toEqual([0]);
+    expect(stepSubLabel(none, 0)).toBe('not started');
+    const applying = at(3, { tasks: { done: 1, total: 4 } });
+    const map = stepActivity([
+      { sessionId: 'a', stage: 'Apply', kind: 'running' },
+      { sessionId: 'b', stage: null, kind: 'needs' },
+      { sessionId: 'c', stage: 'Sync', kind: 'running' },
+      { sessionId: 'd', stage: 'Update change', kind: 'running' },
+    ], applying);
+    expect(map.get(1)).toMatchObject({ sessionId: 'b', kind: 'needs' });
+    expect(map.get(2)?.sessionId).toBe('c');
+    expect(stepActivity([{ sessionId: 'd', stage: 'Update change', kind: 'running' }], at(0)).has(1)).toBe(true);
+  });
+
+  it('stageRuns keeps each working stage apart; a question wins', () => {
+    const runs = stageRuns([
+      { sessionId: 'a', stage: 'Code review', kind: 'running' },
+      { sessionId: 'b', stage: 'Code quality', kind: 'running' },
+      { sessionId: 'c', stage: 'Code review', kind: 'needs' },
+      { sessionId: 'd', stage: null, kind: 'running' },
+      { sessionId: 'e', stage: 'Apply', kind: 'idle' },
+    ]);
+    expect([...runs.keys()]).toEqual(['Code review', 'Code quality']);
+    expect(runs.get('Code review')?.sessionId).toBe('c');
+  });
+
+  it('latestStageSessions keeps the newest session that still exists for each stage', () => {
+    const latest = latestStageSessions([
+      { sessionId: 'a', stage: 'Code review', at: 10 },
+      { sessionId: 'b', stage: 'Code review', at: 30 },
+      { sessionId: 'c', stage: 'Code review', at: 20 },
+      { sessionId: 'd', stage: 'Code quality', at: 50, archived: true },
+      { sessionId: 'e', stage: null, at: 60 },
+    ]);
+    expect([...latest.keys()]).toEqual(['Code review']);
+    expect(latest.get('Code review')?.sessionId).toBe('b');
+  });
+
+  it('the task checklist matters only while a session applies or updates the change', () => {
+    const one = (stage: string, step = 3) => stepActivity([{ sessionId: 'a', stage, kind: 'running' }], at(step));
+    expect(tasksPhaseActive(one('Apply'))).toBe(true);
+    expect(tasksPhaseActive(one('Apply', 4))).toBe(true);
+    expect(tasksPhaseActive(one('Update change'))).toBe(true);
+    expect(tasksPhaseActive(one('Propose', 0))).toBe(false);
+    expect(tasksPhaseActive(new Map())).toBe(false);
+  });
+});
+
+describe('prompts', () => {
+  const vars = stageVariables({
+    change: { step: 3, tasks: { done: 14, total: 20 } },
+    name: 'add-rounding',
+    title: 'Add price rounding',
+    skill: { name: 'openspec-apply-change' },
+    branch: 'feature/add-rounding',
+    store: 'pricing-specs',
+  });
+
+  it('the full prompt names the change and fills the new variables', () => {
+    const text = composeStagePrompt(stageByName('Apply')!, { skill: { name: 'openspec-apply-change' }, vars });
+    expect(text).toMatch(/^Use the openspec-apply-change skill for change add-rounding \("Add price rounding"\)\./);
+    expect(text).toMatch(/Apply the 6 remaining tasks in tasks\.md of add-rounding/);
+    expect(text).toContain(`The code is in ${DEFAULT_TARGET_REPOS}.`);
+    expect(composeStagePrompt(stageByName('Sync')!, { skill: null, vars })).toMatch(/^Work on change add-rounding/);
+    expect(composeStagePrompt(stageByName('Sync')!, { template: 'Check {unknown} {change} in {store}', skill: null, vars })).toMatch(/Check \{unknown\} add-rounding in pricing-specs/);
+    // A forced skill is named by the skill prompt, so the first line does not name it again.
+    expect(composeStagePrompt(stageByName('Apply')!, { skill: { name: 'openspec-apply-change' }, vars, picked: true })).toMatch(/^Work on change add-rounding \("Add price rounding"\)\./);
+    expect(stageVariables({ change: null, name: 'x', title: 'x' })['change title']).toBe('');
+  });
+
+  it('the branch is told to Propose and Apply, unless the template uses it, and never to Archive', () => {
+    expect(composeStagePrompt(stageByName('Apply')!, { skill: null, vars })).toMatch(/on branch feature\/add-rounding: work on that branch and do not create another one\./);
+    expect(composeStagePrompt(stageByName('Propose')!, { skill: null, vars })).toMatch(/work on that branch/);
+    expect(composeStagePrompt(stageByName('Apply')!, { template: 'Branch: {branch}', skill: null, vars })).not.toMatch(/do not create another one/);
+    expect(composeStagePrompt(stageByName('Archive')!, { skill: null, vars })).not.toMatch(/branch/i);
+    const bare = stageVariables({ change: noChange('c'), name: 'c' });
+    expect(composeStagePrompt(stageByName('Apply')!, { skill: null, vars: bare })).not.toMatch(/branch/i);
+  });
+
+  it('Review is a fresh context that ends by writing the tasks that unlock Apply', () => {
+    const prompt = composeStagePrompt(stageByName('Review')!, { skill: null, vars });
+    expect(prompt).toMatch(/fresh context on purpose/);
+    expect(prompt).toMatch(/review\.md[\s\S]*VERDICT[\s\S]*CHANGES_APPLIED/);
+    expect(prompt).toMatch(/tasks\.md/);
+    expect(stepOfStage('Review', at(2))).toBe(0);
+    expect(resolveStageSkill(stageByName('Review')!, [{ name: 'openspec-review-change', origin: 'project' }]).skill?.name).toBe('openspec-review-change');
+  });
+
+  it('Propose asks first with ask_user, and Code review only reports', () => {
+    expect(composeStagePrompt(stageByName('Propose')!, { skill: null, vars })).toMatch(/ask_user[\s\S]*Affected repos/);
+    expect(composeStagePrompt(stageByName('Code review')!, { skill: null, vars })).toMatch(/fresh context[\s\S]*Do not change any code/);
+  });
+
+  it('a stage that already ran gets a follow-up prompt with only the context', () => {
+    expect(stageFollowUp('Apply', at(3), 0)).toBeNull();
+    expect(stageFollowUp('Propose', at(3), 0)?.reason).toBe('Propose is already done for this change');
+    expect(stageFollowUp('Update change', at(4), 2)?.reason).toBe('2 earlier Update change sessions exist');
+    expect(stageFollowUp('Apply', at(4), 1)?.reason).toBe('Apply is already done for this change, and 1 earlier Apply session exists');
+    const followUp = stageFollowUp('Apply', at(4), 0)!;
+    const text = composeFollowUpPrompt(stageByName('Apply')!, { skill: null, vars, followUp });
+    expect(text).toMatch(/^Work on change add-rounding \("Add price rounding"\)\.\nApply already ran: Apply is already done for this change\. Do not redo it from the start/);
+    expect(text).toMatch(/tasks\.md \(6 left\)/);
+    expect(text).toMatch(/work on that branch/);
+    expect(text).not.toMatch(/Apply the 6 remaining tasks/);
+    expect(text).toMatch(/\nIf it is not clear what I want, ask me\.$/);
+  });
+});
+
+describe('stageView', () => {
+  const session = (id: string, stage: string | null, state: SessionSummary['state'], updatedAt: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
+    id, scopeId: 's', title: id, kind: 'work', state, createdAt: updatedAt, updatedAt, cwd: '/', costUsd: 0, tokens: 0,
+    openspec: { change: 'c', stage }, ...extra,
+  });
+
+  it('turns the rules and the tagged sessions into buttons, the Next action and activity', () => {
+    const change = at(3, { tasks: { done: 0, total: 4 }, review: APPROVED });
+    const view = stageView(change, [
+      session('a', 'Propose', 'idle', '2026-12-01T10:00:00Z'),
+      session('b', 'Code review', 'running', '2026-12-02T10:00:00Z'),
+      session('z', 'Apply', 'idle', '2026-12-03T10:00:00Z', { archivedAt: '2026-12-03T11:00:00Z' }),
+    ]);
+    const by = (name: string) => view.actions.find((action) => action.name === name)!;
+    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive']);
+    expect(by('Apply')).toMatchObject({ enabled: true, waitText: null, followUp: null, lastRun: null });
+    expect(by('Propose').followUp?.reason).toBe('Propose is already done for this change, and 1 earlier Propose session exists');
+    expect(by('Propose').lastRun?.sessionId).toBe('a');
+    expect(by('Code review')).toMatchObject({ enabled: false, running: { sessionId: 'b', state: 'running' }, waitText: 'Code review is already running' });
+    expect(by('Archive').waitText).toMatch(/other sessions of this change/);
+    expect(view.next).toEqual({ name: 'Apply', text: 'Apply the remaining 4 tasks', enabled: true, waitText: null });
+    expect(view.activity).toEqual([{ step: 'Apply', state: 'running', sessionId: 'b', stage: 'Code review' }]);
+    expect(view.reviewGate).toBeNull();
+    // A session with an open question waits on the user.
+    const asking = stageView(change, [session('q', 'Apply', 'running', '2026-12-04T10:00:00Z', { hasQuestions: true })]);
+    expect(asking.activity).toEqual([{ step: 'Apply', state: 'needs', sessionId: 'q', stage: 'Apply' }]);
+    expect(asking.actions.find((action) => action.name === 'Apply')?.running).toEqual({ sessionId: 'q', state: 'needs' });
+  });
+
+  it('shows the review gate on Apply and on Next', () => {
+    const view = stageView(at(3, { tasks: { done: 0, total: 4 }, review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }), []);
+    expect(view.next).toMatchObject({ name: 'Apply', enabled: false });
+    expect(view.next?.waitText).toMatch(/REVISE/);
+    expect(view.reviewGate).toMatch(/REVISE/);
+  });
+});

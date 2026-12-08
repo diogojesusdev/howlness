@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   changeDetail,
+  changeIdFrom,
   cleanArtifactPath,
   etagOf,
   globToRegExp,
@@ -12,6 +13,7 @@ import {
   readDelta,
   readSpec,
   resolveArtifact,
+  tickTask,
   titleOf,
   writeArtifact,
 } from '../../src/features/openspec/changes.js';
@@ -195,5 +197,43 @@ describe('writeArtifact', () => {
     fs.writeFileSync(path.join(dir, 'openspec/notes.txt'), 'plain');
     await expect(writeArtifact(dir, 'openspec/notes.txt', { text: 'x', etag: etagOf('plain') })).rejects.toThrow(/cannot be edited/);
     expect(fs.readFileSync(path.join(dir, 'README.md'), 'utf8')).not.toBe('x');
+  });
+});
+
+describe('tickTask', () => {
+  it('ticks and unticks one line, guarded by the etag, keeping line endings', async () => {
+    const root = copyFixture('tdd-store');
+    temps.push(root);
+    const schema = readSchema(root);
+    const file = path.join(root, 'openspec/changes/harden-auth/tasks.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\r?\n/g, '\r\n'));
+    const read = await readArtifact(root, 'openspec/changes/harden-auth/tasks.md');
+    const line = read.text.split(/\r?\n/).findIndex((text) => text.includes('1.3 Send the reset email')) + 1;
+    const ticked = await tickTask(root, schema, 'harden-auth', line, { done: true, etag: read.etag });
+    expect(ticked.taskList).toMatchObject({ done: 4, total: 7 });
+    expect(ticked.taskList.items.find((item) => item.line === line)).toMatchObject({ done: true, text: '1.3 Send the reset email' });
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).toContain('- [x] 1.3 Send the reset email\r\n');
+    expect(text).not.toMatch(/[^\r]\n/);
+    expect(ticked.etag).toBe(etagOf(text));
+    // The old etag is stale now.
+    expect(await status(tickTask(root, schema, 'harden-auth', line, { done: false, etag: read.etag }))).toBe(409);
+    const back = await tickTask(root, schema, 'harden-auth', line, { done: false, etag: ticked.etag });
+    expect(back.taskList.done).toBe(3);
+    // Not a task line, a bad line, a missing value, an archived change.
+    expect(await status(tickTask(root, schema, 'harden-auth', 1, { done: true, etag: back.etag }))).toBe(400);
+    expect(await status(tickTask(root, schema, 'harden-auth', 0, { done: true, etag: back.etag }))).toBe(400);
+    expect(await status(tickTask(root, schema, 'harden-auth', line, { etag: back.etag }))).toBe(400);
+    expect(await status(tickTask(root, schema, '2026-11-30-add-profile-photo', 1, { done: true, etag: '' }))).toBe(400);
+    expect(await status(tickTask(root, schema, 'add-dark-mode', 1, { done: true, etag: '' }))).toBe(404);
+  });
+});
+
+describe('changeIdFrom', () => {
+  it('makes a short kebab id from a description', () => {
+    expect(changeIdFrom('Add an audit log for admin actions!')).toBe('add-an-audit-log-for-admin-actions');
+    expect(changeIdFrom('Café — réservation')).toBe('cafe-reservation');
+    expect(changeIdFrom('   ')).toBe('change');
+    expect(changeIdFrom('word '.repeat(30)).length).toBeLessThanOrEqual(48);
   });
 });

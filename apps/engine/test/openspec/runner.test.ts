@@ -1,0 +1,200 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Scope, SessionSummary } from '@howlness/protocol';
+import { readSchema } from '../../src/features/openspec/schema.js';
+import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
+import { OpenSpecState } from '../../src/features/openspec/state.js';
+import type { SkillLike } from '../../src/features/openspec/stages.js';
+import { tempDir } from '../helpers/tmp.js';
+import { copyFixture } from './fixtures.js';
+
+type CreateInput = Parameters<RunnerDeps['sessions']['create']>[0];
+
+const SKILLS: SkillLike[] = [
+  { name: 'openspec-propose', origin: 'project' },
+  { name: 'openspec-apply-change', origin: 'project' },
+  { name: 'openspec-archive-change', origin: 'project' },
+  { name: 'pr-review', origin: 'user' },
+];
+
+let root = '';
+let stateDir = '';
+let scope: Scope;
+let sessions: SessionSummary[];
+let created: CreateInput[];
+let state: OpenSpecState;
+let runner: StageRunner;
+
+const tagged = (id: string, stage: string, state: SessionSummary['state'], change = 'harden-auth'): SessionSummary => ({
+  id, scopeId: scope.id, title: id, kind: 'work', state, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z',
+  cwd: root, costUsd: 0, tokens: 0, openspec: { change, stage },
+});
+
+function makeRunner(options: { failCreate?: boolean } = {}): StageRunner {
+  const fake = {
+    summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
+    create: async (input: CreateInput) => {
+      if (options.failCreate) throw Object.assign(new Error('No model is available.'), { status: 409 });
+      created.push(input);
+      const summary = { ...tagged(`s${created.length}`, input.openspec?.stage ?? '', 'running', input.openspec?.change), title: input.title, presetId: input.presetId ?? null };
+      sessions.push(summary);
+      return { record: {} as never, summary };
+    },
+  };
+  const settings = {
+    get: () => ({ defaultPresetId: null, openspec: { stageDefaults: { strong: { model: 'test/strong-model', thinking: 'xhigh' } } } }),
+  };
+  return new StageRunner({
+    sessions: fake as unknown as RunnerDeps['sessions'],
+    state,
+    settings: settings as unknown as RunnerDeps['settings'],
+    skills: () => SKILLS,
+    branch: async () => 'feature/harden-auth',
+  });
+}
+
+beforeEach(() => {
+  root = copyFixture('tdd-store');
+  stateDir = tempDir('openspec-state-');
+  scope = {
+    id: 'scope_test', kind: 'folder', label: 'store', path: root, addedAt: '2026-12-01T00:00:00Z',
+    openspec: { root, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null },
+  };
+  sessions = [];
+  created = [];
+  state = new OpenSpecState({ dir: () => stateDir });
+  runner = makeRunner();
+});
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+const schema = () => readSchema(root);
+const status = async (promise: Promise<unknown>) => promise.then(() => 200, (error: { status?: number }) => error.status ?? 500);
+
+describe('StageRunner.start', () => {
+  it('starts Apply tagged with the change, on the default preset, normal tier, the resolved skill forced', async () => {
+    const summary = await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(summary.openspec).toEqual({ change: 'harden-auth', stage: 'Apply' });
+    const input = created[0]!;
+    expect(input).toMatchObject({
+      title: 'Apply · harden-auth', kind: 'work', presetId: 'default', model: null, thinking: 'medium',
+      skills: ['openspec-apply-change'], openspec: { change: 'harden-auth', stage: 'Apply' }, launchedBy: null,
+    });
+    expect(input.prompt).toMatch(/^Work on change harden-auth \("Harden authentication"\)\.\nApply the 4 remaining tasks in tasks\.md of harden-auth/);
+    expect(input.prompt).toMatch(/`developer` agent with the task tool/);
+    expect(input.prompt).toMatch(/on branch feature\/harden-auth/);
+  });
+
+  it('Code review starts on the code-reviewer preset with the strong tier from settings', async () => {
+    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
+    expect(created[0]).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh', skills: [] });
+  });
+
+  it('a revisited stage gets the follow-up prompt unless the full one is asked for; notes and an edited prompt are kept', async () => {
+    await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { notes: 'Also cover SSO.' });
+    expect(created[0]!.prompt).toMatch(/Propose already ran: Propose is already done for this change\. Do not redo it/);
+    expect(created[0]!.prompt).toMatch(/\n\nAlso cover SSO\.$/);
+    expect(created[0]).toMatchObject({ model: 'test/strong-model', thinking: 'xhigh', skills: ['openspec-propose'] });
+    sessions[0]!.state = 'idle';
+    await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { followUp: false });
+    expect(created[1]!.prompt).toMatch(/Before writing anything, ask me every open question/);
+    sessions[1]!.state = 'idle';
+    await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skill: '' });
+    expect(created[2]).toMatchObject({ prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skills: [] });
+  });
+
+  it('uses the scope\'s edited template and skill choice', async () => {
+    state.setTemplate(scope.id, 'Apply', 'Do {change} in {store}, {tasks left} left.');
+    state.setSkill(scope.id, 'Apply', 'pr-review');
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(created[0]!.prompt).toBe('Work on change harden-auth ("Harden authentication").\nDo harden-auth in fixture-store, 4 left.\nThis folder is on branch feature/harden-auth: work on that branch and do not create another one.');
+    expect(created[0]!.skills).toEqual(['pr-review']);
+    state.setSkill(scope.id, 'Apply', '');
+    await runner.start(scope, root, schema(), 'harden-auth', 'Code quality');
+    sessions.forEach((session) => { session.state = 'idle'; });
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(created[2]!.skills).toEqual([]);
+  });
+
+  it('refuses a clash or a closed gate with 409 and the reason', async () => {
+    sessions.push(tagged('busy', 'Apply', 'running'));
+    await expect(runner.start(scope, root, schema(), 'harden-auth', 'Apply')).rejects.toMatchObject({ status: 409, message: /Apply is already running/ });
+    await expect(runner.start(scope, root, schema(), 'harden-auth', 'Archive')).rejects.toMatchObject({ status: 409, message: /other sessions of this change finish/ });
+    // A session waiting for an answer still counts as working.
+    sessions[0]!.state = 'needs';
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Apply'))).toBe(409);
+    // Another stage runs side by side.
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Code review'))).toBe(200);
+    // add-dark-mode has a design and no tasks yet.
+    await expect(runner.start(scope, root, schema(), 'add-dark-mode', 'Apply')).rejects.toMatchObject({ status: 409, message: /needs tasks\.md: run Review/ });
+    expect(await status(runner.start(scope, root, schema(), 'add-dark-mode', 'Review'))).toBe(200);
+    expect(await status(runner.start(scope, root, schema(), '2026-11-30-add-profile-photo', 'Propose'))).toBe(409);
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Open PR'))).toBe(404);
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Nope'))).toBe(404);
+    expect(await status(runner.start(scope, root, schema(), 'missing', 'Propose'))).toBe(404);
+  });
+
+  it('enforces the review gate until the user chooses "Apply anyway"', async () => {
+    const review = path.join(root, 'openspec/changes/harden-auth/review.md');
+    fs.writeFileSync(review, '# Review\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
+    const tasks = path.join(root, 'openspec/changes/harden-auth/tasks.md');
+    fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[x\]/gi, '[ ]'));
+    await expect(runner.start(scope, root, schema(), 'harden-auth', 'Apply')).rejects.toMatchObject({ status: 409, message: /REVISE/ });
+    const detail = await runner.detail(scope, root, schema(), 'harden-auth');
+    expect(detail.reviewGate).toMatch(/REVISE/);
+    expect(detail.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false });
+    state.setReviewOverride(scope.id, 'harden-auth', true);
+    expect(await status(runner.start(scope, root, schema(), 'harden-auth', 'Apply'))).toBe(200);
+    expect((await runner.detail(scope, root, schema(), 'harden-auth')).reviewOverride).toBe(true);
+  });
+});
+
+describe('StageRunner.preview and detail', () => {
+  it('previews the prompt, skill, preset and tier without starting anything', async () => {
+    const preview = await runner.preview(scope, root, schema(), 'add-dark-mode', 'Review');
+    expect(preview).toMatchObject({ change: 'add-dark-mode', stage: 'Review', followUp: null, presetId: 'default', tier: 'strong', model: 'test/strong-model', enabled: true, waitText: null });
+    expect(preview.prompt).toBe(preview.fullPrompt);
+    expect(preview.skillOptions).toEqual(['openspec-apply-change', 'openspec-archive-change', 'openspec-propose']);
+    expect(created).toEqual([]);
+    const blocked = await runner.preview(scope, root, schema(), 'add-dark-mode', 'Apply');
+    expect(blocked.enabled).toBe(false);
+    expect(blocked.waitText).toMatch(/needs tasks\.md/);
+  });
+
+  it('lists the change\'s tagged sessions in the detail, with the Next action', async () => {
+    sessions.push(tagged('other', 'Apply', 'idle', 'add-dark-mode'), tagged('mine', 'Apply', 'running'));
+    const detail = await runner.detail(scope, root, schema(), 'harden-auth');
+    expect(detail.sessions.map((session) => session.id)).toEqual(['mine']);
+    expect(detail.next).toMatchObject({ name: 'Apply', enabled: false, waitText: 'Apply is already running' });
+    expect(detail.activity).toEqual([{ step: 'Apply', state: 'running', sessionId: 'mine', stage: 'Apply' }]);
+  });
+});
+
+describe('StageRunner.newChange', () => {
+  it('creates the change folder and starts Propose with the description', async () => {
+    const result = await runner.newChange(scope, root, schema(), { description: 'Add an audit log for admin actions' });
+    expect(result.change).toBe('add-an-audit-log-for-admin-actions');
+    const folder = path.join(root, 'openspec/changes', result.change);
+    expect(fs.readFileSync(path.join(folder, '.openspec.yaml'), 'utf8')).toMatch(/^schema: tdd-workflow\ncreated: \d{4}-\d{2}-\d{2}\n$/);
+    expect(created[0]).toMatchObject({ openspec: { change: result.change, stage: 'Propose' }, title: `Propose · ${result.change}` });
+    expect(created[0]!.prompt).toMatch(/^Work on change add-an-audit-log-for-admin-actions\.\n/);
+    expect(created[0]!.prompt).toMatch(/What the change is about, in my words:\nAdd an audit log for admin actions$/);
+    // The same description again gets the next free id.
+    const again = await runner.newChange(scope, root, schema(), { description: 'Add an audit log for admin actions' });
+    expect(again.change).toBe('add-an-audit-log-for-admin-actions-2');
+  });
+
+  it('refuses an empty description or a taken id, and leaves no folder when no session can start', async () => {
+    expect(await status(runner.newChange(scope, root, schema(), { description: '  ' }))).toBe(400);
+    expect(await status(runner.newChange(scope, root, schema(), { description: 'x', id: 'harden-auth' }))).toBe(409);
+    expect(await status(runner.newChange(scope, root, schema(), { description: 'x', id: 'add-profile-photo' }))).toBe(409);
+    expect(await status(runner.newChange(scope, root, schema(), { description: 'x', id: '../evil' }))).toBe(400);
+    const failing = makeRunner({ failCreate: true });
+    expect(await status(failing.newChange(scope, root, schema(), { description: 'x', id: 'never-started' }))).toBe(409);
+    expect(fs.existsSync(path.join(root, 'openspec/changes/never-started'))).toBe(false);
+  });
+});

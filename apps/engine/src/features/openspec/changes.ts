@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   ArtifactInfo,
-  ChangeDetail,
+  ChangeFiles,
   ChangeSummary,
   DeltaFile,
   DeltaKind,
@@ -13,6 +13,7 @@ import type {
   OpenSpecSchemaInfo,
   SpecDetail,
   SpecSummary,
+  TaskTickResult,
 } from '@howlness/protocol';
 import { deltaChanges, parseRequirements } from './delta.js';
 import { parseReview, parseTaskItems, summarize } from './parse.js';
@@ -296,7 +297,7 @@ const deltaCapability = (changeRel: string, rel: string): string | null => {
   return /^([^/]+)\/spec\.md$/i.exec(rel.slice(changeRel.length + '/specs/'.length))?.[1] ?? null;
 };
 
-export async function changeDetail(root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
+export async function changeDetail(root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeFiles> {
   const entry = findChange(root, id);
   if (!entry) throw fail(`No change named ${String(id)}`, 404);
   const { summary, files, artifacts } = await inspectChange(root, schema, entry);
@@ -330,6 +331,84 @@ export async function changeDetail(root: string, schema: OpenSpecSchemaInfo, id:
     taskList: tasksDoc ? { path: tasksDoc.path, ...parseTaskItems(tasksDoc.text) } : null,
     deltas,
   };
+}
+
+/**
+ * Ticks or unticks one checkbox of a change's tasks.md. `etag` is the version
+ * the checklist was rendered from: a file that changed since gives a 409, so
+ * a tick never lands on a line an agent just moved.
+ */
+export async function tickTask(
+  root: string,
+  schema: OpenSpecSchemaInfo,
+  changeId: unknown,
+  line: unknown,
+  input: { done?: unknown; etag?: unknown },
+): Promise<TaskTickResult> {
+  const entry = findChange(root, changeId);
+  if (!entry) throw fail(`No change named ${String(changeId)}`, 404);
+  if (entry.archived) throw fail('An archived change cannot be edited');
+  if (typeof input.done !== 'boolean') throw fail('done must be true or false');
+  const number = Number(line);
+  if (!Number.isInteger(number) || number < 1) throw fail('Invalid line number');
+  const generates = schema.artifacts.find((artifact) => artifact.id === 'tasks')?.generates ?? 'tasks.md';
+  const rel = generates.includes('*') ? `${entry.rel}/tasks.md` : `${entry.rel}/${generates}`;
+  const current = await readArtifact(root, rel);
+  if (input.etag !== current.etag) {
+    throw Object.assign(fail(`${current.path} changed on disk since it was opened. Reload it to see the new version.`, 409), { etag: current.etag });
+  }
+  const eol = current.text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = current.text.split(/\r?\n/);
+  const target = lines[number - 1];
+  const match = target === undefined ? null : /^(\s*[-*]\s+\[)([ xX])(\].*)$/.exec(target);
+  if (!match) throw fail(`Line ${number} of ${current.path} is not a task`);
+  lines[number - 1] = `${match[1]}${input.done ? 'x' : ' '}${match[3]}`;
+  const text = lines.join(eol);
+  const { full } = await resolveArtifact(root, current.path);
+  await fs.promises.writeFile(full, text, 'utf8');
+  return { path: current.path, etag: etagOf(text), taskList: { path: current.path, ...parseTaskItems(text) } };
+}
+
+/** A change id from a description: lowercase kebab words, at most 48 characters. */
+export function changeIdFrom(description: string): string {
+  const words = description.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter(Boolean);
+  let id = '';
+  for (const word of words) {
+    const next = id ? `${id}-${word}` : word;
+    if (next.length > 48) break;
+    id = next;
+  }
+  return id || 'change';
+}
+
+/**
+ * Creates `openspec/changes/<id>/` with the `.openspec.yaml` the CLI's
+ * `openspec new change` writes, so a new change is listed before its Propose
+ * session has written anything. Refuses an id that exists (active or archived).
+ */
+export async function createChangeFolder(root: string, id: unknown, schemaName: string | null): Promise<string> {
+  const value = String(id ?? '').trim();
+  if (!CHANGE_ID.test(value) || value === ARCHIVE || value.length > 64) {
+    throw fail('A change id uses letters, digits, dots, dashes and underscores (at most 64)');
+  }
+  const exists = isDir(abs(root, `${CHANGES_DIR}/${value}`))
+    || changeEntries(root, true).some((entry) => entry.name === value);
+  if (exists) throw fail(`A change named ${value} already exists`, 409);
+  const dir = abs(root, `${CHANGES_DIR}/${value}`);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const created = new Date().toISOString().slice(0, 10);
+  await fs.promises.writeFile(path.join(dir, '.openspec.yaml'), `${schemaName ? `schema: ${schemaName}\n` : ''}created: ${created}\n`, 'utf8');
+  return value;
+}
+
+/** Removes a change folder that holds nothing but the `.openspec.yaml` createChangeFolder wrote. */
+export async function removeEmptyChange(root: string, id: string): Promise<void> {
+  const entry = findChange(root, id);
+  if (!entry || entry.archived) return;
+  const dir = abs(root, entry.rel);
+  const names = await fs.promises.readdir(dir).catch(() => null);
+  if (!names || names.some((name) => name !== '.openspec.yaml')) return;
+  await fs.promises.rm(dir, { recursive: true, force: true });
 }
 
 /** What one delta spec of a change does to its capability's main spec, requirement by requirement. */

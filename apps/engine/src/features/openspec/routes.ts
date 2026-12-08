@@ -1,17 +1,27 @@
-import type { OpenSpecCliInfo, OpenSpecOverview, Scope } from '@howlness/protocol';
+import type { OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, Scope, StageStartInput } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
-import { changeDetail, listChanges, listSpecs, readDelta, readSpec, writeArtifact } from './changes.js';
+import type { SettingsStore } from '../../config.js';
+import { listSkills } from '../../skills.js';
+import { findChange, listChanges, listSpecs, readDelta, readSpec, tickTask, writeArtifact } from './changes.js';
 import type { OpenSpecCli } from './cli.js';
 import type { OpenSpecDetector } from './detect.js';
+import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
+import { normalizeStageDefaults, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
+import type { OpenSpecState } from './state.js';
 
 export interface RouteDeps {
   scopes: ScopeStore;
   detector: OpenSpecDetector;
   cli: OpenSpecCli;
+  runner: StageRunner;
+  state: OpenSpecState;
+  settings: SettingsStore;
   /** A file under openspec/ was written through the API. */
   onWrite: (scopeId: string, change: string | null) => void;
+  /** Something the tab shows changed without a file write (a review override). */
+  notify: (scopeId: string, change: string | null) => void;
 }
 
 const BASE = '/api/scopes/:id/openspec';
@@ -30,6 +40,23 @@ async function cliInfo(cli: OpenSpecCli): Promise<OpenSpecCliInfo | null> {
   }
 }
 
+const objectBody = (body: unknown): Record<string, unknown> => (body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {});
+
+/** The fields of a stage start/preview request, typed; anything else is dropped. */
+function stageInput(body: unknown): StageStartInput {
+  const raw = objectBody(body);
+  const text = (key: string) => (typeof raw[key] === 'string' ? raw[key] as string : undefined);
+  return {
+    notes: text('notes'),
+    prompt: text('prompt'),
+    presetId: text('presetId') ?? null,
+    model: text('model') ?? null,
+    thinking: text('thinking') ?? null,
+    skill: typeof raw.skill === 'string' ? raw.skill : undefined,
+    followUp: raw.followUp === false ? false : undefined,
+  };
+}
+
 /** The `/api/scopes/:id/openspec/*` routes. Every route 404s when the scope is not an OpenSpec root. */
 export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
   const rootOf = (id: string): { scope: Scope; root: string } => {
@@ -40,6 +67,14 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     return { scope, root };
   };
 
+  const settingsPayload = (scope: Scope): OpenSpecSettingsPayload => ({
+    scope: deps.state.get(scope.id),
+    stageDefaults: normalizeStageDefaults(deps.settings.get().openspec?.stageDefaults),
+    stages: stageInfos(),
+    variables: STAGE_VARIABLES,
+    skillOptions: stageSkillCandidates(listSkills(scope.path)).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
+  });
+
   server
     .get(BASE, async ({ params }): Promise<OpenSpecOverview> => {
       const { scope, root } = rootOf(params.id!);
@@ -49,8 +84,8 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, ...lists, specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
-      const { root } = rootOf(params.id!);
-      return changeDetail(root, readSchema(root), params.change);
+      const { scope, root } = rootOf(params.id!);
+      return deps.runner.detail(scope, root, readSchema(root), params.change);
     })
     .get(`${BASE}/changes/:change/delta`, async ({ params, url }) => {
       const { root } = rootOf(params.id!);
@@ -67,6 +102,49 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const change = /^openspec\/changes\/(?:archive\/)?([^/]+)\//.exec(saved.path)?.[1] ?? null;
       deps.onWrite(params.id!, change === 'archive' ? null : change);
       return saved;
+    })
+    .post(`${BASE}/changes`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const created = await deps.runner.newChange(scope, root, readSchema(root), { ...stageInput(body), description: raw.description, id: raw.id });
+      deps.onWrite(params.id!, created.change);
+      return created;
+    })
+    .post(`${BASE}/changes/:change/stages/:stage/preview`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      return deps.runner.preview(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
+    })
+    .post(`${BASE}/changes/:change/stages/:stage`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      const session = await deps.runner.start(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
+      return { session };
+    })
+    .post(`${BASE}/changes/:change/tasks/:line`, async ({ params, body }) => {
+      const { root } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const result = await tickTask(root, readSchema(root), params.change, params.line, { done: raw.done, etag: raw.etag });
+      deps.onWrite(params.id!, params.change ?? null);
+      return result;
+    })
+    .post(`${BASE}/changes/:change/review-override`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      const entry = findChange(root, params.change);
+      if (!entry) throw new HttpError(404, `No change named ${params.change}`);
+      const scopeSettings = deps.state.setReviewOverride(scope.id, entry.name, objectBody(body).on !== false);
+      deps.notify(params.id!, entry.name);
+      return scopeSettings;
+    })
+    .get(`${BASE}/settings`, ({ params }) => settingsPayload(rootOf(params.id!).scope))
+    .put(`${BASE}/settings`, ({ params, body }) => {
+      const { scope } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string | null> : undefined);
+      deps.state.update(scope.id, { skills: map(raw.skills), templates: map(raw.templates) });
+      if (raw.stageDefaults && typeof raw.stageDefaults === 'object') {
+        const current = deps.settings.get().openspec ?? {};
+        deps.settings.save({ openspec: { ...current, stageDefaults: normalizeStageDefaults(raw.stageDefaults as never) } });
+      }
+      return settingsPayload(scope);
     })
     .post(`${BASE}/validate`, async ({ params, body }) => {
       const { root } = rootOf(params.id!);

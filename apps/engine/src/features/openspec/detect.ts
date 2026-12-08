@@ -198,7 +198,23 @@ export class OpenSpecDetector {
     };
     if (this.#options.useWatch) {
       try {
-        const watcher = fs.watch(dir, { recursive: true }, (_event, filename) => fire(filename ? String(filename) : null));
+        // Listing a folder updates its metadata and Windows reports that too: an event on a
+        // folder that was already there is not a change (files inside report their own path).
+        // A new folder (a new change) or one that went away (archived) still counts.
+        const knownDirs = folderSet(dir);
+        const watcher = fs.watch(dir, { recursive: true }, (_event, filename) => {
+          const rel = filename ? String(filename) : null;
+          if (rel) {
+            const key = rel.replace(/\\/g, '/');
+            if (isDir(path.join(dir, rel))) {
+              if (knownDirs.has(key)) return;
+              knownDirs.add(key);
+            } else {
+              knownDirs.delete(key);
+            }
+          }
+          fire(rel);
+        });
         watcher.unref?.();
         watch.close = () => {
           closed = true;
@@ -221,4 +237,26 @@ export class OpenSpecDetector {
     }
     this.#watches.set(scopeId, watch);
   }
+}
+
+/** Every folder under `dir` (relative, forward slashes), bounded like treeSignature. */
+function folderSet(dir: string, limit = 5000): Set<string> {
+  const out = new Set<string>();
+  const walk = (current: string, rel: string, depth: number) => {
+    if (depth > 8 || out.size >= limit) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      out.add(childRel);
+      walk(path.join(current, entry.name), childRel, depth + 1);
+    }
+  };
+  walk(dir, '', 0);
+  return out;
 }

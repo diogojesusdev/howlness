@@ -10,6 +10,7 @@ import type {
   ChatPayload,
   GoalStatus,
   ModelInfo,
+  OpenSpecSessionTag,
   Preset,
   QueuedMessage,
   Question,
@@ -94,6 +95,8 @@ export interface SessionRecord {
   parentId?: string | null;
   launchedBy?: string | null;
   reviewId?: string | null;
+  /** The OpenSpec change and stage this session was started for (features/openspec). */
+  openspec?: OpenSpecSessionTag | null;
   depth: number;
   temporary?: boolean;
   createdAt: string;
@@ -167,6 +170,13 @@ const cleanTitle = (text: string): string => String(text ?? '')
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 /**
+ * Extra system-prompt text for a session, added by a feature module at
+ * register time (OpenSpec tells tagged sessions about their change). Runs when
+ * a session opens; a contributor that has nothing to say returns null.
+ */
+export type PromptContributor = (session: { record: SessionRecord; scope: Scope | null }) => string | null | undefined;
+
+/**
  * The PI SDK entry point re-exports the whole CLI and TUI and costs seconds to
  * import. Keeping it out of the module graph lets the HTTP server listen first;
  * opening a session is the only thing that needs it.
@@ -211,6 +221,7 @@ export class SessionHost {
   #harness?: HarnessBridge;
   #onSettled?: (sessionId: string) => void;
   #records = new Map<string, SessionRecord>();
+  #promptContributors: PromptContributor[] = [];
   #live = new Map<string, LiveSession>();
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
@@ -304,6 +315,35 @@ export class SessionHost {
     writeJson(paths.sessionMeta(record.id), meta);
   }
 
+  // ---------- hooks ----------
+
+  /**
+   * Adds system-prompt text for sessions that open from now on. PI sessions get
+   * it in their system prompt; Copilot CLI sessions (no system prompt over ACP)
+   * get it before their first turn, next to the preset prompt.
+   */
+  addPromptContributor(contributor: PromptContributor): () => void {
+    this.#promptContributors.push(contributor);
+    return () => {
+      this.#promptContributors = this.#promptContributors.filter((item) => item !== contributor);
+    };
+  }
+
+  #contributedPrompt(record: SessionRecord): string[] {
+    if (!this.#promptContributors.length) return [];
+    const scope = this.#scopes.get(record.scopeId);
+    const out: string[] = [];
+    for (const contributor of this.#promptContributors) {
+      try {
+        const text = contributor({ record, scope })?.trim();
+        if (text) out.push(text);
+      } catch (error) {
+        console.error(`[session] prompt contributor failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return out;
+  }
+
   // ---------- queries ----------
 
   records(): SessionRecord[] {
@@ -359,6 +399,7 @@ export class SessionHost {
       parentId: record.parentId ?? null,
       launchedBy: record.launchedBy ?? null,
       reviewId: record.reviewId ?? null,
+      ...(record.openspec ? { openspec: record.openspec } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       temporary: record.temporary === true,
       subagentsRunning,
@@ -447,6 +488,7 @@ export class SessionHost {
     parentId?: string | null;
     launchedBy?: string | null;
     reviewId?: string | null;
+    openspec?: OpenSpecSessionTag | null;
     depth?: number;
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
@@ -526,6 +568,7 @@ export class SessionHost {
       parentId: input.parentId ?? null,
       launchedBy: input.launchedBy ?? null,
       reviewId: input.reviewId ?? null,
+      ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
       depth: input.depth ?? 0,
       temporary: kind === 'temporary',
       createdAt: nowIso(),
@@ -591,6 +634,7 @@ export class SessionHost {
         PLAN_GUIDANCE,
         uiTools.length ? UI_GUIDANCE : '',
         notesAllowed ? NOTES_GUIDANCE : '',
+        ...this.#contributedPrompt(record),
       ].filter(Boolean),
       extensionFactories: [
         permissionExtension({
@@ -979,7 +1023,9 @@ export class SessionHost {
     const record = live.record;
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
     if (record.backend === 'copilot' && !record.copilotGreeted) {
-      const append = this.preset(record.presetId, record.cwd).systemPromptAppend?.trim();
+      const append = [this.preset(record.presetId, record.cwd).systemPromptAppend?.trim(), ...this.#contributedPrompt(record)]
+        .filter(Boolean)
+        .join('\n\n');
       if (append) prompt = `${append}\n\n${prompt}`;
       record.copilotGreeted = true;
       this.#save();

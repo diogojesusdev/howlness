@@ -211,6 +211,11 @@ and `store.apply` copies `event.openspec` onto the scope. The CLI path setting i
 rename (old and new paths) and delete. Each operation arrived as a burst of 3–6 events within ~15 ms, so a 300 ms
 debounce coalesces them. Network drives were not tested.
 
+*Phase 2 fix:* Windows also reports a folder's metadata change when the folder is merely *listed* (reading a change
+updates `changes/<id>`, `specs`, …), which made every read look like a change and could blur the change id of a
+real event. The watcher now ignores events on folders it already knew; a new folder (a new change) and a folder
+that went away (archived) still count.
+
 *Phase 0 CLI capture:* `apps/engine/test/fixtures/openspec/cli-2.3/` holds the JSON of `list`, `list --specs`,
 `status --all`, `validate --all`, `validate <change>`, `show <change>`, `doctor` and `version` from CLI 2.3.0 run
 against the `tdd-store` fixture (machine paths replaced by `<ROOT>`/`<INSTALL>`). `status` needs a writable `TEMP`
@@ -263,6 +268,18 @@ openspec?: { change: string; stage: string | null } | null;
   where the change folder is, not renaming it, keeping the `VERDICT:` line true, and the schema name. Untagged
   sessions in a store get a one-line note that this is an OpenSpec store and the `openspec` skill exists.
 
+*As built (Phase 2), core hooks:* `SessionRecord.openspec` / `SessionSummary.openspec` (`OpenSpecSessionTag`) are
+set through `SessionHost.create({ openspec })` and persisted in the sessions index; summaries only carry the field
+when it is set. Prompt text comes from `SessionHost.addPromptContributor(fn)` (a method, not a constructor option:
+the host is built before `registerOpenSpec` runs; it returns an unregister function). **Both backends are
+supported:** PI sessions get the contributed text in `appendSystemPrompt` when they open; Copilot CLI sessions have
+no system prompt over ACP, so it is sent before their first turn, after the preset prompt, exactly like
+`systemPromptAppend` already was (`copilotGreeted`). This is checked by `test/openspec/session-hooks.test.ts` with a
+fake Copilot session, and for PI by the integration test. One more generic hook beyond the plan's list:
+`EventHub.subscribe(listener)` (in-process listeners), which the feature uses to re-publish `openspec.changed` when a
+tagged session starts, stops, asks or is archived (2.9). The rail's session row shows the stage chip
+(`ScopeRail.svelte`, task 2.13).
+
 ### 4.5 Stages
 
 Ported from `openspecStages.js`, with the PBI/Jira/MAI-specific parts removed:
@@ -292,6 +309,31 @@ word (OpenSpec ones first), then OpenSpec's own name (`openspec-propose`, `opens
 **Model/preset defaults per stage** are settings, not hard-coded model ids. MAI's rule was "strongest model, high
 effort, long context for Propose, Review and Code review". It becomes `openspec.stageDefaults`:
 `{ strong: { model, thinking }, normal: { model, thinking } }`. The strong tier is used for those three stages.
+
+*As built (Phase 2):*
+- `stages.ts` keeps MAI's fine-grained step for the rules (`changeStep`: -1 nothing, 0 clarify, 1 proposal, 2 design,
+  3 tasks, 4 tasks done or verify, 5 archived), computed from the files and the schema: the "design" point is
+  `design` when the schema has one, else the last artifact before the review/tasks. Schema differences: the review
+  gate only exists when the schema has `review`; Archive waits for `verify.md` when the schema has `verify`, else for
+  every task ticked; Next only sends Apply back to "Verify the change" when the schema has `verify`.
+- Built-in stages: Propose, Review, Apply, Update change, Code review, Code quality, Sync, Archive; Open PR is
+  defined with `hidden: true` (not listed, refused by the engine) until Phase 4. `{target repos}` falls back to
+  "the repos listed under 'Affected repos' in proposal.md (this folder when it lists none)" until Phase 4.1.
+- Defaults: `strong = { model: null, thinking: 'high' }`, `normal = { model: null, thinking: 'medium' }`; a null
+  model means "the session default". A tier model the current backend does not know falls back to that backend's
+  default (the existing `create()` behaviour), so OpenRouter and Copilot ids can both be set without breaking the other.
+- The skill is forced on the session (`skills: [resolved]`), so the prompt's first line says "Work on change …"
+  rather than naming the skill twice (MAI's `picked`).
+- `ChangeDetail` is the file layer (`ChangeFiles`, from `changes.ts`) plus the stage layer added by `runner.ts`
+  (`actions`, `next`, `sessions`, `activity`, `reviewGate`, `reviewOverride`). A session with an open question
+  counts as `needs` for the activity dots and buttons.
+- UI: **Next** starts its stage at once (one click), unless the stage would repeat work; then, like every stage
+  button, it opens the start dialog, which shows the follow-up reason and offers the full prompt instead. The
+  dialog uses plain selects over `store.presets`/`store.models` rather than `Pickers.svelte`, because the pickers
+  write the active session's settings. "New change" creates `openspec/changes/<id>/.openspec.yaml` (what
+  `openspec new change` writes) so the change is listed at once, and removes it again when no session could start.
+- The prompt re-tune with a real OpenRouter model (plan, Phase 2 tests) was not done: no key was available in the
+  build environment. The templates are untested against real models.
 
 ### 4.6 Orchestration
 
@@ -345,6 +387,14 @@ lets the rail badge and tab count update without a state refetch).
 *As built (Phase 1):* `ChangeDetail` carries the change's text files (`documents`, each with its etag) so the
 artifact tabs need no extra request; an archived change is addressed by its folder name (`2026-11-30-<id>`).
 
+*As built (Phase 2):* `POST /changes/:change/stages/:stage/preview` (same body as the start route) returns a
+`StagePreview` (composed prompt, follow-up reason, skill and how it was matched, preset, model, effort, tier, and
+whether the engine would start it) for the start dialog. Start returns `{ session }`; a clash or a closed gate is a
+409 with the reason, a hidden or unknown stage a 404. `POST /changes` returns `{ change, session }`.
+`POST /changes/:change/tasks/:line` takes `{ done, etag }` and returns `TaskTickResult`. `review-override` takes
+`{ on }`. `GET/PUT /settings` carries the per-scope choices plus the global `stageDefaults`, the stage list with
+default templates, the template variables and the skills that can run a stage. Quick CLI archive stays Phase 4 (4.9).
+
 ### 4.9 UI
 
 The **OpenSpec tab** in `ScopePage.svelte` only appears when `scope.openspec` is set. It sits next to Sessions,
@@ -366,6 +416,25 @@ Source control, Artifacts and My Notes. Store scopes also show a small badge in 
 - Clicking a stage session opens it in the Sessions tab (`store.selectSession`). Starting a stage switches there.
 - Disabled actions show the wait text as a tooltip (`actionWaitText`), and the review gate offers "Apply anyway"
   (stored override).
+
+*As built (Phase 2), user-directed:* **the Sessions tab is the primary OpenSpec surface.** In an OpenSpec scope it
+has an **OpenSpec side panel** beside the chat (`OpenSpecPanel.svelte`; always there, not only for tagged
+sessions; collapsible to a thin strip and resizable, both remembered per scope). Top to bottom: a change picker
+(active changes with label and task progress) and **New change**; `ChangeProgress` (step bar with live activity,
+Next, every stage button with its wait text, Apply anyway); the review verdict line; artifact chips that open the
+document in an overlay (`ArtifactOverlay`, reusing `ArtifactDoc`/`DeltaDiff`, editable) without leaving the tab; the
+tickable task checklist; the change's sessions grouped by stage (`ChangeSessions`; a click selects the session in
+the same tab). The selected change follows the active session's tag, else the last pick for the scope, else the
+most recently edited active change. Starting a stage or a new change creates the session and selects it there.
+The **OpenSpec tab stays** for full browsing (specs, validation, archived changes, settings, full documents); both
+places share `ChangeProgress`, `ChangeSessions`, `TaskChecklist`, `ArtifactDoc` and `StageDialog`, and these take
+the scope explicitly (the tab's client is not needed outside the tab).
+
+Mount points for Phase 3: `ChangeProgress` takes `{ scopeId, change, detail?, compact?, after? }`: without `detail`
+it loads and refreshes its own data (`ChangeWatch`), and `after(detail)` renders below it. `OpenSpecPanel` takes
+`{ scopeId, extras? }` and passes `extras` to `after`, so the Checks strip goes there. The rail grouping by change
+with orchestrator cards, the Checks strip (stale/fresh) and the orchestrator header are Phase 3. One more core edit
+than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when `scope.openspec` is set.
 
 ---
 

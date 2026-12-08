@@ -1,13 +1,21 @@
 <script lang="ts">
 import type { ArtifactInfo, ChangeDetail, OpenSpecDocument } from '@howlness/protocol';
+import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
+import ChangeProgress from './ChangeProgress.svelte';
+import ChangeSessions from './ChangeSessions.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
-import StageBar from './StageBar.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
+import { openspec, tickTask } from './openspec.svelte';
 
-/** One change: where it stands, then its artifacts as tabs in schema order. */
+/**
+ * One change: where it stands, the stage actions the engine allows now (with
+ * the reason when it does not), then its artifacts and sessions as tabs.
+ */
 let { detail, scopeId, onValidate }: { detail: ChangeDetail; scopeId: string; onValidate: (change: string) => void } = $props();
+
+const SESSIONS_TAB = 'sessions';
 
 let tab = $state('');
 let specPath = $state('');
@@ -20,6 +28,7 @@ const docByPath = $derived(new Map(detail.documents.map((doc) => [doc.path, doc]
 function defaultTab(change: ChangeDetail): string {
   const present = change.artifacts.filter((artifact) => artifact.present);
   if (change.stepIndex >= 1 && present.some((artifact) => artifact.id === 'tasks')) return 'tasks';
+  if (!present.length && change.sessions.length) return SESSIONS_TAB;
   return present.find((artifact) => artifact.id === 'proposal')?.id ?? present[0]?.id ?? change.artifacts[0]?.id ?? '';
 }
 
@@ -43,6 +52,21 @@ function badge(artifact: ArtifactInfo): string | null {
 }
 
 const specDoc = $derived<OpenSpecDocument | null>(current?.id === 'specs' ? (docByPath.get(specPath) ?? docByPath.get(current.paths[0] ?? '') ?? null) : null);
+
+function openSession(sessionId: string) {
+  void store.openSession(scopeId, sessionId);
+}
+
+async function toggleTask(line: number, done: boolean) {
+  const doc = detail.taskList ? docByPath.get(detail.taskList.path) : null;
+  if (!doc) return;
+  try {
+    await tickTask(scopeId, detail.id, line, done, doc.etag);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+  await openspec.refresh();
+}
 </script>
 
 <div class="os-change">
@@ -64,7 +88,7 @@ const specDoc = $derived<OpenSpecDocument | null>(current?.id === 'specs' ? (doc
       </button>
     </span>
   </header>
-  <StageBar stepIndex={detail.stepIndex} label={detail.label} />
+  <ChangeProgress {scopeId} change={detail.id} {detail} />
 
   <div class="os-arttabs" role="tablist" aria-label="Artifacts">
     {#each detail.artifacts as artifact (artifact.id)}
@@ -80,10 +104,15 @@ const specDoc = $derived<OpenSpecDocument | null>(current?.id === 'specs' ? (doc
         {doc.name}
       </button>
     {/each}
+    <button type="button" role="tab" class="os-arttab os-arttab-sessions" aria-selected={tab === SESSIONS_TAB} onclick={() => (tab = SESSIONS_TAB)}>
+      sessions<span class="os-arttab-badge">{detail.sessions.length}</span>
+    </button>
   </div>
 
   <div class="os-artbody" role="tabpanel">
-    {#if extra}
+    {#if tab === SESSIONS_TAB}
+      <ChangeSessions {detail} onOpen={openSession} />
+    {:else if extra}
       <ArtifactDoc doc={extra} />
     {:else if !current}
       <p class="ws-faint small">Pick an artifact.</p>
@@ -91,7 +120,7 @@ const specDoc = $derived<OpenSpecDocument | null>(current?.id === 'specs' ? (doc
       <p class="ws-faint small os-missing">Not written yet. The schema expects <code>{current.generates}</code> in this change folder.</p>
     {:else if current.id === 'tasks' && detail.taskList && docByPath.get(detail.taskList.path)}
       <ArtifactDoc doc={docByPath.get(detail.taskList.path)!}>
-        <TaskChecklist list={detail.taskList} />
+        <TaskChecklist list={detail.taskList} onToggle={detail.archived ? undefined : toggleTask} />
       </ArtifactDoc>
     {:else if current.id === 'specs'}
       {#if current.paths.length > 1}
