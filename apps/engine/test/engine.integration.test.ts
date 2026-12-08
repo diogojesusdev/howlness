@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
@@ -34,6 +35,19 @@ async function chat(id: string): Promise<{
 
 type QueueResult = { queued: boolean; item?: { id: string; text: string } };
 
+/** Pick a free port so two worktrees running the suite never collide. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 /** Waits until the session's turn is blocked on a question (it is "running"). */
 async function waitForQuestion(id: string): Promise<{ id: string; question: string }> {
   return harness.waitFor(async () => {
@@ -48,7 +62,7 @@ async function waitForAssistant(id: string, timeoutMs = 30_000): Promise<Timelin
 
 describe('engine and chat flows (mock provider)', () => {
   beforeAll(async () => {
-    harness = await startEngine(8791);
+    harness = await startEngine(await freePort());
     const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
     scopeId = scope.id;
   }, 90_000);
