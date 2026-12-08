@@ -102,7 +102,7 @@ function add(argv) {
   if (branches) fail(`branch ${branch} already exists (remove it first, or pick another slug)`);
 
   fs.mkdirSync(worktrees, { recursive: true });
-  git(['worktree', 'add', '-b', branch, destination, base]);
+  git(['-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, destination, base]);
   console.log(`worktree: ${toPosix(path.relative(root, destination))} on ${branch} (from ${base})`);
 
   if (install) {
@@ -164,10 +164,59 @@ function remove(argv) {
   console.log(`worktree: removed ${slug}`);
 }
 
+/**
+ * Deletes every symlink/junction inside a worktree, outermost first, without
+ * following it. The worktree links `.tools` and node_modules to the primary
+ * checkout, and a recursive delete that follows one of those links damages the
+ * primary checkout instead of the worktree.
+ */
+function unlinkReparsePoints(dir, depth = 0) {
+  if (depth > 16) return 0;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    let stat;
+    try {
+      stat = fs.lstatSync(full);
+    } catch {
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      try {
+        fs.unlinkSync(full);
+        removed += 1;
+      } catch {
+        try {
+          fs.rmdirSync(full); // a Windows junction needs rmdir, never a recursive delete
+          removed += 1;
+        } catch {
+          // leave it: git will refuse rather than delete through it
+        }
+      }
+      continue;
+    }
+    if (stat.isDirectory()) removed += unlinkReparsePoints(full, depth + 1);
+  }
+  return removed;
+}
+
+/** Absolute paths that must exist after a worktree is removed. */
+const PRIMARY_MARKERS = ['package.json', 'apps/engine/src/main.ts', 'apps/desktop/package.json', 'packages/protocol/src/index.ts'];
+
 /** Unregisters the worktree, deletes its branch and frees its ports. */
 function teardown(slug, force) {
   const destination = worktreePathOf(slug);
   if (!fs.existsSync(destination)) fail(`no worktree at ${toPosix(path.relative(root, destination))}`);
+  // A teardown may only ever delete inside .worktrees/<slug>.
+  if (!path.resolve(destination).startsWith(`${path.resolve(worktrees)}${path.sep}`)) {
+    fail(`refusing to remove ${destination}: it is not a worktree under .worktrees`);
+  }
   if (!force) {
     const dirty = git(['status', '--porcelain'], destination);
     if (dirty) {
@@ -175,18 +224,27 @@ function teardown(slug, force) {
       fail(`refusing to remove ${slug}: it has uncommitted changes (commit, or pass --force)`);
     }
   }
-  // Junctioned node_modules make a plain recursive delete fail on Windows.
-  if (isWindows) {
-    for (const relative of [...LINKED_DEPS, '.tools']) {
-      const link = path.join(destination, relative);
-      try {
-        if (fs.lstatSync(link).isSymbolicLink()) fs.rmSync(link, { recursive: false, force: true });
-      } catch {
-        // not present
-      }
+  const unlinked = unlinkReparsePoints(destination);
+  if (unlinked > 0) console.log(`worktree: unlinked ${unlinked} link${unlinked === 1 ? '' : 's'} before deleting`);
+  // core.longpaths: a worktree checkout contains paths deeper than MAX_PATH.
+  try {
+    git(['-c', 'core.longpaths=true', 'worktree', 'remove', ...(force ? ['--force'] : []), destination]);
+  } catch {
+    // Git refused to finish the delete: unregister it, then delete the folder
+    // (every link is already gone, so this cannot reach the primary checkout).
+    console.log('worktree: git could not delete it; pruning and deleting the folder directly');
+    try {
+      git(['-c', 'core.longpaths=true', 'worktree', 'prune']);
+    } catch {
+      // prune is best effort
+    }
+    const target = isWindows ? `\\\\?\\${path.resolve(destination)}` : destination;
+    try {
+      fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      fail(`could not delete ${toPosix(path.relative(root, destination))}: ${error.message}`);
     }
   }
-  git(['worktree', 'remove', ...(force ? ['--force'] : []), destination]);
   try {
     git(['branch', '-D', branchOf(slug)]);
   } catch {
@@ -196,6 +254,11 @@ function teardown(slug, force) {
   if (ports[slug]) {
     delete ports[slug];
     writePorts(ports);
+  }
+  // The primary checkout is the one thing a teardown must never damage.
+  const missing = PRIMARY_MARKERS.filter((marker) => !fs.existsSync(path.join(root, marker)));
+  if (missing.length > 0) {
+    fail(`teardown reached the primary checkout (missing: ${missing.join(', ')}). Restore it with: git restore --source HEAD -- .`);
   }
 }
 
