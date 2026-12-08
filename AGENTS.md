@@ -1,0 +1,165 @@
+# AGENTS.md
+
+How an agent session contributes to howlness. `README.md` explains what the app is; `docs/PLAN.md` holds the
+milestones and the decisions behind them. This file covers how to change the code when several sessions are
+running at the same time.
+
+## The short version
+
+1. **One session, one worktree.** Never edit files in the primary checkout.
+2. **`npm run verify` before you say it works.**
+3. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
+4. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
+
+## 1. Start a session
+
+The primary checkout (the folder containing this file) is the **integration checkout**: it stays on `main` and
+stays clean. Every session works in its own worktree, on its own branch.
+
+```powershell
+node scripts/worktree.mjs add fix-scope-rail
+```
+
+That creates `.worktrees/fix-scope-rail` on branch `howl/fix-scope-rail`, links the pinned Node toolchain and
+`node_modules` from the primary checkout (ready in a second, no `npm install`), and prints the ports for this
+session:
+
+```
+HOWLNESS_PORT=8788
+HOWLNESS_UI_PORT=1421
+HOWLNESS_DATA_DIR=...\.worktrees\fix-scope-rail\.dev-data
+```
+
+Then `cd` into the worktree and work there. Everything below runs from inside it.
+
+| Command | Purpose |
+|---|---|
+| `node scripts/worktree.mjs add <slug>` | New worktree + branch, ports printed |
+| `node scripts/worktree.mjs add <slug> --install` | Same, but a real `npm install` (see 1.1) |
+| `node scripts/worktree.mjs list` | Worktrees, their branches, ports, dirty flag |
+| `node scripts/worktree.mjs ports <slug>` | Re-print the ports |
+| `node scripts/worktree.mjs land <slug>` | Verify and merge to `main` (section 5) |
+| `node scripts/worktree.mjs remove <slug>` | Remove; refuses if dirty |
+
+**Why worktrees and not just branches:** two sessions cannot have different branches checked out in one
+working tree. Branches only run in parallel when each has its own checkout, so a worktree per session is what
+makes parallel branches possible at all.
+
+### 1.1 Shared dependencies, and when they are not enough
+
+The default links `.tools` and the three `node_modules` directories from the primary checkout. That is correct
+for work that changes `apps/engine`, `apps/desktop` or `scripts`. It is **wrong** when your task changes a
+workspace package or the dependency set, because `@howlness/protocol` resolves to the primary checkout's copy:
+
+```powershell
+node scripts/worktree.mjs add protocol-add-boot-id --install
+```
+
+Use `--install` if you touch `packages/protocol`, `package.json`, or anything under `node_modules`. It costs
+~500 MB and a minute; correctness is worth it.
+
+## 2. Run it
+
+| Command | What it does |
+|---|---|
+| `npm run dev:fake` | Engine + Vite with the deterministic mock model (no API key) |
+| `npm run dev` | Same, against OpenRouter (`OPENROUTER_API_KEY`) |
+| `npm run app` | Tauri dev window; `npm run app:mock` uses the mock model |
+
+Read the ports the worktree printed and set them before running, otherwise two sessions collide:
+
+```powershell
+$env:HOWLNESS_PORT='8788'; $env:HOWLNESS_UI_PORT='1421'; $env:HOWLNESS_DATA_DIR="$PWD\.dev-data"
+npm run dev:fake
+```
+
+`HOWLNESS_PORT` is the engine (default 8787), `HOWLNESS_UI_PORT` is Vite (default 1420), `HOWLNESS_DATA_DIR`
+is where sessions, attachments and logs are written.
+
+**Only one Tauri window at a time.** The Rust shell sets the engine's data directory itself
+(`app_data_dir()`, `%APPDATA%\com.howlness.app`) and starts the engine on a random port, so `HOWLNESS_DATA_DIR`
+and `HOWLNESS_PORT` have no effect on it — two windows would share a single session store. Run `npm run app`
+from one checkout at a time; use the dev servers for parallel sessions.
+
+## 3. Verify
+
+| Command | Covers | Cost |
+|---|---|---|
+| `npm run test:unit` | Engine + UI unit tests | seconds |
+| `npm run test:integration` | Boots the real engine, mock provider, `ask_user` round-trip | ~90 s |
+| `npm run test:e2e` | Playwright against the app in system Chrome | minutes |
+| `npm run typecheck` | Engine `tsc --noEmit` | seconds |
+| `npm run check` | Engine `tsc` + desktop `svelte-check` | ~20 s |
+| `npm run verify` | `check` + unit + integration | ~2 min |
+
+`npm run verify` is the gate. Run it before landing. It is also what `land` runs for you.
+
+Anything that renders is not verified until it has been looked at. Use the `ui_*` tools (`ui_open`,
+`ui_snapshot`, `ui_act`, `ui_assert`, `ui_logs`, `ui_screenshot`) against the running app and read `ui_logs`
+before claiming a UI change works. A passing unit test says nothing about a button that does nothing.
+
+## 4. Conventions
+
+- **Node 22.19+** is required by PI. The pinned binary is `.tools/node/node.exe`; `HOWLNESS_NODE` overrides it.
+  `.tools` is not in git, so in a worktree without the link (or without `--install`) every test fails with a
+  confusing "needs Node.js 22.19+" message that has nothing to do with your change.
+- **TypeScript is `strict`.** No `any` to silence a real type problem; fix the type.
+- **No linter or formatter is configured.** Match the file you are editing: 2 spaces, single quotes,
+  semicolons, arrow functions, `.mjs` for scripts. Do not reformat a file you only came to change one line in.
+- **PI is pinned to an exact version** (`@earendil-works/pi-coding-agent@1.8.0`). All PI imports live in
+  `apps/engine/src/pi/` so upgrading it stays a one-directory change. Do not import PI outside that folder.
+- **Wire types belong in `packages/protocol`**, not duplicated in the engine and the UI.
+- **Secrets never enter the repo.** The OpenRouter key lives in Windows Credential Manager or
+  `OPENROUTER_API_KEY`; `.env*` and `secrets.local.json` are ignored. Never commit a key, a token or a log.
+- **Scratch files go in `.tmp-<name>/`**, never the repository root, and never into a commit. `.tmp-*` and
+  `.dev-data/` are ignored.
+- **Commit messages:** imperative subject, then a body that says *why*. Keep each commit one coherent change —
+  a landed branch becomes main's history.
+
+## 5. Landing on main
+
+There are no pull requests here: a finished session merges to `main` itself. Do it only through the script,
+which enforces the conditions that make that safe.
+
+```powershell
+node scripts/worktree.mjs land fix-scope-rail
+```
+
+It runs, in order, and stops at the first thing it cannot prove:
+
+1. **Rebase** onto current `main` — the branch must be on top of what everyone else landed.
+2. **Verify** the *rebased* tree (`npm run verify`). Green before the rebase proves nothing after it.
+3. **Fast-forward** `main`, then push it if an `origin` remote exists.
+4. **Remove** the worktree, the branch and its port reservation.
+
+It refuses when the primary checkout is not on `main`, when the primary checkout has uncommitted changes,
+when the worktree is dirty, when the rebase conflicts, or when verification fails. In every refusal, `main`
+is untouched.
+
+Rules that follow from this:
+
+- **Never `git push` to `main` directly, and never `--force`.** Force-pushing a default branch is what the
+  app's own pre-push guard exists to prevent (`docs/PLAN.md`).
+- **A conflict is resolved in the worktree**, then `land` is run again. Do not resolve it by overwriting the
+  other side.
+- **If `verify` fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that
+  disagreement is real information.
+- `--no-verify` exists for documentation-only branches. Using it for code is a bug.
+
+### When the tree is dirty and it is not yours
+
+The primary checkout can contain uncommitted work from another session that is running right now. If you see
+changes you did not make: **stop**. Do not commit them, do not stash them, do not revert them, do not "clean
+up". Write your work in your own worktree and leave those files alone. `land` will refuse until that session
+finishes, and that refusal is correct.
+
+## 6. Current gaps
+
+Honest state of the repo, so you do not mistake a missing safety net for a passing one:
+
+- **No CI.** `npm run verify` is the only gate, and only runs when someone runs it.
+- **No linter or formatter.** Style is by convention, not by enforcement.
+- **`main` can be briefly red.** A commit taken while a session was mid-flight can leave `main` inconsistent;
+  `npm run check` tells you. Do not paper over it — the fix belongs in the session that owns the change.
+- **Integration tests need a free port** and ~90 s; they boot a real engine rather than mocking it.
+- **E2E needs system Chrome or Edge**, not a downloaded browser.

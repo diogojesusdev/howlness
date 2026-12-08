@@ -6,6 +6,9 @@ project runner and pull-request reviews you would expect from a coding agent GUI
 
 ![Harness](docs/images/harness.png)
 
+> **Contributing:** work happens in per-session git worktrees and lands on `main` through a verification gate.
+> Read [AGENTS.md](AGENTS.md) before changing code.
+
 ## Status
 
 Working first implementation (0.1):
