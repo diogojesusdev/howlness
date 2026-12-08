@@ -19,6 +19,7 @@ import type {
   Scope,
   SessionMetrics,
   SessionPlan,
+  SessionSkills,
   SessionSummary,
   Settings,
   SkillInfo,
@@ -659,6 +660,11 @@ class Store {
     }
   }
 
+  /** A session's skill history: every skill it used, and when. */
+  async sessionSkills(id: string): Promise<SessionSkills> {
+    return api.get<SessionSkills>(`/api/sessions/${id}/skills`);
+  }
+
   newSessionDraft(kind: 'session' | 'orchestrator' = 'session'): void {
     if (!this.scopeId) return;
     this.sessionId = null;
@@ -854,7 +860,6 @@ class Store {
     await api.post(`/api/sessions/${id}/rename`, { title });
     await this.refreshState();
   }
-
   async archiveSession(id: string, archived: boolean): Promise<void> {
     await api.post(`/api/sessions/${id}/archive`, { archived });
     await this.refreshState();

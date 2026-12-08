@@ -15,13 +15,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The scope is idempotent, so every test can call this. */
-async function ensureScope(): Promise<void> {
+async function ensureScope(): Promise<{ id: string }> {
   const response = await fetch(`${ENGINE}/api/scopes`, {
     method: 'POST',
     headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
     body: JSON.stringify({ kind: 'folder', path: workspace }),
   });
   expect(response.ok).toBe(true);
+  return response.json() as Promise<{ id: string }>;
 }
 
 async function openHarness(page: Page): Promise<void> {
@@ -102,6 +103,29 @@ test('starts a top-level session with + New, inside the app\'s Scratch folder', 
   await expect(page.locator('.hz-id h2').last()).toHaveText('New session · Scratch');
   // The Scratch folder joins the rail, so the session has a row of its own afterwards.
   await expect(page.locator('.hz-scope-row', { hasText: 'Scratch' })).toHaveCount(1);
+});
+
+test('shows the skills a session used, and when it used them', async ({ page }) => {
+  const scope = await ensureScope();
+  const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: 'Use the land skill.', title: 'Skill history', skills: ['howlness-land'] }),
+  });
+  expect(created.ok).toBe(true);
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page.locator('.hz-scope', { hasText: scopeName }).first().click();
+  const card = page.locator('.hl-sess-row', { hasText: 'Skill history' }).first();
+  const chip = card.locator('.hl-sess-skills');
+  await expect(chip).toHaveText('1', { timeout: 30_000 });
+
+  await chip.click();
+  const history = page.locator('.hl-skills-pop');
+  await expect(history).toBeVisible();
+  await expect(history).toContainText('Skills used');
+  await expect(history).toContainText('howlness-land');
+  await expect(history.locator('.hl-skills-time')).toHaveCount(1);
 });
 
 test('renders rich chat widgets and switches tabs', async ({ page }) => {

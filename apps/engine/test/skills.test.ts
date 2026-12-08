@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
-import { forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, readSkill, revertSkill, saveSkill, skillPaths } from '../src/skills.js';
+import { forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, readSkill, revertSkill, saveSkill, skillPaths, skillRead } from '../src/skills.js';
 
 let root = '';
 let cwd = '';
@@ -119,5 +119,31 @@ describe('skill library', () => {
       .rejects.toThrow(/already exists/i);
     const replaced = await installSkillFromGithub({ cwd, url: 'https://github.com/o/r/tree/main/skills/demo', target: 'user', overwrite: true });
     expect(replaced.replaced).toBe(true);
+  });
+});
+
+/**
+ * A skill counts as used the moment the agent opens its `SKILL.md`: PI lists the
+ * skills in the prompt and leaves the choice of reading one to the agent, so the
+ * read is what a session's skill history records.
+ */
+describe('skill reads', () => {
+  it('recognises the read of a project skill file, absolute or relative', () => {
+    const file = path.join(cwd, '.github', 'skills', 'release-notes', 'SKILL.md');
+    write(file, skill('release-notes'));
+    expect(skillRead(cwd, 'read', { path: file })).toEqual({ name: 'release-notes', path: file });
+    expect(skillRead(cwd, 'read', { path: '.github/skills/release-notes/SKILL.md' })).toEqual({ name: 'release-notes', path: file });
+  });
+
+  it('keeps the folder name for a SKILL.md outside the skill folders', () => {
+    expect(skillRead(cwd, 'cat', { path: 'vendor/ad-hoc/SKILL.md' })?.name).toBe('ad-hoc');
+  });
+
+  it('ignores every other file read', () => {
+    expect(skillRead(cwd, 'read', { path: 'README.md' })).toBeNull();
+    expect(skillRead(cwd, 'read', { path: '.github/skills/release-notes/references/notes.md' })).toBeNull();
+    expect(skillRead(cwd, 'bash', { path: '.github/skills/release-notes/SKILL.md' })).toBeNull();
+    expect(skillRead(cwd, 'read', {})).toBeNull();
+    expect(skillRead(cwd, 'read', null)).toBeNull();
   });
 });

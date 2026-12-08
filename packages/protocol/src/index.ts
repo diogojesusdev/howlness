@@ -85,6 +85,8 @@ export interface SessionSummary {
   presetId?: string | null;
   presetName?: string | null;
   skills?: string[];
+  /** Every skill this session has used, in the order it first used them. */
+  skillsUsed?: string[];
   costUsd: number;
   tokens: number;
   parentId?: string | null;
@@ -156,6 +158,24 @@ export interface SkillInfo {
   editable: boolean;
   /** True when a user copy replaces the howlness version of the same name. */
   overridesBuiltin?: boolean;
+}
+
+/** One moment a session used a skill. */
+export interface SkillUse {
+  /** When it was picked for the session, or when the agent opened its file. */
+  at: string;
+  name: string;
+  /** `picked` = chosen for the session (its body is in every turn's prompt); `read` = opened from disk. */
+  how: 'picked' | 'read';
+  /** The skill file the agent opened, when how = read. */
+  path?: string;
+}
+
+/** A session's skill history, with the current location of each skill. */
+export interface SessionSkills {
+  uses: SkillUse[];
+  /** Where each used skill lives now (a skill can be deleted from disk since). */
+  skills: SkillInfo[];
 }
 
 /** The editable body of a skill or agent, plus where it lives. */

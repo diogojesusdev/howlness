@@ -14,8 +14,11 @@ import type {
   SessionKind,
   SessionMetrics,
   SessionPlan,
+  SessionSkills,
   SessionState,
   SessionSummary,
+  SkillInfo,
+  SkillUse,
   SubagentInfo,
   TimelineItem,
   TodoStatus,
@@ -30,7 +33,7 @@ import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
-import { forceSkillPrompt, listSkills, skillPaths } from './skills.js';
+import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -56,6 +59,8 @@ export interface SessionRecord {
   model?: string | null;
   thinking: string;
   skills: string[];
+  /** Every moment this session used a skill, oldest first. */
+  skillUses?: SkillUse[];
   parentId?: string | null;
   launchedBy?: string | null;
   reviewId?: string | null;
@@ -112,6 +117,8 @@ const QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
+/** A long session can read a skill many times; the panel only needs recent history. */
+const MAX_SKILL_USES = 200;
 
 const cleanTitle = (text: string): string => String(text ?? '')
   .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
@@ -188,9 +195,14 @@ export class SessionHost {
         record.state = 'interrupted';
         changed = true;
       }
+      // Sessions that had skills before the history existed start with what they were given.
+      if (!record.skillUses && record.skills?.length) {
+        record.skillUses = record.skills.map((name) => ({ at: record.createdAt, name, how: 'picked' as const }));
+        changed = true;
+      }
       this.#records.set(record.id, record);
     }
-    // Only rewrite the index at boot when a crashed turn actually needs fixing.
+    // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
   }
 
@@ -287,6 +299,7 @@ export class SessionHost {
       presetId: record.presetId,
       presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
+      skillsUsed: record.skillUses?.length ? [...new Set(record.skillUses.map((use) => use.name))] : undefined,
       costUsd: record.costUsd,
       tokens: record.tokens,
       parentId: record.parentId ?? null,
@@ -305,6 +318,26 @@ export class SessionHost {
   summaries(scopeId?: string): SessionSummary[] {
     const list = this.records().filter((record) => !scopeId || record.scopeId === scopeId);
     return list.map((record) => this.summary(record));
+  }
+
+  /**
+   * A session's skill history, with where each skill lives now. It holds both
+   * kinds of use: a skill picked for the session (in every turn's prompt) and a
+   * skill file the agent opened itself.
+   */
+  skills(sessionId: string): SessionSkills {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const uses = record.skillUses ?? [];
+    const names = [...new Set(uses.map((use) => use.name))];
+    let available: SkillInfo[] = [];
+    try {
+      available = listSkills(record.cwd);
+    } catch {
+      // A folder that is gone still keeps its history; the skills just have no home.
+    }
+    const found = new Map(available.map((skill) => [skill.name, skill]));
+    return { uses, skills: names.map((name) => found.get(name)).filter((skill): skill is SkillInfo => !!skill) };
   }
 
   chat(sessionId: string): ChatPayload {
@@ -431,6 +464,8 @@ export class SessionHost {
       compactions: 0,
     };
     this.#records.set(record.id, record);
+    // A session created with skills (from its preset, or an orchestrator) starts its history with them.
+    this.#logSkills(record, record.skills, 'picked');
     this.#save();
     this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan() });
 
@@ -1017,6 +1052,13 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_start': {
+        // A read of a skill file is the moment a skill is actually used: PI lists
+        // skills in the prompt and leaves it to the agent to open the one it needs.
+        const read = skillRead(record.cwd, event.toolName, event.args);
+        if (read && this.#logSkills(record, [read.name], 'read', read.path)) {
+          this.#save();
+          this.#publishSummary(record);
+        }
         const item: TimelineItem = {
           kind: 'tool',
           id: `t_${event.toolCallId}`,
@@ -1304,7 +1346,11 @@ export class SessionHost {
       if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);
       record.presetId = patch.presetId;
     }
-    if (patch.skills) record.skills = patch.skills;
+    if (patch.skills) {
+      const before = new Set(record.skills);
+      record.skills = patch.skills;
+      this.#logSkills(record, patch.skills.filter((name) => !before.has(name)), 'picked');
+    }
     if (patch.thinking) {
       const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
       record.thinking = thinking;
@@ -1614,6 +1660,20 @@ export class SessionHost {
 
   #publishSummary(record: SessionRecord): void {
     this.#hub.publish({ type: 'session.updated', sessionId: record.id, session: this.summary(record) });
+  }
+
+  /**
+   * Adds one entry per name to the session's skill history. Returns whether it
+   * changed anything, so the caller can persist and republish only when it did.
+   */
+  #logSkills(record: SessionRecord, names: string[], how: SkillUse['how'], file?: string): boolean {
+    const fresh = [...new Set(names.map((name) => String(name ?? '').trim()).filter(Boolean))];
+    if (fresh.length === 0) return false;
+    const at = nowIso();
+    const uses = record.skillUses ?? [];
+    for (const name of fresh) uses.push({ at, name, how, ...(file ? { path: file } : {}) });
+    record.skillUses = uses.slice(-MAX_SKILL_USES);
+    return true;
   }
 
   async dispose(): Promise<void> {

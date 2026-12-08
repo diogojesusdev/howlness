@@ -11,10 +11,13 @@ export function fmtTime(iso: string | null | undefined): string {
   return date.toLocaleDateString();
 }
 
-export function fmtClock(iso: string | null | undefined): string {
+/** Clock time. With `seconds`, for moments that can happen more than once a minute. */
+export function fmtClock(iso: string | null | undefined, seconds = false): string {
   if (!iso) return '';
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
 }
 
 export function fmtUsd(value: number): string {

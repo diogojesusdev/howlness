@@ -126,6 +126,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const wantsNotes = /\[notes\]/i.test(text) && !hasToolResult;
   const wantsSub = /\[sub\]/i.test(text) && !hasToolResult;
   const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
+  // [skill]: open a project skill file, the path a real agent takes when it uses one.
+  const wantsSkill = /\[skill\]/i.test(text) && !hasToolResult;
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
@@ -181,6 +183,13 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   // [notes]: read the user's My Notes, then answer — the reading path sessions use.
   if (wantsNotes) {
     sendToolCall(send, 'read_my_notes', {});
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsSkill) {
+    sendToolCall(send, 'read', { path: '.github/skills/from-project/SKILL.md' });
     res.write('data: [DONE]\n\n');
     res.end();
     return;

@@ -24,7 +24,8 @@ Working first implementation (0.1):
   **Howlness**, **Your library** and **This folder**. Project skills load from `.github/skills`, `.claude/skills`,
   `.agents/skills` and `.pi/skills`; personal skills from the howlness library, `~/.agents/skills` and `~/.copilot/skills`.
   Install either kind from a github.com link, edit the embedded howlness versions as your own copy, and revert to the
-  shipped version at any time. Per-session model, effort and skill pickers.
+  shipped version at any time. Per-session model, effort and skill pickers, and a skill history on each session: how
+  many skills it used, and the exact moment each was picked or opened.
 - **MCP servers** — local stdio and remote HTTP Model Context Protocol servers in the same `mcpServers` format as GitHub
   Copilot, grouped by **Your library** and **This folder**. Add or edit them with a form, paste an `mcpServers` block,
   test the connection and see its tools, and trust a project's `.mcp.json` before its commands run. MCP tools reach the

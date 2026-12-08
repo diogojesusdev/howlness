@@ -187,6 +187,27 @@ export function forceSkillPrompt(cwd: string, names: string[]): string {
   return blocks.join('\n\n');
 }
 
+/**
+ * The skill an agent opened, when one of its tool calls reads a `SKILL.md`.
+ * PI lists its skills in the prompt and expects the agent to read the file, so a
+ * read is the moment a skill is actually used (a picked skill is in every turn).
+ */
+export function skillRead(cwd: string, toolName: string, args: unknown): { name: string; path: string } | null {
+  if (toolName !== 'read' && toolName !== 'cat') return null;
+  const input = args as { path?: unknown } | null;
+  const raw = typeof input?.path === 'string' ? input.path.trim() : '';
+  if (!raw || !/(^|[\\/])SKILL\.md$/i.test(raw)) return null;
+  const file = path.resolve(cwd, raw);
+  let name = path.basename(path.dirname(file));
+  try {
+    const known = listSkills(cwd).find((skill) => path.resolve(skill.path) === file);
+    if (known) name = known.name;
+  } catch {
+    // The folder can be gone: the directory name is still the best name we have.
+  }
+  return { name, path: file };
+}
+
 /** Directories handed to PI's resource loader, in precedence order. */
 export function skillPaths(cwd: string): string[] {
   ensureBuiltinSkills();

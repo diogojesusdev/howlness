@@ -382,6 +382,7 @@ async function main(): Promise<void> {
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
+    .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{

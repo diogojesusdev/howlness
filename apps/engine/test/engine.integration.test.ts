@@ -383,4 +383,35 @@ rl.on('line', (line) => {
     expect(session.worktree).toBeTruthy();
     expect(fs.existsSync(session.worktree!)).toBe(true);
   }, 90_000);
+
+  it('records the skills a session used, and when', async () => {
+    type Payload = { uses: Array<{ name: string; how: string; at: string }>; skills: Array<{ name: string; source: string }> };
+    const session = await createSession('Use the land skill.', { skills: ['howlness-land'] });
+    let payload = await harness.api<Payload>('GET', `/api/sessions/${session.id}/skills`);
+    expect(payload.uses).toEqual([expect.objectContaining({ name: 'howlness-land', how: 'picked' })]);
+    expect(payload.skills.map((entry) => entry.name)).toEqual(['howlness-land']);
+
+    // A skill added mid-session is recorded when it is added, not when the session started.
+    await harness.api('POST', `/api/sessions/${session.id}/config`, { skills: ['howlness-land', 'howlness-verify'] });
+    payload = await harness.api<Payload>('GET', `/api/sessions/${session.id}/skills`);
+    expect(payload.uses.filter((use) => use.name === 'howlness-verify' && use.how === 'picked')).toHaveLength(1);
+    expect(payload.uses.filter((use) => use.name === 'howlness-land')).toHaveLength(1);
+    expect(payload.skills.map((entry) => entry.name)).toEqual(['howlness-land', 'howlness-verify']);
+
+    // The summary carries the names, so the sessions panel can show a count without another call.
+    const state = await harness.api<{ sessions: Array<{ id: string; skillsUsed?: string[] }> }>('GET', '/api/state');
+    expect(state.sessions.find((item) => item.id === session.id)?.skillsUsed).toEqual(['howlness-land', 'howlness-verify']);
+  }, 60_000);
+
+  it('records a skill the agent opened itself', async () => {
+    const projectSkill = path.join(harness.workspace, '.github', 'skills', 'from-project', 'SKILL.md');
+    fs.mkdirSync(path.dirname(projectSkill), { recursive: true });
+    fs.writeFileSync(projectSkill, '---\nname: from-project\ndescription: opened by the read test\n---\nDo the thing.\n');
+    const session = await createSession('[skill] use the project skill');
+    const read = await harness.waitFor(async () => {
+      const data = await harness.api<{ uses: Array<{ name: string; how: string; path?: string }> }>('GET', `/api/sessions/${session.id}/skills`);
+      return data.uses.find((use) => use.name === 'from-project' && use.how === 'read') ?? null;
+    });
+    expect(read.path).toBe(projectSkill);
+  }, 60_000);
 });

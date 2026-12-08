@@ -1,6 +1,6 @@
 <script lang="ts">
-import type { SessionSummary } from '@howlness/protocol';
-import { fmtTime, fmtUsd } from '../format';
+import type { SessionSkills, SessionSummary, SkillInfo, SkillUse } from '@howlness/protocol';
+import { fmtClock, fmtTime, fmtUsd } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -12,6 +12,10 @@ let menuFor = $state<string | null>(null);
 let openingId = $state<string | null>(null);
 /** The session an action (restore, delete) is running on. */
 let busyId = $state<string | null>(null);
+/** The session whose skill history is open, its data, and the one being fetched. */
+let skillsFor = $state<string | null>(null);
+let skillsBusy = $state<string | null>(null);
+let skillPanel = $state<SessionSkills | null>(null);
 
 const orchestrator = $derived(store.orchestrator);
 const work = $derived(store.workSessions);
@@ -48,6 +52,46 @@ function notes(session: SessionSummary): Note[] {
 
 function orchestratorNote(session: SessionSummary): Note[] {
   return [{ text: session.state === 'running' ? 'working…' : session.state === 'needs' ? 'waiting for you' : 'idle' }];
+}
+
+/** The open history, one row per skill, in the order the session first used it. */
+const skillGroups = $derived.by(() => {
+  const panel = skillPanel;
+  if (!panel) return [] as Array<{ name: string; info: SkillInfo | null; uses: SkillUse[] }>;
+  const groups = new Map<string, { name: string; info: SkillInfo | null; uses: SkillUse[] }>();
+  for (const use of panel.uses) {
+    let group = groups.get(use.name);
+    if (!group) {
+      group = { name: use.name, info: panel.skills.find((skill) => skill.name === use.name) ?? null, uses: [] };
+      groups.set(use.name, group);
+    }
+    group.uses.push(use);
+  }
+  return [...groups.values()];
+});
+
+function closeSkills() {
+  skillsFor = null;
+  skillPanel = null;
+}
+
+async function toggleSkills(session: SessionSummary) {
+  if (skillsFor === session.id) {
+    closeSkills();
+    return;
+  }
+  menuFor = null;
+  closeSkills();
+  skillsFor = session.id;
+  skillsBusy = session.id;
+  try {
+    skillPanel = await store.sessionSkills(session.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+    skillsFor = null;
+  } finally {
+    skillsBusy = null;
+  }
 }
 
 function launchedNote(session: SessionSummary): Note[] {
@@ -94,8 +138,9 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menuFor && target && !target.closest('.ws-head-menu')) menuFor = null;
+    if (skillsFor && target && !target.closest('.hl-sess-skills-wrap') && !target.closest('.hl-skills-pop')) closeSkills();
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') menuFor = null; }} />
+  onkeydown={(event) => { if (event.key === 'Escape') { menuFor = null; closeSkills(); } }} />
 
 {#snippet cardMenu(session: SessionSummary)}
   <span class="ws-head-menu hl-sess-menu">
@@ -122,14 +167,30 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
 
 {#snippet sessionCard(session: SessionSummary, line: Note[], options: CardOptions)}
   <div class="hl-sess-row">
-    <button type="button" class="ws-card hl-sess" class:on={store.sessionId === session.id} class:hl-dim={options.dim}
-      title={session.title} onclick={() => void open(session)}>
+    <div class="ws-card hl-sess" class:on={store.sessionId === session.id} class:hl-dim={options.dim}
+      role="button" tabindex="0" title={session.title}
+      onclick={() => void open(session)}
+      onkeydown={(event) => {
+        // Enter on the skills chip or the ··· below belongs to that control, not to the card.
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(session); }
+      }}>
       <span class="hl-sess-mark">
         {#if openingId === session.id}<Spinner size={11} />{:else}<span class={`ws-state ${stateDot(session)}`}></span>{/if}
       </span>
       <span class="hl-sess-body">
         <span class="hl-sess-line">
           <span class="hl-sess-title">{session.title || 'Untitled session'}</span>
+          {#if (session.skillsUsed?.length ?? 0) > 0}
+            <span class="hl-sess-skills-wrap">
+              <button type="button" class="hl-sess-skills" aria-expanded={skillsFor === session.id}
+                aria-label={`Skills used in ${session.title}: ${session.skillsUsed!.join(', ')}`}
+                title={`Skills used: ${session.skillsUsed!.join(', ')}`}
+                onclick={(event) => { event.stopPropagation(); void toggleSkills(session); }}>
+                {#if skillsBusy === session.id}<Spinner size={10} />{:else}<Icon name="sparkles" size={11} />{/if}{session.skillsUsed!.length}
+              </button>
+            </span>
+          {/if}
           {#if (session.subagentsRunning ?? 0) > 0}<span class="ws-sa-badge" title={`${session.subagentsRunning} sub-agent${session.subagentsRunning === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {session.subagentsRunning}</span>{/if}
           {#if options.cost && session.costUsd > 0}<span class="hl-sess-num">{fmtUsd(session.costUsd)}</span>{/if}
         </span>
@@ -140,7 +201,32 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
           <span class="hl-sess-num">{fmtTime(session.updatedAt)}</span>
         </span>
       </span>
-    </button>
+    </div>
+    {#if skillsFor === session.id}
+      <div class="ws-menu hl-skills-pop" role="dialog" tabindex="-1" aria-label={`Skills used in ${session.title}`}>
+        <div class="hl-skills-head"><span>Skills used</span><span class="hl-skills-count">{skillGroups.length}</span></div>
+        {#if skillsBusy === session.id}
+          <div class="hl-skills-busy"><Spinner size={11} /> Loading…</div>
+        {:else if skillGroups.length === 0}
+          <div class="hl-skills-busy">Nothing recorded yet.</div>
+        {:else}
+          {#each skillGroups as group (group.name)}
+            <div class="hl-skills-row">
+              <div class="hl-skills-name">
+                <Icon name="sparkles" size={12} />
+                <span class="hl-skills-title" title={group.info?.path ?? group.name}>{group.name}</span>
+                <span class="hl-skills-src" title={group.info?.path ?? 'This skill is no longer on disk'}>{group.info?.source ?? 'gone'}</span>
+              </div>
+              <div class="hl-skills-times">
+                {#each group.uses as use}
+                  <span class="hl-skills-time" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>{fmtClock(use.at, true)}</span>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {/if}
     {#if options.menu}{@render cardMenu(session)}{/if}
   </div>
 {/snippet}
@@ -254,13 +340,14 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
 
   /* One session = a card with its name on one line and one line of context under it:
      nothing reflows in the narrow column, and nothing is centered by the button. */
-  .hl-sess-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .hl-sess-row { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; }
   .hl-sess-row > .ws-card { flex: 1; min-width: 0; }
   .hl-sess { align-items: flex-start; gap: 7px; padding: 6px 9px; text-align: left; }
   .hl-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 10px; height: 18px; margin-top: 1px; color: var(--faint); }
   .hl-sess-body { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .hl-sess-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hl-sess-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-sess:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.35); }
   .hl-sess-meta { color: var(--muted); font-size: 11px; line-height: 1.35; }
   .hl-sess-context { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-sess-num { flex: none; color: var(--faint); font: 11px var(--mono); white-space: nowrap; }
@@ -293,4 +380,21 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
   .hl-sess-menu { flex: none; align-self: center; }
   .hl-sess-menu > .ws-btn-tiny { border-color: transparent; background: transparent; color: var(--faint); }
   .hl-sess-row:hover .hl-sess-menu > .ws-btn-tiny, .hl-sess-menu > .ws-btn-tiny:focus-visible, .hl-sess-menu > .ws-btn-tiny[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
+
+  /* Skills: a count on the card, and on click the moments each skill was used */
+  .hl-sess-skills-wrap { flex: none; display: inline-flex; }
+  .hl-sess-skills { display: inline-flex; align-items: center; gap: 3px; height: 17px; padding: 0 5px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: 10px var(--mono); line-height: 1; cursor: pointer; }
+  .hl-sess-skills:hover, .hl-sess-skills[aria-expanded="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.14); }
+  /* The history hangs under the row it describes, as wide as the row, so it never leaves the panel */
+  .hl-skills-pop { left: 0; top: calc(100% - 1px); width: 252px; min-width: 0; max-width: 100%; max-height: 320px; overflow-y: auto; }
+  .hl-skills-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .hl-skills-count { margin-left: auto; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-skills-busy { display: flex; align-items: center; gap: 6px; padding: 2px 6px 6px; color: var(--faint); font-size: 12px; }
+  .hl-skills-row { display: grid; gap: 3px; padding: 5px 6px; border-top: 1px solid var(--border); }
+  .hl-skills-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-size: 12.5px; font-weight: 600; }
+  .hl-skills-name :global(.hl-ico) { flex: none; color: var(--primary); opacity: .9; }
+  .hl-skills-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-skills-src { flex: none; margin-left: auto; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; font-weight: 500; }
+  .hl-skills-times { display: flex; flex-wrap: wrap; gap: 3px; }
+  .hl-skills-time { padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font: 10.5px var(--mono); line-height: 16px; }
 </style>
