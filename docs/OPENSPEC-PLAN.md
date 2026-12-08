@@ -119,6 +119,7 @@ is green.
 | 2.14 | "New change" dialog (description, optional id) | `lib/openspec/` |
 | 2.15 | Tickable `TaskChecklist` (etag-guarded) | `TaskChecklist.svelte` |
 | 2.16 | Per-scope OpenSpec settings panel: skill per stage, template editor with variables list, reset to default | `lib/openspec/OpenSpecSettings.svelte` |
+| 2.17 | **OpenSpec panel in the Sessions tab (user-directed, 2026-12-08: "most of the information about openspec would just be right there while the user is working on his sessions on that folder, without him having to go to a separate tab").** In an OpenSpec scope the Sessions tab always has a collapsible, resizable side panel beside the chat: change picker (step label, task progress, New change) → `ChangeProgress` (step bar with activity, Next, actions) → review verdict → tickable task checklist → artifact chips that open documents in an overlay without leaving the tab → the change's sessions grouped by stage. The selected change follows the active session's tag, else the last picked, else the most recently modified active change. Starting a stage selects the new session in place. The OpenSpec tab stays for full browsing (specs, validation, archive) and shares the components | `ScopePage.svelte` (slot only), `lib/openspec/OpenSpecPanel.svelte` |
 
 ### Tests
 
@@ -126,13 +127,14 @@ is green.
   tests for prompt composition, preset choice, clash/gate refusal.
 - **Integration (mock provider):** start Propose on a fixture change → a session exists with
   `openspec: { change, stage: 'Propose' }` and the composed prompt; a second Archive while Apply runs → 409.
-- **E2E:** Next button starts the right stage and lands in the Sessions tab; a disabled Apply shows the review
-  gate text.
+- **E2E:** Next button starts the right stage and the new session is selected; a disabled Apply shows the review
+  gate text; in the Sessions tab of the fixture store the panel shows harden-auth's step and tasks 3/7, and an
+  artifact opens without switching tabs.
 - **Prompt re-tune:** run Propose → Review → Apply end-to-end on the `tdd-store` fixture with a real OpenRouter model
   once; record what had to change in the templates.
 
-**Done when:** a change can go from "New change" through Propose, Review, Apply and Archive entirely from the tab,
-with sessions tagged and gates enforced in the engine; `npm run verify` green.
+**Done when:** a change can go from "New change" through Propose, Review, Apply and Archive entirely from the
+Sessions tab's OpenSpec panel, with sessions tagged and gates enforced in the engine; `npm run verify` green.
 
 ---
 
@@ -148,15 +150,14 @@ with sessions tagged and gates enforced in the engine; `npm run verify` green.
 | 3.4 | Per-change orchestrator: button in `ChangeDetail` → orchestrator session tagged `{ change, stage: null }`; system prompt adds the adapted MAI `orchestratorInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
 | 3.5 | Confirm that child-finished messages reach the orchestrator as they do for the Harness orchestrator; add the change digest to that message when the child is tagged | `sessions.ts` (if needed), `features/openspec/` |
 
-**Sessions tab in OpenSpec mode (user-directed, 2026-12-08).** The Sessions tab itself must show where a change
-stands, the way MAI's workspace does (change progress beside the chat, orchestrator card above the change's
-sessions, stage tags, stale checks). The OpenSpec tab stays the place to browse files; the Sessions tab is where the
-work is driven.
+**Sessions tab in OpenSpec mode (user-directed, 2026-12-08).** The Sessions tab is the primary OpenSpec surface:
+Phase 2 (2.17) puts the OpenSpec panel there; Phase 3 adds the change groups, orchestrator cards, stale checks and
+orchestrator status. The OpenSpec tab is only for deeper browsing.
 
 | # | Task | Files |
 |---|---|---|
 | 3.6 | **Rail grouping:** in an OpenSpec scope, the session rail groups sessions by change (untagged sessions under "Other"), each group headed by the change name, its step label and task progress, with the per-change **orchestrator card** first (open it, or start it if none) and every session showing its stage tag and state (running / needs you) | `ScopeRail.svelte` (generic group hook), `lib/openspec/` |
-| 3.7 | **Change progress panel:** when the selected session (or a new-session draft) is tagged with a change, the Sessions tab shows a collapsible, resizable "Change progress" panel beside the chat that mounts Phase 2's `ChangeProgress` component (step bar with live activity, Next, other actions) plus the Checks strip of 3.8. Untagged sessions show no panel | `ScopePage.svelte` (slot only), `lib/openspec/` |
+| 3.7 | **Checks and orchestrator in the panel:** mount the Checks strip of 3.8 in the 2.17 panel right after `ChangeProgress`, plus an "Orchestrator" button for the selected change (open its orchestrator, or start one) | `lib/openspec/OpenSpecPanel.svelte` |
 | 3.8 | **Check staleness** (pulled forward from 4.3 for the scope's own repo): port `actionRunState`, `checkStates`, `checksToRun`, `orderChecks`/`moveCheck`, `CODE_CHECKS`. A check is `never` / `fresh` / `stale`: stale when the code changed after the last finished session of that check (5 s slack), where "code changed" = the newest of the last commit time on the change's branch and the mtime of uncommitted files, **excluding `openspec/`**. The strip shows ○ / ✓ / ↻ with tooltips ("Out of date: changed after the last run at …"), ticks the stale/never ones, and starts the ticked checks in parallel or one after another (order saved per scope). 4.1 later extends "code" to the change's target repos | `features/openspec/checks.ts`, routes, `lib/openspec/ChecksStrip.svelte` |
 | 3.9 | **Orchestrator status in the chat:** the orchestrator session's chat header shows the change it coordinates and which stage sessions it is waiting for ("Orchestrating… waiting for Review") | `lib/openspec/`, `ChatView.svelte` (slot only) |
 
@@ -164,8 +165,8 @@ work is driven.
 `openspec_run_stage` call → tagged child session exists, `launchedBy` set; a refused Apply returns the gate text as
 the tool result. Plus: unit tests for `checks.ts` (never/fresh/stale with the slack, `openspec/` excluded,
 uncommitted files count, ordering); integration: a finished Code review session then a code commit → the check reports
-`stale`; e2e: selecting a tagged session shows the Change progress panel with the stage bar and the Checks strip, the
-rail shows the change group with its orchestrator card, and an untagged session shows no panel.
+`stale`; e2e: the panel's Checks strip shows ↻ for a stale check and ticks it, the rail shows the change group with
+its orchestrator card, and starting the orchestrator from the panel selects it.
 
 **Done when:** "orchestrator, review the change and then apply it" drives Review, then Apply, on the fixture
 store, and the orchestrator reports each child's result; and from the Sessions tab alone the user can see each
