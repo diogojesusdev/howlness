@@ -2,8 +2,11 @@
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
 import { fmtTokens } from '../format';
+import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import SecretsButton from './SecretsButton.svelte';
+import SecretWarning from './SecretWarning.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
@@ -31,6 +34,13 @@ let fileInput = $state<HTMLInputElement | undefined>();
 let sending = $state(false);
 let stopping = $state(false);
 let lastInitial = initial;
+/** The value the user said is not a secret, so the warning does not come back for it. */
+let notSecret = $state<string | null>(null);
+
+// A likely secret in the text is not sent until it is stored by name or the user
+// says it is not one. The value never reaches the engine through this box.
+const found = $derived(findSecret(text));
+const leak = $derived(found && found.value !== notSecret ? found : null);
 
 // "Edit and resend" hands the cancelled prompt back to the composer.
 $effect(() => {
@@ -72,7 +82,7 @@ async function submit() {
   const value = text.trim();
   const quotes = [...store.quotes];
   if (!value && attachments.length === 0) return;
-  if (sending) return;
+  if (sending || leak) return;
   sending = true;
   try {
     // While the agent works the engine queues the message; the queue panel above
@@ -102,6 +112,16 @@ function keydown(event: KeyboardEvent) {
     event.preventDefault();
     void submit();
   }
+}
+
+/** The secret is stored; the text keeps a reference to it instead of the value. */
+function stored(name: string) {
+  const secret = leak;
+  if (!secret) return;
+  text = text.split(secret.value).join(`$${name}`);
+  notSecret = secret.value;
+  onDraftChange?.(text);
+  if (area) area.focus();
 }
 
 const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
@@ -156,19 +176,25 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
         disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
         {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
+      <SecretsButton disabled={sending} />
       {#if busy && onStop}
         <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={stopping} title="Stop the turn" disabled={stopping} onclick={stop}>
           {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
           {stopping ? 'Stopping…' : 'Stop'}
         </button>
       {/if}
-      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!text.trim() && attachments.length === 0) || uploading}
+      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!text.trim() && attachments.length === 0) || uploading || !!leak}
         title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
         {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
         {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
       </button>
     </div>
   </div>
+  {#if leak}
+    {#key leak.value}
+      <SecretWarning found={leak} onStore={stored} onIgnore={() => (notSecret = leak?.value ?? null)} />
+    {/key}
+  {/if}
   <div class="hl-composer-hint">
     <span>Enter sends · Shift+Enter new line</span>
     {#if busy}<span class="ws-faint">the agent is working; your message waits in the queue — Send now interrupts the turn</span>{/if}

@@ -1,8 +1,11 @@
 <script lang="ts">
 import type { AttachmentRef, Question } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
+import { findSecret } from '../secretDetect';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
+import SecretsButton from './SecretsButton.svelte';
+import SecretWarning from './SecretWarning.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
@@ -29,6 +32,18 @@ let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 let answered = $derived(!!question.answeredAt);
 
 const chosen = $derived(choice !== null ? question.choices[choice] : null);
+/** The value the user said is not a secret, so the warning does not come back for it. */
+let notSecret = $state<string | null>(null);
+const found = $derived(findSecret(free));
+const leak = $derived(found && found.value !== notSecret ? found : null);
+
+/** The secret is stored; the answer keeps a reference to it instead of the value. */
+function stored(name: string) {
+  const secret = leak;
+  if (!secret) return;
+  free = free.split(secret.value).join(`$${name}`);
+  notSecret = secret.value;
+}
 
 const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
 
@@ -55,7 +70,7 @@ function addFiles(list: FileList | File[] | null): Promise<void> {
 
 async function submit() {
   const text = free.trim() || chosen?.label || '';
-  if (!text && attachments.length === 0) return;
+  if ((!text && attachments.length === 0) || leak) return;
   busy = 'answer';
   try {
     await onAnswer(text, attachments);
@@ -170,10 +185,16 @@ async function dismiss() {
         disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
         {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
+      <SecretsButton disabled={busy !== null} />
     </div>
+    {#if leak}
+      {#key leak.value}
+        <SecretWarning found={leak} onStore={stored} onIgnore={() => (notSecret = leak?.value ?? null)} />
+      {/key}
+    {/if}
 
     <div class="hl-ask-actions">
-      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && !chosen && attachments.length === 0)} onclick={submit}>
+      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && !chosen && attachments.length === 0) || !!leak} onclick={submit}>
         {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'answer' ? 'Sending…' : 'Send answer'}
       </button>

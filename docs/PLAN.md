@@ -203,7 +203,7 @@ PI loads project-local extensions from `.pi/extensions` after project trust, and
 | Artifacts | file APIs, edit + dirty | tree, editor, diff | — |
 | PR Reviews | review runs, findings, posting | review rail, diff, comments | — |
 | Notifications | events + presence | in-app feed | OS notifications, tray |
-| Secrets | registry, env injection, redaction | secret button | Credential Manager |
+| Secrets | registry, env injection, redaction | secret button, paste guard | app data folder (owner-only file) |
 
 ---
 
@@ -212,7 +212,7 @@ PI loads project-local extensions from `.pi/extensions` after project trust, and
 - Loopback + bearer token; no remote bind. Token never logged.
 - API key never on disk from the engine: Rust reads it from Credential Manager and passes `OPENROUTER_API_KEY` in the child's env. Changing it restarts the engine (sessions reload from disk).
 - Path sandbox on every file endpoint: resolved real path must stay inside the scope's root (clone, worktree, folder) or the app data dir; deny list for `.env`, `.git/config`, key material.
-- Secret redaction on all engine → UI text (values from the secret registry).
+- Secret redaction on all engine → UI text and on the session timeline written to disk (values from the secret registry). The values themselves live in `<data>/secrets.json`, outside every repo, and are put in the engine's environment so sessions use them as `$NAME`.
 - Push guard: generated `pre-push` hook in app-owned clones — own branch only, never a default branch, never `--force`, never a delete.
 - Prompt-level rules ported from mai-workstation (secrets handling, never push default branch, never commit secrets).
 
@@ -384,7 +384,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] quotes from the thread (P3)
 - [ ] prompt rail / jump to latest (P1)
 - [ ] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3)
-- [ ] secret guard (P3)
+- [x] secret guard (P3)
 - [ ] orchestrator/app message markers (P4)
 - [ ] session links as buttons (P4)
 - [ ] suggested next steps as buttons (P3)

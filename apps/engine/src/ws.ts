@@ -1,5 +1,6 @@
 import type { EngineEvent } from '@howlness/protocol';
 import type { WebSocket } from 'ws';
+import { redactValue } from './secrets.js';
 import { nowIso } from './store.js';
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -21,7 +22,9 @@ export class EventHub {
   }
 
   publish(event: EventInput): EngineEvent {
-    const full = { ...event, seq: ++this.#seq, at: nowIso() } as EngineEvent;
+    // Stored secrets are masked before the event reaches the UI or the replay
+    // buffer: a command that printed one leaves ***NAME*** here, not the value.
+    const full = { ...redactValue(event), seq: ++this.#seq, at: nowIso() } as EngineEvent;
     this.#ring.push(full);
     if (this.#ring.length > RING) this.#ring.splice(0, this.#ring.length - RING);
     const payload = JSON.stringify(full);

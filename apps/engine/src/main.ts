@@ -10,6 +10,7 @@ import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
 import { SessionHost } from './sessions.js';
+import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import type { HarnessBridge } from './pi/tools.js';
@@ -41,6 +42,11 @@ async function main(): Promise<void> {
 
   const hub = new EventHub();
   const settings = new SettingsStore();
+  // Stored secrets go into the engine's environment (so shell commands can use
+  // them by name) and are set as the source the outbound paths mask from.
+  const secrets = new SecretStore();
+  setSecretStore(secrets);
+  secrets.applyEnv();
   const scopes = new ScopeStore();
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
@@ -76,6 +82,7 @@ async function main(): Promise<void> {
     settings,
     models,
     attachments,
+    secrets,
     ui,
     harness: harnessBridge,
     onSettled: (sessionId) => harness?.onSessionSettled(sessionId),
@@ -236,6 +243,19 @@ async function main(): Promise<void> {
       return settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+
+    // secrets the user gives their sessions by name: the value goes straight to
+    // the engine, never into the chat, and the API only ever lists names
+    .get('/api/secrets', () => secrets.state())
+    .post('/api/secrets', ({ body }) => {
+      const input = jsonBody<{ name?: string; value?: string }>(body);
+      secrets.set(input.name, input.value);
+      return secrets.state();
+    })
+    .delete('/api/secrets/:name', ({ params }) => {
+      secrets.delete(params.name);
+      return secrets.state();
+    })
 
     // harness: the app changing its own source, then restarting to apply it
     .get('/api/harness', () => harness!.status())

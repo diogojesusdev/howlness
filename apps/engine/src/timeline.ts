@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TimelineItem } from '@howlness/protocol';
 import { paths } from './paths.js';
+import { redactValue } from './secrets.js';
 import { ensureDir } from './store.js';
 
 /**
@@ -46,10 +47,13 @@ export class TimelineStore {
   }
 
   append(id: string, item: TimelineItem): void {
+    // The timeline is what the chat renders and what survives a restart on disk:
+    // a stored secret that appeared in a tool result is masked before both.
+    const safe = redactValue(item);
     const items = this.list(id);
-    items.push(item);
+    items.push(safe);
     try {
-      fs.appendFileSync(this.file(id), `${JSON.stringify(item)}\n`, 'utf8');
+      fs.appendFileSync(this.file(id), `${JSON.stringify(safe)}\n`, 'utf8');
     } catch {
       // if the file cannot be written the in-memory timeline still works
     }
@@ -69,15 +73,16 @@ export class TimelineStore {
    * call, synchronously, while every other session waited on the event loop.
    */
   replace(id: string, item: TimelineItem): void {
+    const safe = redactValue(item);
     const items = this.list(id);
-    const index = items.findIndex((entry) => entry.id === item.id);
+    const index = items.findIndex((entry) => entry.id === safe.id);
     if (index < 0) {
-      this.append(id, item);
+      this.append(id, safe);
       return;
     }
-    items[index] = item;
+    items[index] = safe;
     try {
-      fs.appendFileSync(this.file(id), `${JSON.stringify(item)}\n`, 'utf8');
+      fs.appendFileSync(this.file(id), `${JSON.stringify(safe)}\n`, 'utf8');
     } catch {
       // keep the in-memory item; the next rewrite (removeItem) persists it
     }

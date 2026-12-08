@@ -34,6 +34,25 @@ export interface ScopeNotes {
   updatedAt: string | null;
 }
 
+/**
+ * A secret the user stored for their sessions. The value never crosses this
+ * boundary: sessions get the name (as an environment variable of their shell
+ * commands) and the UI only ever lists names.
+ */
+export interface SecretInfo {
+  name: string;
+  /** ISO time the value was last saved. */
+  updatedAt: string;
+}
+
+export interface SecretsState {
+  secrets: SecretInfo[];
+  /** How many can be stored at once. */
+  max: number;
+  /** Where the values live, so the UI can say it plainly (never the values). */
+  store: string;
+}
+
 export interface ScopeGitRepo {
   /** Session id owning this checkout, or null for the scope's own clone/folder. */
   sessionId: string | null;

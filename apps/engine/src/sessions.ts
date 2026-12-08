@@ -33,6 +33,7 @@ import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
+import type { SecretStore } from './secrets.js';
 import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -143,6 +144,8 @@ export interface SessionHostOptions {
   settings: SettingsStore;
   models: ModelHost;
   attachments: AttachmentStore;
+  /** The user's stored secrets: sessions are told the names, never the values. */
+  secrets: SecretStore;
   /** The browser the sessions test their apps in (absent in headless engine tests). */
   ui?: BrowserHost;
   /** How sessions change the harness itself (absent in tests and packaged builds). */
@@ -162,6 +165,7 @@ export class SessionHost {
   #settings: SettingsStore;
   #models: ModelHost;
   #attachments: AttachmentStore;
+  #secrets: SecretStore;
   #ui?: BrowserHost;
   #harness?: HarnessBridge;
   #onSettled?: (sessionId: string) => void;
@@ -178,6 +182,7 @@ export class SessionHost {
     this.#settings = options.settings;
     this.#models = options.models;
     this.#attachments = options.attachments;
+    this.#secrets = options.secrets;
     this.#ui = options.ui;
     this.#harness = options.harness;
     this.#onSettled = options.onSettled;
@@ -974,6 +979,10 @@ export class SessionHost {
       if (quoted) parts.push(`The user quoted these parts of the conversation:\n\n${quoted}`);
     }
     if (note) parts.push(note);
+    // The names are composed per turn, so a secret the user adds mid-session is
+    // known to the agent without restarting anything.
+    const secretNames = this.#secrets.names();
+    if (secretNames.length) parts.push(secretsGuidance(secretNames));
     parts.push(text);
     const files = await this.#attachmentsText(attachments);
     if (files) parts.push(`\n\n<attached_files>\n${files}\n</attached_files>`);
@@ -1725,6 +1734,17 @@ const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* t
   + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
   + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
   + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it (screenshots appear in the chat).';
+
+/**
+ * The user stored secrets by name; the values are in this process's environment,
+ * so a shell command can use one without the agent ever reading it.
+ */
+const secretsGuidance = (names: string[]): string =>
+  `The user stored these secrets in the app: ${names.map((name) => `\`${name}\``).join(', ')}. `
+  + 'They are in the environment of your shell commands (`$NAME` in bash, `$env:NAME` in PowerShell). '
+  + 'You never see their values and must not try to: never print, echo, log, write to a file or send them anywhere other than '
+  + 'the service the user asked you to call. If you need a secret that is not in this list, tell the user to add it with the '
+  + 'key button next to the message box, and never ask them to paste it in the chat.';
 
 interface UsageLike {
   input?: number;

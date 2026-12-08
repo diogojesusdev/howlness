@@ -683,7 +683,7 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .ws-secrets { position: relative; }
 .ws-secrets-btn { position: relative; }
 .ws-secrets-count { margin-left: 3px; font-size: 10px; color: var(--primary); }
-.ws-secrets-pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; width: min(380px, 80vw); display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); background: #26211d; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+.ws-secrets-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: min(380px, 80vw); display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); background: #26211d; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
 .ws-secrets-title { font-weight: 600; font-size: 13px; }
 .ws-secrets-pop p { margin: 0; }
 .ws-secrets-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

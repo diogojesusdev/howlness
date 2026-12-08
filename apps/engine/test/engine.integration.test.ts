@@ -457,4 +457,39 @@ rl.on('line', (line) => {
     });
     expect(read.path).toBe(projectSkill);
   }, 60_000);
+
+  describe('secrets', () => {
+    it('lists names only, and never the value', async () => {
+      type State = { secrets: Array<{ name: string; updatedAt: string }>; max: number; store: string };
+      const created = await harness.api<State>('POST', '/api/secrets', { name: 'e2e test token', value: 'value-that-must-not-come-back' });
+      expect(JSON.stringify(created)).not.toContain('value-that-must-not-come-back');
+      expect(created.secrets).toEqual([{ name: 'E2E_TEST_TOKEN', updatedAt: expect.any(String) }]);
+      expect(created.store).toContain('secrets.json');
+
+      const listed = await harness.api<State>('GET', '/api/secrets');
+      expect(listed.secrets.map((secret) => secret.name)).toEqual(['E2E_TEST_TOKEN']);
+
+      const removed = await harness.api<State>('DELETE', '/api/secrets/E2E_TEST_TOKEN');
+      expect(removed.secrets).toEqual([]);
+    });
+
+    it('refuses a name that would break the shell', async () => {
+      await expect(harness.api('POST', '/api/secrets', { name: 'PATH', value: 'nope' })).rejects.toThrow(/used by the system/);
+    });
+
+    it('masks a stored value when it shows up in the conversation', async () => {
+      const value = 'e2e-secret-value-123';
+      await harness.api('POST', '/api/secrets', { name: 'E2E_TEST_TOKEN', value });
+      const session = await createSession(`The token is ${value}.`);
+      await harness.waitFor(async () => {
+        const data = await chat(session.id);
+        return data.items.find((item) => item.kind === 'assistant') ?? null;
+      });
+      const data = await chat(session.id);
+      const stored = JSON.stringify(data.items);
+      expect(stored).not.toContain(value);
+      expect(stored).toContain('***E2E_TEST_TOKEN***');
+      await harness.api('DELETE', '/api/secrets/E2E_TEST_TOKEN');
+    }, 60_000);
+  });
 });
