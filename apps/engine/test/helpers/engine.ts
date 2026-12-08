@@ -69,12 +69,20 @@ export async function startEngine(port: number): Promise<Harness> {
 
   const waitFor = async <T>(probe: () => Promise<T | null | undefined>, timeoutMs = 30_000): Promise<T> => {
     const deadline = Date.now() + timeoutMs;
+    let lastError: unknown = null;
     while (Date.now() < deadline) {
-      const value = await probe();
-      if (value) return value;
+      try {
+        const value = await probe();
+        if (value) return value;
+      } catch (error) {
+        // Polling a just-booted engine can hit a transient connection reset on a
+        // busy machine; keep polling and only surface the last error at the end.
+        lastError = error;
+      }
       await sleep(150);
     }
-    throw new Error('timed out waiting for the engine');
+    const detail = lastError instanceof Error ? `: ${lastError.message}` : '';
+    throw new Error(`timed out waiting for the engine${detail}`);
   };
 
   const started = Date.now();

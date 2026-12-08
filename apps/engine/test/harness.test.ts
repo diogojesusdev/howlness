@@ -196,7 +196,9 @@ describe('the harness host', () => {
     const withEngine = await harness.status();
     expect(withEngine.requiresRestart).toBe(true);
     expect(withEngine.changed.map((file) => file.path)).toContain('apps/engine/src/main.ts');
-  });
+    // Each status() fingerprints the checkout; on a loaded machine that can take
+    // well over the 10s default, which says nothing about the code being wrong.
+  }, 30_000);
 
   it('tells the agent which sessions a restart would interrupt', async () => {
     const harness = host();
