@@ -85,6 +85,14 @@ $effect(() => {
   }
 });
 
+$effect(() => {
+  // A new session is an invitation to type: the + that opened it puts the caret in the composer.
+  if (!draft) return;
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus();
+  });
+});
+
 function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;

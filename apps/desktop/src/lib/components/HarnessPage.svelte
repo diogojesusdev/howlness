@@ -21,10 +21,10 @@ const scope = $derived(store.activeScope);
       <div class="hl-empty">
         <div class="hl-empty-card">
           <h2>Add a repo or a folder</h2>
-          <p>Sessions run inside a repo or folder you add on the left. Use <strong>Quick</strong> to start in the app's own Scratch folder with nothing to configure.</p>
+          <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New</strong>: it runs in the app's own Scratch folder.</p>
           <div class="hl-keys">
-            <span class="hl-chip"><Icon name="plus" size={12} />Add</span>
-            <span class="hl-chip"><Icon name="zap" size={12} />Quick</span>
+            <span class="hl-chip"><Icon name="plus" size={12} />Add a repo or folder</span>
+            <span class="hl-chip"><Icon name="plus" size={12} />New</span>
           </div>
         </div>
       </div>

@@ -5,7 +5,8 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
 let adding = $state(false);
-let quickBusy = $state(false);
+/** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
+let newBusy = $state(false);
 let query = $state('');
 let addingKind = $state<'folder' | 'repo'>('folder');
 let folder = $state('');
@@ -72,13 +73,22 @@ async function add() {
   }
 }
 
-async function quick() {
-  quickBusy = true;
+async function newTopLevel() {
+  if (newBusy) return;
+  newBusy = true;
   try {
-    await store.quickScope();
+    await store.newTopLevelSession();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
-    quickBusy = false;
+    newBusy = false;
   }
+}
+
+/** The + on a row: a new session inside that repo or folder. */
+function startIn(id: string) {
+  menuFor = null;
+  store.newSessionIn(id);
 }
 
 async function open(id: string) {
@@ -134,14 +144,19 @@ async function drop(targetId: string) {
   onkeydown={(event) => { if (event.key === 'Escape') menuFor = null; }} />
 
 <div class="ws-top hz-scopes">
+  <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
+  <button type="button" class="ws-btn-new hz-new" class:is-busy={newBusy} disabled={newBusy}
+    title="Start a session with no repo or folder: it runs in the app's own Scratch folder"
+    aria-label="New top-level session, with no repo or folder" onclick={() => void newTopLevel()}>
+    {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
+    New
+    <span class="hz-new-note">top level</span>
+  </button>
+
   <div class="ws-sessions-head">
     <h3 class="ws-sessions-title">Repos &amp; folders</h3>
     <span class="hz-head-actions">
-      <button type="button" class="ws-btn-new" disabled={quickBusy} title="Start a session with no repo or folder: it runs in the app's Scratch folder" onclick={quick}>
-        {#if quickBusy}<Spinner size={11} />{:else}<Icon name="zap" size={13} />{/if}
-        Quick
-      </button>
-      <button type="button" class="ws-btn-new" class:on={adding} aria-pressed={adding} onclick={() => (adding = !adding)} title="Add a repo or a folder">
+      <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={() => (adding = !adding)} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
     </span>
@@ -195,7 +210,7 @@ async function drop(targetId: string) {
   {/if}
 
   {#if (store.app?.scopes.length ?? 0) === 0 && !adding}
-    <p class="ws-faint small">Nothing added yet. Add a repo of a connected host, or a folder on this computer, with <strong>Add</strong>, or start with no repo or folder with <strong>Quick</strong>.</p>
+    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a top-level session with <strong>+ New</strong>.</p>
   {/if}
 
   <ul class="hz-scope-list">
@@ -237,12 +252,19 @@ async function drop(targetId: string) {
           </button>
         {/if}
         <span class="ws-head-menu hz-scope-menu">
+          <button type="button" class="hz-scope-new" aria-label={`New session in ${scope.label}`} title={`New session in ${scope.label}`}
+            onclick={(event) => { event.stopPropagation(); startIn(scope.id); }}>
+            <Icon name="plus" size={14} stroke={2} />
+          </button>
           <button type="button" class="hz-scope-more" aria-label={`Actions for ${scope.label}`} title="Open, rename or remove"
             onclick={() => (menuFor = menuFor === scope.id ? null : scope.id)}>
             <Icon name="more" size={15} stroke={2} />
           </button>
           {#if menuFor === scope.id}
             <div class="ws-menu" role="menu">
+              <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startIn(scope.id)}>
+                <Icon name="message-square-plus" size={14} />New session
+              </button>
               <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menuFor = null; void store.openIn('folder'); }}>
                 <Icon name="folder-open" size={14} />Open in Explorer
               </button>

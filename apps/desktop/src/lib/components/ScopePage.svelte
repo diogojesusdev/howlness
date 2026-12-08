@@ -247,7 +247,7 @@ const tab = $derived(store.scopeView);
             <div class="hl-empty" style="height:auto">
               <div class="hl-empty-card">
                 <h2>{scope?.label}</h2>
-                <p>No session selected. Start one with <strong>New</strong>, or pick one on the right.</p>
+                <p>No session selected. Start one with <strong>New session</strong>, or pick one on the right.</p>
                 <div class="hl-keys">
                   <button type="button" class="ws-btn-new" onclick={() => newSession('session')}>
                     <Icon name="plus" size={14} />New session

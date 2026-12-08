@@ -672,6 +672,23 @@ class Store {
     this.draft = { scopeId: this.scopeId, kind };
   }
 
+  /**
+   * A new session inside a repo or folder, from that row's own button: switch to
+   * the scope first, then open the draft. Nothing is cloned or fetched yet; the
+   * engine does that when the first message starts the session.
+   */
+  newSessionIn(scopeId: string, kind: 'session' | 'orchestrator' = 'session'): void {
+    if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
+    if (this.scopeId !== scopeId) {
+      this.scopeId = scopeId;
+      this.sessionId = null;
+      localStorage.setItem('howlness.scope', scopeId);
+      this.loading = false;
+    }
+    this.scopeView = 'sessions';
+    this.newSessionDraft(kind);
+  }
+
   /** Changes the model/thinking/preset/skills, on the live session when there is one. */
   async setPick(kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[] | null): Promise<void> {
     this.picks = { ...this.picks, [kind]: value };
@@ -862,11 +879,15 @@ class Store {
     return scope;
   }
 
-  async quickScope(): Promise<void> {
+  /**
+   * A session that belongs to no repo or folder ("+ New" at the top of the rail):
+   * it runs in the app's own Scratch folder, which is created and listed the first
+   * time it is used.
+   */
+  async newTopLevelSession(): Promise<void> {
     const scope = await api.post<Scope>('/api/scopes/scratch', {});
     await this.refreshState();
-    await this.selectScope(scope.id);
-    this.newSessionDraft('session');
+    this.newSessionIn(scope.id);
   }
 
   async removeScope(id: string): Promise<void> {

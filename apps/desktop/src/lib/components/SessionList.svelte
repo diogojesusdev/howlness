@@ -142,7 +142,7 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
         <span class="ws-group-name">Work sessions</span>
         <span class="ws-count">{plain.length}</span>
         <button type="button" class="ws-btn-new" onclick={() => start('session')} title="Start a session in this repo or folder">
-          <Icon name="plus" size={13} />New
+          <Icon name="plus" size={13} />New session
         </button>
       </header>
       {#each plain as session (session.id)}
@@ -184,7 +184,7 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
           </span>
         </div>
       {/each}
-      {#if plain.length === 0}<p class="ws-faint small ws-group-empty">No session yet. Start one with <strong>New</strong>.</p>{/if}
+      {#if plain.length === 0}<p class="ws-faint small ws-group-empty">No session yet.</p>{/if}
     </section>
 
     {#if temporary.length > 0}

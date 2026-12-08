@@ -28,7 +28,8 @@ Working first implementation (0.1):
 - **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
   The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
   agent redefines either as the work changes, so the end state stays in view for both of you.
-- **Scopes** — repos (app-owned clone) and folders, Scratch (+Quick), drag reorder, search, rename, per-scope git state,
+- **Scopes** — repos (app-owned clone) and folders, each with its own new-session button; top-level sessions from
+  **+ New** in the app's Scratch folder; drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard.
 - **My Notes** — every repo/folder has a private notebook that only you write, in its own tab. Sessions can read it with
   the `read_my_notes` tool (a preset with an explicit tool list needs `read_my_notes` added), are told it is background

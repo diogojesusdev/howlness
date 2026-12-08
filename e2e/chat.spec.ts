@@ -83,6 +83,27 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await waitForAssistant(page, 'tool call finished');
 });
 
+test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {
+  await openHarness(page);
+  const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
+  await row.locator('.hz-scope-new').click();
+  await expect(page.locator('.hz-id h2').last()).toHaveText(`New session · ${scopeName}`);
+  // The + that opened the draft is an invitation to type.
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the row.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await waitForAssistant(page, 'mock provider');
+  await expect(page.locator('.hl-session-title')).toHaveText('Hello from the row.');
+});
+
+test('starts a top-level session with + New, inside the app\'s Scratch folder', async ({ page }) => {
+  await openHarness(page);
+  await page.locator('.hz-new').click();
+  await expect(page.locator('.hz-id h2').last()).toHaveText('New session · Scratch');
+  // The Scratch folder joins the rail, so the session has a row of its own afterwards.
+  await expect(page.locator('.hz-scope-row', { hasText: 'Scratch' })).toHaveCount(1);
+});
+
 test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await openHarness(page);
   await startSession(page, '[rich] show me everything');

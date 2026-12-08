@@ -1255,6 +1255,14 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .hz-scope-more { display: inline-flex; align-items: center; justify-content: center; width: 30px; align-self: stretch; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; padding: 0; cursor: pointer; opacity: 0; }
 .hz-scope-row:hover .hz-scope-more, .hz-scope-row:focus-within .hz-scope-more, .hz-scope-more[aria-expanded="true"] { opacity: 1; }
 .hz-scope-more:hover, .hz-scope-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
+/* Starting a session is the main thing you do with a repo or folder, so its + is always there, quiet until you want it */
+.hz-scope-new { display: inline-flex; align-items: center; justify-content: center; width: 28px; align-self: stretch; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; padding: 0; cursor: pointer; transition: color .14s, background .14s; }
+.hz-scope-new:hover, .hz-scope-new:focus-visible { color: #201c19; background: var(--primary); }
+/* The one action that belongs to no repo or folder: above the list, never inside a row */
+.hz-new { width: 100%; justify-content: flex-start; gap: 7px; padding: 7px 10px; font-weight: 600; }
+.hz-new-note { margin-left: auto; color: var(--faint); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.hz-new:hover .hz-new-note { color: #edd9b7; }
+.hz-new.is-busy .hz-new-note { color: var(--faint); }
 .hz-scope-menu .ws-menu { min-width: 210px; }
 .hz-search { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 9px; font: inherit; font-size: 12.5px; color: var(--text); background: #1d1916; border: 1px solid var(--border-strong); border-radius: 0; }
 .hz-search:focus { outline: none; border-color: var(--primary); }
@@ -1288,6 +1296,8 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-branch-field input { background: #201c19; color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: 13px; }
 .ws-sc-path { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hz-head-actions { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
+/* Add is pressed while its form is open: the button says Close and keeps the accent */
+.hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
 .hz-collapse { border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 13px; line-height: 1; padding: 3px 7px; cursor: pointer; }
 .hz-collapse:hover { color: var(--text); border-color: rgba(214, 196, 172, 0.45); }
 .hz-strip { display: flex; justify-content: center; padding: 6px 0; min-width: 0; }
