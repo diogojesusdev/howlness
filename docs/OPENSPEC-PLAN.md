@@ -10,7 +10,7 @@ green and the feature usable. Estimates are rough single-developer days, agent-a
 | 0 | Decision recorded, fixtures, CLI JSON shapes known | 1–2 d |
 | 1 | Detect stores; read-only OpenSpec tab (changes, artifacts, tasks, deltas, specs, validate) | 8–10 d |
 | 2 | Stage actions start tagged sessions; gates, prompts, skills, editing tasks | 8–10 d |
-| 3 | Orchestrator tools for OpenSpec (`openspec_status`, `openspec_run_stage`) | 3–5 d |
+| 3 | Orchestrator tools; Sessions tab in OpenSpec mode (change groups, orchestrator card, change progress panel, stale checks) | 6–9 d |
 | 4 | MAI extras: Open PR, target repos, code-check staleness, summaries, logs, CLI/skill updates, custom stages | 10–15 d |
 | 5 | MAI retirement parity: OpenSpec, Harness and PR Reviews gaps that gate removing them from MAI | 10–20 d |
 
@@ -148,12 +148,28 @@ with sessions tagged and gates enforced in the engine; `npm run verify` green.
 | 3.4 | Per-change orchestrator: button in `ChangeDetail` → orchestrator session tagged `{ change, stage: null }`; system prompt adds the adapted MAI `orchestratorInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
 | 3.5 | Confirm that child-finished messages reach the orchestrator as they do for the Harness orchestrator; add the change digest to that message when the child is tagged | `sessions.ts` (if needed), `features/openspec/` |
 
+**Sessions tab in OpenSpec mode (user-directed, 2026-12-08).** The Sessions tab itself must show where a change
+stands, the way MAI's workspace does (change progress beside the chat, orchestrator card above the change's
+sessions, stage tags, stale checks). The OpenSpec tab stays the place to browse files; the Sessions tab is where the
+work is driven.
+
+| # | Task | Files |
+|---|---|---|
+| 3.6 | **Rail grouping:** in an OpenSpec scope, the session rail groups sessions by change (untagged sessions under "Other"), each group headed by the change name, its step label and task progress, with the per-change **orchestrator card** first (open it, or start it if none) and every session showing its stage tag and state (running / needs you) | `ScopeRail.svelte` (generic group hook), `lib/openspec/` |
+| 3.7 | **Change progress panel:** when the selected session (or a new-session draft) is tagged with a change, the Sessions tab shows a collapsible, resizable "Change progress" panel beside the chat that mounts Phase 2's `ChangeProgress` component (step bar with live activity, Next, other actions) plus the Checks strip of 3.8. Untagged sessions show no panel | `ScopePage.svelte` (slot only), `lib/openspec/` |
+| 3.8 | **Check staleness** (pulled forward from 4.3 for the scope's own repo): port `actionRunState`, `checkStates`, `checksToRun`, `orderChecks`/`moveCheck`, `CODE_CHECKS`. A check is `never` / `fresh` / `stale`: stale when the code changed after the last finished session of that check (5 s slack), where "code changed" = the newest of the last commit time on the change's branch and the mtime of uncommitted files, **excluding `openspec/`**. The strip shows ○ / ✓ / ↻ with tooltips ("Out of date: changed after the last run at …"), ticks the stale/never ones, and starts the ticked checks in parallel or one after another (order saved per scope). 4.1 later extends "code" to the change's target repos | `features/openspec/checks.ts`, routes, `lib/openspec/ChecksStrip.svelte` |
+| 3.9 | **Orchestrator status in the chat:** the orchestrator session's chat header shows the change it coordinates and which stage sessions it is waiting for ("Orchestrating… waiting for Review") | `lib/openspec/`, `ChatView.svelte` (slot only) |
+
 **Tests:** unit for the digest text and the gate refusal; integration with the mock provider scripting an
 `openspec_run_stage` call → tagged child session exists, `launchedBy` set; a refused Apply returns the gate text as
-the tool result.
+the tool result. Plus: unit tests for `checks.ts` (never/fresh/stale with the slack, `openspec/` excluded,
+uncommitted files count, ordering); integration: a finished Code review session then a code commit → the check reports
+`stale`; e2e: selecting a tagged session shows the Change progress panel with the stage bar and the Checks strip, the
+rail shows the change group with its orchestrator card, and an untagged session shows no panel.
 
 **Done when:** "orchestrator, review the change and then apply it" drives Review, then Apply, on the fixture
-store, and the orchestrator reports each child's result.
+store, and the orchestrator reports each child's result; and from the Sessions tab alone the user can see each
+change's step, what is running or waiting, and which checks are stale, and start the next stage or the stale checks.
 
 ---
 
@@ -165,7 +181,7 @@ Each item is its own small branch (`openspec-<item>`), so the user can stop at a
 |---|---|---|---|
 | 4.1 | **Target repos** for Apply/Code review: read `REPOS.md`/`ROUTING.md` or the proposal's "Affected repos"; map to existing scopes or prompt to add them; per-change worktrees on the recorded branch | 2 | The largest item; replaces MAI's PBI setup and `{code repos}` |
 | 4.2 | **Open PR** stage + builtin `pr-description` skill (from MAI's bundled `pr-description-title-writer`); PR chip on the change via `hosts.prFor` | 2 | |
-| 4.3 | **Code-check staleness** (`actionRunState`, `checkStates`, check order) | 4.1 | Needs code-repo change times |
+| 4.3 | **Code-check staleness for target repos** (the scope-repo version moved to 3.8) | 4.1 | Needs code-repo change times |
 | 4.4 | **Custom stages** in settings + import of MAI's SonarQube and Local env as examples | 2 | Templates are data already |
 | 4.5 | **Questions and decisions log** per step and **corrections/retro** (`questionsMarkdown`, `correctionsMarkdown`) | 2 | Needs `ask_user` history per tagged session; a `record_decision` tool |
 | 4.6 | **Human summary** document (port `humanSummary.js` minus Figma) | 2 | |
