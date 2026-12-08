@@ -12,6 +12,7 @@ green and the feature usable. Estimates are rough single-developer days, agent-a
 | 2 | Stage actions start tagged sessions; gates, prompts, skills, editing tasks | 8–10 d |
 | 3 | Orchestrator tools for OpenSpec (`openspec_status`, `openspec_run_stage`) | 3–5 d |
 | 4 | MAI extras: Open PR, target repos, code-check staleness, summaries, logs, CLI/skill updates, custom stages | 10–15 d |
+| 5 | MAI retirement parity: OpenSpec, Harness and PR Reviews gaps that gate removing them from MAI | 10–20 d |
 
 Use `--install` for worktrees of every phase: each touches `packages/protocol`.
 
@@ -185,8 +186,48 @@ Each item is its own small branch (`openspec-<item>`), so the user can stop at a
 - **Rebase often:** the `copilot-backend` worktree is touching sessions/presets in parallel.
 - **Say what was not verified** in each landing commit body (for example "Windows network-drive watch not tested").
 
+## Phase 5 — MAI retirement parity
+
+MAI Workstation will drop **all** interactive Copilot features: the OpenSpec workspace, the Harness tab and the PR
+Reviews tab. Only its Automations stay ([Diogo-Jesus/mai-workstation#1](https://bmw.ghe.com/Diogo-Jesus/mai-workstation/issues/1)).
+Each item below is a gate on that removal: it must be done here, or explicitly accepted as dropped.
+
+**OpenSpec workspace — not yet in Phases 1–4**
+
+| # | Item | Notes |
+|---|---|---|
+| 5.1 | Memory: a per-scope (or per-store) agent memory with `memory_*` tools and a panel to view/edit it | MAI: `src/memory.js`, `MemoryPanel.js`, memory MCP |
+| 5.2 | Local env / Feature env: stage that starts the change's services locally, `env.json` with start/stop/link controls, remote feature-branch services and ConfigMap links | MAI: `LocalEnvSection.js`, `remoteEnv.js`, `src/localEnv.js`; needs 4.1 and 4.4 |
+| 5.3 | Kubernetes MCP for sessions that need it (opt-in per preset or stage, not injected everywhere) | MAI auto-installs it for every session |
+| 5.4 | SonarQube and Code quality stages as shipped custom stages, plus a `java-conventions` skill | Extends 4.4 |
+| 5.5 | Code-review documents per change (one review file per repo, shown in the change) and review-comment triage of the change's PRs | MAI: `codeReviews.js`, `CodeReviewDoc.js`, `ReviewComments.js`, `pr-comment-triage` skill |
+| 5.6 | Notifications and rail badges for stage sessions that need the user | Generic notifications exist; check that they work for tagged sessions |
+| — | Accepted as dropped: Jira auto-propose, Figma screenshots in summaries | Non-goals (PLAN.md §1) |
+
+**Harness — close the open items of [PLAN.md](PLAN.md) §11.2–11.7**
+
+| # | Item |
+|---|---|
+| 5.7 | Chat: tool images, attachment/document extraction, next-step buttons, session links, metrics/context line |
+| 5.8 | Source control: PR-comment triage, commit/push handoff, safe worktree removal at parity |
+| 5.9 | Orchestrator: launched-session UI and limits |
+| — | Accepted as dropped: importing Copilot desktop app projects, show/hide in the Copilot app |
+
+**PR Reviews — beyond the shipped first cut ([PLAN.md](PLAN.md) §11.10)**
+
+| # | Item |
+|---|---|
+| 5.10 | Stop a run; run history with interrupted runs |
+| 5.11 | Posted-review list with GitHub links; new-commit confirmation before submit |
+| 5.12 | Addressed checks and manual status for review threads |
+| 5.13 | Read-only enforcement for reviewer sessions (policy, not only prompt) |
+| 5.14 | Ship `pr-review` and `pr-comment-triage` as builtin skills |
+
+**Done when:** every row is checked or marked dropped, and the user has run one week of daily work in howlness
+without opening MAI's Harness, PR Reviews or OpenSpec tabs.
+
 ## Future work (not planned here)
 
-Removing the OpenSpec workspace from MAI Workstation. Preconditions: Phases 1–3 at parity for daily use, 4.1 done,
-and a decision on Jira auto-propose (keep in MAI, drop, or add a Jira integration to howlness, which PLAN.md
-currently excludes).
+The removal itself happens in MAI Workstation and is tracked in
+[Diogo-Jesus/mai-workstation#1](https://bmw.ghe.com/Diogo-Jesus/mai-workstation/issues/1). Its preconditions are
+Phase 5 above.
