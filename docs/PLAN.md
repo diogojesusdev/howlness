@@ -433,8 +433,8 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] single or complex (two reviewers + judge) with model/effort setup (P5)
 - [ ] review files live, Markdown + findings views (P5)
 - [ ] draft comments, submit as one review with event + summary confirmation (P5)
-- [ ] posted list, addressed checks, on-GitHub threads (P5)
-- [ ] no writes to the repo; sessions read-only by policy (P5)
+- [x] posted list, addressed checks, on-GitHub threads (P5) — plus stop, run history with interrupted runs, and a new-commit confirmation before submit
+- [x] no writes to the repo; sessions read-only by policy (P5) — `readOnlyDenial` in `policy.ts`, see §13 R1
 
 ---
 
@@ -474,6 +474,18 @@ Still open (recommendations in brackets):
 |---|---|---|
 | O7 | MCP servers in 1.0? | Yes, but late (M3/M5); GitHub first via `gh` CLI, MCP only where it adds value |
 | O8 | Root `README.md` at the project root linking these docs? | Yes, a short one, created with the skeleton |
+
+PR Reviews parity (OPENSPEC-PLAN.md 5.10–5.14), decided while the user was away:
+
+| # | Question | Decision |
+|---|---|---|
+| R1 | How is "read-only reviewer" enforced? | A `readOnlyDenial` gate in `policy.ts`, run before the approval policy in both the PI `tool_call` hook and the Copilot ACP permission handler, for every `kind: 'review'` session. It refuses file tools outside the session's own output folder, git commands that change the repo, `gh` writes (`pr comment/review/merge…`, `gh api` with a write method, fields or a GraphQL mutation), HTTP requests that send data, package installs, writing MCP tools, `start_session`/`message_session`, and `task` without `read_only: true`. No approval mode lifts it, and an "allow always" answer to Copilot is downgraded to "allow once" so the CLI keeps asking. **Gaps:** it is a guardrail in the engine process, not a sandbox (a cleverly obfuscated shell command can get past the regexes); Copilot CLI tools that never ask for permission are not seen; Copilot MCP calls are judged by their title. |
+| R2 | Resume of an interrupted run | Finished slots are kept; each unfinished slot gets a follow-up prompt in its existing session (or a new session when that one is gone); a complex run then runs its judge. Discard deletes the run and its files. |
+| R3 | How many runs are kept | The newest 10, and always the newest completed one, so a rerun never loses the last review (MAI's rule). |
+| R4 | New-commit check | A draft remembers the head it was written on (the last completed run's head, else the known head). Submit reads the head first; when drafts are older the engine refuses with 409 unless `force`, and the UI asks before sending `force`. Drafts on lines outside the diff go into the review text (MAI's rule); the review is posted with `commit_id` = current head. |
+| R5 | Addressed checks | A read-only `code-reviewer` session writes `addressed.json` (addressed / partial / not-addressed / unclear + evidence) for the posted comments and chosen GitHub threads; manual status overrides per comment or thread. Unlike MAI it runs in the scope's folder, not a detached checkout of the PR head, and reads the head through `gh`. |
+| R6 | Judge preset | The judge now uses `code-reviewer` (was `default`), so every review session carries the reviewer preset and the read-only gate. |
+| R7 | Tests and `gh` | `HOWLNESS_GH_STUB` points the engine at a fake `gh` script (`apps/engine/test/helpers/fake-gh.mjs`); the integration and E2E suites use it, so no test reaches GitHub. |
 
 ## 14. Implementation status (0.1)
 

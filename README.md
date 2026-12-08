@@ -64,7 +64,13 @@ Working first implementation (0.1):
   assert by themselves, read console errors and failed requests, and attach screenshots to the chat.
 - **Artifacts** — browse, read and edit files of the working folder, with changed-file badges.
 - **PR Reviews** — add a pull request link, read the diff, run a single review or a complex one (two reviewers + judge),
-  collect findings, draft line comments and post them as one review.
+  collect findings, draft line comments and post them as one review. Runs can be stopped; the history keeps the last
+  ten (runs cut short by an engine restart are marked interrupted, to resume or discard). Submitting asks first when the
+  pull request has new commits since a draft was written. Posted comments keep their GitHub links and an addressed
+  status (set by hand, or by an "addressed check" session that reads the current code); the review threads on GitHub
+  show replies and whether later commits made them outdated. Review sessions are **read-only by policy**: they cannot
+  edit the repository, run git commands that change it, push, or post to GitHub, whatever the approval mode. They follow
+  the builtin `pr-review` skill; `pr-comment-triage` ships next to it for your own pull requests.
 - **Cost** — USD per session and per scope from the model catalog (not credits).
 - **Desktop shell** — Tauri 2 window, tray, native notifications, Node preflight screen, OpenRouter key in the Windows
   Credential Manager.

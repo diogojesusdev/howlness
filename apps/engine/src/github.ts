@@ -23,6 +23,9 @@ export interface GhPr {
 const envFor = (host: string) => (host ? { GH_HOST: host } : {});
 
 async function gh(args: string[], { host = '', input, timeoutMs = 60_000 }: { host?: string; input?: string; timeoutMs?: number } = {}) {
+  // Tests point this at a fake `gh` script so no test ever reaches GitHub.
+  const stub = process.env.HOWLNESS_GH_STUB?.trim();
+  if (stub) return exec(process.execPath, [stub, ...args], { env: envFor(host), input, timeoutMs });
   return exec('gh', args, { env: envFor(host), input, timeoutMs });
 }
 
@@ -46,7 +49,7 @@ export async function listHosts(): Promise<string[]> {
 }
 
 export async function ghAvailable(): Promise<boolean> {
-  const result = await exec('gh', ['--version'], { timeoutMs: 10_000 });
+  const result = await gh(['--version'], { timeoutMs: 10_000 });
   return result.code === 0;
 }
 
@@ -130,15 +133,20 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
   return files;
 }
 
+/** A pull request review comment as the REST API returns it. */
 export interface GhReviewComment {
   id: number;
   path: string;
+  /** Null when the comment is outdated: later commits changed the code under it. */
   line?: number | null;
+  original_line?: number | null;
+  position?: number | null;
   body: string;
   user?: { login?: string };
-  createdAt: string;
+  created_at?: string;
   in_reply_to_id?: number;
-  url?: string;
+  html_url?: string;
+  commit_id?: string;
 }
 
 export async function prReviewComments({ host, repo, number }: { host: string; repo: string; number: number }): Promise<GhReviewComment[]> {
@@ -147,9 +155,20 @@ export async function prReviewComments({ host, repo, number }: { host: string; r
   ], { host });
 }
 
+/** The inline comments of one submitted review, to link each posted comment to GitHub. */
+export async function reviewInlineComments({ host, repo, number, reviewId }: {
+  host: string; repo: string; number: number; reviewId: number;
+}): Promise<GhReviewComment[]> {
+  return ghJson<GhReviewComment[]>([
+    'api', `repos/${repo}/pulls/${number}/reviews/${reviewId}/comments`, '--paginate',
+  ], { host });
+}
+
 export interface ReviewSubmission {
   event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
   body?: string;
+  /** The head commit the comments were written against; GitHub rejects the review if it is unknown. */
+  commitId?: string | null;
   comments?: { path: string; line: number; body: string }[];
 }
 
@@ -162,6 +181,7 @@ export async function submitReview({ host, repo, number, submission }: {
   const payload = {
     event: submission.event,
     body: submission.body ?? '',
+    ...(submission.commitId ? { commit_id: submission.commitId } : {}),
     comments: (submission.comments ?? []).map((comment) => ({
       path: comment.path,
       line: comment.line,
@@ -184,6 +204,12 @@ export async function replyToComment({ host, repo, number, commentId, body }: {
     'api', '--method', 'POST', `repos/${repo}/pulls/${number}/comments/${commentId}/replies`, '--input', '-',
   ], { host, input: JSON.stringify({ body }) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not reply to the comment');
+}
+
+/** The login of the signed-in user on a host, to tell their own review threads apart. */
+export async function viewerLogin({ host }: { host: string }): Promise<string | null> {
+  const result = await gh(['api', 'user', '--jq', '.login'], { host, timeoutMs: 20_000 });
+  return result.code === 0 ? result.stdout.trim() || null : null;
 }
 
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {

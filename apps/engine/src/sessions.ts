@@ -51,7 +51,7 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
-import { notesWriteDenial } from './policy.js';
+import { notesWriteDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
@@ -97,6 +97,8 @@ export interface SessionRecord {
   reviewId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
+  /** Read-only sessions (PR reviews) may write only in these folders; see readOnlyDenial. */
+  writableDirs?: string[] | null;
   depth: number;
   temporary?: boolean;
   createdAt: string;
@@ -489,6 +491,8 @@ export class SessionHost {
     launchedBy?: string | null;
     reviewId?: string | null;
     openspec?: OpenSpecSessionTag | null;
+    /** Makes the session read-only by policy: it may write only in these folders. */
+    writableDirs?: string[] | null;
     depth?: number;
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
@@ -569,6 +573,7 @@ export class SessionHost {
       launchedBy: input.launchedBy ?? null,
       reviewId: input.reviewId ?? null,
       ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
+      writableDirs: input.writableDirs ?? null,
       depth: input.depth ?? 0,
       temporary: kind === 'temporary',
       createdAt: nowIso(),
@@ -644,6 +649,7 @@ export class SessionHost {
           request: (request) => this.#requestApproval(liveRef.current, request),
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
+          readOnly: readOnlyScope(record),
         }),
         ...mcpExtensionFactories(record.cwd),
       ],
@@ -1534,7 +1540,8 @@ export class SessionHost {
     const policy = this.#settings.get().approvalPolicy;
     const toolName = mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
-    const denial = notesWriteDenial(toolName, args, paths.notes());
+    const denial = notesWriteDenial(toolName, args, paths.notes())
+      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '');
     if (denial) {
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
@@ -1561,6 +1568,8 @@ export class SessionHost {
       live.sessionAllowed.add(toolName);
       return 'allow_once';
     }
+    // "Always" makes the CLI stop asking, which would bypass the read-only gate of a review session.
+    if (answer === 'allow_always' && readOnlyScope(live.record)) return 'allow_once';
     return answer === 'allow_always' ? 'allow_always' : answer === 'allow_once' ? 'allow_once' : 'deny';
   }
 
@@ -2350,4 +2359,10 @@ function uiTitle(name: string, value: Record<string, unknown>): string {
   if (name === 'ui_eval') return typeof value.expression === 'string' ? value.expression.slice(0, 100) : 'eval';
   if (name === 'ui_logs') return value.all === true ? 'all console entries' : 'new console errors';
   return name;
+}
+
+/** PR review sessions are read-only by policy, whatever the approval mode: see readOnlyDenial. */
+function readOnlyScope(record: SessionRecord): ReadOnlyScope | null {
+  if (record.kind !== 'review' && !record.writableDirs) return null;
+  return { cwd: record.cwd, writableDirs: record.writableDirs ?? [] };
 }

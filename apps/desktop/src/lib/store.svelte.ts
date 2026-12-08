@@ -1,4 +1,5 @@
 import type {
+  AddressedStatus,
   AppState,
   Approval,
   ApprovalDecision,
@@ -17,6 +18,7 @@ import type {
   Question,
   Review,
   ReviewCommentDraft,
+  ReviewThread,
   RunState,
   Scope,
   SessionMetrics,
@@ -1218,6 +1220,39 @@ class Store {
     await this.refreshState();
   }
 
+  async stopReview(reviewId: string, runId: string): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/runs/${runId}/stop`, {});
+    await this.loadReviews();
+  }
+
+  async resumeReview(reviewId: string, runId: string): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/runs/${runId}/resume`, {});
+    await this.loadReviews();
+  }
+
+  async discardReviewRun(reviewId: string, runId: string): Promise<void> {
+    await api.del(`/api/reviews/${reviewId}/runs/${runId}`);
+    await this.loadReviews();
+  }
+
+  async reviewHead(reviewId: string): Promise<{ headSha: string | null; stale: number; from: string | null; reviewedSha: string | null }> {
+    return api.get(`/api/reviews/${reviewId}/head`);
+  }
+
+  async loadReviewThreads(reviewId: string): Promise<{ viewer: string | null; threads: ReviewThread[] }> {
+    return api.get(`/api/reviews/${reviewId}/threads`);
+  }
+
+  async markAddressed(reviewId: string, input: { postedId?: string; threadId?: number; status: AddressedStatus | null }): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/addressed`, input);
+    await this.loadReviews();
+  }
+
+  async checkAddressed(reviewId: string, input: { postedIds?: string[]; threadIds?: number[] } = {}): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/checks`, input);
+    await this.loadReviews();
+  }
+
   async loadReviewDrafts(reviewId: string): Promise<void> {
     this.drafts = await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`);
   }
@@ -1230,10 +1265,11 @@ class Store {
     this.drafts = await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`);
   }
 
-  async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/submit`, { event, body });
+  async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string, force = false): Promise<{ url?: string; inline: number; inReviewText: number }> {
+    const result = await api.post<{ url?: string; inline: number; inReviewText: number }>(`/api/reviews/${reviewId}/submit`, { event, body, force });
     this.drafts = [];
     await this.loadReviews();
+    return result;
   }
 
   async loadFindings(reviewId: string, runId: string): Promise<Finding[]> {

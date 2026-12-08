@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { ApprovalPolicy } from '@howlness/protocol';
 
 /**
@@ -136,6 +137,139 @@ export function isSensitivePath(value: string): boolean {
     '/.git/config',
   ].some((needle) => text.includes(needle)) || text.startsWith('~/.ssh');
 }
+
+/**
+ * A read-only session (PR reviewers, judges, addressed checks) may read anything
+ * but write only in its own output folders. This is enforced in the tool gate of
+ * both backends, before the approval policy, so no approval or "allow all" mode
+ * can lift it.
+ */
+export interface ReadOnlyScope {
+  /** The session's working folder: relative paths resolve against it. */
+  cwd: string;
+  /** Folders the session may write in (its review output folder). */
+  writableDirs: string[];
+}
+
+/** Tools that change files; Copilot reports deletes and moves as their own kinds. */
+const MUTATING_PATH_TOOLS = new Set([...WRITE_PATH_TOOLS, 'delete', 'move']);
+/** Orchestration tools that would start work outside the read-only gate. */
+const SPAWNING_TOOLS = new Set(['start_session', 'message_session', 'rename_session', 'archive_sessions']);
+const READ_VERBS = /^(get|list|search|read|fetch|view|query|describe|find|show|lookup|download)(?:[_-]|$)/i;
+
+const GIT_WRITE = /\bgit(?:\s+(?:-[cC]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+(push|commit|add|rm|mv|reset|rebase|merge|cherry-pick|revert|stash|checkout|switch|restore|clean|apply|am|tag|pull|init|clone|config|update-ref|gc|prune|notes|submodule|worktree\s+(?:add|remove|move|prune)|branch\s+(?:-[dDmMcC]|--delete|--move|--copy|--force))\b/i;
+const GH_WRITE = /\bgh\s+(?:(?:pr|issue)\s+(?:comment|review|merge|close|reopen|edit|create|ready|lock|unlock|delete|transfer|pin|unpin|develop|checkout)|(?:release|repo|gist|label|secret|variable|workflow|run|project|cache|ruleset)\s+(?:create|delete|edit|upload|fork|rename|archive|set|enable|disable|cancel|rerun|sync|clone|add|remove))\b/i;
+const GH_API = /\bgh\s+api\b/i;
+const GH_API_WRITE_METHOD = /(?:-X|--method)[\s=]+["']?(POST|PUT|PATCH|DELETE)\b/i;
+const GH_API_GET_METHOD = /(?:-X|--method)[\s=]+["']?GET\b/i;
+const GH_API_FIELDS = /\s(?:-f|-F|--field|--raw-field|--input)\b/;
+const HTTP_WRITE = /\b(?:curl|wget|Invoke-RestMethod|Invoke-WebRequest|irm|iwr)\b[^|;&]*(?:-X\s*["']?(?:POST|PUT|PATCH|DELETE)|-Method\s+["']?(?:Post|Put|Patch|Delete)|--data\b|--data-\w+|\s-d\s|-Body\b|--upload-file|\s-T\s)/i;
+const PACKAGE_WRITE = /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|ci|remove|rm|uninstall|update|upgrade|publish|link|unlink)|pip3?\s+(?:install|uninstall)|dotnet\s+(?:add|remove|new)|cargo\s+(?:add|remove|install|publish)|go\s+(?:get|install|mod\s+tidy))\b/i;
+/** A file-changing command in command position (start, or after `;`, `&`, `|`, `(` or a backtick). */
+const FILE_WRITE = /(?:^|[;&|(`])\s*(?:rm|rmdir|del|erase|rd|mv|move|cp|copy|xcopy|robocopy|ren|rename|mkdir|md|touch|tee|truncate|chmod|chown|ln|Remove-Item|Move-Item|Copy-Item|Rename-Item|New-Item|Set-Content|Add-Content|Out-File|Clear-Content|Tee-Object|ni|ri|mi|cpi|sc|ac)(?=\s|$)|\|\s*(?:Out-File|Set-Content|Add-Content|Tee-Object|tee)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i/i;
+/** Redirections (not `=>`/`->`); fd duplication (`2>&1`) is skipped below. */
+const REDIRECT = /(?<![=\-])(\d?)>>?\s*(&?\d|"[^"]*"|'[^']*'|[^\s|;&<>]+)/g;
+
+const normalizeDir = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+function insideAny(target: string, scope: ReadOnlyScope): boolean {
+  const resolved = normalizeDir(path.resolve(scope.cwd, target));
+  return scope.writableDirs.some((dir) => {
+    const base = normalizeDir(path.resolve(dir));
+    return !!base && (resolved === base || resolved.startsWith(`${base}/`));
+  });
+}
+
+function pathArgument(input: Record<string, unknown>): string | null {
+  for (const key of ['path', 'file_path', 'filePath', 'fileName', 'filename', 'target', 'destination']) {
+    if (typeof input[key] === 'string' && input[key]) return input[key] as string;
+  }
+  const locations = input.locations;
+  if (Array.isArray(locations) && locations[0] && typeof (locations[0] as { path?: unknown }).path === 'string') {
+    return (locations[0] as { path: string }).path;
+  }
+  return null;
+}
+
+function mentionsWritable(command: string, scope: ReadOnlyScope): boolean {
+  const text = command.replace(/\\/g, '/').toLowerCase();
+  return scope.writableDirs.some((dir) => {
+    const needle = normalizeDir(dir);
+    return !!needle && text.includes(needle);
+  });
+}
+
+function shellDenial(command: string, scope: ReadOnlyScope): string | null {
+  if (GIT_WRITE.test(command)) return 'git commands that change the repository are blocked';
+  if (GH_WRITE.test(command)) return 'gh commands that change GitHub are blocked';
+  if (GH_API.test(command)) {
+    const mutation = /\bgraphql\b/i.test(command) && /\bmutation\b/i.test(command);
+    const writes = GH_API_WRITE_METHOD.test(command)
+      // `gh api` with fields defaults to POST, except for GraphQL queries.
+      || (GH_API_FIELDS.test(command) && !GH_API_GET_METHOD.test(command) && !/\bgraphql\b/i.test(command));
+    if (mutation || writes) return 'gh api calls that write to GitHub are blocked';
+  }
+  if (HTTP_WRITE.test(command)) return 'HTTP requests that send data are blocked';
+  if (PACKAGE_WRITE.test(command)) return 'installing or changing packages is blocked';
+  const writable = mentionsWritable(command, scope);
+  if (FILE_WRITE.test(command) && !writable) return 'shell commands that change files outside the review folder are blocked';
+  for (const match of command.matchAll(REDIRECT)) {
+    const target = match[2]!.replace(/^["']|["']$/g, '');
+    if (/^&?\d$/.test(target)) continue;
+    if (/^(?:\$null|nul|\/dev\/null)$/i.test(target)) continue;
+    if (insideAny(target, scope)) continue;
+    return 'redirecting output into a file outside the review folder is blocked';
+  }
+  return null;
+}
+
+/**
+ * Why a read-only session may not make this call, or null when it may. Reads,
+ * searches and read-only shell commands pass through to the normal policy;
+ * anything that would change the repository, push, or post is refused.
+ *
+ * Like every gate in this process it is a guardrail, not a sandbox: it covers
+ * the file tools, the shell commands a reviewer would realistically run, MCP
+ * tools and the orchestration tools.
+ */
+export function readOnlyDenial(
+  toolName: string,
+  input: Record<string, unknown>,
+  scope: ReadOnlyScope | null | undefined,
+  title = '',
+): string | null {
+  if (!scope) return null;
+  const refuse = (what: string) => `This is a read-only review session: ${what}. Write only in ${scope.writableDirs.join(', ') || 'no folder'}; never change the repository, push, or post to GitHub.`;
+  if (MUTATING_PATH_TOOLS.has(toolName)) {
+    const target = pathArgument(input);
+    if (!target || !insideAny(target, scope)) return refuse(`${toolName} outside the review folder is blocked`);
+    return null;
+  }
+  if (SHELL.has(toolName)) {
+    const command = typeof input.command === 'string' ? input.command : '';
+    const reason = shellDenial(command, scope);
+    return reason ? refuse(reason) : null;
+  }
+  if (SPAWNING_TOOLS.has(toolName)) return refuse(`${toolName} is blocked`);
+  if (toolName === 'task' && input.read_only !== true) return refuse('a sub-agent must be started with read_only: true');
+  if (toolName.startsWith('mcp__')) {
+    const name = toolName.split('__').pop() ?? '';
+    return READ_VERBS.test(name) ? null : refuse(`the MCP tool ${name} may write`);
+  }
+  // Copilot reports MCP and other tools it cannot classify as a generic kind: judge the title.
+  if (toolName === 'tool' || toolName === 'mode') {
+    const words = title.toLowerCase().replace(/pull[\s_-]?requests?/g, 'pr').split(/[^a-z0-9]+/).filter(Boolean);
+    if (words.some((word) => WRITE_WORDS.has(word))) return refuse(`${title || toolName} may write`);
+    return words.some((word) => READ_WORDS.has(word)) ? null : refuse(`${title || toolName} may write`);
+  }
+  return null;
+}
+
+const WRITE_WORDS = new Set([
+  'create', 'add', 'update', 'delete', 'remove', 'merge', 'push', 'post', 'submit', 'write', 'edit', 'comment', 'reply',
+  'close', 'reopen', 'assign', 'set', 'approve', 'dismiss', 'resolve', 'request', 'publish', 'upload', 'transition', 'fork',
+]);
+const READ_WORDS = new Set(['get', 'list', 'search', 'read', 'fetch', 'view', 'query', 'describe', 'find', 'show', 'lookup', 'download']);
 
 const NOTES_DENIAL = 'My Notes belongs to the user: no agent tool can write it. It is read-only to you, whatever the '
   + 'approval policy says. Read it with read_my_notes; if the user wants a change there, offer the wording and let them '

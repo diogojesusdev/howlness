@@ -16,7 +16,7 @@ import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
 import type { HarnessBridge } from './pi/tools.js';
 import { HarnessHost } from './harness.js';
-import { ReviewStore } from './reviews.js';
+import { ReviewStore, reviewSessionPort } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { runCommand } from './terminal.js';
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
   harness.start();
   stage('harness');
   const runs = new RunManager(scopes, sessions);
-  const reviews = new ReviewStore(scopes, sessions);
+  const reviews = new ReviewStore(scopes, reviewSessionPort(sessions));
   const hosts = new GitHubHosts(settings);
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
@@ -547,6 +547,16 @@ async function main(): Promise<void> {
     .get('/api/reviews/:id/comments', async ({ params }) => ({ comments: await reviews.comments(params.id) }))
     .post('/api/reviews/:id/runs', async ({ params, body }) => reviews.start(params.id, jsonBody<{ kind: 'single' | 'complex' }>(body).kind ?? 'single'))
     .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
+    .post('/api/reviews/:id/runs/:runId/stop', async ({ params }) => reviews.stop(params.id, params.runId))
+    .post('/api/reviews/:id/runs/:runId/resume', ({ params }) => reviews.resume(params.id, params.runId))
+    .delete('/api/reviews/:id/runs/:runId', ({ params }) => {
+      reviews.discard(params.id, params.runId);
+      return { ok: true };
+    })
+    .get('/api/reviews/:id/head', async ({ params }) => reviews.headCheck(params.id))
+    .get('/api/reviews/:id/threads', async ({ params }) => reviews.threads(params.id))
+    .post('/api/reviews/:id/addressed', ({ params, body }) => reviews.mark(params.id, jsonBody(body)))
+    .post('/api/reviews/:id/checks', async ({ params, body }) => reviews.checkAddressed(params.id, jsonBody(body)))
     .get('/api/reviews/:id/drafts', ({ params }) => reviews.drafts(params.id))
     .post('/api/reviews/:id/drafts', ({ params, body }) => reviews.addDraft(params.id, jsonBody(body)))
     .delete('/api/reviews/:id/drafts/:draftId', ({ params }) => reviews.removeDraft(params.id, params.draftId))
@@ -584,6 +594,8 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     harness?.stop();
+    // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
+    reviews.close();
     await sessions.dispose();
     await copilot.dispose();
     await models.close();

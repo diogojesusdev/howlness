@@ -1,0 +1,37 @@
+// A stand-in for the gh CLI (HOWLNESS_GH_STUB): answers the calls the Reviews page makes and never touches GitHub.
+// The pull request title carries "[slow]" so the mock model streams a long reply that a test can stop.
+// The head commit is read from FAKE_GH_HEAD_FILE when it exists, so a test can push "new commits".
+import fs from 'node:fs';
+
+const args = process.argv.slice(2);
+const headFile = process.env.FAKE_GH_HEAD_FILE;
+const head = (headFile && fs.existsSync(headFile) ? fs.readFileSync(headFile, 'utf8').trim() : '') || 'a'.repeat(40);
+const out = (value) => process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value));
+const pr = 'https://h.example/acme/widgets/pull/5';
+
+if (args[0] === '--version') {
+  out('gh version 2.0.0 (fake)\n');
+} else if (args[0] === 'pr' && args[1] === 'view') {
+  out({ number: Number(args[2]), title: 'Widgets [slow]', url: pr, isDraft: false, state: 'OPEN', headRefOid: head });
+} else if (args[0] === 'pr' && args[1] === 'diff') {
+  out('diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n');
+} else if (args[0] === 'api' && args[1] === 'user') {
+  out('me\n');
+} else if (args[0] === 'api' && args.includes('POST')) {
+  // Only the review submit is answered (with a made-up id); any other write fails loudly.
+  if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) out({ id: 77, html_url: `${pr}#pullrequestreview-77` });
+  else {
+    process.stderr.write(`fake gh: unexpected write ${args.join(' ')}\n`);
+    process.exit(1);
+  }
+} else if (args[0] === 'api' && args.some((arg) => /\/pulls\/\d+\/comments$/.test(arg))) {
+  out([
+    { id: 950, path: 'src/a.ts', line: null, original_line: 2, body: 'Please rename b', user: { login: 'me' }, html_url: `${pr}#discussion_r950` },
+    { id: 951, in_reply_to_id: 950, path: 'src/a.ts', line: null, body: 'Renamed in the next commit', user: { login: 'author' }, html_url: `${pr}#discussion_r951` },
+  ]);
+} else if (args[0] === 'api') {
+  out([]);
+} else {
+  process.stderr.write(`fake gh: unsupported ${args.join(' ')}\n`);
+  process.exit(1);
+}

@@ -3,13 +3,15 @@ import {
   classify,
   describeTool,
   notesWriteDenial,
+  readOnlyDenial,
   type ApprovalAnswer,
   type PermissionDecision,
   type PermissionRequest,
+  type ReadOnlyScope,
 } from '../policy.js';
 
-export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial } from '../policy.js';
-export type { ApprovalAnswer, PermissionDecision, PermissionRequest } from '../policy.js';
+export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, readOnlyDenial } from '../policy.js';
+export type { ApprovalAnswer, PermissionDecision, PermissionRequest, ReadOnlyScope } from '../policy.js';
 
 /**
  * PI extension that gates every tool call. Denials reach the model as a tool
@@ -22,6 +24,8 @@ export function permissionExtension(options: {
   request: (request: PermissionRequest) => Promise<ApprovalAnswer>;
   /** Absolute path of the app's My Notes folder; no tool may write there. */
   notesDir?: string | null;
+  /** Set for read-only sessions (PR reviews): writes outside these folders, pushes and posts are refused. */
+  readOnly?: ReadOnlyScope | null;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
@@ -30,6 +34,8 @@ export function permissionExtension(options: {
       const callId = (event as { toolCallId?: string }).toolCallId ?? '';
       const notesDenial = notesWriteDenial(toolName, input, options.notesDir);
       if (notesDenial) return { block: true, reason: notesDenial };
+      const readOnly = readOnlyDenial(toolName, input, options.readOnly);
+      if (readOnly) return { block: true, reason: readOnly };
       const decision = options.classify(toolName, input);
       if (decision !== 'ask') {
         return decision === 'deny'

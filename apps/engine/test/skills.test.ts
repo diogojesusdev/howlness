@@ -40,6 +40,19 @@ describe('skill library', () => {
     expect(skillPaths(cwd).some((dir) => dir.includes('.builtin'))).toBe(true);
   });
 
+  it('ships the PR review skills as builtins, adapted to howlness', () => {
+    const skills = listSkills(cwd);
+    for (const name of ['pr-review', 'pr-comment-triage']) {
+      const found = skills.find((entry) => entry.name === name);
+      expect(found?.origin).toBe('builtin');
+      const body = fs.readFileSync(found!.path, 'utf8');
+      expect(body).toMatch(/gh api repos\/<owner>\/<repo>\/pulls\/<n>\/comments/);
+      expect(body).not.toMatch(/MAI Workstation|bmw|github-unified-mcp/i);
+    }
+    // Reviewer sessions get the skill forced into their first prompt.
+    expect(forceSkillPrompt(cwd, ['pr-review'])).toContain('## Review template');
+  });
+
   it('finds project skills in the Copilot and Agent Skills folders', () => {
     write(path.join(cwd, '.github', 'skills', 'from-copilot', 'SKILL.md'), skill('from-copilot'));
     write(path.join(cwd, '.claude', 'skills', 'from-claude', 'SKILL.md'), skill('from-claude'));

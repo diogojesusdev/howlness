@@ -1,0 +1,81 @@
+import net from 'node:net';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Review, Scope } from '@howlness/protocol';
+import { startEngine, type Harness } from './helpers/engine.js';
+
+/**
+ * PR Reviews on a booted engine with the mock model and a fake gh CLI: a
+ * review runs as a read-only session, can be stopped mid-turn, and the run
+ * history keeps the stopped run next to the next one.
+ */
+let harness: Harness;
+let scope: Scope;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const reviewOf = async (id: string) => (await harness.api<Review[]>('GET', '/api/reviews')).find((item) => item.id === id)!;
+
+describe('PR reviews (engine)', () => {
+  beforeAll(async () => {
+    process.env.HOWLNESS_GH_STUB = path.join(import.meta.dirname, 'helpers', 'fake-gh.mjs');
+    harness = await startEngine(await freePort());
+    scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
+  }, 90_000);
+
+  afterAll(() => {
+    harness?.stop();
+    delete process.env.HOWLNESS_GH_STUB;
+  });
+
+  it('stops a running review, keeps it in the history, and runs the next one to the end', async () => {
+    const review = await harness.api<Review>('POST', '/api/reviews', { scopeId: scope.id, url: 'https://h.example/acme/widgets/pull/5' });
+    expect(review.title).toBe('Widgets [slow]');
+    expect(review.headSha).toBe('a'.repeat(40));
+
+    const first = await harness.api<Review['runs'][number]>('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' });
+    const running = await harness.waitFor(async () => {
+      const run = (await reviewOf(review.id)).runs[0];
+      return run?.slots?.[0]?.sessionId && run.state === 'running' ? run : null;
+    });
+    const sessionId = running.slots![0]!.sessionId!;
+    const state = await harness.api<{ sessions: Array<{ id: string; kind: string; presetId: string; state: string }> }>('GET', '/api/state');
+    const summary = state.sessions.find((item) => item.id === sessionId)!;
+    expect(summary.kind).toBe('review');
+    expect(summary.presetId).toBe('code-reviewer');
+
+    await expect(harness.api('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' })).rejects.toThrow(/409/);
+    await harness.api('POST', `/api/reviews/${review.id}/runs/${first.id}/stop`);
+    const stopped = await harness.waitFor(async () => {
+      const run = (await reviewOf(review.id)).runs[0];
+      return run?.state === 'stopped' ? run : null;
+    });
+    expect(stopped.slots?.[0]?.state).toBe('stopped');
+    expect(stopped.finishedAt).toBeTruthy();
+
+    const second = await harness.api<Review['runs'][number]>('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' });
+    const done = await harness.waitFor(async () => {
+      const run = (await reviewOf(review.id)).runs[0];
+      return run?.state === 'done' || run?.state === 'error' ? run : null;
+    }, 60_000);
+    expect(done.id).toBe(second.id);
+    expect(done.state).toBe('done');
+
+    const history = (await reviewOf(review.id)).runs;
+    expect(history.map((run) => [run.id, run.state])).toEqual([[second.id, 'done'], [first.id, 'stopped']]);
+
+    await harness.api('DELETE', `/api/reviews/${review.id}/runs/${first.id}`);
+    expect((await reviewOf(review.id)).runs.map((run) => run.id)).toEqual([second.id]);
+    expect(await harness.api('GET', `/api/reviews/${review.id}/head`)).toMatchObject({ headSha: 'a'.repeat(40), stale: 0 });
+  });
+});

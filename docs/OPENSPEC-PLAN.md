@@ -232,13 +232,13 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 
 **PR Reviews — beyond the shipped first cut ([PLAN.md](PLAN.md) §11.10)**
 
-| # | Item |
-|---|---|
-| 5.10 | Stop a run; run history with interrupted runs |
-| 5.11 | Posted-review list with GitHub links; new-commit confirmation before submit |
-| 5.12 | Addressed checks and manual status for review threads |
-| 5.13 | Read-only enforcement for reviewer sessions (policy, not only prompt) |
-| 5.14 | Ship `pr-review` and `pr-comment-triage` as builtin skills |
+| # | Item | Status |
+|---|---|---|
+| 5.10 | Stop a run; run history with interrupted runs | Done: stop, history (newest 10 + last completed), interrupted → resume/discard |
+| 5.11 | Posted-review list with GitHub links; new-commit confirmation before submit | Done |
+| 5.12 | Addressed checks and manual status for review threads | Done: check session + manual status for posted comments and GitHub threads |
+| 5.13 | Read-only enforcement for reviewer sessions (policy, not only prompt) | Done for PI and Copilot ACP; gaps in [PLAN.md](PLAN.md) §13 |
+| 5.14 | Ship `pr-review` and `pr-comment-triage` as builtin skills | Done; reviewer sessions use `pr-review` |
 
 **Done when:** every row is checked or marked dropped, and the user has run one week of daily work in howlness
 without opening MAI's Harness, PR Reviews or OpenSpec tabs.

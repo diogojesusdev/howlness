@@ -1062,19 +1062,117 @@ export interface Review {
   headSha?: string | null;
   createdAt: string;
   runs: ReviewRun[];
+  /** Comments sent to GitHub from this app, newest last. */
+  posted?: PostedReviewComment[];
+  /** Every review submitted from this app, newest first. */
+  submissions?: ReviewSubmissionRecord[];
+  /** Addressed checks: a read-only session that judges whether posted comments were addressed. Newest first. */
+  checks?: AddressedCheck[];
+  /** Manual (or checked) status of GitHub review threads not posted from this app, by root comment id. */
+  threadStatus?: Record<string, AddressedVerdict>;
+}
+
+/** `interrupted`: the engine stopped while the run was going; it can be resumed or discarded. */
+export type ReviewRunState = 'queued' | 'running' | 'done' | 'error' | 'stopped' | 'interrupted';
+
+export interface ReviewRunSlot {
+  /** `review` for a single review, `a`/`b` for the two reviewers of a complex one, `judge` for its judge. */
+  slot: 'review' | 'a' | 'b' | 'judge';
+  label: string;
+  sessionId: string | null;
+  state: 'pending' | 'running' | 'done' | 'error' | 'stopped';
 }
 
 export interface ReviewRun {
   id: string;
   reviewId: string;
   kind: 'single' | 'complex';
-  state: 'queued' | 'running' | 'done' | 'error' | 'stopped';
+  state: ReviewRunState;
   createdAt: string;
+  finishedAt?: string | null;
+  /** The head commit the run reviewed. */
+  headSha?: string | null;
   sessionIds: string[];
+  slots?: ReviewRunSlot[];
   judgeSessionId?: string | null;
   findings?: Finding[];
   verdict?: string | null;
   error?: string | null;
+}
+
+export type AddressedStatus = 'addressed' | 'partial' | 'not-addressed' | 'unclear';
+
+export interface AddressedVerdict {
+  status: AddressedStatus;
+  evidence: string;
+  at: string;
+  /** The head commit the verdict was made on. */
+  sha?: string | null;
+  /** Set by the user rather than by a check. */
+  manual?: boolean;
+  checkId?: string | null;
+}
+
+export interface PostedReviewComment {
+  id: string;
+  path: string;
+  line: number | null;
+  body: string;
+  findingId?: string | null;
+  /** The head commit the comment was posted on. */
+  sha: string | null;
+  postedAt: string;
+  ghReviewId: number | null;
+  /** The GitHub id of the inline comment (the root of its thread), when it could be read back. */
+  ghId: number | null;
+  url: string | null;
+  /** The line was outside the diff, so the comment went into the review text. */
+  inReviewText?: boolean;
+  addressed?: AddressedVerdict | null;
+}
+
+export interface ReviewSubmissionRecord {
+  id: string;
+  at: string;
+  event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
+  sha: string | null;
+  count: number;
+  inline: number;
+  url: string | null;
+  body: string;
+}
+
+export interface AddressedCheck {
+  id: string;
+  state: 'running' | 'done' | 'error' | 'stopped' | 'interrupted';
+  createdAt: string;
+  finishedAt?: string | null;
+  headSha: string | null;
+  sessionId: string | null;
+  /** Posted comment ids and GitHub thread ids the check looks at. */
+  ids: string[];
+  answered?: number;
+  error?: string | null;
+}
+
+/** A review thread on GitHub (inline comments), read from the pull request. */
+export interface ReviewThread {
+  /** The root comment id. */
+  id: number;
+  path: string;
+  line: number | null;
+  /** GitHub no longer places the comment on a line: later commits changed the code under it. */
+  outdated: boolean;
+  url: string | null;
+  author: string | null;
+  body: string;
+  createdAt: string | null;
+  replies: { author: string | null; body: string; createdAt: string | null; url: string | null }[];
+  /** The posted comment of this app the thread started from. */
+  postedId: string | null;
+  /** The thread was started by the signed-in user (in this app or on GitHub). */
+  mine: boolean;
+  addressed: AddressedVerdict | null;
 }
 
 export interface Finding {
@@ -1095,4 +1193,7 @@ export interface ReviewCommentDraft {
   line: number;
   body: string;
   findingId?: string | null;
+  /** The head commit the draft was written on: a newer head asks before it is posted. */
+  sha?: string | null;
+  createdAt?: string;
 }
