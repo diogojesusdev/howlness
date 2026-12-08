@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { tempDir } from './helpers/tmp.js';
+import {
+  deleteMcpServer,
+  expandMcpEnv,
+  getMcpServer,
+  importMcpServers,
+  listMcpServers,
+  normalizeMcpServer,
+  saveMcpServer,
+  sessionMcpConfig,
+  toggleMcpServer,
+  trustMcpServer,
+} from '../src/mcp.js';
+
+let root = '';
+let cwd = '';
+
+function write(file: string, value: unknown): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+}
+
+beforeEach(() => {
+  root = tempDir('mcp-');
+  cwd = path.join(root, 'repo');
+  fs.mkdirSync(cwd, { recursive: true });
+  process.env.HOWLNESS_DATA_DIR = path.join(root, 'data');
+});
+
+afterEach(() => {
+  delete process.env.HOWLNESS_DATA_DIR;
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('MCP configuration', () => {
+  it('reads GitHub local servers and exposes all tools directly', () => {
+    const config = normalizeMcpServer('playwright', {
+      type: 'local',
+      command: 'npx',
+      args: ['@playwright/mcp@latest'],
+      env: { TOKEN: 'x' },
+      tools: ['*'],
+    });
+    expect(config.type).toBe('local');
+    expect(config.exposure).toBe('direct');
+    expect(config.tools).toEqual(['*']);
+  });
+
+  it('turns a GitHub tool allow list into direct selected tools', () => {
+    const config = normalizeMcpServer('github', {
+      type: 'http',
+      url: 'https://api.githubcopilot.com/mcp/',
+      tools: ['search_code', 'get_file'],
+    });
+    expect(config.exposure).toBe('hidden');
+    expect(config.toolExposure).toEqual({ search_code: 'direct', get_file: 'direct' });
+    expect(normalizeMcpServer('none', { command: 'x', tools: [], exposure: 'direct' }).exposure).toBe('hidden');
+  });
+
+  it('normalizes GitHub millisecond timeouts to PI seconds', () => {
+    expect(normalizeMcpServer('a', { command: 'x', timeout: 30000 }).timeout).toBe(30);
+    expect(normalizeMcpServer('b', { command: 'x', timeout: 60 }).timeout).toBe(60);
+  });
+
+  it('rejects SSE and missing commands', () => {
+    expect(() => normalizeMcpServer('legacy', { type: 'sse', url: 'https://example.com/sse' })).toThrow(/SSE/i);
+    expect(() => normalizeMcpServer('broken', { type: 'stdio' })).toThrow(/command/i);
+  });
+
+  it('expands environment variables in values', () => {
+    process.env.HOWLNESS_MCP_TEST_TOKEN = 'secret';
+    expect(expandMcpEnv('Bearer ${HOWLNESS_MCP_TEST_TOKEN}')).toBe('Bearer secret');
+    delete process.env.HOWLNESS_MCP_TEST_TOKEN;
+  });
+
+  it('saves, toggles, reads and deletes a user server', () => {
+    const saved = saveMcpServer({
+      cwd,
+      name: 'filesystem',
+      config: { type: 'local', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'], tools: ['*'] },
+      target: 'user',
+    });
+    expect(saved.origin).toBe('user');
+    expect(saved.enabled).toBe(true);
+    expect(fs.existsSync(path.join(root, 'data', 'mcp.json'))).toBe(true);
+    expect(listMcpServers(cwd).map((server) => server.name)).toEqual(['filesystem']);
+
+    const off = toggleMcpServer(cwd, 'filesystem', false);
+    expect(off.enabled).toBe(false);
+    expect(getMcpServer(cwd, 'filesystem').enabled).toBe(false);
+
+    deleteMcpServer(cwd, 'filesystem');
+    expect(listMcpServers(cwd)).toHaveLength(0);
+  });
+
+  it('does not run an untrusted project server until it is trusted', () => {
+    write(path.join(cwd, '.mcp.json'), {
+      mcpServers: {
+        repo: { type: 'local', command: process.execPath, args: ['server.mjs'], tools: ['*'] },
+      },
+    });
+    const before = listMcpServers(cwd)[0]!;
+    expect(before.origin).toBe('project');
+    expect(before.trusted).toBe(false);
+    expect(before.enabled).toBe(false);
+    expect(sessionMcpConfig(cwd).servers[0]!.enabled).toBe(false);
+
+    const trusted = trustMcpServer(cwd, 'repo');
+    expect(trusted.trusted).toBe(true);
+    expect(trusted.enabled).toBe(true);
+    expect(sessionMcpConfig(cwd).servers[0]!.enabled).toBe(true);
+  });
+
+  it('keeps a project server trusted while it is disabled', () => {
+    write(path.join(cwd, '.mcp.json'), {
+      mcpServers: { repo: { type: 'local', command: 'one' } },
+    });
+    trustMcpServer(cwd, 'repo');
+    const off = toggleMcpServer(cwd, 'repo', false);
+    expect(off.enabled).toBe(false);
+    expect(off.trusted).toBe(true);
+    const on = toggleMcpServer(cwd, 'repo', true);
+    expect(on.enabled).toBe(true);
+    expect(on.trusted).toBe(true);
+  });
+
+  it('invalidates project trust when the file changes', () => {
+    const file = path.join(cwd, '.mcp.json');
+    write(file, { mcpServers: { repo: { type: 'local', command: 'one' } } });
+    trustMcpServer(cwd, 'repo');
+    expect(listMcpServers(cwd)[0]!.trusted).toBe(true);
+    write(file, { mcpServers: { repo: { type: 'local', command: 'two' } } });
+    expect(listMcpServers(cwd)[0]!.trusted).toBe(false);
+  });
+
+  it('imports GitHub JSON, wrapped or bare, into the chosen target', () => {
+    const imported = importMcpServers({
+      cwd,
+      target: 'user',
+      json: JSON.stringify({
+        mcpServers: {
+          one: { type: 'local', command: 'one' },
+          two: { type: 'http', url: 'https://example.com/mcp' },
+        },
+      }),
+    });
+    expect(imported.map((server) => server.name).sort()).toEqual(['one', 'two']);
+    expect(listMcpServers(cwd)).toHaveLength(2);
+    expect(importMcpServers({ cwd, target: 'user', json: JSON.stringify({ bare: { command: 'three' } }) })[0]!.name).toBe('bare');
+  });
+
+  it('writes a bare project file back as mcpServers and deletes from it', () => {
+    const file = path.join(cwd, '.mcp.json');
+    write(file, { bare: { command: 'node', args: ['server.mjs'] } });
+    trustMcpServer(cwd, 'bare');
+    deleteMcpServer(cwd, 'bare');
+    const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(after.mcpServers).toEqual({});
+    expect(after.bare).toBeUndefined();
+  });
+});

@@ -17,6 +17,7 @@ $effect(() => {
 
 const kindIcon = $derived.by((): IconName => {
   const name = item.name.toLowerCase();
+  if (name.startsWith('mcp__')) return 'plug';
   if (name.startsWith('ui_')) return 'globe';
   if (name.includes('bash') || name.includes('shell') || name.includes('power')) return 'terminal';
   if (name.includes('read')) return 'file-text';
@@ -42,12 +43,17 @@ const argText = $derived.by(() => {
 });
 
 const summaryTitle = $derived(argText.split('\n')[0]?.slice(0, 160) ?? '');
+const displayName = $derived.by(() => {
+  if (!item.name.startsWith('mcp__')) return item.name;
+  const [, server, ...tool] = item.name.split('__');
+  return `${server ?? 'mcp'} · ${tool.join('__')}`;
+});
 const pending = $derived(item.ok === undefined && !item.resultText);
 </script>
 
 <details class="hl-tool" bind:open>
   <summary>
-    <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {item.name}</span>
+    <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
     <span class="hl-tool-title">{item.title || summaryTitle}</span>
     {#if item.images?.length}<span class="hl-tool-shot" title="screenshot"><Icon name="image" size={12} /></span>{/if}
     {#if pending}<Spinner size={11} />

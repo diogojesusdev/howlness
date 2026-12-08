@@ -25,6 +25,10 @@ Working first implementation (0.1):
   `.agents/skills` and `.pi/skills`; personal skills from the howlness library, `~/.agents/skills` and `~/.copilot/skills`.
   Install either kind from a github.com link, edit the embedded howlness versions as your own copy, and revert to the
   shipped version at any time. Per-session model, effort and skill pickers.
+- **MCP servers** — local stdio and remote HTTP Model Context Protocol servers in the same `mcpServers` format as GitHub
+  Copilot, grouped by **Your library** and **This folder**. Add or edit them with a form, paste an `mcpServers` block,
+  test the connection and see its tools, and trust a project's `.mcp.json` before its commands run. MCP tools reach the
+  agent as `mcp__server__tool` and go through the same approval gate as every other tool.
 - **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
   The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
   agent redefines either as the work changes, so the end state stays in view for both of you.
@@ -253,4 +257,5 @@ npm run tauri -w @howlness/desktop build # installer (NSIS/MSI) in src-tauri/tar
 - Document attachments are extracted to text (PDF, Word, Excel, PowerPoint); images go through PI as image blocks.
 - The permission gate runs inside the engine process: it is a guardrail, not a sandbox.
 - Agent and skill installs accept only github.com links; a skill folder's files are installed when they are text (binary assets are rejected), and each file is capped at 2 MB.
+- MCP servers support stdio and Streamable HTTP. The legacy SSE transport is rejected; OAuth-only servers need a header or environment token because the app has no MCP sign-in screen yet. Project `.mcp.json` files run only after you trust them in Settings.
 - PI is pinned exactly; minor releases may break APIs (the adapter and tests are there to make that cheap).

@@ -187,6 +187,65 @@ export interface AssetInstallResult {
   replaced: boolean;
 }
 
+/** MCP servers configured by the user or by the folder, in GitHub's `mcpServers` shape. */
+export type McpOrigin = 'user' | 'project';
+export type McpTransport = 'stdio' | 'http';
+export type McpExposure = 'direct' | 'deferred' | 'codemode' | 'hidden';
+
+export interface McpServerConfig {
+  /** GitHub writes `local`; PI writes `stdio`. Both are accepted. */
+  type?: 'local' | 'stdio' | 'http' | 'streamable-http' | 'sse';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  /** GitHub's tool allow list: `["*"]` means all. */
+  tools?: string[];
+  enabled?: boolean;
+  description?: string;
+  /** Seconds, like PI. A GitHub value above 1000 is read as milliseconds. */
+  timeout?: number;
+  exposure?: McpExposure;
+  toolExposure?: Record<string, McpExposure>;
+  oauth?: Record<string, unknown>;
+  auth?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface McpServerInfo {
+  name: string;
+  origin: McpOrigin;
+  /** The mcp.json file that defines it. */
+  source: string;
+  /** Effective enabled state: a project entry is only enabled after it is trusted. */
+  enabled: boolean;
+  /** User entries are always trusted; a project entry is trusted explicitly. */
+  trusted: boolean;
+  transport: McpTransport;
+  /** `npx -y @modelcontextprotocol/server-filesystem .` or the URL. */
+  summary: string;
+  tools: string[];
+  exposure: McpExposure;
+  config: McpServerConfig;
+}
+
+export interface McpServerInput {
+  name: string;
+  config: McpServerConfig;
+  target?: 'user' | 'project';
+  cwd?: string;
+}
+
+export interface McpTestResult {
+  ok: boolean;
+  tools: Array<{ name: string; description?: string }>;
+  server?: { name: string; version: string } | null;
+  error?: string;
+}
+
+
 /** Which part of the app a changed file belongs to. */
 export type HarnessArea = 'engine' | 'types' | 'ui' | 'rust' | 'other';
 

@@ -1,0 +1,472 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  McpExposure,
+  McpOrigin,
+  McpServerConfig,
+  McpServerInfo,
+  McpServerInput,
+  McpTransport,
+} from '@howlness/protocol';
+import { AssetError } from './assets.js';
+import { paths } from './paths.js';
+import { readJson, writeJson } from './store.js';
+
+const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
+const EXPOSURES: McpExposure[] = ['direct', 'deferred', 'codemode', 'hidden'];
+
+interface RawEntry {
+  name: string;
+  origin: McpOrigin;
+  source: string;
+  config: McpServerConfig;
+}
+
+interface Loaded {
+  entries: RawEntry[];
+  errors: string[];
+}
+
+export function userMcpFile(): string {
+  return path.join(paths.root(), 'mcp.json');
+}
+
+function trustFile(): string {
+  return path.join(paths.root(), 'mcp-trust.json');
+}
+
+/** Project files GitHub Copilot CLI reads, plus PI's own file; closer entries win. */
+export function projectMcpFiles(cwd: string): string[] {
+  if (!cwd) return [];
+  return [
+    path.join(cwd, '.pi', 'mcp.json'),
+    path.join(cwd, '.github', 'mcp.json'),
+    path.join(cwd, '.mcp.json'),
+  ];
+}
+
+function stringMap(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry === undefined || entry === null) continue;
+    out[key] = String(entry);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) return value.map((entry) => String(entry).trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map((entry) => entry.trim()).filter(Boolean);
+  return undefined;
+}
+
+function normalizeTimeout(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(number) || number <= 0) return undefined;
+  // GitHub CLI documents milliseconds; PI uses seconds. Values above 1000 are ms.
+  const seconds = number > 1000 ? Math.round(number / 1000) : Math.round(number);
+  return Math.max(1, Math.min(600, seconds));
+}
+
+function validExposure(value: unknown): McpExposure | undefined {
+  return typeof value === 'string' && EXPOSURES.includes(value as McpExposure) ? value as McpExposure : undefined;
+}
+
+function exposureFor(
+  tools: string[],
+  explicit?: McpExposure,
+  toolExposure?: Record<string, McpExposure>,
+): { exposure: McpExposure; toolExposure?: Record<string, McpExposure> } {
+  if (tools.length === 0) return { exposure: 'hidden' };
+  if (toolExposure) return { exposure: explicit ?? 'hidden', toolExposure };
+  if (tools.includes('*')) return { exposure: explicit ?? 'direct' };
+  const selected: Record<string, McpExposure> = {};
+  const perTool = explicit && explicit !== 'hidden' ? explicit : 'direct';
+  for (const tool of tools) selected[tool] = perTool;
+  return { exposure: 'hidden', toolExposure: selected };
+}
+
+/** Accept GitHub's `mcpServers` shape (including `type: "local"`) and PI's variants. */
+export function normalizeMcpServer(name: string, raw: unknown): McpServerConfig {
+  if (!SERVER_NAME.test(name)) {
+    throw new AssetError(`MCP server name "${name}" must use letters, digits, _ or -.`);
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AssetError(`MCP server "${name}" must be a JSON object.`);
+  }
+  const value = raw as Record<string, unknown>;
+  const declaredType = typeof value.type === 'string' ? value.type.toLowerCase() : '';
+  if (declaredType === 'sse') {
+    throw new AssetError('SSE is not supported. Point the server at its Streamable HTTP endpoint instead.');
+  }
+  const command = typeof value.command === 'string' ? value.command.trim() : '';
+  const url = typeof value.url === 'string' ? value.url.trim() : '';
+  const wantsStdio = declaredType === 'stdio' || declaredType === 'local';
+  const wantsHttp = declaredType === 'http' || declaredType === 'streamable-http';
+  if (wantsStdio && !command) throw new AssetError(`MCP server "${name}" is stdio but has no command.`);
+  if (wantsHttp && !url) throw new AssetError(`MCP server "${name}" is http but has no url.`);
+  const transport: McpTransport = wantsStdio
+    ? 'stdio'
+    : wantsHttp
+      ? 'http'
+      : command
+        ? 'stdio'
+        : url
+          ? 'http'
+          : (() => {
+            throw new AssetError(`MCP server "${name}" needs a command or a url.`);
+          })();
+  if (transport === 'stdio' && !command) throw new AssetError(`MCP server "${name}" needs a command.`);
+  if (transport === 'http' && !/^https?:\/\//i.test(url)) throw new AssetError(`MCP server "${name}" needs an http(s) url.`);
+
+  const tools = stringList(value.tools) ?? ['*'];
+  const explicitExposure = validExposure(value.exposure);
+  const toolExposure = value.toolExposure && typeof value.toolExposure === 'object' && !Array.isArray(value.toolExposure)
+    ? Object.fromEntries(
+      Object.entries(value.toolExposure as Record<string, unknown>)
+        .map(([key, entry]) => [key, validExposure(entry)] as const)
+        .filter((entry): entry is readonly [string, McpExposure] => Boolean(entry[1])),
+    )
+    : undefined;
+  const exposure = exposureFor(tools, explicitExposure, toolExposure);
+  const config: McpServerConfig = {
+    ...value,
+    type: transport === 'stdio' ? 'local' : 'http',
+    enabled: value.enabled === false || value.disabled === true ? false : true,
+  };
+  delete config.disabled;
+  if (transport === 'stdio') {
+    config.command = command;
+    config.args = stringList(value.args) ?? [];
+    config.env = stringMap(value.env);
+    if (typeof value.cwd === 'string' && value.cwd.trim()) config.cwd = value.cwd.trim();
+    delete config.url;
+    delete config.headers;
+  } else {
+    config.url = url;
+    config.headers = stringMap(value.headers);
+    delete config.command;
+    delete config.args;
+    delete config.env;
+    delete config.cwd;
+  }
+  config.tools = tools;
+  const timeout = normalizeTimeout(value.timeout);
+  if (timeout) config.timeout = timeout;
+  else delete config.timeout;
+  if (typeof value.description === 'string' && value.description.trim()) config.description = value.description.trim();
+  if (exposure.toolExposure) config.toolExposure = exposure.toolExposure;
+  config.exposure = exposure.exposure;
+  config.enabled = config.enabled !== false;
+  return config;
+}
+
+function readConfigFile(file: string): { servers: Map<string, McpServerConfig>; errors: string[] } {
+  const errors: string[] = [];
+  const servers = new Map<string, McpServerConfig>();
+  if (!fs.existsSync(file)) return { servers, errors };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    errors.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    return { servers, errors };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    errors.push(`${file}: expected a JSON object`);
+    return { servers, errors };
+  }
+  const root = parsed as Record<string, unknown>;
+  let rawServers: Record<string, unknown> | null = null;
+  if (root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)) {
+    rawServers = root.mcpServers as Record<string, unknown>;
+  } else {
+    // GitHub also accepts a bare top-level object of server names in project files.
+    rawServers = {};
+    for (const [key, value] of Object.entries(root)) {
+      if (key.startsWith('$') || key === 'autoEnableCodemode') continue;
+      if (value && typeof value === 'object' && !Array.isArray(value)
+        && ('command' in value || 'url' in value || 'type' in value)) {
+        rawServers[key] = value;
+      }
+    }
+  }
+  for (const [name, value] of Object.entries(rawServers)) {
+    try {
+      servers.set(name, normalizeMcpServer(name, value));
+    } catch (error) {
+      errors.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { servers, errors };
+}
+
+function loadEntries(cwd: string): Loaded {
+  const entries: RawEntry[] = [];
+  const errors: string[] = [];
+  const files: Array<{ file: string; origin: McpOrigin }> = [
+    { file: userMcpFile(), origin: 'user' },
+    ...projectMcpFiles(cwd).map((file) => ({ file, origin: 'project' as const })),
+  ];
+  const byName = new Map<string, RawEntry>();
+  for (const { file, origin } of files) {
+    const loaded = readConfigFile(file);
+    errors.push(...loaded.errors);
+    for (const [name, config] of loaded.servers) {
+      byName.set(name, { name, origin, source: file, config });
+    }
+  }
+  for (const entry of byName.values()) entries.push(entry);
+  return { entries, errors };
+}
+
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort()
+      .map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function configHash(config: McpServerConfig): string {
+  return crypto.createHash('sha256').update(stable(config)).digest('hex');
+}
+
+function trustKey(source: string, name: string): string {
+  return `${source}#${name}`;
+}
+
+function readTrust(): Record<string, string> {
+  return readJson<Record<string, string>>(trustFile(), {});
+}
+
+function writeTrust(trust: Record<string, string>): void {
+  if (!Object.keys(trust).length) {
+    fs.rmSync(trustFile(), { force: true });
+    return;
+  }
+  writeJson(trustFile(), trust);
+}
+
+function isTrusted(entry: RawEntry): boolean {
+  if (entry.origin === 'user') return true;
+  return readTrust()[trustKey(entry.source, entry.name)] === configHash(entry.config);
+}
+
+function infoFor(entry: RawEntry): McpServerInfo {
+  const trusted = isTrusted(entry);
+  const config = entry.config;
+  const transport: McpTransport = config.command ? 'stdio' : 'http';
+  const tools = config.tools ?? ['*'];
+  const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure).exposure;
+  return {
+    name: entry.name,
+    origin: entry.origin,
+    source: entry.source,
+    enabled: config.enabled !== false && (entry.origin === 'user' || trusted),
+    trusted,
+    transport,
+    summary: transport === 'stdio'
+      ? [config.command, ...(config.args ?? [])].filter(Boolean).join(' ')
+      : config.url ?? '',
+    tools,
+    exposure,
+    config,
+  };
+}
+
+export function listMcpServers(cwd: string): McpServerInfo[] {
+  const loaded = loadEntries(cwd);
+  return loaded.entries.map(infoFor).sort((a, b) => {
+    if (a.origin !== b.origin) return a.origin === 'project' ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export function mcpConfigErrors(cwd: string): string[] {
+  return loadEntries(cwd).errors;
+}
+
+export function getMcpServer(cwd: string, name: string): McpServerInfo {
+  const server = listMcpServers(cwd).find((entry) => entry.name === name);
+  if (!server) throw new AssetError(`No MCP server named "${name}" is configured here.`, 404);
+  return server;
+}
+
+/** The entries PI's MCP extension should connect in a session. */
+export function sessionMcpConfig(cwd: string): {
+  servers: Array<{ name: string; source: string; scope: McpOrigin; enabled: boolean; config: Record<string, unknown> }>;
+  errors: string[];
+} {
+  const loaded = loadEntries(cwd);
+  const servers = loaded.entries.map((entry) => {
+    const info = infoFor(entry);
+    const config = info.config;
+    const tools = config.tools ?? ['*'];
+    const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure);
+    const result: Record<string, unknown> = {
+      type: info.transport === 'stdio' ? 'stdio' : 'http',
+      enabled: info.enabled,
+      exposure: exposure.exposure,
+    };
+    if (info.transport === 'stdio') {
+      result.command = config.command;
+      result.args = config.args ?? [];
+      result.env = config.env;
+      result.cwd = config.cwd;
+    } else {
+      result.url = config.url;
+      result.headers = config.headers;
+      if (entry.origin === 'user') result.auth = config.auth;
+    }
+    if (exposure.toolExposure) result.toolExposure = exposure.toolExposure;
+    if (config.timeout) result.timeout = config.timeout;
+    if (config.description) result.description = config.description;
+    if (config.oauth) result.oauth = config.oauth;
+    if (config.protocol) result.protocol = config.protocol;
+    return {
+      name: entry.name,
+      source: entry.source,
+      scope: entry.origin,
+      enabled: info.enabled,
+      config: Object.fromEntries(Object.entries(result).filter(([, value]) => value !== undefined)),
+    };
+  });
+  return { servers, errors: loaded.errors };
+}
+
+function readRoot(file: string): Record<string, unknown> {
+  if (!fs.existsSync(file)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function serversOf(root: Record<string, unknown>): Record<string, unknown> {
+  if (root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)) {
+    return root.mcpServers as Record<string, unknown>;
+  }
+  // GitHub project files also accept a bare top-level map. Migrate it on write.
+  const servers: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(root)) {
+    if (key.startsWith('$') || key === 'autoEnableCodemode') continue;
+    if (value && typeof value === 'object' && !Array.isArray(value)
+      && ('command' in value || 'url' in value || 'type' in value)) {
+      servers[key] = value;
+      delete root[key];
+    }
+  }
+  root.mcpServers = servers;
+  return servers;
+}
+
+function writeServer(file: string, name: string, config: McpServerConfig): void {
+  const root = readRoot(file);
+  const servers = serversOf(root);
+  servers[name] = config;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(root, null, 2)}\n`, 'utf8');
+}
+
+function removeServer(file: string, name: string): boolean {
+  const root = readRoot(file);
+  const servers = serversOf(root);
+  if (!(name in servers)) return false;
+  delete servers[name];
+  fs.writeFileSync(file, `${JSON.stringify(root, null, 2)}\n`, 'utf8');
+  return true;
+}
+
+function existingSource(cwd: string, target: 'user' | 'project', name: string): string {
+  if (target === 'user') return userMcpFile();
+  const existing = listMcpServers(cwd).find((entry) => entry.name === name && entry.origin === 'project');
+  return existing?.source ?? path.join(cwd, '.mcp.json');
+}
+
+export function saveMcpServer(input: McpServerInput): McpServerInfo {
+  const name = input.name.trim();
+  const config = normalizeMcpServer(name, input.config);
+  const target = input.target ?? 'user';
+  if (target === 'project' && !input.cwd) throw new AssetError('Choose a folder before saving an MCP server into it.');
+  const file = existingSource(input.cwd ?? '', target, name);
+  if (target === 'project' && !file.startsWith(path.resolve(input.cwd ?? ''))) {
+    throw new AssetError('That MCP server is outside the active folder.');
+  }
+  writeServer(file, name, config);
+  if (target === 'project') {
+    const trust = readTrust();
+    trust[trustKey(file, name)] = configHash(config);
+    writeTrust(trust);
+  }
+  return getMcpServer(input.cwd ?? '', name);
+}
+
+export function toggleMcpServer(cwd: string, name: string, enabled: boolean): McpServerInfo {
+  const server = getMcpServer(cwd, name);
+  const config: McpServerConfig = { ...server.config, enabled };
+  writeServer(server.source, name, config);
+  if (server.origin === 'project') {
+    const trust = readTrust();
+    trust[trustKey(server.source, name)] = configHash(config);
+    writeTrust(trust);
+  }
+  return getMcpServer(cwd, name);
+}
+
+export function trustMcpServer(cwd: string, name: string): McpServerInfo {
+  const server = getMcpServer(cwd, name);
+  if (server.origin !== 'project') return server;
+  const trust = readTrust();
+  trust[trustKey(server.source, name)] = configHash(server.config);
+  writeTrust(trust);
+  return getMcpServer(cwd, name);
+}
+
+export function deleteMcpServer(cwd: string, name: string): void {
+  const server = getMcpServer(cwd, name);
+  if (!removeServer(server.source, name)) throw new AssetError(`That MCP server is not defined in ${server.source}.`);
+  const trust = readTrust();
+  delete trust[trustKey(server.source, name)];
+  writeTrust(trust);
+}
+
+export function importMcpServers(input: { cwd: string; json: string; target?: 'user' | 'project' }): McpServerInfo[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input.json);
+  } catch (error) {
+    throw new AssetError(`That is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new AssetError('Expected a JSON object.');
+  const root = parsed as Record<string, unknown>;
+  const raw = root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)
+    ? root.mcpServers as Record<string, unknown>
+    : root;
+  const names = Object.keys(raw).filter((key) => !key.startsWith('$') && key !== 'autoEnableCodemode');
+  if (!names.length) throw new AssetError('No MCP servers found in that JSON.');
+  const saved: McpServerInfo[] = [];
+  for (const name of names) {
+    const value = raw[name];
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const config = normalizeMcpServer(name, value);
+    saved.push(saveMcpServer({
+      cwd: input.cwd,
+      name,
+      config,
+      target: input.target,
+    }));
+  }
+  if (!saved.length) throw new AssetError('No MCP servers found in that JSON.');
+  return saved;
+}
+
+/** Expand `${VAR}` in env values and headers, like PI does. */
+export function expandMcpEnv(value: string): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => process.env[name] ?? '');
+}

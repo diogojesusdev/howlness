@@ -320,6 +320,50 @@ describe('engine and chat flows (mock provider)', () => {
     expect(restored.agents.find((agent) => agent.id === 'code-reviewer')?.origin).toBe('builtin');
   }, 30_000);
 
+  it('adds, tests and removes an MCP server over HTTP', async () => {
+    const serverFile = path.join(harness.workspace, 'fake-mcp.mjs');
+    fs.writeFileSync(serverFile, `
+import readline from 'node:readline';
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  let message;
+  try { message = JSON.parse(line); } catch { return; }
+  if (message.method === 'initialize') send({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'integration-mcp', version: '0.1.0' } } });
+  else if (message.method === 'tools/list') send({ jsonrpc: '2.0', id: message.id, result: { tools: [{ name: 'integration_ping', description: 'Ping', inputSchema: { type: 'object', properties: {} } }] } });
+  else if (message.id !== undefined) send({ jsonrpc: '2.0', id: message.id, result: {} });
+});
+`);
+    await harness.api('POST', '/api/mcp', {
+      name: 'integration-fake',
+      target: 'user',
+      cwd: harness.workspace,
+      config: { type: 'local', command: process.execPath, args: [serverFile], tools: ['*'] },
+    });
+    const list = await harness.api<{ servers: Array<{ name: string; origin: string; enabled: boolean }> }>('GET', `/api/mcp?cwd=${encodeURIComponent(harness.workspace)}`);
+    expect(list.servers.find((server) => server.name === 'integration-fake')).toMatchObject({ origin: 'user', enabled: true });
+
+    const tested = await harness.api<{ ok: boolean; tools: Array<{ name: string }> }>('POST', '/api/mcp/integration-fake/test', { cwd: harness.workspace });
+    expect(tested.ok).toBe(true);
+    expect(tested.tools.map((tool) => tool.name)).toEqual(['integration_ping']);
+
+    const session = await createSession('Say hello with the MCP server available.');
+    const toolNames = await harness.waitFor(async () => {
+      const data = await harness.api<{ tools: string[] }>('GET', `/api/sessions/${session.id}/tools`);
+      return data.tools.find((tool) => tool.includes('integration_ping')) ?? null;
+    }, 15_000);
+    expect(toolNames).toMatch(/^mcp__.*integration_ping$/);
+
+    await harness.api('POST', '/api/mcp/integration-fake/toggle', { cwd: harness.workspace, enabled: false });
+    const off = await harness.api<{ servers: Array<{ name: string; enabled: boolean }> }>('GET', `/api/mcp?cwd=${encodeURIComponent(harness.workspace)}`);
+    expect(off.servers.find((server) => server.name === 'integration-fake')?.enabled).toBe(false);
+
+    await harness.api('DELETE', '/api/mcp/integration-fake?cwd=' + encodeURIComponent(harness.workspace));
+    const after = await harness.api<{ servers: Array<{ name: string }> }>('GET', `/api/mcp?cwd=${encodeURIComponent(harness.workspace)}`);
+    expect(after.servers.some((server) => server.name === 'integration-fake')).toBe(false);
+  }, 60_000);
+
   it('creates an isolated git worktree for a session', async () => {
     const repoDir = path.join(harness.workspace, 'repo');
     fs.mkdirSync(repoDir, { recursive: true });

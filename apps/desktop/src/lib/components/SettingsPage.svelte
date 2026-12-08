@@ -5,6 +5,7 @@ import { fmtUsd, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Library, { type LibraryItem } from './Library.svelte';
+import McpServers from './McpServers.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -229,6 +230,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     items={skillItems}
     cwd={store.cwd}
     projectCwd={store.cwd}
+    onChanged={() => store.refreshLibrary()} />
+
+  <McpServers
+    servers={store.mcp}
+    errors={store.mcpErrors}
+    cwd={store.cwd}
     onChanged={() => store.refreshLibrary()} />
 
   <section class="ws-group" aria-label="About">

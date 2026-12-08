@@ -35,6 +35,7 @@ import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import { createCustomTools, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { mcpExtensionFactories } from './pi/mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
@@ -247,6 +248,11 @@ export class SessionHost {
 
   record(id: string): SessionRecord | null {
     return this.#records.get(id) ?? null;
+  }
+
+  /** Tool names currently declared to a live session; used by tests and diagnostics. */
+  toolNames(id: string): string[] {
+    return this.#live.get(id)?.session.getActiveToolNames() ?? [];
   }
 
   preset(id: string | null | undefined, cwd = ''): Preset {
@@ -479,6 +485,7 @@ export class SessionHost {
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
         }),
+        ...mcpExtensionFactories(record.cwd),
       ],
     });
     await loader.reload();

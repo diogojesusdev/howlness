@@ -19,6 +19,8 @@ export default defineConfig({
       'test/skills.test.ts',
       'test/agents.test.ts',
       'test/asset-github.test.ts',
+      'test/mcp.test.ts',
+      'test/mcp-probe.test.ts',
     ],
     environment: 'node',
     testTimeout: 10_000,

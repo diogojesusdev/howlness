@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, McpServerConfig, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -22,6 +22,8 @@ import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
+import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
+import { probeMcpServer } from './pi/mcp.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -183,6 +185,43 @@ async function main(): Promise<void> {
       return { ok: true };
     })
     .post('/api/agents/install', async ({ body }) => installAgentFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
+    .get('/api/mcp', ({ url }) => {
+      const cwd = url.searchParams.get('cwd') ?? '';
+      return { servers: listMcpServers(cwd), errors: mcpConfigErrors(cwd) };
+    })
+    .get('/api/mcp/:name', ({ params, url }) => getMcpServer(url.searchParams.get('cwd') ?? '', params.name))
+    .post('/api/mcp', ({ body }) => {
+      const input = jsonBody<{ name?: string; config?: McpServerConfig; target?: 'user' | 'project'; cwd?: string }>(body);
+      if (!input.name?.trim()) throw new HttpError(400, 'the MCP server name is required');
+      if (!input.config) throw new HttpError(400, 'the MCP server configuration is required');
+      return saveMcpServer({ name: input.name, config: input.config, target: input.target, cwd: input.cwd ?? '' });
+    })
+    .put('/api/mcp/:name', ({ params, body }) => {
+      const input = jsonBody<{ config?: McpServerConfig; target?: 'user' | 'project'; cwd?: string }>(body);
+      if (!input.config) throw new HttpError(400, 'the MCP server configuration is required');
+      return saveMcpServer({ name: params.name, config: input.config, target: input.target, cwd: input.cwd ?? '' });
+    })
+    .delete('/api/mcp/:name', ({ params, url }) => {
+      deleteMcpServer(url.searchParams.get('cwd') ?? '', params.name);
+      return { ok: true };
+    })
+    .post('/api/mcp/:name/toggle', ({ params, body }) => {
+      const input = jsonBody<{ enabled?: boolean; cwd?: string }>(body);
+      return toggleMcpServer(input.cwd ?? '', params.name, input.enabled === true);
+    })
+    .post('/api/mcp/:name/trust', ({ params, body }) => {
+      const input = jsonBody<{ cwd?: string }>(body);
+      return trustMcpServer(input.cwd ?? '', params.name);
+    })
+    .post('/api/mcp/:name/test', async ({ params, body }) => {
+      const input = jsonBody<{ cwd?: string }>(body);
+      return probeMcpServer(input.cwd ?? '', params.name);
+    })
+    .post('/api/mcp/import', ({ body }) => {
+      const input = jsonBody<{ json?: string; target?: 'user' | 'project'; cwd?: string }>(body);
+      if (!input.json?.trim()) throw new HttpError(400, 'paste the MCP JSON to import');
+      return { servers: importMcpServers({ cwd: input.cwd ?? '', json: input.json, target: input.target }) };
+    })
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
@@ -342,6 +381,7 @@ async function main(): Promise<void> {
 
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
+    .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{

@@ -9,6 +9,7 @@ import type {
   HarnessCheck,
   HarnessStatus,
   ModelInfo,
+  McpServerInfo,
   Preset,
   QueuedMessage,
   Question,
@@ -82,6 +83,8 @@ class Store {
   models = $state<ModelInfo[]>([]);
   presets = $state<Preset[]>([]);
   skills = $state<SkillInfo[]>([]);
+  mcp = $state<McpServerInfo[]>([]);
+  mcpErrors = $state<string[]>([]);
   picks = $state<{ presetId: string | null; model: string | null; thinking: string; skills: string[] }>({
     presetId: null,
     model: null,
@@ -582,6 +585,7 @@ class Store {
     this.cwd = scope?.path ?? '';
     void this.loadAgents(this.cwd);
     void this.loadSkills(this.cwd);
+    void this.loadMcp(this.cwd);
     localStorage.setItem('howlness.scope', id);
     this.loading = false;
     this.scopeView = 'sessions';
@@ -620,6 +624,7 @@ class Store {
       this.cwd = session.cwd;
       void this.loadAgents(session.cwd);
       void this.loadSkills(session.cwd);
+      void this.loadMcp(session.cwd);
     }
   }
 
@@ -1072,8 +1077,19 @@ class Store {
     }
   }
 
+  async loadMcp(cwd: string): Promise<void> {
+    try {
+      const data = await api.get<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
+      this.mcp = data.servers;
+      this.mcpErrors = data.errors ?? [];
+    } catch {
+      this.mcp = [];
+      this.mcpErrors = [];
+    }
+  }
+
   async refreshLibrary(): Promise<void> {
-    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd)]);
+    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd), this.loadMcp(this.cwd)]);
   }
 
   // ---------- runs ----------
