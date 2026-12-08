@@ -370,7 +370,8 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .ws-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px 0; }
 .ws-panel-title { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ws-files-page { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border: 1px solid var(--border); border-radius: 0; background: rgba(32, 28, 25, 0.8); min-height: 0; min-width: 0; }
-.ws-sessions { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; padding: 6px; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+/* The sessions live in the rail now (a tree under each repo/folder); only the
+   heading of that rail still needs a shared shape. */
 .ws-sessions-title { font-size: 15px; white-space: nowrap; }
 .ws-sessions-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 6px; }
 .ws-archived { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -391,7 +392,6 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .ws-delete-all-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); }
 .ws-delete-all-confirm .ws-btn-danger { padding: 2px 10px; font-size: 12px; }
 .ws-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
-.ws-group-empty { margin: 0; padding: 2px; }
 .ws-stage-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .ws-stage-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 0; background: #2a2521; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .ws-stage-head:hover { border-color: rgba(214, 196, 172, 0.45); }
@@ -459,7 +459,6 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .ws-touched-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; font-size: 11px; line-height: 16px; color: var(--text, inherit); background: rgba(214, 196, 172, 0.1); border: 1px solid rgba(214, 196, 172, 0.3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-touched-n { font-weight: 600; color: var(--faint); }
 .ws-touched-sum { min-width: 0; font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-sessions-loading { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .ws-card-right { position: relative; display: flex; align-items: center; gap: 6px; flex: none; }
 .ws-head-menu { position: relative; display: inline-block; }
 /* Flat sessions list: bar with repo chips, "+ New" and "···"; compact one-line rows; the folded Done list */
@@ -1235,7 +1234,7 @@ body.ws-resizing { cursor: col-resize; user-select: none; }
 .hz-scopes { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .hz-scopes > .hz-scope-list { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .hz-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 6px; min-width: 0; min-height: 0; padding: 6px 8px 8px; }
-.hz-chat-pane { grid-template-columns: minmax(0, 1fr) 1px minmax(210px, 280px); grid-template-rows: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); }
+.hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); }
 .hz-scopes { gap: 6px; grid-template-columns: minmax(0, 1fr); }
 .hz-scope-list { list-style: none; margin: 0; padding: 1px 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .hz-scope-row { min-width: 0; display: flex; align-items: stretch; border: 1px solid var(--border-strong); background: #201c19; position: relative; }
@@ -1307,7 +1306,6 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 @media (min-width: 1101px) {
   .hz-layout.rail-collapsed { grid-template-columns: 34px 1px minmax(0, 1fr); }
   .hz-layout.rail-collapsed > .hz-rail { padding: 0; }
-  .hz-chat-pane.sessions-collapsed { grid-template-columns: minmax(0, 1fr) 1px 34px; }
 }
 /* Narrow windows stack everything and let the page scroll, so the chat keeps a usable height */
 @media (max-width: 1100px) {
@@ -1315,10 +1313,7 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
   .hz-layout > .ws-divider { display: none; }
   .hz-rail { max-height: 30dvh; }
   .hz-main { grid-template-rows: auto auto minmax(560px, auto); }
-  .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(420px, 1fr) auto; }
-  .hz-chat-pane > .ws-divider { display: none; }
-  /* the sessions get their own capped, scrolling column so a long list never pushes the page down */
-  .hz-chat-pane > .ws-sessions { max-height: 40dvh; border-top: 1px solid var(--border); }
+  .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(420px, 1fr); }
   .hz-strip-label { writing-mode: horizontal-tb; }
   .hz-strip-btn { flex-direction: row; }
 }

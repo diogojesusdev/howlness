@@ -601,6 +601,23 @@ class Store {
     await this.loadGit(id).catch(() => undefined);
   }
 
+  /**
+   * Opens a session from the scope tree: switch scope and session in one step, so
+   * a click in the tree loads the chat once instead of picking a session and
+   * replacing it a moment later.
+   */
+  async openSession(scopeId: string, sessionId: string): Promise<void> {
+    this.scopeView = 'sessions';
+    if (this.scopeId !== scopeId) {
+      this.scopeId = scopeId;
+      this.draft = null;
+      this.loading = false;
+      localStorage.setItem('howlness.scope', scopeId);
+      await this.loadGit(scopeId).catch(() => undefined);
+    }
+    await this.selectSession(sessionId);
+  }
+
   async selectSession(id: string | null): Promise<void> {
     if (!id) {
       this.draft = null;

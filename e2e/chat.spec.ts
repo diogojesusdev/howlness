@@ -5,7 +5,11 @@ const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
 const scopeName = path.basename(workspace);
-const newSessionButton = '.ws-sessions .hl-group-add';
+
+/** The + on the workspace's row in the scope tree: a new session in that repo/folder. */
+function newSessionButton(page: Page) {
+  return page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new');
+}
 
 test.beforeEach(async ({ page }) => {
   // Point the SPA at the engine this run started, regardless of Vite env.
@@ -32,12 +36,12 @@ async function openHarness(page: Page): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: scopeName }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator(newSessionButton)).toBeVisible({ timeout: 20_000 });
+  await expect(newSessionButton(page)).toBeVisible({ timeout: 20_000 });
 }
 
 /** Start a new session from the UI and send its first message. */
 async function startSession(page: Page, prompt: string): Promise<void> {
-  await page.locator(newSessionButton).click();
+  await newSessionButton(page).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill(prompt);
   await page.getByRole('button', { name: 'Send' }).click();
@@ -116,8 +120,8 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.locator('.hz-scope', { hasText: scopeName }).first().click();
-  const card = page.locator('.hl-sess-row', { hasText: 'Skill history' }).first();
-  const chip = card.locator('.hl-sess-skills');
+  const row = page.locator('.hz-sess', { hasText: 'Skill history' }).first();
+  const chip = row.locator('.hz-sess-skills');
   await expect(chip).toHaveText('1', { timeout: 30_000 });
 
   await chip.click();

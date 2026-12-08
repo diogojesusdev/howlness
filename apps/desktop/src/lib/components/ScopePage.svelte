@@ -9,7 +9,6 @@ import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import Notes from './Notes.svelte';
 import RunControl from './RunControl.svelte';
-import SessionList from './SessionList.svelte';
 import SourceControl from './SourceControl.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -247,7 +246,7 @@ const tab = $derived(store.scopeView);
             <div class="hl-empty" style="height:auto">
               <div class="hl-empty-card">
                 <h2>{scope?.label}</h2>
-                <p>No session selected. Start one with <strong>New session</strong>, or pick one on the right.</p>
+                <p>No session selected. Start one with <strong>New session</strong>, or pick one from the list on the left.</p>
                 <div class="hl-keys">
                   <button type="button" class="ws-btn-new" onclick={() => newSession('session')}>
                     <Icon name="plus" size={14} />New session
@@ -260,8 +259,6 @@ const tab = $derived(store.scopeView);
             </div>
           </div>
         {/if}
-        <div class="ws-divider"></div>
-        <SessionList />
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
