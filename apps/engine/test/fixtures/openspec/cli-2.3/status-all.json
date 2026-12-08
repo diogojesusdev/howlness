@@ -1,0 +1,310 @@
+{
+  "changes": [
+    {
+      "changeName": "add-dark-mode",
+      "schemaName": "tdd-workflow",
+      "planningHome": {
+        "kind": "repo",
+        "root": "<ROOT>",
+        "changesDir": "<ROOT>\\openspec\\changes",
+        "defaultSchema": "spec-driven"
+      },
+      "changeRoot": "<ROOT>\\openspec\\changes\\add-dark-mode",
+      "artifactPaths": {
+        "clarify": {
+          "outputPath": "clarify.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\clarify.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\add-dark-mode\\clarify.md"
+          ]
+        },
+        "proposal": {
+          "outputPath": "proposal.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\proposal.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\add-dark-mode\\proposal.md"
+          ]
+        },
+        "specs": {
+          "outputPath": "specs/**/*.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\specs\\**\\*.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\add-dark-mode\\specs\\ui\\spec.md"
+          ]
+        },
+        "design": {
+          "outputPath": "design.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\design.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\add-dark-mode\\design.md"
+          ]
+        },
+        "review": {
+          "outputPath": "review.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\review.md",
+          "existingOutputPaths": []
+        },
+        "test-plan": {
+          "outputPath": "test-plan.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\test-plan.md",
+          "existingOutputPaths": []
+        },
+        "tasks": {
+          "outputPath": "tasks.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\add-dark-mode\\tasks.md",
+          "existingOutputPaths": []
+        }
+      },
+      "isPlanningComplete": false,
+      "isComplete": false,
+      "applyRequires": [
+        "tasks"
+      ],
+      "nextSteps": [
+        "Run openspec instructions review --change \"add-dark-mode\" --json before writing that artifact."
+      ],
+      "actionContext": {
+        "mode": "repo-local",
+        "sourceOfTruth": "repo",
+        "planningArtifacts": [
+          "clarify",
+          "proposal",
+          "specs",
+          "design",
+          "review",
+          "test-plan",
+          "tasks"
+        ],
+        "linkedContext": [],
+        "allowedEditRoots": [
+          "<ROOT>"
+        ],
+        "requiresAffectedAreaSelection": false,
+        "constraints": [
+          "Repo-local change artifacts and implementation edits are scoped to this project."
+        ]
+      },
+      "artifacts": [
+        {
+          "id": "clarify",
+          "outputPath": "clarify.md",
+          "status": "done",
+          "requires": []
+        },
+        {
+          "id": "proposal",
+          "outputPath": "proposal.md",
+          "status": "done",
+          "requires": [
+            "clarify"
+          ]
+        },
+        {
+          "id": "specs",
+          "outputPath": "specs/**/*.md",
+          "status": "done",
+          "requires": [
+            "proposal"
+          ]
+        },
+        {
+          "id": "design",
+          "outputPath": "design.md",
+          "status": "done",
+          "requires": [
+            "proposal",
+            "specs"
+          ]
+        },
+        {
+          "id": "review",
+          "outputPath": "review.md",
+          "status": "ready",
+          "requires": [
+            "proposal",
+            "design",
+            "specs"
+          ]
+        },
+        {
+          "id": "test-plan",
+          "outputPath": "test-plan.md",
+          "status": "blocked",
+          "requires": [
+            "proposal",
+            "review"
+          ],
+          "missingDeps": [
+            "review"
+          ]
+        },
+        {
+          "id": "tasks",
+          "outputPath": "tasks.md",
+          "status": "blocked",
+          "requires": [
+            "test-plan"
+          ],
+          "missingDeps": [
+            "test-plan"
+          ]
+        }
+      ]
+    },
+    {
+      "changeName": "harden-auth",
+      "schemaName": "tdd-workflow",
+      "planningHome": {
+        "kind": "repo",
+        "root": "<ROOT>",
+        "changesDir": "<ROOT>\\openspec\\changes",
+        "defaultSchema": "spec-driven"
+      },
+      "changeRoot": "<ROOT>\\openspec\\changes\\harden-auth",
+      "artifactPaths": {
+        "clarify": {
+          "outputPath": "clarify.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\clarify.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\clarify.md"
+          ]
+        },
+        "proposal": {
+          "outputPath": "proposal.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\proposal.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\proposal.md"
+          ]
+        },
+        "specs": {
+          "outputPath": "specs/**/*.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\specs\\**\\*.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\specs\\auth\\spec.md"
+          ]
+        },
+        "design": {
+          "outputPath": "design.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\design.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\design.md"
+          ]
+        },
+        "review": {
+          "outputPath": "review.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\review.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\review.md"
+          ]
+        },
+        "test-plan": {
+          "outputPath": "test-plan.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\test-plan.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\test-plan.md"
+          ]
+        },
+        "tasks": {
+          "outputPath": "tasks.md",
+          "resolvedOutputPath": "<ROOT>\\openspec\\changes\\harden-auth\\tasks.md",
+          "existingOutputPaths": [
+            "<ROOT>\\openspec\\changes\\harden-auth\\tasks.md"
+          ]
+        }
+      },
+      "isPlanningComplete": true,
+      "isComplete": true,
+      "applyRequires": [
+        "tasks"
+      ],
+      "nextSteps": [
+        "All planning artifacts are complete. Run openspec instructions apply --change \"harden-auth\" --json to inspect implementation progress."
+      ],
+      "actionContext": {
+        "mode": "repo-local",
+        "sourceOfTruth": "repo",
+        "planningArtifacts": [
+          "clarify",
+          "proposal",
+          "specs",
+          "design",
+          "review",
+          "test-plan",
+          "tasks"
+        ],
+        "linkedContext": [],
+        "allowedEditRoots": [
+          "<ROOT>"
+        ],
+        "requiresAffectedAreaSelection": false,
+        "constraints": [
+          "Repo-local change artifacts and implementation edits are scoped to this project."
+        ]
+      },
+      "artifacts": [
+        {
+          "id": "clarify",
+          "outputPath": "clarify.md",
+          "status": "done",
+          "requires": []
+        },
+        {
+          "id": "proposal",
+          "outputPath": "proposal.md",
+          "status": "done",
+          "requires": [
+            "clarify"
+          ]
+        },
+        {
+          "id": "specs",
+          "outputPath": "specs/**/*.md",
+          "status": "done",
+          "requires": [
+            "proposal"
+          ]
+        },
+        {
+          "id": "design",
+          "outputPath": "design.md",
+          "status": "done",
+          "requires": [
+            "proposal",
+            "specs"
+          ]
+        },
+        {
+          "id": "review",
+          "outputPath": "review.md",
+          "status": "done",
+          "requires": [
+            "proposal",
+            "design",
+            "specs"
+          ]
+        },
+        {
+          "id": "test-plan",
+          "outputPath": "test-plan.md",
+          "status": "done",
+          "requires": [
+            "proposal",
+            "review"
+          ]
+        },
+        {
+          "id": "tasks",
+          "outputPath": "tasks.md",
+          "status": "done",
+          "requires": [
+            "test-plan"
+          ]
+        }
+      ]
+    }
+  ],
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

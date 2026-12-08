@@ -1,0 +1,16 @@
+{
+  "specs": [
+    {
+      "id": "auth",
+      "requirementCount": 3
+    },
+    {
+      "id": "profile",
+      "requirementCount": 2
+    }
+  ],
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

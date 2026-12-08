@@ -1,0 +1,99 @@
+{
+  "id": "harden-auth",
+  "title": "harden-auth: Harden authentication",
+  "deltaCount": 4,
+  "deltas": [
+    {
+      "spec": "auth",
+      "operation": "ADDED",
+      "description": "Add requirement: The system SHALL email a single-use reset link valid for 30 minutes.",
+      "requirement": {
+        "name": "Password reset",
+        "text": "The system SHALL email a single-use reset link valid for 30 minutes.",
+        "scenarios": [
+          {
+            "name": "Reset requested",
+            "rawText": "- **WHEN** a user asks for a reset for a known email\n- **THEN** one email with a link is sent"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "name": "Password reset",
+          "text": "The system SHALL email a single-use reset link valid for 30 minutes.",
+          "scenarios": [
+            {
+              "name": "Reset requested",
+              "rawText": "- **WHEN** a user asks for a reset for a known email\n- **THEN** one email with a link is sent"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "spec": "auth",
+      "operation": "MODIFIED",
+      "description": "Modify requirement: The system SHALL let a user sign in with an email and a password, and SHALL lock the account after five wrong passwords in a row.",
+      "requirement": {
+        "name": "Login",
+        "text": "The system SHALL let a user sign in with an email and a password, and SHALL lock the account after five wrong passwords in a row.",
+        "scenarios": [
+          {
+            "name": "Valid credentials",
+            "rawText": "- **WHEN** the user submits a known email and the right password\n- **THEN** a session is created and the user lands on the dashboard"
+          },
+          {
+            "name": "Lockout",
+            "rawText": "- **WHEN** the fifth wrong password in a row is submitted\n- **THEN** the account is locked for 15 minutes"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "name": "Login",
+          "text": "The system SHALL let a user sign in with an email and a password, and SHALL lock the account after five wrong passwords in a row.",
+          "scenarios": [
+            {
+              "name": "Valid credentials",
+              "rawText": "- **WHEN** the user submits a known email and the right password\n- **THEN** a session is created and the user lands on the dashboard"
+            },
+            {
+              "name": "Lockout",
+              "rawText": "- **WHEN** the fifth wrong password in a row is submitted\n- **THEN** the account is locked for 15 minutes"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "spec": "auth",
+      "operation": "REMOVED",
+      "description": "Remove requirement: **Reason**: Replaced by sliding sessions in the platform.\n**Migration**: None.",
+      "requirement": {
+        "name": "Session timeout",
+        "text": "**Reason**: Replaced by sliding sessions in the platform.\n**Migration**: None.",
+        "scenarios": []
+      },
+      "requirements": [
+        {
+          "name": "Session timeout",
+          "text": "**Reason**: Replaced by sliding sessions in the platform.\n**Migration**: None.",
+          "scenarios": []
+        }
+      ]
+    },
+    {
+      "spec": "auth",
+      "operation": "RENAMED",
+      "description": "Rename requirement from \"Logout\" to \"Sign out\"",
+      "rename": {
+        "from": "Logout",
+        "to": "Sign out"
+      }
+    }
+  ],
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

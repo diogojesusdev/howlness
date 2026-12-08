@@ -1,0 +1,11 @@
+{
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest",
+    "healthy": true,
+    "status": []
+  },
+  "store": null,
+  "references": [],
+  "status": []
+}

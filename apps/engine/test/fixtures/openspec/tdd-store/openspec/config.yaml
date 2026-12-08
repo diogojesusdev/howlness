@@ -1,0 +1,5 @@
+schema: tdd-workflow
+
+context: |
+  Fixture store for howlness tests. Test-first workflow:
+  clarify -> proposal -> specs -> design -> review -> test-plan -> tasks -> apply -> verify.

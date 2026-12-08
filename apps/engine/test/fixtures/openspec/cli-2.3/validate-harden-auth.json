@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "harden-auth",
+      "type": "change",
+      "valid": false,
+      "issues": [
+        {
+          "level": "ERROR",
+          "path": "auth/spec.md",
+          "message": "MODIFIED \"Login\" omits scenario(s) the current spec still has: \"Wrong password\". The modified block has 2 scenarios; the current spec has 2 scenarios. It adds 1 scenario not in the current spec: \"Lockout\". Copy the omitted scenarios into the MODIFIED block (a MODIFIED requirement replaces the whole block, so archive refuses to drop them)."
+        }
+      ],
+      "durationMs": 34
+    }
+  ],
+  "summary": {
+    "totals": {
+      "items": 1,
+      "passed": 0,
+      "failed": 1
+    },
+    "byType": {
+      "change": {
+        "items": 1,
+        "passed": 0,
+        "failed": 1
+      }
+    }
+  },
+  "version": "1.0",
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

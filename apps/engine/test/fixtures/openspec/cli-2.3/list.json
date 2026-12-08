@@ -1,0 +1,22 @@
+{
+  "changes": [
+    {
+      "name": "harden-auth",
+      "completedTasks": 3,
+      "totalTasks": 7,
+      "lastModified": "2026-12-08T21:44:00.052Z",
+      "status": "in-progress"
+    },
+    {
+      "name": "add-dark-mode",
+      "completedTasks": 0,
+      "totalTasks": 0,
+      "lastModified": "2026-12-08T21:44:00.043Z",
+      "status": "no-tasks"
+    }
+  ],
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

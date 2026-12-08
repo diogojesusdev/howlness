@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "version": "2.3.0",
+  "install": {
+    "location": "<INSTALL>",
+    "packageManager": null,
+    "scope": "standalone"
+  }
+}

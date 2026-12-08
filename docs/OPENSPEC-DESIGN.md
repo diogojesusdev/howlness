@@ -1,0 +1,407 @@
+# OpenSpec in howlness — design
+
+Status: **draft** (2026-12-08) · companion: [OPENSPEC-PLAN.md](OPENSPEC-PLAN.md) (phased implementation plan)
+
+Bring MAI Workstation's OpenSpec workspace into howlness, so that **any repo or folder that is an OpenSpec store
+lights up OpenSpec features automatically**. Removing the workspace from MAI Workstation is future work and is not
+part of this design; the design only has to make that removal possible.
+
+---
+
+## 1. Decision needed first
+
+[PLAN.md](PLAN.md) §1 lists "OpenSpec/PBI workflows" as a 1.0 non-goal and §11.9 says "no Automations/OpenSpec
+coupling (by design)". This design keeps to the *spirit* of that rule — OpenSpec is an isolated feature module
+that the core never imports — but it does reverse the non-goal. Before Phase 1 lands:
+
+- move "OpenSpec workflows" from the non-goals to a post-1.0 (or 1.x) milestone in PLAN.md;
+- reword §11.9 to "OpenSpec lives in `features/openspec`; core code never depends on it".
+
+Jira and Figma stay non-goals. Everything in this design works without them.
+
+---
+
+## 2. What exists today
+
+### 2.1 MAI Workstation (source of the port)
+
+The OpenSpec workspace is roughly 5–6k LOC of OpenSpec-specific code, spread over:
+
+| Area | Files | Portable? |
+|---|---|---|
+| Artifact/task/review parsing | `src/openspec.js` (`parseTasks`, `parseTaskItems`, `parseReview`, `summarize`) | **Yes, verbatim** (pure) |
+| Delta specs vs main specs | `src/specDelta.js` (`parseRequirements`, `deltaChanges`) | **Yes, verbatim** (pure) |
+| Artifact files (list/read/write with etag) | `src/artifacts.js` | Yes, adapted to scope paths |
+| Stage model, gates, prompts | `public/js/openspecStages.js` (`STAGES`, `STEPS`, `reviewGate`, `actionEnabled`, `nextAction`, `composeStagePrompt`, `resolveStageSkill`, …) | **Mostly** (pure; drop PBI/Jira variables) |
+| OpenSpec CLI status/update | `src/openspecCli.js` | Yes, on `exec.ts` |
+| Orchestrator prompt and tools | `src/copilot/orchestrator.js`, `askServer.js` (`run_stage`) | Prompt yes; tools re-implemented as PI custom tools |
+| Session ↔ PBI/stage tagging | `src/copilot/workspaceSessions.js` | Re-modelled on `SessionRecord` |
+| PR-based change discovery | `src/openspec.js` (`findChange`, `OpenSpecDetector`) | **No** — replaced by on-disk detection |
+| Jira auto-propose | `src/openspecAuto.js`, `core.js` | **No** (Jira is a non-goal) |
+| UI | `OpenSpecWorkspace.js`, `StageProgress.js`, `ArtifactsPane.js`, `DeltaDiff.js`, `TaskChecklist.js`, … (React + htm) | **No** — rewritten in Svelte 5 |
+
+### 2.2 howlness (target)
+
+Everything the feature needs already has a seam:
+
+| Need | Existing seam |
+|---|---|
+| Know which folder a scope is | `Scope.path` (`packages/protocol`, `scopes.ts`) |
+| Expose per-scope capabilities conditionally | `Scope.self` + `ToolHost.harness` pattern (`sessions.ts` `#toolHost`) |
+| Agent tools | `createCustomTools(host)` in `pi/tools.ts` |
+| Per-session system prompt | `appendSystemPrompt` in `sessions.ts` `#open` |
+| Start/message/rename/archive sessions | `SessionBridge` + `start_session`, `message_session`, … tools |
+| Orchestrator | `orchestrator` preset + session kind `orchestrator` |
+| Sub-agents | `task` tool / `spawnSubagent`; `developer` and `code-reviewer` presets |
+| Skills from the store | `skills.ts` already reads `.github/skills`, `.claude/skills`, `.agents/skills` — the folders `openspec init` writes |
+| Run a CLI | `exec.ts` (shell-free spawn with timeout) |
+| Files | `GET/PUT /api/scopes/:id/file`, `files.ts` |
+| Live UI updates | WebSocket `EventHub` (`ws.ts`) |
+| UI hosts | `ScopePage.svelte` tabs, `Markdown.svelte`, `Artifacts.svelte`, `rich/RichDiff.svelte`, `rich/RichTasks.svelte` |
+
+### 2.3 OpenSpec itself (CLI 2.3.0, checked on this machine)
+
+- A project is an OpenSpec root when it has `openspec/` (with `config.yaml`, `changes/`, `specs/`).
+- A **store** — a standalone planning repo — additionally has `.openspec-store/store.yaml` (`version`, `id`).
+- `openspec/config.yaml` names the workflow **schema**; custom schemas live in `openspec/schemas/<name>/schema.yaml`
+  and declare the artifacts (`id`, `generates`, order). MAI's hard-coded artifact list
+  (`clarify, proposal, design, test-plan, tasks, review, verify`) is one such schema (`tdd-workflow`).
+- Machine-readable commands: `list --json [--specs|--all]`, `status --all --json`, `show <item> --json`,
+  `validate [--all] --json`, `archive <change> --json -y`, `doctor --json`, `context --json`,
+  `version --json --check`, `update`.
+- The CLI resolves the root as "nearest" ancestor, or by `--store <id>` for registered stores.
+- `openspec archive` notes that the CLI spec merge is in maintenance mode; the archive **skill** is preferred for agents.
+
+---
+
+## 3. The model change: PBI-centric → folder-centric
+
+MAI's workspace is keyed by a **Jira PBI**. A change is found by scanning the PBI's **pull requests** for files
+under `openspec/changes/<pbi>/`. The specs live in a separate `*-specs` repo, and the code lives in per-PBI
+worktrees of the code repos.
+
+howlness is keyed by **scope** (a folder or repo). The new model:
+
+| MAI concept | howlness concept |
+|---|---|
+| PBI (Jira key) | **Change** (`openspec/changes/<id>/`); an issue key is optional metadata read from `clarify.md`/`proposal.md` |
+| Specs repo found by name `*-specs` | **Scope whose folder is an OpenSpec root** (detected, no naming rule) |
+| Change found via PR file lists | Change found **on disk** (`openspec/changes/*`, `archive/*`) |
+| PBI workspace page | **OpenSpec tab** of the scope, with a change detail view |
+| Copilot CLI session tagged with PBI + stage | howlness **session tagged with `{ change, stage }`** |
+| `run_stage` on the ask server | **`openspec_run_stage`** PI custom tool |
+| `mai-workstation:developer` / `code-reviewer` agents | Builtin **`developer`** / **`code-reviewer`** presets (already ported) |
+| Copilot model picks (Opus/Sonnet) per stage | **Per-stage preset/model/thinking** defaults in settings |
+| Jira auto-propose | **"New change"** button (and orchestrator), user-written description |
+
+PR discovery stays available as an optional enrichment (Phase 4): a change's branch → PR chip, using the existing
+`hosts.prFor`.
+
+---
+
+## 4. Architecture
+
+```mermaid
+flowchart LR
+  subgraph Desktop[Desktop UI - Svelte 5]
+    Tab[OpenSpec tab]
+    Detail[Change detail]
+    Rail[Scope rail chips]
+  end
+  subgraph Engine[Engine - Node]
+    Routes[features/openspec/routes.ts]
+    Detect[detect.ts + watch]
+    Parse[parse.ts / delta.ts / schema.ts]
+    Cli[cli.ts - openspec CLI]
+    Stages[stages.ts - gates and prompts]
+    State[state.ts - data dir JSON]
+    Tools[tools.ts - PI custom tools]
+    Sessions[sessions.ts core]
+  end
+  FS[(scope folder: openspec/)]
+  Tab -- HTTP --> Routes
+  Routes --> Detect & Parse & Cli & Stages & State
+  Detect --> FS
+  Parse --> FS
+  Cli --> FS
+  Stages -- create session --> Sessions
+  Sessions -- ToolHost.openspec --> Tools
+  Detect -- WS openspec.changed --> Tab
+```
+
+### 4.1 Module layout
+
+All OpenSpec code lives in two folders, matching PLAN.md §8 "drop a module". Core files only gain small, generic
+hooks (a route registration call, an optional `ToolHost.openspec`, an optional `SessionRecord.openspec`, one tab).
+
+```
+apps/engine/src/features/openspec/
+  index.ts        register(router, deps): routes, watcher, ToolHost extension
+  detect.ts       findRoot(scopePath) → OpenSpecInfo | null; per-scope cache; fs.watch → debounced event
+  schema.ts       read config.yaml + schema.yaml → ordered artifact ids (fallback: built-in default schema)
+  parse.ts        port of src/openspec.js (tasks, task items, review verdict, summarize) — schema-aware
+  delta.ts        port of src/specDelta.js (verbatim)
+  changes.ts      list changes/specs from disk; change detail; artifact read/write with etag
+  cli.ts          locate + run the openspec CLI (Windows .cmd/.exe aware); version/status/validate/archive/doctor
+  stages.ts       port of openspecStages.js: STAGES, STEPS, gates, next action, prompt composition, skill resolution
+  state.ts        <dataDir>/openspec/<scopeId>.json: stage skills/prompts/preset overrides, review override, last runs
+  runner.ts       start a stage: compose prompt, choose preset/model/skill, create the tagged session
+  tools.ts        openspec_status, openspec_run_stage (Phase 3)
+  prompt.ts       OPENSPEC_GUIDANCE appended to tagged sessions; orchestrator instruction
+apps/engine/test/openspec/…   ported MAI tests + fixture store
+
+apps/desktop/src/lib/openspec/
+  openspec.svelte.ts   client state for the active scope (changes, selected change, WS refresh)
+  OpenSpecTab.svelte   list + detail split
+  ChangeList.svelte    active / archived changes, specs
+  ChangeDetail.svelte  header, stage bar, actions, artifact tabs, sessions
+  StageBar.svelte      Propose · Apply · Archive progress with sub-labels and activity
+  TaskChecklist.svelte tasks.md items, tick/untick
+  DeltaDiff.svelte     ADDED/MODIFIED/REMOVED/RENAMED requirements vs main spec
+  SpecBrowser.svelte   capabilities and requirements
+  ValidationPanel.svelte
+```
+
+**The engine computes; the UI renders.** Gates, the next action, enabled flags and wait texts are computed in
+`stages.ts` and sent as data (`StageAction[]`). This avoids sharing runtime code through `packages/protocol`, which
+stays types-only.
+
+### 4.2 Detection
+
+`detect.ts` runs on scope list/refresh and when a scope is added:
+
+1. Is there `<scope.path>/openspec/` with at least one of `config.yaml`, `changes/`, `specs/`? → OpenSpec root.
+2. If `.openspec-store/store.yaml` exists → read `id` (`storeId`); the scope is a **store**.
+3. Read `schema` from `openspec/config.yaml`.
+4. In the background, check the CLI once per engine (`openspec --version`), then cache it.
+
+The result is attached to the scope as data, so the UI decides on the tab without another round trip:
+
+```ts
+// packages/protocol
+export interface OpenSpecInfo {
+  root: string;              // absolute path of the folder that holds openspec/
+  storeId: string | null;    // from .openspec-store/store.yaml
+  schema: string | null;     // from openspec/config.yaml
+  activeChanges: number;
+  cli: { found: boolean; version: string | null } | null;  // null until probed
+}
+export interface Scope { /* … */ openspec?: OpenSpecInfo | null }
+```
+
+**Scope of detection in v1:** only the scope root (that is how the CLI and MAI work). A monorepo with
+`openspec/` in a subfolder is out of scope until there is a real case. For repo scopes, detection runs on the app
+clone; worktree sessions see the same files on their branch.
+
+**Live updates:** one recursive `fs.watch` per detected root on `openspec/`, debounced (~300 ms), publishes
+`{ type: 'openspec.changed', scopeId }`. The UI refetches the list and the open change. Watchers are dropped when a
+scope is removed or no longer an OpenSpec root. If `fs.watch` fails (network drives), fall back to 10 s polling
+while the tab is visible, the same way `ScopePage` polls git.
+
+*Phase 0 spike (Windows 11, Node 22):* recursive `fs.watch` on `openspec/` reported create, modify, the archive
+rename (old and new paths) and delete. Each operation arrived as a burst of 3–6 events within ~15 ms, so a 300 ms
+debounce coalesces them. Network drives were not tested.
+
+*Phase 0 CLI capture:* `apps/engine/test/fixtures/openspec/cli-2.3/` holds the JSON of `list`, `list --specs`,
+`status --all`, `validate --all`, `validate <change>`, `show <change>`, `doctor` and `version` from CLI 2.3.0 run
+against the `tdd-store` fixture (machine paths replaced by `<ROOT>`/`<INSTALL>`). `status` needs a writable `TEMP`
+(it writes built-in schemas to a temp dir); `cli.ts` must surface that error rather than show an empty status.
+
+### 4.3 Reading changes: files first, CLI second
+
+The parsers are fast, offline and already tested in MAI, so **the files are the source of truth for the UI**:
+
+- `changes/` (excluding `archive/`) → active changes; `changes/archive/YYYY-MM-DD-<id>/` → archived.
+- Per change: present artifacts (from the schema's `generates` list), `tasks.md` items, `review.md` verdict,
+  delta specs under `specs/**/spec.md` paired with `openspec/specs/<capability>/spec.md`.
+- Title: the first `#` heading of `proposal.md` (fallback: the change id).
+
+**Schema-aware progress.** MAI's `summarize` hard-codes the artifact order. `schema.ts` reads the artifact
+order from `schema.yaml`. A built-in fallback covers the default OpenSpec schema (`proposal`, `specs`, `design`,
+`tasks`). The **step bar stays Propose → Apply → Archive**: every artifact before `tasks` is Propose; `tasks`,
+`verify` and ticked tasks are Apply; archived is Archive. The review gate (§4.5) only applies when the schema has a
+`review` artifact.
+
+**The CLI adds what parsing cannot:**
+
+| UI action | CLI | Notes |
+|---|---|---|
+| Validate change / all | `openspec validate <id> --json` / `--all --json` | Results in a panel; errors link to files |
+| Status cross-check | `openspec status --all --json` | Optional; used when present to confirm artifact completion |
+| Archive (quick) | `openspec archive <id> --json -y` | Offered next to the agent "Archive" stage; the skill stays the default |
+| Health | `openspec doctor --json`, `version --json --check` | In the tab header menu |
+| Store skill update | `npx --yes @fission-ai/openspec@<v> update` | Phase 4 (port of `openspecCli.js`) |
+
+When the CLI is missing, everything read-only still works; the CLI-only actions show "Install the OpenSpec CLI"
+with the command.
+
+**Windows:** `exec.ts` spawns without a shell, so a `.cmd` npm shim fails. `cli.ts` resolves the binary once
+(`where openspec`, or the `openspec.cliPath` setting). It runs `.exe` directly and `.cmd`/`.bat` through
+`cmd.exe /d /s /c`, with arguments quoted by us and never taken from user text.
+
+### 4.4 Sessions tagged with a change
+
+```ts
+// SessionRecord / SessionSummary (optional, generic)
+openspec?: { change: string; stage: string | null } | null;
+```
+
+- Set when a session is started from a stage action, from "Ask about this change", or by `openspec_run_stage`.
+- The rail shows a small `stage` chip, and the change detail lists its sessions grouped by stage (newest first, as
+  `latestStageSessions`).
+- **Stage activity** (`stageRuns`, `stepActivity`) comes from these tags + `SessionState` (`running`, `needs`).
+- **Prompt context:** a tagged session gets `OPENSPEC_GUIDANCE` appended to its system prompt. The guidance covers
+  where the change folder is, not renaming it, keeping the `VERDICT:` line true, and the schema name. Untagged
+  sessions in a store get a one-line note that this is an OpenSpec store and the `openspec` skill exists.
+
+### 4.5 Stages
+
+Ported from `openspecStages.js`, with the PBI/Jira/MAI-specific parts removed:
+
+| Step | Run actions | Extras | Port notes |
+|---|---|---|---|
+| Propose | **Propose**, **Review** | Open PR | Propose asks clarifying questions via `ask_user` (or `grill-me` if installed); Review always in a fresh session |
+| Apply | **Apply**, **Update change**, Code review, Code quality | — | Apply runs on the default preset and delegates code to the `developer` preset via `task`; Code review uses `code-reviewer` |
+| Archive | **Sync**, **Archive** | Validate (CLI) | Archive refuses while any other stage session of the change is running (`actionClashes`) |
+
+Kept as pure, unit-tested functions: `reviewGate`, `actionEnabled`, `actionClashes`, `actionRevisitable`,
+`nextAction`, `actionWaitText`, `coordinationGate`, `stageFollowUp`, `composeStagePrompt`,
+`composeFollowUpPrompt`, `resolveStageSkill`.
+
+**Stage templates are data.** Each stage is `{ name, step, words, own, preset?, task, context }`. Users can edit
+the prompt template and the skill per stage per scope (MAI's `StagePrompts`), and **add custom stages** in
+settings. MAI's SonarQube and Local env stages become importable custom stages instead of built-ins. They encode
+one team's setup (a local SonarQube container, Java/Angular conventions), which does not belong in a general harness.
+
+**Template variables** (`{change}`, `{change title}`, `{tasks left}`, `{skill}`, `{branch}`, `{target repos}`,
+`{store}`) replace MAI's `{pbi}`, `{pbi title}`, `{pr repos}`, `{code repos}`, `{review folder}`, `{env folder}`.
+
+**Skill resolution** uses `listSkills(scope.path)`. The order is: the saved choice, a name containing the stage
+word (OpenSpec ones first), then OpenSpec's own name (`openspec-propose`, `openspec-apply-change`, …).
+`source === 'project'` maps to howlness's `origin: 'project'`.
+
+**Model/preset defaults per stage** are settings, not hard-coded model ids. MAI's rule was "strongest model, high
+effort, long context for Propose, Review and Code review". It becomes `openspec.stageDefaults`:
+`{ strong: { model, thinking }, normal: { model, thinking } }`. The strong tier is used for those three stages.
+
+### 4.6 Orchestration
+
+howlness already ported MAI's *Harness* orchestrator (`orchestrator` preset; `start_session`, `message_session`,
+`rename_session`, `archive_sessions`, `list_sessions`, `link_sessions`). The OpenSpec orchestrator adds:
+
+- **`openspec_status`** (read-only): a digest of one change or all changes. It covers step, label, tasks done/total,
+  review verdict and gate, stage sessions with state, and the next action. It replaces MAI's `state.md`.
+- **`openspec_run_stage`** `{ change, stage, name, notes }`: refuses with `coordinationGate` text, creates the tagged
+  session with `launchedBy`, one per turn.
+- **Per-change orchestrator:** a button in the change detail starts an `orchestrator` session tagged
+  `{ change, stage: null }`. Its prompt is MAI's `orchestratorInstruction`, adapted to the howlness tool names.
+
+The tools are exposed through an optional `ToolHost.openspec` bridge. It is set only when the session's scope is
+an OpenSpec root, the same pattern as `ToolHost.harness`. Presets can list the tools by name, so the names are
+added to `CUSTOM_TOOLS` in `agents.ts`.
+
+### 4.7 Persistence
+
+| Data | Where |
+|---|---|
+| Change files, specs, tasks, reviews | The scope folder (git), never copied |
+| Session ↔ change/stage tag | `SessionRecord.openspec` (sessions index) |
+| Per-scope settings: stage skill choice, edited templates, custom stages, review overrides, check order | `<dataDir>/openspec/<scopeId>.json` |
+| Global settings: CLI path, stage defaults, custom stage library | `settings.json` → `openspec` key |
+| Last run per stage (for "ran"/"stale" chips) | Derived from tagged sessions (`updatedAt` when they went idle); not stored |
+
+### 4.8 API
+
+All routes are under `/api/scopes/:id/openspec`, return 404 when the scope is not an OpenSpec root, and are
+registered by `features/openspec/index.ts`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | `OpenSpecInfo` + change list (`ChangeSummary[]`) + specs list |
+| GET | `/changes/:change` | `ChangeDetail`: artifacts, tasks, review, deltas, stage actions, sessions |
+| GET | `/changes/:change/delta?path=` | Delta changes for one delta spec |
+| PUT | `/file` | Write an artifact (`{ path, text, etag }`; 409 on etag mismatch) |
+| POST | `/changes/:change/tasks/:line` | Tick/untick one task line (etag-guarded) |
+| POST | `/changes/:change/stages/:stage` | Start a stage session (`{ notes?, presetId?, model?, followUp? }`) |
+| POST | `/changes` | New change: starts Propose with `{ description, id? }` |
+| POST | `/validate` | `{ change? }` → `ValidationReport` |
+| POST | `/changes/:change/archive` | Quick CLI archive |
+| GET/PUT | `/settings` | Per-scope stage skills, templates, overrides |
+| GET | `/specs/:capability` | A main spec with parsed requirements |
+
+WS event: `{ type: 'openspec.changed', scopeId, change?: string }`.
+
+### 4.9 UI
+
+The **OpenSpec tab** in `ScopePage.svelte` only appears when `scope.openspec` is set. It sits next to Sessions,
+Source control, Artifacts and My Notes. Store scopes also show a small badge in the rail.
+
+```
+┌ Changes ─────────────┐┌ add-dark-mode · Design · ●Propose ─ ○Apply ─ ○Archive ─────────────┐
+│ + New change         ││ [Next: Review the change and write the tasks]  Propose  Review …   │
+│ ● add-dark-mode  2/9 ││ ─────────────────────────────────────────────────────────────────── │
+│ ● fix-login      ✓   ││ proposal · design · specs Δ · tasks 2/9 · review ✓ · sessions (3)   │
+│ ▸ Archived (12)      ││                                                                     │
+│ Specs                ││   rendered markdown (edit toggle)  |  task checklist  |  delta diff │
+│   auth · ui · api    ││                                                                     │
+└──────────────────────┘└─────────────────────────────────────────────────────────────────────┘
+```
+
+- **Reuse first:** `Markdown.svelte` for artifacts, the `Artifacts.svelte` editor for edits, `RichDiff` styles for
+  the delta view, `RichTasks` styles for the checklist, and the existing session list item for change sessions.
+- Clicking a stage session opens it in the Sessions tab (`store.selectSession`). Starting a stage switches there.
+- Disabled actions show the wait text as a tooltip (`actionWaitText`), and the review gate offers "Apply anyway"
+  (stored override).
+
+---
+
+## 5. Parity map (MAI feature → howlness phase)
+
+| MAI capability | Phase | Notes |
+|---|---|---|
+| Detect OpenSpec change | 1 | On disk instead of via PRs |
+| Change list + progress | 1 | |
+| Artifact browse/edit | 1 | etag-guarded writes |
+| Task checklist | 1 | Read in 1, tick in 2 |
+| Delta spec diff | 1 | |
+| Spec browser | 1 | New (MAI had none) |
+| Validate (CLI) | 1 | New (MAI had none) |
+| Stage actions, gates, next action | 2 | |
+| Stage prompts/skills settings | 2 | |
+| Sessions per change/stage | 2 | |
+| Follow-up prompts | 2 | |
+| Orchestrator + run_stage | 3 | Mostly existing infrastructure |
+| Open PR stage | 4 | Needs a builtin PR-description skill |
+| Code checks staleness (`actionRunState`) | 4 | |
+| Target repos / worktrees per change | 4 | From `REPOS.md` / proposal "Affected repos" |
+| Human summary | 4 | Figma part dropped |
+| Questions & decisions log, corrections/retro | 4 | Needs `ask_user` history per stage |
+| Cost per step | 4 | `costUsd` instead of credits |
+| Store/CLI version and skill update | 4 | Port of `openspecCli.js` |
+| SonarQube, Local env stages | 4 | As importable custom stages |
+| Jira auto-propose, PBI board, Figma | — | Non-goal |
+| Memory panel | — | Not OpenSpec-specific; separate decision |
+
+---
+
+## 6. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Schemas differ between stores (custom artifacts) | Schema-driven artifact order and a fallback default schema; fixture tests for both `tdd-workflow` and the default schema |
+| OpenSpec CLI changes its JSON | Files stay the source of truth; the CLI is only for validate/archive/doctor; parse defensively and pin a tested version range |
+| `fs.watch` unreliability on Windows/network drives | Debounce + polling fallback |
+| Archive moving a folder under a running session | Server-side `actionClashes` check, not just the button |
+| Prompts tuned for Copilot CLI + Claude | Re-tune on OpenRouter models during Phase 2; keep the templates editable |
+| Feature creep into core | Lint by convention: core never imports `features/openspec`; review on landing |
+| A parallel `copilot-backend` branch changes session/preset code | Keep the hooks small (§4.1); rebase early |
+| MAI removal later loses Jira auto-propose | Documented in §5; MAI keeps it until a replacement exists |
+
+---
+
+## 7. Out of scope
+
+- Removing the workspace from MAI Workstation (future work; needs this feature at parity plus a Jira answer).
+- Multi-root/monorepo detection (`openspec/` below the scope root).
+- `openspec store` registration management UI and `workset`.
+- Editing `schema.yaml` from the UI.

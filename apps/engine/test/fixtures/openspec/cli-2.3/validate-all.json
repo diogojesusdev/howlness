@@ -1,0 +1,74 @@
+{
+  "items": [
+    {
+      "id": "add-dark-mode",
+      "type": "change",
+      "valid": true,
+      "issues": [],
+      "durationMs": 105
+    },
+    {
+      "id": "auth",
+      "type": "spec",
+      "valid": true,
+      "issues": [
+        {
+          "level": "WARNING",
+          "path": "overview",
+          "message": "Purpose section is too brief (less than 50 characters)"
+        }
+      ],
+      "durationMs": 30
+    },
+    {
+      "id": "harden-auth",
+      "type": "change",
+      "valid": false,
+      "issues": [
+        {
+          "level": "ERROR",
+          "path": "auth/spec.md",
+          "message": "MODIFIED \"Login\" omits scenario(s) the current spec still has: \"Wrong password\". The modified block has 2 scenarios; the current spec has 2 scenarios. It adds 1 scenario not in the current spec: \"Lockout\". Copy the omitted scenarios into the MODIFIED block (a MODIFIED requirement replaces the whole block, so archive refuses to drop them)."
+        }
+      ],
+      "durationMs": 112
+    },
+    {
+      "id": "profile",
+      "type": "spec",
+      "valid": true,
+      "issues": [
+        {
+          "level": "WARNING",
+          "path": "overview",
+          "message": "Purpose section is too brief (less than 50 characters)"
+        }
+      ],
+      "durationMs": 4
+    }
+  ],
+  "summary": {
+    "totals": {
+      "items": 4,
+      "passed": 3,
+      "failed": 1
+    },
+    "byType": {
+      "change": {
+        "items": 2,
+        "passed": 1,
+        "failed": 1
+      },
+      "spec": {
+        "items": 2,
+        "passed": 2,
+        "failed": 0
+      }
+    }
+  },
+  "version": "1.0",
+  "root": {
+    "path": "<ROOT>",
+    "source": "nearest"
+  }
+}

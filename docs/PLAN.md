@@ -22,7 +22,7 @@ Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature b
 | D9 | Node runtime | **Node ≥ 22.19 required on the machine** (not bundled); preflight check + setup screen; optional bundled runtime later |
 | D10 | Attachments | **Images + documents (PDF/Word/Excel/PowerPoint) + text files in 1.0** |
 
-Non-goals for 1.0: Jira, Figma, OpenSpec/PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login (delegated to the Copilot CLI itself; howlness never stores the token).
+Non-goals for 1.0: Jira, Figma, PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login (delegated to the Copilot CLI itself; howlness never stores the token).
 
 ---
 
@@ -425,7 +425,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] desktop notification on question/finish, suppressed for the focused session (P3)
 - [ ] interrupted-session notice at launch (P1)
 - [ ] tray icon + counts (P3)
-- [ ] no Automations/OpenSpec coupling (by design)
+- [ ] no Automations coupling (by design); OpenSpec lives in `features/openspec` and core code never depends on it ([OPENSPEC-DESIGN.md](OPENSPEC-DESIGN.md))
 
 ### 11.10 PR Reviews (D7)
 - [ ] add a PR by link; list with review badges (P5)
@@ -509,3 +509,6 @@ PI through tsx costs ~10s per boot; the bundle starts in under a second.
 2. Run M0 and write `SPIKE.md` with the eight results.
 3. Freeze the protocol (`packages/protocol`) and the parity checklist above as the test plan.
 4. Start M1 on the proven seams; do not build UI against unproven PI behaviour.
+5. **OpenSpec (post-1.0 milestone, decided 2026-12-08):** folders that are OpenSpec stores light up an OpenSpec tab,
+   stage sessions and orchestration. Design: [OPENSPEC-DESIGN.md](OPENSPEC-DESIGN.md); phases:
+   [OPENSPEC-PLAN.md](OPENSPEC-PLAN.md). Jira and Figma stay non-goals.
