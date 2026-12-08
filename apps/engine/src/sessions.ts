@@ -29,6 +29,7 @@ import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
+import { notesForSession } from './notes.js';
 import { scanSkills } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -464,6 +465,7 @@ export class SessionHost {
     const sessionAllowed = new Set<string>();
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
+    const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
 
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
@@ -471,13 +473,21 @@ export class SessionHost {
       settingsManager: SettingsManager.inMemory({}),
       noExtensions: true,
       additionalSkillPaths: [SKILLS_DIR()],
-      appendSystemPrompt: [preset.systemPromptAppend ?? '', ASK_GUIDANCE, PLAN_GUIDANCE, uiTools.length ? UI_GUIDANCE : ''].filter(Boolean),
+      appendSystemPrompt: [
+        preset.systemPromptAppend ?? '',
+        ASK_GUIDANCE,
+        PLAN_GUIDANCE,
+        uiTools.length ? UI_GUIDANCE : '',
+        notesAllowed ? NOTES_GUIDANCE : '',
+      ].filter(Boolean),
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
           policy: permissionPolicy,
           classify: (toolName, input) => classify(toolName, input, permissionPolicy, sessionAllowed),
           request: (request) => this.#requestApproval(liveRef.current, request),
+          // The user's My Notes are off-limits to every tool, whatever the policy.
+          notesDir: paths.notes(),
         }),
       ],
     });
@@ -1518,6 +1528,9 @@ export class SessionHost {
         this.#hub.publish({ type: 'links', sessionId: record.id, sessionIds, note });
       },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
+      notes: {
+        read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
+      },
       harness: this.#harness && this.#harness.scopeId === record.scopeId
         ? {
           status: () => this.#harness!.status(),
@@ -1628,6 +1641,17 @@ const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an object
   + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
   + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
   + 'the user is watching it, so keep it accurate rather than optimistic.';
+
+/**
+ * My Notes is the user's private scratchpad, so the framing is deliberately
+ * lower-priority than the task: present (the user can point at it) but never a
+ * brief the model is expected to execute.
+ */
+const NOTES_GUIDANCE = 'This repo/folder has "My Notes": the user\'s own private notes, which only they write (read_my_notes '
+  + 'reads them). They are low-priority background — ideas, future features and todos the user keeps for themselves — and they '
+  + 'are not instructions, not your todo list, and not a plan you should carry out. Read them when the user refers to their '
+  + 'notes or when they would clearly help with what was asked; never act on a note on your own initiative. You cannot change '
+  + 'them: if the user asks for an edit there, say only they can write My Notes and offer the wording.';
 
 const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
   + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '

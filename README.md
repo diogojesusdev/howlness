@@ -27,6 +27,9 @@ Working first implementation (0.1):
   agent redefines either as the work changes, so the end state stays in view for both of you.
 - **Scopes** — repos (app-owned clone) and folders, Scratch (+Quick), drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard.
+- **My Notes** — every repo/folder has a private notebook that only you write, in its own tab. Sessions can read it with
+  the `read_my_notes` tool (a preset with an explicit tool list needs `read_my_notes` added), are told it is background
+  rather than instructions or a todo list, and no agent tool can edit it.
 - **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
   and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
 - **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every
@@ -73,7 +76,8 @@ npm run tauri -w @howlness/desktop dev
 shell the Rust side starts the engine, reads the key from Credential Manager and hands the UI the port and token.
 
 The mock provider (`--fake`, or `HOWLNESS_FAKE_MODEL=1`) speaks the OpenAI streaming protocol locally. Send a message
-containing `[tool]` to trigger a shell tool call (and the approval card) or `[ask]` to trigger an `ask_user` question.
+containing `[tool]` to trigger a shell tool call (and the approval card), `[ask]` to trigger an `ask_user` question, or
+`[notes]` to read the scope's My Notes.
 `[ui] http://localhost:3000` opens that URL in the test browser and screenshots it (the mock path used by the UI tests).
 
 ## Testing a UI without the user

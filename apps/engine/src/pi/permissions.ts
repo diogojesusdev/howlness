@@ -14,6 +14,8 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
 const SHELL = new Set(['bash', 'powershell']);
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
+/** Tools whose `path` argument names a file they are about to change. */
+const WRITE_PATH_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
   'ask_user',
@@ -30,6 +32,8 @@ const INTERNAL_TOOLS = new Set([
   'todo_write',
   // Reads the harness source; applying a change still goes through the restart path.
   'harness_status',
+  // Reads the user's own notes; nothing may write them.
+  'read_my_notes',
 ]);
 
 /**
@@ -126,6 +130,33 @@ export interface ApprovalGate {
   request(request: PermissionRequest): Promise<'allow_once' | 'allow_session' | 'allow_always' | 'deny'>;
 }
 
+const NOTES_DENIAL = 'My Notes belongs to the user: no agent tool can write it. It is read-only to you, whatever the '
+  + 'approval policy says. Read it with read_my_notes; if the user wants a change there, offer the wording and let them '
+  + 'type it themselves.';
+
+/**
+ * My Notes is written only by the user. This is the one policy that even an
+ * approval could not override, so it is checked before `classify`.
+ *
+ * It is a guardrail inside the engine process (like every other tool gate), not
+ * a sandbox: it covers the file tools and shell commands that name the notes
+ * folder, which is where a session would realistically write.
+ */
+export function notesWriteDenial(
+  toolName: string,
+  input: Record<string, unknown>,
+  notesDir: string | null | undefined,
+): string | null {
+  if (!notesDir) return null;
+  const needle = notesDir.replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '');
+  if (!needle) return null;
+  const mentions = (value: unknown) => typeof value === 'string'
+    && value.replace(/\\/g, '/').toLowerCase().includes(needle);
+  if (SHELL.has(toolName) && mentions(input.command)) return NOTES_DENIAL;
+  if (WRITE_PATH_TOOLS.has(toolName) && mentions(input.path)) return NOTES_DENIAL;
+  return null;
+}
+
 /**
  * PI extension that gates every tool call. Denials reach the model as a tool
  * error with the reason, so it can adapt instead of retrying blindly.
@@ -135,12 +166,16 @@ export function permissionExtension(options: {
   policy: ApprovalPolicy;
   classify: (toolName: string, input: Record<string, unknown>) => PermissionDecision;
   request: (request: PermissionRequest) => Promise<'allow_once' | 'allow_session' | 'allow_always' | 'deny'>;
+  /** Absolute path of the app's My Notes folder; no tool may write there. */
+  notesDir?: string | null;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
       const toolName = (event as { toolName?: string }).toolName ?? 'unknown';
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
       const callId = (event as { toolCallId?: string }).toolCallId ?? '';
+      const notesDenial = notesWriteDenial(toolName, input, options.notesDir);
+      if (notesDenial) return { block: true, reason: notesDenial };
       const decision = options.classify(toolName, input);
       if (decision !== 'ask') {
         return decision === 'deny'

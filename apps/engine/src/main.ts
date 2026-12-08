@@ -17,6 +17,7 @@ import { HarnessHost } from './harness.js';
 import { ReviewStore } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, writeTextFile } from './files.js';
+import { readNotes, writeNotes } from './notes.js';
 import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { scanSkills } from './skills.js';
@@ -276,6 +277,21 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       const base = url.searchParams.get('base');
       return { changes: await gitChanges(scope.path), diff: base ? await gitDiff(scope.path, base) : [] };
+    })
+
+    // My Notes: the user's own document. Only this UI writes it; a session can
+    // read it through its read_my_notes tool and is told not to treat it as work.
+    .get('/api/scopes/:id/notes', ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return readNotes(scope.id);
+    })
+    .put('/api/scopes/:id/notes', ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = jsonBody<{ content?: unknown }>(body);
+      if (typeof input.content !== 'string') throw new HttpError(400, 'content must be a string');
+      return writeNotes(scope.id, input.content);
     })
 
     // sessions

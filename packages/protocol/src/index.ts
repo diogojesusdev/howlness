@@ -21,6 +21,19 @@ export interface Scope {
   self?: boolean;
 }
 
+/**
+ * The user's own notes for a repo/folder. Only the user writes them (there is no
+ * agent-facing write tool); sessions can read them with `read_my_notes` and are
+ * told they are background, not instructions.
+ */
+export interface ScopeNotes {
+  scopeId: string;
+  /** Markdown text the user wrote; empty when they have not started. */
+  content: string;
+  /** ISO time of the last save, or null when the notes are still empty. */
+  updatedAt: string | null;
+}
+
 export interface ScopeGitRepo {
   /** Session id owning this checkout, or null for the scope's own clone/folder. */
   sessionId: string | null;

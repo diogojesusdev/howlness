@@ -123,6 +123,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const wantsAsk = /\[ask\]|ask me/i.test(text);
   const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
   const wantsPlan = /\[plan\]/i.test(text);
+  const wantsNotes = /\[notes\]/i.test(text) && !hasToolResult;
   const wantsSub = /\[sub\]/i.test(text) && !hasToolResult;
   const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
@@ -175,6 +176,14 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
       res.end();
       return;
     }
+  }
+
+  // [notes]: read the user's My Notes, then answer — the reading path sessions use.
+  if (wantsNotes) {
+    sendToolCall(send, 'read_my_notes', {});
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
   }
 
   if (!hasToolResult && (wantsAsk || wantsTool || wantsSub || wantsOrch)) {

@@ -29,7 +29,7 @@ import { engineInfo, isTauri, nodeStatus, onEngineFailed, onEngineReady, type No
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'reviews';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews';
 
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,

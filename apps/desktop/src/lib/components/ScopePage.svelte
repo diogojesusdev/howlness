@@ -7,6 +7,7 @@ import { openExternal } from '../shell';
 import Artifacts from './Artifacts.svelte';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
+import Notes from './Notes.svelte';
 import RunControl from './RunControl.svelte';
 import SessionList from './SessionList.svelte';
 import SourceControl from './SourceControl.svelte';
@@ -229,6 +230,9 @@ const tab = $derived(store.scopeView);
     <button type="button" class="ws-tab" class:active={tab === 'artifacts'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Artifacts
     </button>
+    <button type="button" class="ws-tab" class:active={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
+      <Icon name="square-pen" size={14} />My Notes
+    </button>
   </nav>
 
   <div class="ws-panes">
@@ -261,6 +265,8 @@ const tab = $derived(store.scopeView);
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
+    {:else if tab === 'notes'}
+      <Notes scopeId={scope?.id ?? ''} />
     {:else}
       <Artifacts scopeId={scope?.id ?? ''} />
     {/if}

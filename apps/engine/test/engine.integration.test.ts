@@ -64,6 +64,27 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
   }, 60_000);
 
+  it('keeps My Notes user-owned, and lets a session read them', async () => {
+    const body = '# Future work\n\n- add a search over notes\n';
+    const saved = await harness.api<{ content: string; updatedAt: string | null }>('PUT', `/api/scopes/${scopeId}/notes`, { content: body });
+    expect(saved.content).toBe(body);
+    expect(saved.updatedAt).toBeTruthy();
+
+    // The session reads them through its own tool, with the framing that keeps
+    // them background rather than a task list.
+    const session = await createSession('[notes] check my notes before we start');
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'read_my_notes');
+    expect(tool.resultText).toContain('add a search over notes');
+    expect(tool.resultText).toContain('NOT instructions');
+
+    // Stored in the app data folder: not in the working folder, so no file tool
+    // and no worktree can write it, and reading it back returns the same text.
+    expect(fs.existsSync(path.join(harness.dataDir, 'notes', `${scopeId}.md`))).toBe(true);
+    expect(fs.existsSync(path.join(harness.workspace, 'notes'))).toBe(false);
+    const reread = await harness.api<{ content: string }>('GET', `/api/scopes/${scopeId}/notes`);
+    expect(reread.content).toBe(body);
+  }, 60_000);
+
   it('asks a question and continues after the answer', async () => {
     const session = await createSession('[ask] Which approach should I take?');
     const question = await harness.waitFor(async () => {
