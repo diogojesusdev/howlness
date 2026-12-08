@@ -1,9 +1,11 @@
 <script lang="ts">
 import type { ScopeGitRepo } from '@howlness/protocol';
 import { api } from '../api';
+import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
 import { openExternal } from '../shell';
 import Icon from './Icon.svelte';
+import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
@@ -21,6 +23,7 @@ let {
 let selected = $state<string | null>(null);
 let busy = $state(false);
 let refreshing = $state(false);
+let splitWidth = $state(readSize('source', 300, 200, 520));
 
 const list = $derived((repos ?? []).filter((item) => !(item.error && /not a git/i.test(item.error))));
 const notGit = $derived((repos ?? []).length > 0 && list.length === 0);
@@ -86,7 +89,7 @@ const statusChip = (item: ScopeGitRepo) => {
 };
 </script>
 
-<div class="hl-split" style="height:100%">
+<div class="hl-split" style={`height:100%;--split-rail:${splitWidth}px`}>
   <div class="hl-split-rail">
     {#if notGit}
       <p class="ws-faint small">This folder is not a git repository. <code>git init</code> in it, then refresh.</p>
@@ -110,7 +113,8 @@ const statusChip = (item: ScopeGitRepo) => {
       Refresh
     </button>
   </div>
-  <div class="hl-split-div"></div>
+  <ResizeHandle class="hl-split-div" value={splitWidth} min={200} max={520} label="Resize the checkouts panel"
+    onchange={(value) => { splitWidth = value; writeSize('source', value); }} />
   <div class="hl-split-main">
     {#if current}
       <div class="hl-row" style="justify-content:space-between">

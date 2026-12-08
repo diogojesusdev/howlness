@@ -1,18 +1,22 @@
 <script lang="ts">
+import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import ResizeHandle from './ResizeHandle.svelte';
 import ScopePage from './ScopePage.svelte';
 import ScopeRail from './ScopeRail.svelte';
 
 const scope = $derived(store.activeScope);
+let railWidth = $state(readSize('rail', 300, 200, 560));
 </script>
 
 <div class="hl-view">
-  <section class="hz-layout" style="height:100%" aria-label="Harness">
+  <section class="hz-layout" style={`height:100%;--rail-width:${railWidth}px`} aria-label="Harness">
     <div class="ws-rail hz-rail">
       <ScopeRail />
     </div>
-    <div class="ws-divider"></div>
+    <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"
+      onchange={(value) => { railWidth = value; writeSize('rail', value); }} />
     {#if scope}
       {#key scope.id}
         <ScopePage />

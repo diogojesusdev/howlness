@@ -194,7 +194,7 @@ body { overflow: hidden; }
 .hl-sep { border-top: 1px solid var(--border); margin: 4px 0; }
 
 /* source control + artifacts + reviews */
-.hl-split { display: grid; grid-template-columns: minmax(220px, 300px) 1px minmax(0, 1fr); min-height: 0; border: 1px solid var(--border); }
+.hl-split { display: grid; grid-template-columns: clamp(180px, var(--split-rail, 260px), 55%) 1px minmax(0, 1fr); min-height: 0; border: 1px solid var(--border); }
 .hl-split-rail { overflow: auto; padding: 6px; display: grid; align-content: start; gap: 6px; }
 .hl-split-div { background: var(--border); }
 .hl-split-main { overflow: auto; padding: 10px; min-width: 0; }
@@ -231,7 +231,7 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 }
 
 /* howlness layout tuning */
-.hz-layout { grid-template-columns: minmax(230px, 300px) 1px minmax(0, 1fr); }
+.hz-layout { grid-template-columns: clamp(200px, var(--rail-width, 300px), 46vw) 1px minmax(0, 1fr); }
 .hz-scopes { padding: 6px; }
 .hz-main { padding: 8px 10px 10px; }
 .hz-head { padding-bottom: 4px; border-bottom: 1px solid var(--border); }

@@ -2,15 +2,18 @@
 import type { DiffFile, Finding, Review } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
+import { readSize, writeSize } from '../layout';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
+import ResizeHandle from './ResizeHandle.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
 let selectedId = $state<string | null>(null);
 let adding = $state(false);
+let splitWidth = $state(readSize('reviews', 300, 220, 520));
 let passUrl = $state('');
 let passScope = $state<string>('');
 let busy = $state<string | null>(null);
@@ -136,7 +139,7 @@ function sevClass(severity: string) {
 }
 </script>
 
-<div class="hl-view" style="grid-template-columns:minmax(220px,320px) 1px minmax(0,1fr)">
+<div class="hl-view" style={`grid-template-columns:clamp(220px, ${splitWidth}px, 45%) 1px minmax(0,1fr)`}>
   <aside class="hl-split-rail" style="overflow:auto">
     <div class="hl-row" style="justify-content:space-between">
       <h2 style="font-size:14px">PR Reviews</h2>
@@ -191,7 +194,8 @@ function sevClass(severity: string) {
     {/each}
     {#if reviews.length === 0 && !adding}<p class="ws-faint small">No reviews yet. Add a pull request link to review someone's PR.</p>{/if}
   </aside>
-  <div class="hl-split-div"></div>
+  <ResizeHandle class="hl-split-div" value={splitWidth} min={220} max={520} label="Resize the reviews panel"
+    onchange={(value) => { splitWidth = value; writeSize('reviews', value); }} />
   <div class="hl-split-main" style="display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px">
     {#if selected}
       <div class="hl-row" style="justify-content:space-between;flex-wrap:wrap">

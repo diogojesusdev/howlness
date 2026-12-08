@@ -1,12 +1,18 @@
 <script lang="ts">
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
+import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
+import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
 let { scopeId }: { scopeId: string } = $props();
+
+/** Width of the file rail and height of the terminal, as last dragged. */
+let splitWidth = $state(readSize('artifacts', 300, 200, 520));
+let termHeight = $state(readSize('terminal', 180, 80, 520));
 
 interface Entry {
   path: string;
@@ -269,7 +275,7 @@ $effect(() => {
 </script>
 
 <div class="hl-artifacts">
-  <div class="hl-split">
+  <div class="hl-split" style={`--split-rail:${splitWidth}px`}>
     <div class="hl-split-rail">
       <div class="hl-row" style="justify-content:space-between">
         <span class="hl-git-name">Files</span>
@@ -327,7 +333,8 @@ $effect(() => {
         {/if}
       </div>
     </div>
-    <div class="hl-split-div"></div>
+    <ResizeHandle class="hl-split-div" value={splitWidth} min={200} max={520} label="Resize the files panel"
+      onchange={(value) => { splitWidth = value; writeSize('artifacts', value); }} />
     <div class="hl-split-main">
       {#if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
@@ -364,7 +371,11 @@ $effect(() => {
     </div>
   </div>
 
-  <div class="hl-term" class:open={termOpen}>
+  <div class="hl-term" class:open={termOpen} style={`--term-height:${termHeight}px`}>
+    {#if termOpen}
+      <ResizeHandle orientation="horizontal" invert class="hl-term-handle" value={termHeight} min={80} max={520} label="Resize the terminal"
+        onchange={(value) => { termHeight = value; writeSize('terminal', value); }} />
+    {/if}
     <div class="hl-term-head">
       <button type="button" class="hl-term-toggle" aria-expanded={termOpen} onclick={() => (termOpen = !termOpen)}>
         <Icon name="terminal" size={13} />
@@ -415,6 +426,8 @@ $effect(() => {
   .hl-tree-dir { color: var(--faint); font-size: 10.5px; }
   .hl-tree-size { flex: none; color: var(--faint); font-size: 10.5px; }
   .hl-term { border: 1px solid var(--border); background: #17140f; }
+  :global(.hl-term-handle) { height: 6px; background: transparent; }
+  :global(.hl-term-handle:hover), :global(.hl-term-handle:focus-visible) { background: var(--primary); }
   .hl-term-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; }
   .hl-term-toggle {
     display: flex; align-items: center; gap: 7px; flex: 1;
@@ -424,7 +437,7 @@ $effect(() => {
   .hl-term-toggle:hover { color: var(--text); }
   .hl-term-body { border-top: 1px solid var(--border); }
   .hl-term-out {
-    max-height: 190px; min-height: 30px; overflow: auto; padding: 8px 10px;
+    height: min(var(--term-height, 180px), 45vh); min-height: 30px; overflow: auto; padding: 8px 10px;
     white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); color: var(--text);
   }
   .hl-term-form { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-top: 1px solid var(--border); }
