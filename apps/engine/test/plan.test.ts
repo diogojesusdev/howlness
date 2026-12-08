@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionGoal, TodoItem } from '@howlness/protocol';
+import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos } from '../src/plan.js';
+
+const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
+  objective: 'Ship the queue',
+  doneWhen: 'the tests pass',
+  status: 'active',
+  note: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+});
+
+describe('the session goal', () => {
+  it('normalises the text and defaults to active', () => {
+    const created = setGoal(null, { objective: '  Ship   the queue ', doneWhen: '  the tests pass  ' });
+    expect(created).toMatchObject({ objective: 'Ship the queue', doneWhen: 'the tests pass', status: 'active' });
+    expect(created?.createdAt).toBeTruthy();
+    expect(created?.updatedAt).toBe(created?.createdAt);
+  });
+
+  it('clears the goal when the objective is empty', () => {
+    expect(setGoal(goal(), { objective: '   ' })).toBeNull();
+    expect(setGoal(goal(), {})).toBeNull();
+  });
+
+  it('redefines in place: keeps createdAt, bumps updatedAt, keeps fields it was not given', () => {
+    const redefined = setGoal(goal(), { objective: 'Ship the plan feature' });
+    expect(redefined?.objective).toBe('Ship the plan feature');
+    expect(redefined?.doneWhen).toBe('the tests pass');
+    expect(redefined?.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(redefined?.updatedAt).not.toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('changes status and note, and ignores statuses it does not know', () => {
+    expect(setGoal(goal(), { objective: 'Ship the queue', status: 'blocked', note: 'waiting on review' })).toMatchObject({
+      status: 'blocked',
+      note: 'waiting on review',
+    });
+    expect(setGoal(goal(), { objective: 'Ship the queue', status: 'nonsense' })?.status).toBe('active');
+  });
+
+  it('clips absurdly long text instead of storing it', () => {
+    const long = setGoal(null, { objective: 'x'.repeat(900), doneWhen: 'y'.repeat(900) });
+    expect(long?.objective).toHaveLength(500);
+    expect(long?.doneWhen).toHaveLength(300);
+  });
+});
+
+describe('the todo list', () => {
+  const previous: TodoItem[] = [
+    { id: 'td_a', content: 'Read the code', status: 'completed' },
+    { id: 'td_b', content: 'Make the change', status: 'in_progress' },
+  ];
+
+  it('keeps the id of a step that is written again', () => {
+    const next = setTodos(previous, [
+      { content: 'Read the code', status: 'completed' },
+      { content: 'Make the change', status: 'completed' },
+      { content: 'Verify and report', status: 'pending' },
+    ]);
+    expect(next.map((item) => item.content)).toEqual(['Read the code', 'Make the change', 'Verify and report']);
+    expect(next[0]!.id).toBe('td_a');
+    expect(next[1]!.id).toBe('td_b');
+    expect(next[2]!.id).toMatch(/^td_/);
+  });
+
+  it('keeps exactly one step in progress', () => {
+    const next = setTodos([], [
+      { content: 'one', status: 'in_progress' },
+      { content: 'two', status: 'in_progress' },
+    ]);
+    expect(next.map((item) => item.status)).toEqual(['in_progress', 'pending']);
+  });
+
+  it('drops empty steps and caps the list', () => {
+    const next = setTodos([], [{ content: '  ' }, ...Array.from({ length: MAX_TODOS + 5 }, (_, index) => ({ content: `step ${index}` }))]);
+    expect(next).toHaveLength(MAX_TODOS);
+    expect(next.every((item) => item.content.length > 0)).toBe(true);
+  });
+
+  it('leaves the list alone when the agent sends something that is not a list', () => {
+    expect(setTodos(previous, null)).toBe(previous);
+    expect(setTodos(previous, 'nope')).toBe(previous);
+  });
+});
+
+describe('reading a stored plan', () => {
+  it('tolerates missing or broken values', () => {
+    expect(sanitizePlan(undefined)).toEqual(emptyPlan());
+    expect(sanitizePlan({ goal: { objective: '  ' }, todos: 'x' })).toEqual(emptyPlan());
+  });
+
+  it('round-trips a valid plan', () => {
+    const stored = {
+      goal: goal(),
+      todos: [{ id: 'td_a', content: 'Read the code', status: 'completed' as const }],
+    };
+    expect(sanitizePlan(stored)).toEqual(stored);
+  });
+
+  it('repairs a second in-progress item on read', () => {
+    const plan = sanitizePlan({ todos: [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'in_progress' }] });
+    expect(plan.todos.map((item) => item.status)).toEqual(['in_progress', 'pending']);
+  });
+});
+
+describe('progress and the model-facing summary', () => {
+  const plan = {
+    goal: goal(),
+    todos: [
+      { id: 'td_a', content: 'Read the code', status: 'completed' as const },
+      { id: 'td_b', content: 'Make the change', status: 'in_progress' as const },
+      { id: 'td_c', content: 'Verify', status: 'pending' as const },
+    ],
+  };
+
+  it('counts completed steps', () => {
+    expect(planProgress(plan)).toEqual({ done: 1, total: 3 });
+    expect(planProgress(emptyPlan())).toEqual({ done: 0, total: 0 });
+  });
+
+  it('describes the plan the way the agent will read it back', () => {
+    const text = describePlan(plan);
+    expect(text).toContain('Goal (active): Ship the queue');
+    expect(text).toContain('Done when: the tests pass');
+    expect(text).toContain('Todos (1/3 done):');
+    expect(text).toContain('- [x] Read the code');
+    expect(text).toContain('- [>] Make the change');
+    expect(text).toContain('- [ ] Verify');
+  });
+});

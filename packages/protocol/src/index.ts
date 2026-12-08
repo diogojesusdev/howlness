@@ -84,6 +84,11 @@ export interface SessionSummary {
   subagentsRunning?: number;
   /** Messages queued for this session while it works. */
   queued?: number;
+  /** The session's goal status, when it has one. */
+  goalStatus?: GoalStatus | null;
+  /** Todo progress, for the "2/5" badge. */
+  todosDone?: number;
+  todosTotal?: number;
 }
 
 export interface ModelInfo {
@@ -282,6 +287,8 @@ export interface ChatPayload {
   queue: QueuedMessage[];
   /** What PI has been told mid-turn (steering), for the "in this turn" line. */
   steering: string[];
+  /** The visible goal and todo list of this session. */
+  plan: SessionPlan;
   /** Last user prompt, so the UI can offer "retry" after a failure. */
   lastPrompt?: string | null;
 }
@@ -312,6 +319,33 @@ export interface QueuedMessage {
   quotes?: string[];
   /** Set when the message was not typed in the composer (orchestrator, review…). */
   from?: 'orchestrator' | 'app' | 'review' | 'resend' | null;
+}
+
+export type GoalStatus = 'active' | 'done' | 'blocked';
+export type TodoStatus = 'pending' | 'in_progress' | 'completed';
+
+/** The end state the session is working towards; the agent may redefine it. */
+export interface SessionGoal {
+  objective: string;
+  /** What counts as done, when the agent wrote it down. */
+  doneWhen?: string | null;
+  status: GoalStatus;
+  /** Why it is blocked, or any short remark from the agent. */
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TodoItem {
+  id: string;
+  content: string;
+  status: TodoStatus;
+}
+
+/** What the session is doing and how: one goal plus the ordered steps. */
+export interface SessionPlan {
+  goal: SessionGoal | null;
+  todos: TodoItem[];
 }
 
 export interface Statement {
@@ -351,6 +385,7 @@ export type EngineEvent =
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
+  | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
   | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; };
 

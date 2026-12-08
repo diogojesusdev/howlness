@@ -1,3 +1,4 @@
+import type { GoalStatus, SessionPlan, TodoStatus } from '@howlness/protocol';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 
 export interface NextStep {
@@ -38,6 +39,12 @@ export interface HarnessBridge {
   apply(input: { by: string; force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
 }
 
+/** The goal and todo list the user watches while the session works. */
+export interface PlanBridge {
+  setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string }): { plan: SessionPlan; text: string };
+  writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
+}
+
 export interface ToolHost {
   askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<string>;
   suggestNextSteps(steps: NextStep[]): void;
@@ -49,6 +56,8 @@ export interface ToolHost {
     status(): Promise<string>;
     apply(input: { force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
   };
+  /** The visible plan of this session (always present in production). */
+  plan?: PlanBridge;
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
@@ -154,6 +163,73 @@ export function createCustomTools(host: ToolHost, { orchestrator = false }: { or
       },
     },
   ];
+
+  if (host.plan) {
+    const plan = host.plan;
+    tools.push(
+      {
+        name: 'set_goal',
+        label: 'Set the goal',
+        description:
+          'Set or redefine the end state this session is working towards, so the user can see it and you do not drift from it. '
+          + 'Call it when an objective spans more than a couple of steps, and again when the goal changes. An empty objective '
+          + 'clears it. This is not the task list: use todo_write for the steps.',
+        promptSnippet: 'set_goal: keep the end state visible, and update it when it changes.',
+        promptGuidelines: [
+          'Set the goal early for multi-step work: one sentence about the outcome, not the method.',
+          'Set status "done" when it is met and "blocked" when something outside your control stops it.',
+        ],
+        parameters: schema({
+          objective: { type: 'string', description: 'The end state in one sentence. Pass an empty string to clear the goal.' },
+          done_when: { type: 'string', description: 'How the user can tell it is done (optional).' },
+          status: { type: 'string', enum: ['active', 'done', 'blocked'], description: 'Defaults to active; redefining keeps the current status unless given.' },
+          note: { type: 'string', description: 'A short remark, e.g. what blocks it.' },
+        }, ['objective']),
+        async execute(_callId: string, params: any) {
+          const status = params.status === 'done' || params.status === 'blocked' || params.status === 'active' ? params.status : undefined;
+          const result = plan.setGoal({
+            objective: String(params.objective ?? ''),
+            doneWhen: typeof params.done_when === 'string' ? params.done_when : undefined,
+            status,
+            note: typeof params.note === 'string' ? params.note : undefined,
+          });
+          return text(result.text);
+        },
+      },
+      {
+        name: 'todo_write',
+        label: 'Write the todo list',
+        description:
+          'Replace the visible todo list with the ordered steps of the current plan. Include the steps already finished '
+          + '(marked completed) and keep exactly one in_progress. Rewrite it whenever the plan changes so the user sees the real '
+          + 'state. At most 20 steps.',
+        promptSnippet: 'todo_write: the ordered steps, exactly one in progress.',
+        promptGuidelines: ['Call it before starting multi-step work, and again whenever a step finishes or the plan changes.'],
+        parameters: schema({
+          todos: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                content: { type: 'string', description: 'One step, short and specific.' },
+                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+              },
+              required: ['content'],
+            },
+          },
+        }, ['todos']),
+        async execute(_callId: string, params: any) {
+          const todos = Array.isArray(params.todos)
+            ? params.todos.map((entry: { content?: unknown; status?: unknown } | null) => ({
+              content: String(entry?.content ?? ''),
+              status: entry?.status === 'in_progress' || entry?.status === 'completed' ? entry.status : 'pending',
+            }))
+            : [];
+          return text(plan.writeTodos(todos).text);
+        },
+      },
+    );
+  }
 
   if (host.harness) {
     const harness = host.harness;

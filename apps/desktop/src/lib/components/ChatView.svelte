@@ -9,6 +9,7 @@ import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import Pickers from './Pickers.svelte';
+import PlanPanel from './PlanPanel.svelte';
 import Spinner from './Spinner.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
@@ -371,6 +372,7 @@ const kindLabel = $derived(session
         {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
         {#if session.costUsd > 0}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
       </div>
+      <PlanPanel />
     {:else}
       <div class="hz-id"><h2>No session selected</h2></div>
     {/if}

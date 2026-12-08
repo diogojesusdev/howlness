@@ -122,6 +122,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const toolResults = messages.filter((message) => message.role === 'tool').length;
   const wantsAsk = /\[ask\]|ask me/i.test(text);
   const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
+  const wantsPlan = /\[plan\]/i.test(text);
   const wantsSub = /\[sub\]/i.test(text) && !hasToolResult;
   const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
@@ -150,6 +151,30 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
     res.write('data: [DONE]\n\n');
     res.end();
     return;
+  }
+
+  // [plan]: set a goal, then write the todo list, then answer — the shape of a
+  // session that keeps its plan visible while it works.
+  if (wantsPlan) {
+    if (!hasToolResult) {
+      const objective = `Ship it: ${text.replace(/\[plan\]\s*/i, '').trim().slice(0, 60)}`;
+      sendToolCall(send, 'set_goal', { objective, done_when: 'the todo list is done and the tests pass' });
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
+    if (toolResults === 1) {
+      sendToolCall(send, 'todo_write', {
+        todos: [
+          { content: 'Read the code that changes', status: 'completed' },
+          { content: 'Make the change', status: 'in_progress' },
+          { content: 'Verify and report', status: 'pending' },
+        ],
+      });
+      res.write('data: [DONE]\n\n');
+      res.end();
+      return;
+    }
   }
 
   if (!hasToolResult && (wantsAsk || wantsTool || wantsSub || wantsOrch)) {

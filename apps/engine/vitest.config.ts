@@ -11,6 +11,7 @@ export default defineConfig({
       'test/timeline.test.ts',
       'test/core.test.ts',
       'test/harness.test.ts',
+      'test/plan.test.ts',
       'test/rich.test.ts',
       'test/ui-tools.test.ts',
     ],

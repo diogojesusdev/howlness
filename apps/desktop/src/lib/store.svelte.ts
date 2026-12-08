@@ -17,6 +17,7 @@ import type {
   RunState,
   Scope,
   SessionMetrics,
+  SessionPlan,
   SessionSummary,
   Settings,
   SkillInfo,
@@ -71,6 +72,8 @@ class Store {
   queueItems = $state<QueuedMessage[]>([]);
   /** What the agent has been told mid-turn. */
   steering = $state<string[]>([]);
+  /** The goal and todo list the agent keeps visible for this session. */
+  plan = $state<SessionPlan>({ goal: null, todos: [] });
   /** Text snippets the user selected in the thread and attached to the next message. */
   quotes = $state<string[]>([]);
 
@@ -404,6 +407,17 @@ class Store {
         this.steering = event.steering ?? [];
         return;
       }
+      case 'plan': {
+        this.plan = event.plan;
+        // Keep the rail/card badges in step without a full state refresh.
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.goalStatus = event.plan.goal?.status ?? null;
+          session.todosTotal = event.plan.todos.length;
+          session.todosDone = event.plan.todos.filter((todo) => todo.status === 'completed').length;
+        }
+        return;
+      }
       case 'harness.status': {
         this.harness = event.status;
         if (!event.status.restarting && this.harnessRestarting && !this.#restartRequested) this.harnessRestarting = false;
@@ -607,6 +621,7 @@ class Store {
     this.subagents = [];
     this.queueItems = [];
     this.steering = [];
+    this.plan = { goal: null, todos: [] };
     this.streaming = { text: '', thinking: '' };
   }
 
@@ -623,6 +638,7 @@ class Store {
       this.subagents = data.subagents;
       this.queueItems = data.queue ?? [];
       this.steering = data.steering ?? [];
+      this.plan = data.plan ?? { goal: null, todos: [] };
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }

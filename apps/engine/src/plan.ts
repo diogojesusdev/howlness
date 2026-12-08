@@ -1,0 +1,145 @@
+import type { GoalStatus, SessionGoal, SessionPlan, TodoItem, TodoStatus } from '@howlness/protocol';
+import { shortId } from './paths.js';
+import { nowIso } from './store.js';
+
+/**
+ * The visible plan of a session: the goal it is working towards and the ordered
+ * steps. The agent owns it through the `set_goal` and `todo_write` tools, so the
+ * rules here are the ones the model cannot get wrong: lengths are clipped, a
+ * second in-progress item degrades to pending, and an empty objective clears.
+ */
+export const MAX_TODOS = 20;
+const MAX_OBJECTIVE = 500;
+const MAX_DONE_WHEN = 300;
+const MAX_NOTE = 300;
+const MAX_TODO_TEXT = 200;
+
+const GOAL_STATUSES: GoalStatus[] = ['active', 'done', 'blocked'];
+const TODO_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'completed'];
+
+export const emptyPlan = (): SessionPlan => ({ goal: null, todos: [] });
+
+const clip = (value: unknown, max: number): string => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+const asGoalStatus = (value: unknown): GoalStatus | null => (GOAL_STATUSES.includes(value as GoalStatus) ? (value as GoalStatus) : null);
+const asTodoStatus = (value: unknown): TodoStatus | null => (TODO_STATUSES.includes(value as TodoStatus) ? (value as TodoStatus) : null);
+
+function sanitizeGoal(raw: unknown): SessionGoal | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Partial<SessionGoal>;
+  const objective = clip(value.objective, MAX_OBJECTIVE);
+  if (!objective) return null;
+  const createdAt = typeof value.createdAt === 'string' ? value.createdAt : nowIso();
+  return {
+    objective,
+    doneWhen: clip(value.doneWhen, MAX_DONE_WHEN) || null,
+    status: asGoalStatus(value.status) ?? 'active',
+    note: clip(value.note, MAX_NOTE) || null,
+    createdAt,
+    updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : createdAt,
+  };
+}
+
+function sanitizeTodos(raw: unknown): TodoItem[] {
+  if (!Array.isArray(raw)) return [];
+  let inProgress = false;
+  const todos: TodoItem[] = [];
+  for (const entry of raw) {
+    if (todos.length >= MAX_TODOS) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const value = entry as Partial<TodoItem>;
+    const content = clip(value.content, MAX_TODO_TEXT);
+    if (!content) continue;
+    let status = asTodoStatus(value.status) ?? 'pending';
+    if (status === 'in_progress') {
+      if (inProgress) status = 'pending';
+      else inProgress = true;
+    }
+    todos.push({ id: typeof value.id === 'string' && value.id ? value.id : shortId('td'), content, status });
+  }
+  return todos;
+}
+
+/** A plan read back from the session meta file, or a fresh one. */
+export function sanitizePlan(raw: unknown): SessionPlan {
+  if (!raw || typeof raw !== 'object') return emptyPlan();
+  const value = raw as Partial<SessionPlan>;
+  return { goal: sanitizeGoal(value.goal), todos: sanitizeTodos(value.todos) };
+}
+
+/**
+ * Creates or redefines the goal. An empty objective clears it. Redefining keeps
+ * `createdAt` (it is the same goal evolving) and bumps `updatedAt`; omitted
+ * fields keep their previous value so the agent can change one thing at a time.
+ */
+export function setGoal(
+  previous: SessionGoal | null,
+  input: { objective?: unknown; doneWhen?: unknown; status?: unknown; note?: unknown },
+): SessionGoal | null {
+  const objective = clip(input.objective, MAX_OBJECTIVE);
+  if (!objective) return null;
+  const now = nowIso();
+  return {
+    objective,
+    doneWhen: input.doneWhen === undefined ? previous?.doneWhen ?? null : clip(input.doneWhen, MAX_DONE_WHEN) || null,
+    status: asGoalStatus(input.status) ?? previous?.status ?? 'active',
+    note: input.note === undefined ? previous?.note ?? null : clip(input.note, MAX_NOTE) || null,
+    createdAt: previous?.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Replaces the todo list. Ids follow the text so a rewrite keeps the rows the
+ * user is already looking at stable, and only the first in-progress item stays
+ * in progress (the list is the plan, not a wish list).
+ */
+export function setTodos(previous: TodoItem[], input: unknown): TodoItem[] {
+  if (!Array.isArray(input)) return previous;
+  const byText = new Map(previous.map((item) => [item.content, item.id]));
+  let inProgress = false;
+  const todos: TodoItem[] = [];
+  for (const entry of input) {
+    if (todos.length >= MAX_TODOS) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const content = clip((entry as { content?: unknown }).content, MAX_TODO_TEXT);
+    if (!content) continue;
+    let status = asTodoStatus((entry as { status?: unknown }).status) ?? 'pending';
+    if (status === 'in_progress') {
+      if (inProgress) status = 'pending';
+      else inProgress = true;
+    }
+    todos.push({ id: byText.get(content) ?? shortId('td'), content, status });
+  }
+  return todos;
+}
+
+export function planProgress(plan: SessionPlan): { done: number; total: number } {
+  const total = plan.todos.length;
+  const done = plan.todos.filter((item) => item.status === 'completed').length;
+  return { done, total };
+}
+
+/** What the agent sees back from the plan tools: the plan, not a promise. */
+export function describePlan(plan: SessionPlan): string {
+  const lines: string[] = [];
+  if (plan.goal) {
+    const goal = plan.goal;
+    lines.push(`Goal (${goal.status}): ${goal.objective}`);
+    if (goal.doneWhen) lines.push(`Done when: ${goal.doneWhen}`);
+    if (goal.note) lines.push(`Note: ${goal.note}`);
+  } else {
+    lines.push('No goal is set.');
+  }
+  const { done, total } = planProgress(plan);
+  if (total === 0) {
+    lines.push('No todo list.');
+  } else {
+    lines.push(`Todos (${done}/${total} done):`);
+    for (const item of plan.todos) {
+      const mark = item.status === 'completed' ? '[x]' : item.status === 'in_progress' ? '[>]' : '[ ]';
+      lines.push(`- ${mark} ${item.content}`);
+    }
+  }
+  return lines.join('\n');
+}

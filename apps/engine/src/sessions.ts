@@ -6,16 +6,19 @@ import type {
   ApprovalPolicy,
   AttachmentRef,
   ChatPayload,
+  GoalStatus,
   Preset,
   QueuedMessage,
   Question,
   Scope,
   SessionKind,
   SessionMetrics,
+  SessionPlan,
   SessionState,
   SessionSummary,
   SubagentInfo,
   TimelineItem,
+  TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
@@ -30,6 +33,7 @@ import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import { createCustomTools, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -73,6 +77,8 @@ interface SessionMeta {
   subagents: SubagentInfo[];
   /** Messages waiting for the current turn to end, in the user's order. */
   queue: QueuedMessage[];
+  /** The goal and todo list the agent keeps visible for the user. */
+  plan: SessionPlan;
 }
 
 interface LiveSession {
@@ -215,6 +221,7 @@ export class SessionHost {
     if (cached) {
       // Older meta files (and queues from a previous engine) may predate a field.
       if (!Array.isArray(cached.queue)) cached.queue = [];
+      if (!cached.plan) cached.plan = emptyPlan();
       return cached;
     }
     const stored = readJson<Partial<SessionMeta>>(paths.sessionMeta(record.id), {});
@@ -223,6 +230,7 @@ export class SessionHost {
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
       queue: Array.isArray(stored.queue) ? stored.queue : [],
+      plan: sanitizePlan(stored.plan),
     };
     this.#metas.set(record.id, meta);
     return meta;
@@ -263,6 +271,7 @@ export class SessionHost {
     const pendingQuestions = meta.questions.filter((question) => !question.answeredAt).length;
     const pendingApprovals = meta.approvals.filter((approval) => !approval.decision).length;
     const subagentsRunning = this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
+    const progress = planProgress(meta.plan);
     return {
       id: record.id,
       scopeId: record.scopeId,
@@ -289,6 +298,9 @@ export class SessionHost {
       temporary: record.temporary === true,
       subagentsRunning,
       queued: meta.queue.length,
+      goalStatus: meta.plan.goal?.status ?? null,
+      todosDone: progress.done,
+      todosTotal: progress.total,
     };
   }
 
@@ -324,6 +336,7 @@ export class SessionHost {
       subagents: meta.subagents,
       queue: meta.queue,
       steering: live?.steering ?? [],
+      plan: meta.plan,
       lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
     };
   }
@@ -421,7 +434,7 @@ export class SessionHost {
     };
     this.#records.set(record.id, record);
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan() });
 
     const live = await this.#open(record, preset, model);
     this.#live.set(record.id, live);
@@ -457,7 +470,7 @@ export class SessionHost {
       settingsManager: SettingsManager.inMemory({}),
       noExtensions: true,
       additionalSkillPaths: [SKILLS_DIR()],
-      appendSystemPrompt: [preset.systemPromptAppend ?? '', ASK_GUIDANCE, uiTools.length ? UI_GUIDANCE : ''].filter(Boolean),
+      appendSystemPrompt: [preset.systemPromptAppend ?? '', ASK_GUIDANCE, PLAN_GUIDANCE, uiTools.length ? UI_GUIDANCE : ''].filter(Boolean),
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
@@ -581,7 +594,7 @@ export class SessionHost {
 
   /** The messages waiting for the turn to end, in the user's order. */
   queued(sessionId: string): QueuedMessage[] {
-    return this.#queueOf(sessionId).meta.queue;
+    return this.#metaOf(sessionId).meta.queue;
   }
 
   #enqueue(
@@ -606,7 +619,7 @@ export class SessionHost {
     return item;
   }
 
-  #queueOf(sessionId: string): { record: SessionRecord; meta: SessionMeta; live?: LiveSession } {
+  #metaOf(sessionId: string): { record: SessionRecord; meta: SessionMeta; live?: LiveSession } {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     const live = this.#live.get(sessionId);
@@ -614,7 +627,7 @@ export class SessionHost {
   }
 
   editQueued(sessionId: string, itemId: string, text: string): QueuedMessage[] {
-    const { record, meta, live } = this.#queueOf(sessionId);
+    const { record, meta, live } = this.#metaOf(sessionId);
     const item = meta.queue.find((entry) => entry.id === itemId);
     if (!item) throw fail('that message is not in the queue', 404);
     const value = String(text ?? '').trim();
@@ -627,7 +640,7 @@ export class SessionHost {
   }
 
   removeQueued(sessionId: string, itemId: string): QueuedMessage[] {
-    const { record, meta, live } = this.#queueOf(sessionId);
+    const { record, meta, live } = this.#metaOf(sessionId);
     const next = meta.queue.filter((entry) => entry.id !== itemId);
     if (next.length === meta.queue.length) throw fail('that message is not in the queue', 404);
     meta.queue = next;
@@ -638,7 +651,7 @@ export class SessionHost {
   }
 
   reorderQueue(sessionId: string, ids: string[]): QueuedMessage[] {
-    const { record, meta, live } = this.#queueOf(sessionId);
+    const { record, meta, live } = this.#metaOf(sessionId);
     if (!Array.isArray(ids)) throw fail('ids must be a list of queued message ids');
     const named = [...new Set(ids)]
       .map((id) => meta.queue.find((entry) => entry.id === id))
@@ -651,7 +664,7 @@ export class SessionHost {
 
   /** Sends one queued message right away, ahead of the queue and of the turn. */
   async sendQueuedNow(sessionId: string, itemId: string): Promise<void> {
-    const { record, meta, live } = this.#queueOf(sessionId);
+    const { record, meta, live } = this.#metaOf(sessionId);
     const item = meta.queue.find((entry) => entry.id === itemId);
     if (!item) throw fail('that message is not in the queue', 404);
     meta.queue = meta.queue.filter((entry) => entry.id !== itemId);
@@ -693,6 +706,42 @@ export class SessionHost {
     } catch (error) {
       this.#failRun(live, error);
     }
+  }
+
+  // ---------- the visible plan: goal and todos ----------
+
+  planOf(sessionId: string): SessionPlan {
+    return this.#metaOf(sessionId).meta.plan;
+  }
+
+  /** Sets or redefines the goal; an empty objective clears it. */
+  setGoal(
+    sessionId: string,
+    input: { objective?: string; doneWhen?: string; status?: GoalStatus; note?: string },
+  ): { plan: SessionPlan; text: string } {
+    const { record, meta } = this.#metaOf(sessionId);
+    const goal = applyGoal(meta.plan.goal, input);
+    meta.plan = { ...meta.plan, goal };
+    this.#saveMeta(record, meta);
+    this.#publishPlan(record, meta.plan);
+    return { plan: meta.plan, text: goal ? 'Goal set.' : 'Goal cleared.' };
+  }
+
+  /** Replaces the todo list; the agent rewrites it as the work moves. */
+  writeTodos(
+    sessionId: string,
+    todos: Array<{ content: string; status?: TodoStatus }>,
+  ): { plan: SessionPlan; text: string } {
+    const { record, meta } = this.#metaOf(sessionId);
+    meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
+    this.#saveMeta(record, meta);
+    this.#publishPlan(record, meta.plan);
+    return { plan: meta.plan, text: 'Todo list updated.' };
+  }
+
+  #publishPlan(record: SessionRecord, plan: SessionPlan): void {
+    this.#publishSummary(record);
+    this.#hub.publish({ type: 'plan', sessionId: record.id, plan });
   }
 
   /** Re-send the last prompt after a failure or an interruption, keeping the same thread. */
@@ -1469,6 +1518,16 @@ export class SessionHost {
           apply: (input) => this.#harness!.apply({ ...input, by: record.id }),
         }
         : undefined,
+      plan: {
+        setGoal: (input) => {
+          const result = this.setGoal(record.id, input);
+          return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
+        },
+        writeTodos: (input) => {
+          const result = this.writeTodos(record.id, input);
+          return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
+        },
+      },
       orchestrator: record.kind === 'orchestrator'
         ? {
           startSession: async ({ prompt, title, worktree }) => {
@@ -1539,6 +1598,12 @@ export class SessionHost {
 const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
   + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
   + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
+
+const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an objective that takes more than a couple of steps, call '
+  + 'set_goal with the objective (and what "done" means when it is not obvious), and set its status to done or blocked when that '
+  + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
+  + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
+  + 'the user is watching it, so keep it accurate rather than optimistic.';
 
 const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
   + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '

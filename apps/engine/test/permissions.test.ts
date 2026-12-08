@@ -22,6 +22,12 @@ describe('permission classification', () => {
     }
   });
 
+  it('always allows the visible-plan tools and the harness read-out', () => {
+    for (const tool of ['set_goal', 'todo_write', 'harness_status']) {
+      expect(classify(tool, {}, policy, new Set())).toBe('allow');
+    }
+  });
+
   it('denies commands on the deny list even in allow-all mode', () => {
     const allowAll = { ...DEFAULT_POLICY, mode: 'all' as const };
     expect(classify('bash', { command: 'git push --force origin main' }, allowAll, new Set())).toBe('deny');

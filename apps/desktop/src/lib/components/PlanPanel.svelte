@@ -1,0 +1,115 @@
+<script lang="ts">
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+/**
+ * The visible plan of the session: the goal it is working towards and the steps.
+ * The agent owns both through `set_goal`/`todo_write`; this is a read-out, so it
+ * is a compact strip that expands, not an editor.
+ */
+const plan = $derived(store.plan);
+const goal = $derived(plan.goal);
+const todos = $derived(plan.todos);
+const hasPlan = $derived(!!goal || todos.length > 0);
+const done = $derived(todos.filter((todo) => todo.status === 'completed').length);
+const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
+const status = $derived(goal?.status ?? 'active');
+
+let open = $state(false);
+let seen = $state(false);
+let sessionFor = $state<string | null>(null);
+
+// A new session starts collapsed; the first plan it shows opens once.
+$effect(() => {
+  const id = store.sessionId;
+  if (id === sessionFor) return;
+  sessionFor = id;
+  seen = false;
+  open = false;
+});
+
+$effect(() => {
+  if (hasPlan && !seen) {
+    seen = true;
+    open = true;
+  }
+});
+</script>
+
+{#if hasPlan}
+  <div class="hl-plan" class:open>
+    <button type="button" class="hl-plan-bar" aria-expanded={open}
+      title={goal ? `${goal.objective}${goal.doneWhen ? ` — done when: ${goal.doneWhen}` : ''}` : 'The steps the agent planned'}
+      onclick={() => (open = !open)}>
+      <span class="hl-plan-icon" aria-hidden="true"><Icon name="target" size={13} /></span>
+      <span class="hl-plan-objective">{goal?.objective ?? 'Plan'}</span>
+      {#if goal}<span class="hl-plan-status {status}">{status}</span>{/if}
+      {#if todos.length > 0}
+        <span class="hl-plan-progress" title={`${done} of ${todos.length} steps done`}>
+          <span class="hl-plan-meter" aria-hidden="true"><i style={`width:${percent}%`}></i></span>
+          {done}/{todos.length}
+        </span>
+      {/if}
+      <span class="hl-plan-toggle" aria-hidden="true"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={13} /></span>
+    </button>
+
+    {#if open}
+      <div class="hl-plan-body">
+        {#if goal?.doneWhen}<p class="hl-plan-when"><span>done when</span>{goal.doneWhen}</p>{/if}
+        {#if goal?.note}<p class="hl-plan-note">{goal.note}</p>{/if}
+        {#if todos.length > 0}
+          <ol class="hl-plan-todos">
+            {#each todos as todo (todo.id)}
+              <li class={`hl-plan-todo ${todo.status}`}>
+                <span class="hl-plan-todo-mark" aria-hidden="true">
+                  {#if todo.status === 'completed'}<Icon name="circle-check" size={12} />
+                  {:else if todo.status === 'in_progress'}<Spinner size={10} />
+                  {:else}<Icon name="circle-dot" size={12} />{/if}
+                </span>
+                <span class="hl-plan-todo-text">{todo.content}</span>
+              </li>
+            {/each}
+          </ol>
+        {:else}
+          <p class="ws-faint small">No steps written down yet.</p>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .hl-plan { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; }
+  .hl-plan.open { background: #201c18; }
+  .hl-plan-bar {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    background: none; border: 0; padding: 4px 8px; cursor: pointer; text-align: left;
+    font: 11.5px var(--mono); color: var(--muted);
+  }
+  .hl-plan-bar:hover { background: rgba(240, 228, 212, 0.04); }
+  .hl-plan-icon { display: inline-flex; color: var(--primary); }
+  .hl-plan-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .hl-plan-status {
+    flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+    border: 1px solid currentColor; padding: 0 5px; line-height: 15px;
+  }
+  .hl-plan-status.active { color: var(--primary); }
+  .hl-plan-status.done { color: var(--ok); }
+  .hl-plan-status.blocked { color: var(--error); }
+  .hl-plan-progress { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+  .hl-plan-meter { display: inline-block; width: 54px; height: 4px; background: rgba(214, 196, 172, 0.18); }
+  .hl-plan-meter i { display: block; height: 100%; background: var(--primary); }
+  .hl-plan-toggle { display: inline-flex; color: var(--faint); }
+  .hl-plan-body { border-top: 1px solid var(--border); padding: 6px 9px 8px; display: grid; gap: 5px; }
+  .hl-plan-when { margin: 0; font: 11.5px var(--sans); color: var(--muted); }
+  .hl-plan-when span { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-right: 6px; }
+  .hl-plan-note { margin: 0; font: 11.5px var(--sans); color: var(--warn); }
+  .hl-plan-todos { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .hl-plan-todo { display: flex; align-items: flex-start; gap: 7px; font: 12px/1.4 var(--sans); color: var(--muted); }
+  .hl-plan-todo-mark { display: inline-flex; padding-top: 1px; flex: none; color: var(--faint); }
+  .hl-plan-todo.in_progress { color: var(--text); }
+  .hl-plan-todo.in_progress .hl-plan-todo-mark { color: var(--primary); }
+  .hl-plan-todo.completed .hl-plan-todo-text { text-decoration: line-through; opacity: .65; }
+  .hl-plan-todo.completed .hl-plan-todo-mark { color: var(--ok); }
+</style>

@@ -22,6 +22,9 @@ Working first implementation (0.1):
   (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
 - **Presets & skills** — Default, Code reviewer, Developer, Explorer, Orchestrator; user-editable presets; project and
   app skills; per-message model, effort and skill pickers.
+- **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
+  The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
+  agent redefines either as the work changes, so the end state stays in view for both of you.
 - **Scopes** — repos (app-owned clone) and folders, Scratch (+Quick), drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard.
 - **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,

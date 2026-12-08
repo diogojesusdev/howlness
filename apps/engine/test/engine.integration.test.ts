@@ -24,6 +24,10 @@ async function chat(id: string): Promise<{
   metrics: { costUsd: number; contextTokens: number };
   questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string }>;
   queue: Array<{ id: string; text: string }>;
+  plan: {
+    goal: { objective: string; status: string; doneWhen?: string | null } | null;
+    todos: Array<{ id: string; content: string; status: string }>;
+  };
 }> {
   return harness.api('GET', `/api/sessions/${id}/chat`);
 }
@@ -126,6 +130,36 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && item.text?.includes('queued while waiting'));
     const data = await chat(session.id);
     expect(data.queue).toHaveLength(0);
+  }, 60_000);
+
+  it('keeps a visible goal and todo list, and lets the agent redefine it', async () => {
+    const session = await createSession('[plan] ship the plan feature');
+    const planned = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.plan.goal && data.plan.todos.length > 0 ? data.plan : null;
+    });
+    expect(planned.goal?.objective).toBe('Ship it: ship the plan feature');
+    expect(planned.goal?.status).toBe('active');
+    expect(planned.goal?.doneWhen).toBe('the todo list is done and the tests pass');
+    expect(planned.todos.map((todo) => todo.status)).toEqual(['completed', 'in_progress', 'pending']);
+
+    // Both tools ran and are in the transcript like any other tool.
+    const tools = (await chat(session.id)).items.filter((item) => item.kind === 'tool').map((item) => item.name);
+    expect(tools).toEqual(expect.arrayContaining(['set_goal', 'todo_write']));
+
+    // The session summary carries the indicators the session list shows.
+    const state = await harness.api<{ sessions: Array<{ id: string; goalStatus?: string; todosDone?: number; todosTotal?: number }> }>('GET', '/api/state');
+    const summary = state.sessions.find((entry) => entry.id === session.id);
+    expect(summary).toMatchObject({ goalStatus: 'active', todosDone: 1, todosTotal: 3 });
+
+    // Mid-session the agent redefines the goal: the visible plan follows.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[plan] change direction now' });
+    const redefined = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.plan.goal?.objective === 'Ship it: change direction now' ? data.plan : null;
+    });
+    expect(redefined.goal?.status).toBe('active');
+    expect(redefined.todos).toHaveLength(3);
   }, 60_000);
 
   it('stores quotes on the first and on later messages', async () => {
