@@ -1,0 +1,63 @@
+import { spawn } from 'node:child_process';
+
+export interface ExecResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  killed?: boolean;
+}
+
+export interface ExecOptions {
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+  input?: string;
+}
+
+/** Run a process without a shell; never throws on a non-zero exit. */
+export function exec(command: string, args: string[], options: ExecOptions = {}): Promise<ExecResult> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ? { ...process.env, ...options.env } : process.env,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let killed = false;
+    const timer = options.timeoutMs
+      ? setTimeout(() => {
+        killed = true;
+        child.kill();
+      }, options.timeoutMs)
+      : null;
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+      if (stdout.length > 4_000_000) stdout = stdout.slice(-4_000_000);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+      if (stderr.length > 1_000_000) stderr = stderr.slice(-1_000_000);
+    });
+    child.on('error', (error) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: -1, stdout, stderr: `${stderr}${error.message}`, killed });
+    });
+    child.on('close', (code) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout, stderr, killed });
+    });
+    if (options.input) child.stdin.write(options.input);
+    child.stdin.end();
+  });
+}
+
+/** Run git in a directory, returning trimmed stdout (throws on failure). */
+export async function git(cwd: string, args: string[], timeoutMs = 30_000): Promise<string> {
+  const result = await exec('git', args, { cwd, timeoutMs });
+  if (result.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`}`);
+  }
+  return result.stdout.trim();
+}

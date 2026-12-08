@@ -1,0 +1,103 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { GitFileChange } from '@howlness/protocol';
+import { exec } from './exec.js';
+
+export interface FileEntry {
+  path: string;
+  name: string;
+  dir: boolean;
+  size: number;
+}
+
+const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.next', '.nuxt', '__pycache__', '.venv', 'venv', 'coverage', '.cache', '.idea', '.vscode', 'bin', 'obj']);
+const MAX_TREE = 4000;
+const MAX_READ = 2 * 1024 * 1024;
+
+export class SafePathError extends Error {
+  status = 400;
+}
+
+/** Resolve a relative path inside a root, refusing anything that escapes it. */
+export function safeJoin(root: string, relative: string): string {
+  const base = path.resolve(root);
+  const target = path.resolve(base, relative || '.');
+  const withSep = base.endsWith(path.sep) ? base : `${base}${path.sep}`;
+  if (target !== base && !target.startsWith(withSep)) {
+    throw new SafePathError('That path is outside the working folder.');
+  }
+  return target;
+}
+
+export function listTree(root: string, relative = '', depth = 3): FileEntry[] {
+  const start = safeJoin(root, relative);
+  const entries: FileEntry[] = [];
+
+  const walk = (dir: string, level: number, prefix: string) => {
+    if (entries.length >= MAX_TREE || level > depth) return;
+    let names: fs.Dirent[] = [];
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    names.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    for (const entry of names) {
+      if (IGNORED.has(entry.name)) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        entries.push({ path: rel, name: entry.name, dir: true, size: 0 });
+        walk(full, level + 1, rel);
+      } else if (entry.isFile()) {
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {
+          size = 0;
+        }
+        entries.push({ path: rel, name: entry.name, dir: false, size });
+      }
+      if (entries.length >= MAX_TREE) return;
+    }
+  };
+
+  walk(start, 0, relative ? relative.replace(/\\/g, '/') : '');
+  return entries;
+}
+
+export function readTextFile(root: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
+  const file = safeJoin(root, relative);
+  const stat = fs.statSync(file);
+  if (!stat.isFile()) throw new SafePathError('Not a file.');
+  const buffer = fs.readFileSync(file);
+  const sample = buffer.subarray(0, 4000);
+  const binary = sample.includes(0);
+  if (binary) return { content: '', truncated: false, binary: true };
+  const truncated = buffer.length > MAX_READ;
+  return { content: buffer.subarray(0, MAX_READ).toString('utf8'), truncated, binary: false };
+}
+
+export function writeTextFile(root: string, relative: string, content: string): void {
+  const file = safeJoin(root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content, 'utf8');
+}
+
+export async function gitChanges(root: string): Promise<GitFileChange[]> {
+  const result = await exec('git', ['status', '--porcelain'], { cwd: root });
+  if (result.code !== 0) return [];
+  return result.stdout
+    .split('\n')
+    .filter((line) => line.trim().length > 2)
+    .map((line) => {
+      const status = line.slice(0, 2).trim();
+      const raw = line.slice(3).trim().replace(/^"|"$/g, '');
+      const renamed = raw.split(' -> ');
+      return {
+        path: renamed[renamed.length - 1] ?? raw,
+        status,
+        staged: !line.startsWith(' ') && !line.startsWith('?'),
+      };
+    });
+}

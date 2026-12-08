@@ -1,0 +1,1376 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  Approval,
+  ApprovalDecision,
+  ApprovalPolicy,
+  AttachmentRef,
+  ChatPayload,
+  Preset,
+  Question,
+  Scope,
+  SessionKind,
+  SessionMetrics,
+  SessionState,
+  SessionSummary,
+  SubagentInfo,
+  TimelineItem,
+  ToolImage,
+} from '@howlness/protocol';
+import {
+  DefaultResourceLoader,
+  SessionManager,
+  SettingsManager,
+  createAgentSession,
+  type AgentSession,
+  type AgentSessionEvent,
+} from '@earendil-works/pi-coding-agent';
+import { BUILTIN_PRESETS, loadPresets, type SettingsStore } from './config.js';
+import { paths, shortId, uuid } from './paths.js';
+import { repoStatus } from './git.js';
+import type { ScopeStore } from './scopes.js';
+import { nowIso, readJson, writeJson } from './store.js';
+import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
+import { safeJoin } from './files.js';
+import type { AttachmentStore } from './attachments.js';
+import type { ModelHost } from './pi/runtime.js';
+import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
+import { createCustomTools, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { createUiTools } from './pi/ui-tools.js';
+import type { BrowserHost } from './ui/browser.js';
+import type { EventHub } from './ws.js';
+
+export interface SessionRecord {
+  id: string;
+  scopeId: string;
+  title: string;
+  kind: SessionKind;
+  state: SessionState;
+  cwd: string;
+  piFile?: string | null;
+  branch?: string | null;
+  worktree?: string | null;
+  presetId: string;
+  model?: string | null;
+  thinking: string;
+  skills: string[];
+  parentId?: string | null;
+  launchedBy?: string | null;
+  reviewId?: string | null;
+  depth: number;
+  temporary?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+  costUsd: number;
+  tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  contextWindow?: number | null;
+  contextTokens?: number;
+  compactions?: number;
+}
+
+interface SessionMeta {
+  questions: Question[];
+  approvals: Approval[];
+  subagents: SubagentInfo[];
+}
+
+interface LiveSession {
+  record: SessionRecord;
+  session: AgentSession;
+  runId: string | null;
+  running: boolean;
+  settleResolve: (() => void) | null;
+  settleReject: ((error: unknown) => void) | null;
+  lastText: string;
+  lastPrompt: string;
+  lastAttachments: AttachmentRef[];
+  lastQuotes: string[];
+  sessionAllowed: Set<string>;
+  questions: Map<string, { question: Question; resolve: (answer: string) => void; reject: (reason: string) => void; timer: NodeJS.Timeout }>;
+  approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
+  unsubscribe: () => void;
+  meta: SessionMeta;
+}
+
+const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
+const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_SUBAGENT_DEPTH = 2;
+const MAX_SUBAGENTS_PER_SESSION = 3;
+
+const cleanTitle = (text: string): string => String(text ?? '')
+  .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+
+const SKILLS_DIR = () => path.join(paths.root(), 'skills');
+
+export interface SessionHostOptions {
+  hub: EventHub;
+  timeline: TimelineStore;
+  scopes: ScopeStore;
+  settings: SettingsStore;
+  models: ModelHost;
+  attachments: AttachmentStore;
+  presets?: Preset[];
+  /** The browser the sessions test their apps in (absent in headless engine tests). */
+  ui?: BrowserHost;
+}
+
+/**
+ * Owns every agent session: PI session objects, our records, the event stream,
+ * questions, approvals, sub-agents and the orchestrator tools.
+ */
+export class SessionHost {
+  #hub: EventHub;
+  #timeline: TimelineStore;
+  #scopes: ScopeStore;
+  #settings: SettingsStore;
+  #models: ModelHost;
+  #attachments: AttachmentStore;
+  #ui?: BrowserHost;
+  #records = new Map<string, SessionRecord>();
+  #live = new Map<string, LiveSession>();
+  #presets: Preset[];
+
+  constructor(options: SessionHostOptions) {
+    this.#hub = options.hub;
+    this.#timeline = options.timeline;
+    this.#scopes = options.scopes;
+    this.#settings = options.settings;
+    this.#models = options.models;
+    this.#attachments = options.attachments;
+    this.#ui = options.ui;
+    this.#presets = options.presets ?? loadPresets();
+    this.#load();
+  }
+
+  // ---------- persistence ----------
+
+  #load(): void {
+    const list = readJson<SessionRecord[]>(paths.sessionIndex(), []);
+    for (const record of list) {
+      if (!record?.id) continue;
+      if (record.state === 'running') record.state = 'interrupted';
+      this.#records.set(record.id, record);
+    }
+    this.#save();
+  }
+
+  #save(): void {
+    writeJson(paths.sessionIndex(), [...this.#records.values()]);
+  }
+
+  #meta(record: SessionRecord): SessionMeta {
+    const file = paths.sessionMeta(record.id);
+    return readJson<SessionMeta>(file, { questions: [], approvals: [], subagents: [] });
+  }
+
+  #saveMeta(record: SessionRecord, meta: SessionMeta): void {
+    writeJson(paths.sessionMeta(record.id), meta);
+  }
+
+  // ---------- queries ----------
+
+  records(): SessionRecord[] {
+    return [...this.#records.values()];
+  }
+
+  record(id: string): SessionRecord | null {
+    return this.#records.get(id) ?? null;
+  }
+
+  preset(id: string | null | undefined): Preset {
+    return this.#presets.find((preset) => preset.id === id)
+      ?? this.#presets.find((preset) => preset.id === 'default')
+      ?? BUILTIN_PRESETS[0]!;
+  }
+
+  presets(): Preset[] {
+    return this.#presets;
+  }
+
+  setPresets(presets: Preset[]): void {
+    this.#presets = presets;
+  }
+
+  summary(record: SessionRecord): SessionSummary {
+    const live = this.#live.get(record.id);
+    const meta = live?.meta ?? this.#meta(record);
+    const pendingQuestions = meta.questions.filter((question) => !question.answeredAt).length;
+    const pendingApprovals = meta.approvals.filter((approval) => !approval.decision).length;
+    const subagentsRunning = this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
+    return {
+      id: record.id,
+      scopeId: record.scopeId,
+      title: record.title,
+      kind: record.kind,
+      state: live?.running ? 'running' : record.state,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      archivedAt: record.archivedAt ?? null,
+      branch: record.branch ?? null,
+      worktree: record.worktree ?? null,
+      cwd: record.cwd,
+      model: record.model ?? null,
+      thinking: record.thinking,
+      presetId: record.presetId,
+      presetName: this.preset(record.presetId).name,
+      skills: record.skills,
+      costUsd: record.costUsd,
+      tokens: record.tokens,
+      parentId: record.parentId ?? null,
+      launchedBy: record.launchedBy ?? null,
+      reviewId: record.reviewId ?? null,
+      hasQuestions: pendingQuestions + pendingApprovals > 0,
+      temporary: record.temporary === true,
+      subagentsRunning,
+    };
+  }
+
+  summaries(scopeId?: string): SessionSummary[] {
+    const list = this.records().filter((record) => !scopeId || record.scopeId === scopeId);
+    return list.map((record) => this.summary(record));
+  }
+
+  chat(sessionId: string): ChatPayload {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const live = this.#live.get(sessionId);
+    const meta = live?.meta ?? this.#meta(record);
+    const metrics: SessionMetrics = {
+      contextTokens: record.contextTokens ?? 0,
+      contextWindow: record.contextWindow ?? null,
+      inputTokens: record.inputTokens ?? 0,
+      outputTokens: record.outputTokens ?? 0,
+      cacheReadTokens: record.cacheReadTokens ?? 0,
+      cacheWriteTokens: record.cacheWriteTokens ?? 0,
+      compactions: record.compactions ?? 0,
+      costUsd: record.costUsd,
+      model: record.model ?? null,
+      thinking: record.thinking,
+    };
+    const items = this.#timeline.list(sessionId);
+    const lastUser = [...items].reverse().find((item) => item.kind === 'user');
+    return {
+      items,
+      metrics,
+      questions: meta.questions,
+      approvals: meta.approvals.filter((approval) => !approval.decision),
+      subagents: meta.subagents,
+      lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
+    };
+  }
+
+  // ---------- create / open ----------
+
+  async create(input: {
+    scope: Scope;
+    title: string;
+    kind?: SessionKind;
+    prompt?: string;
+    presetId?: string | null;
+    model?: string | null;
+    thinking?: string | null;
+    skills?: string[];
+    attachments?: AttachmentRef[];
+    worktree?: boolean;
+    cwd?: string;
+    quotes?: string[];
+    parentId?: string | null;
+    launchedBy?: string | null;
+    reviewId?: string | null;
+    depth?: number;
+    wait?: boolean;
+  }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
+    const startedAt = performance.now();
+    if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+    const scope = input.scope;
+    const kind: SessionKind = input.kind ?? 'work';
+    let cwd = input.cwd ?? null;
+    let branch: string | null = null;
+    let worktree: string | null = null;
+    if (!cwd) {
+      try {
+        if (input.worktree) {
+          const prepared = await this.#scopes.ensureWorktree(scope, input.title);
+          cwd = prepared.cwd;
+          branch = prepared.branch;
+          worktree = prepared.worktree;
+        } else {
+          cwd = await this.#scopes.ensureCwd(scope);
+          const status = await repoStatus(cwd).catch(() => null);
+          branch = status?.branch ?? null;
+        }
+      } catch (error) {
+        throw fail(error instanceof Error ? error.message : String(error), 409);
+      }
+    }
+
+    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId);
+    if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
+    const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
+    const policy = this.#settings.get();
+    void policy;
+    const model = this.#models.find(modelRef) ?? (await this.#fallbackModel());
+    if (!model) throw fail('No model is available. Add an OpenRouter key in Settings.', 409);
+    const modelId = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
+    const thinkingRaw = input.thinking ?? this.#settings.get().defaultThinking ?? preset.thinking ?? 'medium';
+    const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
+
+    const record: SessionRecord = {
+      id: uuid(),
+      scopeId: scope.id,
+      title: cleanTitle(input.title).slice(0, 120) || 'Session',
+      kind,
+      state: 'idle',
+      cwd,
+      branch,
+      worktree,
+      presetId: preset.id,
+      model: modelId,
+      thinking,
+      skills: input.skills ?? preset.skills ?? [],
+      parentId: input.parentId ?? null,
+      launchedBy: input.launchedBy ?? null,
+      reviewId: input.reviewId ?? null,
+      depth: input.depth ?? 0,
+      temporary: kind === 'temporary',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      costUsd: 0,
+      tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      contextWindow: (model as { contextWindow?: number }).contextWindow ?? null,
+      contextTokens: 0,
+      compactions: 0,
+    };
+    this.#records.set(record.id, record);
+    this.#save();
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [] });
+
+    const live = await this.#open(record, preset, model);
+    this.#live.set(record.id, live);
+    if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
+    this.#publishSummary(record);
+
+    let settled: Promise<void> | undefined;
+    if (input.prompt) {
+      const started = await this.#startRun(live, input.prompt, input.attachments ?? [], undefined, input.quotes);
+      settled = started.settled;
+      if (!input.wait) settled.catch((error) => this.#failRun(live, error));
+    }
+    return { record, summary: this.summary(record), settled };
+  }
+
+  async #fallbackModel(): Promise<unknown> {
+    const models = await this.#models.list();
+    const ref = this.#models.defaultModelReference(models);
+    return this.#models.find(ref);
+  }
+
+  async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
+    const agentDir = path.join(paths.root(), 'pi-agent');
+    const permissionPolicy = this.#settings.get().approvalPolicy;
+    const sessionAllowed = new Set<string>();
+    const liveRef: { current: LiveSession | null } = { current: null };
+    const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
+
+    const loader = new DefaultResourceLoader({
+      cwd: record.cwd,
+      agentDir,
+      settingsManager: SettingsManager.inMemory({}),
+      noExtensions: true,
+      additionalSkillPaths: [SKILLS_DIR()],
+      appendSystemPrompt: [preset.systemPromptAppend ?? '', ASK_GUIDANCE, uiTools.length ? UI_GUIDANCE : ''].filter(Boolean),
+      extensionFactories: [
+        permissionExtension({
+          runId: () => liveRef.current?.runId ?? '',
+          policy: permissionPolicy,
+          classify: (toolName, input) => classify(toolName, input, permissionPolicy, sessionAllowed),
+          request: (request) => this.#requestApproval(liveRef.current, request),
+        }),
+      ],
+    });
+    await loader.reload();
+
+    const manager = record.piFile && fs.existsSync(record.piFile)
+      ? SessionManager.open(record.piFile, paths.piSessions(), record.cwd)
+      : SessionManager.create(record.cwd, paths.piSessions());
+
+    const host = this.#toolHost(record);
+    const customTools = [...createCustomTools(host, { orchestrator: record.kind === 'orchestrator' }), ...uiTools];
+
+    const { session } = await createAgentSession({
+      cwd: record.cwd,
+      agentDir,
+      modelRuntime: this.#models.runtime ?? undefined,
+      model: model as never,
+      thinkingLevel: record.thinking as never,
+      sessionManager: manager,
+      resourceLoader: loader,
+      settingsManager: SettingsManager.inMemory({}),
+      customTools: customTools as never,
+      tools: preset.tools?.length ? preset.tools : undefined,
+      excludeTools: preset.excludeTools?.length ? preset.excludeTools : undefined,
+    });
+
+    record.piFile = manager.getSessionFile() ?? record.piFile ?? null;
+    this.#save();
+
+    const meta = this.#meta(record);
+    const live: LiveSession = {
+      record,
+      session,
+      runId: null,
+      running: false,
+      settleResolve: null,
+      settleReject: null,
+      lastText: '',
+      lastPrompt: '',
+      lastAttachments: [],
+      lastQuotes: [],
+      sessionAllowed,
+      questions: new Map(),
+      approvals: new Map(),
+      unsubscribe: () => undefined,
+      meta,
+    };
+    liveRef.current = live;
+
+    try {
+      await session.bindExtensions({ mode: 'print' });
+    } catch {
+      // hooks still work without UI bindings
+    }
+
+    live.unsubscribe = session.subscribe((event) => this.#onEvent(live, event));
+    return live;
+  }
+
+  async #ensureLive(record: SessionRecord): Promise<LiveSession> {
+    const existing = this.#live.get(record.id);
+    if (existing) return existing;
+    const model = this.#models.find(record.model);
+    const live = await this.#open(record, this.preset(record.presetId), model);
+    this.#live.set(record.id, live);
+    return live;
+  }
+
+  // ---------- prompts ----------
+
+  async message(
+    sessionId: string,
+    text: string,
+    attachments: AttachmentRef[] = [],
+    options: {
+      steer?: boolean;
+      from?: 'orchestrator' | 'app' | 'review' | 'resend';
+      quotes?: string[];
+      note?: string;
+    } = {},
+  ): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const live = await this.#ensureLive(record);
+    if (live.running) {
+      const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
+      if (options.steer) await live.session.steer(prompt);
+      else await live.session.followUp(prompt);
+      this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes);
+      return;
+    }
+    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note);
+    started.settled.catch((error) => this.#failRun(live, error));
+  }
+
+  async steer(sessionId: string, text: string): Promise<void> {
+    await this.message(sessionId, text, [], { steer: true });
+  }
+
+  /** Re-send the last prompt after a failure or an interruption, keeping the same thread. */
+  async retry(sessionId: string): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (this.#live.get(sessionId)?.running) throw fail('the session is still working', 409);
+    const lastUser = [...this.#timeline.list(sessionId)].reverse().find((item) => item.kind === 'user');
+    const text = lastUser && lastUser.kind === 'user' ? lastUser.text : this.#live.get(sessionId)?.lastPrompt;
+    if (!text) throw fail('there is nothing to retry yet', 409);
+    await this.message(sessionId, text, [], {
+      note: 'The previous attempt failed or was interrupted. Continue the same task from where it stopped, check what is already done, and do not repeat completed steps.',
+    });
+  }
+
+  removeTimelineItem(sessionId: string, itemId: string): boolean {
+    if (!this.#records.has(sessionId)) throw fail('session not found', 404);
+    return this.#timeline.removeItem(sessionId, itemId);
+  }
+
+  /** A text file of the session's working folder, for the `mai-code` widget. */
+  readSessionFile(sessionId: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const file = safeJoin(record.cwd, relative);
+    const stat = fs.statSync(file);
+    const buffer = fs.readFileSync(file);
+    const binary = buffer.subarray(0, 4000).includes(0);
+    if (binary) return { content: '', truncated: false, binary: true };
+    const truncated = buffer.length > 400_000;
+    void stat;
+    return { content: buffer.subarray(0, 400_000).toString('utf8'), truncated, binary: false };
+  }
+
+  async #startRun(
+    live: LiveSession,
+    text: string,
+    attachments: AttachmentRef[],
+    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    quotes?: string[],
+    note?: string,
+  ): Promise<{ settled: Promise<void> }> {
+    const record = live.record;
+    let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
+    const images = await this.#imagesOf(attachments);
+    live.lastPrompt = text;
+    live.lastAttachments = attachments;
+    live.lastQuotes = quotes ?? [];
+    this.#appendUser(live, text, attachments, from, quotes);
+    if (record.kind === 'orchestrator') {
+      const digest = await this.#digest(record);
+      if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
+    }
+    const settled = new Promise<void>((resolve, reject) => {
+      live.settleResolve = resolve;
+      live.settleReject = reject;
+    });
+    await this.#promptNow(live, prompt, images);
+    return { settled };
+  }
+
+  async #promptNow(live: LiveSession, prompt: string, images: Array<{ data: string; mimeType: string }>): Promise<void> {
+    const record = live.record;
+    live.running = true;
+    live.runId = shortId('run');
+    live.lastText = '';
+    record.state = 'running';
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#hub.publish({
+      type: 'run.start',
+      sessionId: record.id,
+      runId: live.runId,
+      model: record.model ?? null,
+      thinking: record.thinking,
+    });
+    this.#publishSummary(record);
+    void live.session.prompt(prompt, {
+      images: images.length ? (images as never) : undefined,
+      expandPromptTemplates: true,
+      source: 'interactive',
+    }).catch((error) => {
+      this.#failRun(live, error);
+    });
+  }
+
+  #settle(live: LiveSession, aborted: boolean): void {
+    if (!live.running) return;
+    live.running = false;
+    const runId = live.runId ?? '';
+    live.runId = null;
+    live.record.state = aborted ? 'interrupted' : 'idle';
+    live.record.updatedAt = nowIso();
+    this.#save();
+    this.#hub.publish({
+      type: 'run.end',
+      sessionId: live.record.id,
+      runId,
+      reason: aborted ? 'aborted' : 'done',
+    });
+    this.#publishSummary(live.record);
+    live.settleResolve?.();
+    live.settleResolve = null;
+    live.settleReject = null;
+  }
+
+  #failRun(live: LiveSession, error: unknown): void {
+    if (!live.running && !live.settleResolve) return;
+    const message = error instanceof Error ? error.message : String(error);
+    const runId = live.runId ?? '';
+    live.running = false;
+    live.runId = null;
+    live.record.state = 'error';
+    live.record.updatedAt = nowIso();
+    this.#save();
+    this.#timeline.append(live.record.id, {
+      kind: 'error',
+      id: timelineItemId('err'),
+      at: nowIso(),
+      text: message,
+    });
+    this.#hub.publish({ type: 'run.end', sessionId: live.record.id, runId, reason: 'error', error: message });
+    this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: message });
+    this.#publishSummary(live.record);
+    const reject = live.settleReject;
+    live.settleResolve = null;
+    live.settleReject = null;
+    reject?.(error);
+  }
+
+  async abort(sessionId: string): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live) return;
+    for (const [, pending] of live.questions) {
+      clearTimeout(pending.timer);
+      pending.resolve('The user dismissed the question and stopped the turn.');
+    }
+    live.questions.clear();
+    for (const [, pending] of live.approvals) {
+      pending.resolve('deny');
+    }
+    live.approvals.clear();
+    const wasRunning = live.running;
+    const runId = live.runId ?? '';
+    const prompt = live.lastPrompt;
+    await live.session.abort().catch(() => undefined);
+    // The turn the user stopped stays in the thread as a cancelled message they can resend or delete.
+    if (wasRunning && prompt) {
+      this.#timeline.append(live.record.id, {
+        kind: 'cancelled',
+        id: timelineItemId('cx'),
+        at: nowIso(),
+        text: prompt,
+        runId,
+        attachments: live.lastAttachments.length ? live.lastAttachments : undefined,
+        quotes: live.lastQuotes.length ? live.lastQuotes : undefined,
+      });
+      this.#hub.publish({ type: 'message.cancelled', sessionId: live.record.id, runId, text: prompt });
+    }
+    live.lastPrompt = '';
+    this.#settle(live, true);
+  }
+
+  async #composePrompt(
+    live: LiveSession,
+    text: string,
+    attachments: AttachmentRef[],
+    quotes?: string[],
+    note?: string,
+  ): Promise<string> {
+    const parts: string[] = [];
+    const record = live.record;
+    if (record.skills.length > 0) {
+      parts.push(`${record.skills.map((name) => `/skill:${name}`).join(' ')}`);
+    }
+    if (quotes?.length) {
+      const quoted = quotes
+        .map((quote) => quote.trim())
+        .filter(Boolean)
+        .slice(0, 5)
+        .map((quote) => `> ${quote.replace(/\r?\n/g, '\n> ')}`)
+        .join('\n\n');
+      if (quoted) parts.push(`The user quoted these parts of the conversation:\n\n${quoted}`);
+    }
+    if (note) parts.push(note);
+    parts.push(text);
+    const files: string[] = [];
+    for (const attachment of attachments) {
+      if (attachment.kind === 'image') continue;
+      const content = await this.#attachments.textOf(attachment.id);
+      if (content) {
+        files.push(`## Attached file: ${attachment.name}\n\n${content}`);
+      }
+    }
+    if (files.length) parts.push(`\n\n<attached_files>\n${files.join('\n\n')}\n</attached_files>`);
+    return parts.filter(Boolean).join('\n\n');
+  }
+
+  async #imagesOf(attachments: AttachmentRef[]): Promise<Array<{ data: string; mimeType: string }>> {
+    const images: Array<{ data: string; mimeType: string }> = [];
+    for (const attachment of attachments) {
+      if (attachment.kind !== 'image') continue;
+      const image = await this.#attachments.imageOf(attachment.id);
+      if (image) images.push(image);
+    }
+    return images;
+  }
+
+  #appendUser(
+    live: LiveSession,
+    text: string,
+    attachments: AttachmentRef[],
+    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    quotes?: string[],
+  ): void {
+    const item: TimelineItem = {
+      kind: 'user',
+      id: timelineItemId('u'),
+      at: nowIso(),
+      text,
+      attachments: attachments.length ? attachments : undefined,
+      quotes: quotes?.length ? quotes : undefined,
+      from,
+    };
+    this.#timeline.append(live.record.id, item);
+    this.#hub.publish({
+      type: 'message.user',
+      sessionId: live.record.id,
+      text,
+      from: from ?? null,
+      quotes: quotes?.length ? quotes : undefined,
+    });
+  }
+
+  // ---------- events ----------
+
+  #onEvent(live: LiveSession, event: AgentSessionEvent): void {
+    const record = live.record;
+    const sessionId = record.id;
+    switch (event.type) {
+      case 'message_update': {
+        const update = event.assistantMessageEvent as unknown as { type: string; delta?: string };
+        if (update.type === 'text_delta' && typeof update.delta === 'string') {
+          this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: update.delta });
+        } else if (update.type === 'thinking_delta' && typeof update.delta === 'string') {
+          this.#hub.publish({ type: 'thinking.delta', sessionId, runId: live.runId ?? '', text: update.delta });
+        }
+        return;
+      }
+      case 'message_end': {
+        const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike };
+        if (message.role === 'assistant') {
+          const text = textOfContent(message.content);
+          live.lastText = text;
+          if (text.trim()) {
+            this.#timeline.append(sessionId, { kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text, model: record.model ?? undefined });
+          }
+          this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text });
+          this.#usage(live, message.usage);
+        }
+        return;
+      }
+      case 'tool_execution_start': {
+        const item: TimelineItem = {
+          kind: 'tool',
+          id: `t_${event.toolCallId}`,
+          at: nowIso(),
+          callId: event.toolCallId,
+          name: event.toolName,
+          title: toolTitle(event.toolName, event.args),
+          args: event.args,
+        };
+        this.#timeline.append(sessionId, item);
+        this.#hub.publish({
+          type: 'tool.start',
+          sessionId,
+          runId: live.runId ?? '',
+          callId: event.toolCallId,
+          name: event.toolName,
+          title: item.kind === 'tool' ? item.title : event.toolName,
+          args: event.args,
+        });
+        return;
+      }
+      case 'tool_execution_update': {
+        const partial = textOfContent((event.partialResult as { content?: unknown } | undefined)?.content);
+        if (partial) this.#hub.publish({ type: 'tool.update', sessionId, runId: live.runId ?? '', callId: event.toolCallId, text: partial });
+        return;
+      }
+      case 'tool_execution_end': {
+        const result = event.result as { content?: unknown } | undefined;
+        const resultText = textOfContent(result?.content) || (event.isError ? 'failed' : '');
+        const images = this.#captureImages(result?.content);
+        this.#updateItem(sessionId, `t_${event.toolCallId}`, (item) => {
+          if (item.kind !== 'tool') return item;
+          return { ...item, ok: !event.isError, resultText, durationMs: event.durationMs, ...(images.length ? { images } : {}) };
+        });
+        this.#hub.publish({
+          type: 'tool.end',
+          sessionId,
+          runId: live.runId ?? '',
+          callId: event.toolCallId,
+          ok: !event.isError,
+          resultText,
+          durationMs: event.durationMs,
+          ...(images.length ? { images } : {}),
+        });
+        return;
+      }
+      case 'compaction_start': {
+        this.#hub.publish({ type: 'compaction', sessionId, phase: 'start', reason: event.reason });
+        return;
+      }
+      case 'compaction_end': {
+        record.compactions = (record.compactions ?? 0) + 1;
+        this.#save();
+        this.#hub.publish({ type: 'compaction', sessionId, phase: 'end', reason: event.reason });
+        this.#timeline.append(sessionId, { kind: 'compaction', id: timelineItemId('c'), at: nowIso() });
+        return;
+      }
+      case 'agent_settled': {
+        this.#settle(live, event.aborted);
+        return;
+      }
+      case 'session_info_changed': {
+        if (event.name) {
+          record.title = event.name;
+          record.updatedAt = nowIso();
+          this.#save();
+          this.#publishSummary(record);
+        }
+        return;
+      }
+      case 'queue_update': {
+        this.#hub.publish({ type: 'queue', sessionId, steering: [...event.steering], followUp: [...event.followUp] });
+        return;
+      }
+      case 'auto_retry_start': {
+        this.#hub.publish({ type: 'notice', sessionId, level: 'warn', text: `Retrying after an error (attempt ${event.attempt}/${event.maxAttempts})` });
+        return;
+      }
+      case 'auto_retry_end': {
+        if (!event.success && event.finalError) {
+          this.#hub.publish({ type: 'notice', sessionId, level: 'error', text: event.finalError });
+        }
+        return;
+      }
+      case 'turn_end': {
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /** Screenshots (and any other image tool result) become attachments the chat can show. */
+  #captureImages(content: unknown): ToolImage[] {
+    if (!Array.isArray(content)) return [];
+    const images: ToolImage[] = [];
+    for (const block of content) {
+      if (images.length >= 6) break;
+      if (!block || typeof block !== 'object') continue;
+      const value = block as { type?: string; data?: string; mimeType?: string };
+      if (value.type !== 'image' || typeof value.data !== 'string' || !value.data) continue;
+      const mime = typeof value.mimeType === 'string' && value.mimeType.startsWith('image/') ? value.mimeType : 'image/png';
+      const ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : mime === 'image/gif' ? '.gif' : '.png';
+      try {
+        const bytes = Buffer.from(value.data, 'base64');
+        if (!bytes.length || bytes.length > 20 * 1024 * 1024) continue;
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const ref = this.#attachments.add({ name: `screenshot-${stamp}${ext}`, mime, bytes });
+        images.push({ id: ref.id, name: ref.name });
+      } catch {
+        // an attachment that cannot be stored must not fail the tool call
+      }
+    }
+    return images;
+  }
+
+  #usage(live: LiveSession, usage: UsageLike | undefined): void {    if (!usage) return;
+    const record = live.record;
+    const input = Number(usage.input ?? 0);
+    const output = Number(usage.output ?? 0);
+    const cacheRead = Number(usage.cacheRead ?? 0);
+    const cacheWrite = Number(usage.cacheWrite ?? 0);
+    const costUsd = Number((usage.cost as { total?: number } | undefined)?.total ?? 0);
+    record.costUsd = Number((record.costUsd + costUsd).toFixed(6));
+    record.tokens += input + output + cacheRead;
+    record.inputTokens = (record.inputTokens ?? 0) + input;
+    record.outputTokens = (record.outputTokens ?? 0) + output;
+    record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
+    record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + cacheWrite;
+    record.contextTokens = input + cacheRead;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#hub.publish({
+      type: 'usage',
+      sessionId: record.id,
+      runId: live.runId ?? '',
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      costUsd,
+    });
+  }
+
+  #updateItem(sessionId: string, itemId: string, update: (item: TimelineItem) => TimelineItem): void {
+    const items = this.#timeline.list(sessionId);
+    const item = items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    this.#timeline.replace(sessionId, update(item));
+  }
+
+  // ---------- questions ----------
+
+  async askUser(live: LiveSession, input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }): Promise<string> {
+    const question: Question = {
+      id: shortId('q'),
+      sessionId: live.record.id,
+      ref: `Q-${shortId('r').slice(2, 8)}`,
+      question: input.question,
+      context: input.context,
+      choices: input.choices.map((label) => ({ label })),
+      allowFreeform: input.allowFreeform,
+      createdAt: nowIso(),
+      answeredAt: null,
+      answer: null,
+    };
+    return new Promise<string>((resolve) => {
+      const timer = setTimeout(() => {
+        live.questions.delete(question.id);
+        resolve('No answer arrived in time. Continue with the most sensible option and say what you assumed.');
+      }, QUESTION_TIMEOUT_MS);
+      live.questions.set(question.id, {
+        question,
+        resolve: (answer: string) => {
+          clearTimeout(timer);
+          live.questions.delete(question.id);
+          resolve(answer);
+        },
+        reject: () => {
+          clearTimeout(timer);
+          live.questions.delete(question.id);
+          resolve('The user dismissed the question and stopped the turn.');
+        },
+        timer,
+      });
+      live.meta.questions.push(question);
+      this.#saveMeta(live.record, live.meta);
+      this.#timeline.append(live.record.id, { kind: 'question', id: `q_${question.id}`, at: nowIso(), question });
+      live.record.state = 'needs';
+      live.record.updatedAt = nowIso();
+      this.#save();
+      this.#publishSummary(live.record);
+      this.#hub.publish({ type: 'question.asked', sessionId: live.record.id, question });
+    });
+  }
+
+  answer(sessionId: string, questionId: string, answer: string): void {
+    const live = this.#live.get(sessionId);
+    if (!live) throw fail('session is not open', 409);
+    const pending = live.questions.get(questionId);
+    if (!pending) throw fail('that question is not waiting for an answer', 409);
+    pending.question.answer = answer;
+    pending.question.answeredAt = nowIso();
+    live.meta.questions = live.meta.questions.map((question) => (question.id === questionId ? pending.question : question));
+    this.#saveMeta(live.record, live.meta);
+    this.#timeline.replace(sessionId, { kind: 'question', id: `q_${questionId}`, at: pending.question.createdAt, question: pending.question });
+    live.record.state = 'running';
+    this.#save();
+    this.#publishSummary(live.record);
+    this.#hub.publish({ type: 'question.answered', sessionId, questionId, answer });
+    pending.resolve(answer);
+  }
+
+  // ---------- approvals ----------
+
+  async #requestApproval(live: LiveSession | null, request: PermissionRequest): Promise<ApprovalDecision> {
+    if (!live) return 'deny';
+    const approval: Approval = {
+      id: shortId('ap'),
+      sessionId: live.record.id,
+      runId: live.runId ?? '',
+      callId: request.callId,
+      toolName: request.toolName,
+      title: request.title,
+      args: request.input,
+      createdAt: nowIso(),
+      decision: null,
+    };
+    return new Promise<ApprovalDecision>((resolve) => {
+      const timer = setTimeout(() => {
+        live.approvals.delete(approval.id);
+        approval.decision = 'deny';
+        this.#saveMeta(live.record, live.meta);
+        this.#hub.publish({ type: 'approval.resolved', sessionId: live.record.id, approvalId: approval.id, decision: 'deny' });
+        resolve('deny');
+      }, APPROVAL_TIMEOUT_MS);
+      live.approvals.set(approval.id, {
+        approval,
+        resolve: (decision) => {
+          clearTimeout(timer);
+          live.approvals.delete(approval.id);
+          resolve(decision);
+        },
+      });
+      live.meta.approvals.push(approval);
+      this.#saveMeta(live.record, live.meta);
+      this.#timeline.append(live.record.id, { kind: 'approval', id: `a_${approval.id}`, at: nowIso(), approval });
+      live.record.state = 'needs';
+      this.#save();
+      this.#publishSummary(live.record);
+      this.#hub.publish({ type: 'approval.asked', sessionId: live.record.id, approval });
+    });
+  }
+
+  decide(sessionId: string, approvalId: string, decision: ApprovalDecision): void {
+    const live = this.#live.get(sessionId);
+    if (!live) throw fail('session is not open', 409);
+    const pending = live.approvals.get(approvalId);
+    if (!pending) throw fail('that approval is not waiting', 409);
+    pending.approval.decision = decision;
+    if (decision === 'allow_session') live.sessionAllowed.add(pending.approval.toolName);
+    if (decision === 'allow_always') {
+      const policy: ApprovalPolicy = this.#settings.get().approvalPolicy;
+      const alwaysAllow = [...new Set([...policy.alwaysAllow, pending.approval.toolName])];
+      this.#settings.save({ approvalPolicy: { ...policy, alwaysAllow } });
+    }
+    live.meta.approvals = live.meta.approvals.map((approval) => (approval.id === approvalId ? pending.approval : approval));
+    this.#saveMeta(live.record, live.meta);
+    this.#timeline.replace(sessionId, { kind: 'approval', id: `a_${approvalId}`, at: pending.approval.createdAt, approval: pending.approval });
+    live.record.state = 'running';
+    this.#save();
+    this.#publishSummary(live.record);
+    this.#hub.publish({ type: 'approval.resolved', sessionId, approvalId, decision });
+    pending.resolve(decision);
+  }
+
+  // ---------- config ----------
+
+  async configure(sessionId: string, patch: { model?: string | null; thinking?: string | null; presetId?: string | null; skills?: string[] }): Promise<SessionSummary> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (patch.presetId && patch.presetId !== record.presetId) {
+      const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
+      if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);
+      record.presetId = patch.presetId;
+    }
+    if (patch.skills) record.skills = patch.skills;
+    if (patch.thinking) {
+      const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
+      record.thinking = thinking;
+      const live = this.#live.get(sessionId);
+      if (live) live.session.setThinkingLevel(thinking as never);
+    }
+    if (patch.model) {
+      const model = this.#models.find(patch.model);
+      if (!model) throw fail(`Model not found: ${patch.model}`);
+      record.model = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
+      record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
+      const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
+      await live.session.setModel(model as never);
+    }
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
+  // ---------- lifecycle ----------
+
+  async rename(sessionId: string, title: string): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    record.title = title.trim().slice(0, 120) || record.title;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+  }
+
+  async archive(sessionId: string, archived: boolean): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    record.archivedAt = archived ? nowIso() : null;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+  }
+
+  async remove(sessionId: string): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) return;
+    for (const child of this.records().filter((item) => item.parentId === sessionId)) {
+      await this.remove(child.id);
+    }
+    const live = this.#live.get(sessionId);
+    if (live) {
+      live.unsubscribe();
+      live.session.dispose();
+      this.#live.delete(sessionId);
+    }
+    this.#records.delete(sessionId);
+    this.#save();
+    void this.#ui?.closeSession(sessionId);
+    fs.rmSync(paths.sessionMeta(sessionId), { force: true });
+    this.#timeline.remove(sessionId);
+  }
+
+  // ---------- sub-agents ----------
+
+  async spawnSubagent(parent: LiveSession, request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult> {
+    const depth = (parent.record.depth ?? 0) + 1;
+    if (depth > MAX_SUBAGENT_DEPTH) {
+      return { childId: '', ok: false, text: 'Sub-agents cannot start more sub-agents this deep. Do the work here instead.' };
+    }
+    const running = this.records().filter((record) => record.parentId === parent.record.id && this.#live.get(record.id)?.running).length;
+    if (running >= MAX_SUBAGENTS_PER_SESSION) {
+      return { childId: '', ok: false, text: `Too many sub-agents are running (${MAX_SUBAGENTS_PER_SESSION}). Wait for one to finish.` };
+    }
+    const scope = this.#scopes.get(parent.record.scopeId);
+    if (!scope) return { childId: '', ok: false, text: 'The scope of this session is gone.' };
+    const name = request.name?.trim() || 'sub-agent';
+    const presetId = request.readOnly ? 'explorer' : (request.preset ?? 'explorer');
+    const child = await this.create({
+      scope,
+      title: `${name} · ${request.task.slice(0, 40)}`,
+      kind: 'work',
+      cwd: parent.record.cwd,
+      presetId,
+      skills: [],
+      parentId: parent.record.id,
+      depth,
+      wait: true,
+      prompt: request.task,
+    });
+    parent.meta.subagents.push({
+      childId: child.record.id,
+      parentId: parent.record.id,
+      name,
+      task: request.task,
+      presetId,
+      state: 'running',
+      startedAt: nowIso(),
+      tokens: 0,
+      toolCalls: 0,
+    });
+    this.#saveMeta(parent.record, parent.meta);
+    this.#hub.publish({ type: 'subagent.start', sessionId: parent.record.id, childId: child.record.id, name, task: request.task });
+    this.#timeline.append(parent.record.id, {
+      kind: 'subagent',
+      id: `sa_${child.record.id}`,
+      at: nowIso(),
+      childId: child.record.id,
+      name,
+      task: request.task,
+      state: 'running',
+    });
+    this.#publishSummary(parent.record);
+
+    const onAbort = () => void this.abort(child.record.id);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      await child.settled;
+    } catch {
+      // failures are reported in the child's own timeline
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+    const childLive = this.#live.get(child.record.id);
+    const text = childLive?.lastText ?? '';
+    const ok = child.record.state !== 'error';
+    const subagent = parent.meta.subagents.find((item) => item.childId === child.record.id);
+    if (subagent) {
+      subagent.state = ok ? 'done' : 'error';
+      subagent.endedAt = nowIso();
+      subagent.text = text;
+      subagent.tokens = child.record.tokens;
+    }
+    this.#saveMeta(parent.record, parent.meta);
+    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: child.record.id, ok, text });
+    this.#timeline.replace(parent.record.id, {
+      kind: 'subagent',
+      id: `sa_${child.record.id}`,
+      at: nowIso(),
+      childId: child.record.id,
+      name,
+      task: request.task,
+      state: ok ? 'done' : 'error',
+      text,
+    });
+    this.#publishSummary(parent.record);
+    return { childId: child.record.id, ok, text };
+  }
+
+  // ---------- orchestrator ----------
+
+  async #digest(record: SessionRecord): Promise<string> {
+    const scope = this.#scopes.get(record.scopeId);
+    if (!scope) return '';
+    const sessions = this.records()
+      .filter((item) => item.scopeId === record.scopeId && item.id !== record.id && !item.parentId && !item.archivedAt)
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .slice(0, 30);
+    const lines = [`Scope: ${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path}`];
+    for (const session of sessions) {
+      const summary = this.summary(session);
+      let state = summary.state;
+      if (!this.#live.get(session.id)?.running && summary.state === 'running') state = 'idle';
+      lines.push(
+        `- ${session.id} · ${JSON.stringify(session.title)} · ${state} · ${session.branch ?? 'clone'}`
+        + `${summary.costUsd ? ` · $${summary.costUsd.toFixed(2)}` : ''}`,
+      );
+    }
+    try {
+      const status = await repoStatus(record.cwd);
+      lines.push(`Working folder: ${record.cwd}${status.branch ? ` on ${status.branch}` : ''}${status.changed ? `, ${status.changed} uncommitted` : ''}`);
+    } catch {
+      // not a git folder
+    }
+    return lines.join('\n');
+  }
+
+  #toolHost(record: SessionRecord): import('./pi/tools.js').ToolHost {
+    const getLive = (): LiveSession => {
+      const live = this.#live.get(record.id);
+      if (!live) throw new Error('session not open');
+      return live;
+    };
+    const scope = () => this.#scopes.get(record.scopeId);
+    return {
+      askUser: (input, signal) => {
+        const live = getLive();
+        return new Promise<string>((resolve) => {
+          const onAbort = () => resolve('The user stopped the turn.');
+          signal?.addEventListener('abort', onAbort, { once: true });
+          void this.askUser(live, input).then((answer) => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(answer);
+          });
+        });
+      },
+      suggestNextSteps: (steps: NextStep[]) => {
+        this.#timeline.append(record.id, {
+          kind: 'next',
+          id: timelineItemId('n'),
+          at: nowIso(),
+          steps,
+        });
+        this.#hub.publish({ type: 'next_steps', sessionId: record.id, steps });
+      },
+      linkSessions: (sessionIds: string[], note?: string) => {
+        this.#timeline.append(record.id, {
+          kind: 'links',
+          id: timelineItemId('l'),
+          at: nowIso(),
+          sessionIds,
+          note,
+        });
+        this.#hub.publish({ type: 'links', sessionId: record.id, sessionIds, note });
+      },
+      spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
+      orchestrator: record.kind === 'orchestrator'
+        ? {
+          startSession: async ({ prompt, title, worktree }) => {
+            const target = scope();
+            if (!target) throw new Error('scope not found');
+            const created = await this.create({
+              scope: target,
+              title: title || prompt.slice(0, 60),
+              kind: 'work',
+              prompt,
+              worktree,
+              launchedBy: record.id,
+            });
+            return created.record.id;
+          },
+          messageSession: async ({ sessionId, text }) => {
+            await this.message(sessionId, text, [], { from: 'orchestrator' });
+          },
+          renameSession: ({ sessionId, title }) => {
+            void this.rename(sessionId, title);
+          },
+          archiveSessions: ({ sessionIds }) => {
+            for (const id of sessionIds) void this.archive(id, true);
+          },
+          sessionRoster: () => this.records()
+            .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
+            .map((item) => ({ id: item.id, title: item.title, state: item.state, branch: item.branch })),
+        }
+        : undefined,
+    };
+  }
+
+  // ---------- misc ----------
+
+  /** Read-only presets list their tools explicitly; those sessions get no browser. */
+  #uiAllowed(preset: Preset): boolean {
+    return !preset.tools?.length || preset.tools.includes('ui_open');
+  }
+
+  #uiTools(record: SessionRecord): ReturnType<typeof createUiTools> {
+    if (!this.#ui) return [];
+    const scope = this.#scopes.get(record.scopeId);
+    return createUiTools({
+      browser: this.#ui,
+      sessionId: record.id,
+      scopeId: record.scopeId,
+      cwd: record.cwd,
+      scopeLabel: scope?.label ?? record.title,
+    });
+  }
+
+  #publishSummary(record: SessionRecord): void {
+    this.#hub.publish({ type: 'session.updated', sessionId: record.id, session: this.summary(record) });
+  }
+
+  async dispose(): Promise<void> {
+    for (const live of this.#live.values()) {
+      live.unsubscribe();
+      live.session.dispose();
+    }
+    this.#live.clear();
+    this.#save();
+    await this.#ui?.closeAll();
+  }
+}
+
+const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
+  + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
+  + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
+
+const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
+  + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
+  + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
+  + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it (screenshots appear in the chat).';
+
+interface UsageLike {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  totalTokens?: number;
+  cost?: { total?: number; input?: number; output?: number };
+}
+
+function toolTitle(name: string, args: unknown): string {
+  if (!args || typeof args !== 'object') return name;
+  const value = args as Record<string, unknown>;
+  if (name.startsWith('ui_')) return uiTitle(name, value);
+  if (typeof value.command === 'string') return value.command.slice(0, 140);
+  if (typeof value.path === 'string') return value.path;
+  if (typeof value.query === 'string') return value.query;
+  if (typeof value.task === 'string') return String(value.task).slice(0, 140);
+  if (typeof value.question === 'string') return String(value.question).slice(0, 140);
+  return name;
+}
+
+function uiTitle(name: string, value: Record<string, unknown>): string {
+  if (name === 'ui_open') {
+    if (typeof value.cdp === 'string') return `attach ${value.cdp}`;
+    return typeof value.url === 'string' ? value.url : typeof value.path === 'string' ? value.path : 'the running app';
+  }
+  if (name === 'ui_act') {
+    const action = typeof value.action === 'string' ? value.action : 'act';
+    const ref = typeof value.ref === 'string' ? ` ${value.ref}` : '';
+    const text = typeof value.text === 'string' ? ` "${value.text.slice(0, 60)}"` : typeof value.url === 'string' ? ` ${value.url}` : '';
+    return `${action}${ref}${text}`;
+  }
+  if (name === 'ui_assert') {
+    const parts = [value.text, value.ref, value.role, value.url].filter((item): item is string => typeof item === 'string');
+    return parts.length ? parts.join(' · ').slice(0, 140) : 'check the page';
+  }
+  if (name === 'ui_screenshot') return typeof value.label === 'string' ? value.label : typeof value.ref === 'string' ? value.ref : 'screenshot';
+  if (name === 'ui_eval') return typeof value.expression === 'string' ? value.expression.slice(0, 100) : 'eval';
+  if (name === 'ui_logs') return value.all === true ? 'all console entries' : 'new console errors';
+  return name;
+}

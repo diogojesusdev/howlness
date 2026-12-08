@@ -1,0 +1,372 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AppState, ApprovalDecision, AttachmentRef, Preset, Settings, SkillInfo } from '@howlness/protocol';
+import { ApiServer, HttpError, jsonBody } from './server.js';
+import { EventHub } from './ws.js';
+import { paths, randomToken, VERSION } from './paths.js';
+import { ensureDir } from './store.js';
+import { SettingsStore, loadPresets, savePresets, openRouterKey } from './config.js';
+import { ScopeStore } from './scopes.js';
+import { AttachmentStore } from './attachments.js';
+import { TimelineStore } from './timeline.js';
+import { SessionHost } from './sessions.js';
+import { RunManager } from './runs.js';
+import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
+import { ReviewStore } from './reviews.js';
+import { BrowserHost } from './ui/browser.js';
+import { gitChanges, listTree, readTextFile, writeTextFile } from './files.js';
+import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
+import { GitHubHosts } from './hosts.js';
+
+async function main(): Promise<void> {
+  const t0 = performance.now();
+  const stage = (name: string) => {
+    if (process.env.HOWLNESS_DEBUG) console.error(`[engine] ${name}: ${(performance.now() - t0).toFixed(0)}ms`);
+  };
+  ensureDir(paths.root());
+  ensureDir(paths.piSessions());
+  ensureDir(paths.attachments());
+  ensureDir(paths.reviews());
+  ensureKeyEnv();
+  stage('dirs');
+
+  const hub = new EventHub();
+  const settings = new SettingsStore();
+  const scopes = new ScopeStore();
+  const attachments = new AttachmentStore();
+  const timeline = new TimelineStore();
+  const models = new ModelHost();
+  // Offline-first: never let the catalog endpoint keep the engine from booting.
+  await models.init().catch((error) => {
+    models.error = error instanceof Error ? error.message : String(error);
+  });
+  stage('models');
+  const presets = loadPresets();
+  const ui = new BrowserHost();
+  const sessions = new SessionHost({ hub, timeline, scopes, settings, models, attachments, presets, ui });
+  const runs = new RunManager(scopes, sessions);
+  const reviews = new ReviewStore(scopes, sessions);
+  const hosts = new GitHubHosts(settings);
+
+  const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
+  const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'tauri://localhost', 'http://tauri.localhost']);
+  const startedAt = Date.now();
+
+  const state = async (): Promise<AppState> => ({
+    version: VERSION,
+    node: process.version,
+    dataDir: paths.root(),
+    openrouter: !!openRouterKey(),
+    mock: FAKE_MODEL,
+    scopes: scopes.list(),
+    sessions: sessions.summaries(),
+    runs: await runs.list(scopes.list().map((scope) => scope.id)),
+    models: await models.list(),
+    presets: sessions.presets(),
+    settings: settings.get(),
+  });
+
+  server
+    .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, uptimeMs: Date.now() - startedAt }))
+    .get('/api/state', () => state())
+    .get('/api/models', async () => ({ models: await models.list() }))
+    .get('/api/skills', ({ url }) => {
+      const cwd = url.searchParams.get('cwd') ?? '';
+      return { skills: cwd ? scanSkills(cwd) : [] };
+    })
+    .get('/api/presets', () => sessions.presets())
+    .put('/api/presets', ({ body }) => {
+      const preset = jsonBody<Preset>(body);
+      if (!preset.id || !preset.name) throw new HttpError(400, 'preset needs an id and a name');
+      const list = sessions.presets().filter((item) => item.id !== preset.id);
+      list.push({ ...preset, builtin: sessions.presets().find((item) => item.id === preset.id)?.builtin });
+      savePresets(list);
+      sessions.setPresets(loadPresets());
+      return sessions.presets();
+    })
+    .delete('/api/presets/:id', ({ params }) => {
+      const list = sessions.presets().filter((item) => item.id !== params.id);
+      savePresets(list);
+      sessions.setPresets(loadPresets());
+      return sessions.presets();
+    })
+    .post('/api/settings', ({ body }) => {
+      const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
+      if (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
+        // Kept in the process only: the desktop shell reads the OS keychain at launch.
+        process.env.OPENROUTER_API_KEY = patch.openrouterKey.trim();
+        void models.refreshCache();
+      }
+      if (Array.isArray(patch.searchRoots)) {
+        const roots = patch.searchRoots.filter(Boolean);
+        void hosts.refresh(roots);
+      }
+      return settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
+    })
+    .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+
+    // scopes
+    .post('/api/scopes', ({ body }) => {
+      const input = jsonBody<{ kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }>(body);
+      return scopes.add(input);
+    })
+    .post('/api/scopes/scratch', () => scopes.scratch())
+    .post('/api/scopes/order', ({ body }) => scopes.reorder(jsonBody<{ ids: string[] }>(body).ids))
+    .post('/api/scopes/:id/rename', ({ params, body }) => {
+      const scope = scopes.rename(params.id, jsonBody<{ label: string }>(body).label);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return scope;
+    })
+    .delete('/api/scopes/:id', ({ params }) => ({ removed: scopes.remove(params.id) }))
+    .post('/api/scopes/:id/open', async ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const target = jsonBody<{ target: 'folder' | 'vscode' }>(body).target;
+      const dir = scope.kind === 'repo' ? scope.path : scope.path;
+      const { exec } = await import('./exec.js');
+      if (target === 'vscode') await exec('code', [dir], { timeoutMs: 15_000 });
+      else if (process.platform === 'win32') await exec('explorer', [dir], { timeoutMs: 15_000 });
+      else if (process.platform === 'darwin') await exec('open', [dir], { timeoutMs: 15_000 });
+      else await exec('xdg-open', [dir], { timeoutMs: 15_000 });
+      return { ok: true };
+    })
+    .get('/api/scopes/:id/sessions', ({ params }) => ({ sessions: sessions.summaries(params.id) }))
+    .post('/api/scopes/:id/sessions', async ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = jsonBody<{
+        prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null;
+        worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
+      }>(body);
+      if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
+      const created = await sessions.create({
+        scope,
+        title: input.title || input.prompt.slice(0, 80),
+        kind: input.kind === 'orchestrator' ? 'orchestrator' : input.kind === 'temporary' ? 'temporary' : 'work',
+        prompt: input.prompt,
+        presetId: input.kind === 'orchestrator' ? 'orchestrator' : input.presetId,
+        model: input.model,
+        thinking: input.thinking,
+        skills: input.skills ?? [],
+        attachments: input.attachments ?? [],
+        quotes: input.quotes ?? [],
+        worktree: input.worktree === true,
+      });
+      return created.summary;
+    })
+    .get('/api/scopes/:id/git', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const repos: unknown[] = [];
+      try {
+        repos.push({ sessionId: null, path: scope.path, ...(await repoStatus(scope.path)), pr: null, closedPr: null });
+      } catch {
+        // not a git folder yet
+      }
+      for (const record of sessions.records().filter((item) => item.scopeId === scope.id && item.worktree && !item.archivedAt)) {
+        if (!record.worktree || !fs.existsSync(record.worktree)) continue;
+        repos.push({
+          sessionId: record.id,
+          path: record.worktree,
+          ...(await repoStatus(record.worktree)),
+          pr: await hosts.prFor(scope.host ?? '', scope.repo ?? '', record.branch ?? ''),
+          closedPr: null,
+        });
+      }
+      return { repos };
+    })
+    .get('/api/scopes/:id/run', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return runs.state(scope);
+    })
+    .post('/api/scopes/:id/run', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return runs.start(scope);
+    })
+    .post('/api/scopes/:id/run/stop', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return runs.stop(scope);
+    })
+    .get('/api/scopes/:id/files', ({ params, url }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const rel = url.searchParams.get('path') ?? '';
+      const depth = Math.min(6, Number(url.searchParams.get('depth') ?? 3) || 3);
+      return { root: scope.path, entries: listTree(scope.path, rel, depth) };
+    })
+    .get('/api/scopes/:id/file', ({ params, url }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return readTextFile(scope.path, url.searchParams.get('path') ?? '');
+    })
+    .put('/api/scopes/:id/file', ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = jsonBody<{ path: string; content: string }>(body);
+      writeTextFile(scope.path, input.path, input.content);
+      return { ok: true };
+    })
+    .get('/api/scopes/:id/changes', async ({ params, url }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const base = url.searchParams.get('base');
+      return { changes: await gitChanges(scope.path), diff: base ? await gitDiff(scope.path, base) : [] };
+    })
+
+    // sessions
+    .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
+    .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
+    .post('/api/sessions/:id/message', async ({ params, body }) => {
+      const input = jsonBody<{ text: string; attachments?: AttachmentRef[]; quotes?: string[] }>(body);
+      await sessions.message(params.id, input.text ?? '', input.attachments ?? [], { quotes: input.quotes ?? [] });
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/retry', async ({ params }) => {
+      await sessions.retry(params.id);
+      return { ok: true };
+    })
+    .delete('/api/sessions/:id/timeline/:itemId', ({ params }) => ({
+      removed: sessions.removeTimelineItem(params.id, params.itemId),
+    }))
+    .post('/api/sessions/:id/steer', async ({ params, body }) => {
+      const input = jsonBody<{ text: string }>(body);
+      await sessions.steer(params.id, input.text ?? '');
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/abort', async ({ params }) => {
+      await sessions.abort(params.id);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/answer', ({ params, body }) => {
+      const input = jsonBody<{ questionId: string; answer: string }>(body);
+      sessions.answer(params.id, input.questionId, input.answer);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/approval', ({ params, body }) => {
+      const input = jsonBody<{ approvalId: string; decision: ApprovalDecision }>(body);
+      sessions.decide(params.id, input.approvalId, input.decision);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/config', async ({ params, body }) => sessions.configure(params.id, jsonBody(body)))
+    .post('/api/sessions/:id/rename', async ({ params, body }) => {
+      await sessions.rename(params.id, jsonBody<{ title: string }>(body).title);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/archive', async ({ params, body }) => {
+      await sessions.archive(params.id, jsonBody<{ archived: boolean }>(body).archived !== false);
+      return { ok: true };
+    })
+    .delete('/api/sessions/:id', async ({ params }) => {
+      await sessions.remove(params.id);
+      return { ok: true };
+    })
+    .delete('/api/sessions/:id/worktree', async ({ params }) => {
+      const record = sessions.record(params.id);
+      if (!record?.worktree) throw new HttpError(400, 'this session has no worktree');
+      const scope = scopes.get(record.scopeId);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      if (!(await isClean(record.worktree))) throw new HttpError(409, 'The worktree has uncommitted changes.');
+      if (await hasUnpushed(record.worktree)) throw new HttpError(409, 'The worktree has commits that are not pushed.');
+      await scopes.removeWorktreeFor(scope, record.worktree);
+      record.worktree = null;
+      await sessions.rename(record.id, record.title);
+      return { ok: true };
+    })
+
+    // attachments
+    .post('/api/attachments', ({ req, raw }) => {
+      const name = decodeURIComponent(String(req.headers['x-filename'] ?? 'file'));
+      const mime = String(req.headers['content-type'] ?? 'application/octet-stream');
+      const ref = attachments.add({ name, mime, bytes: raw });
+      return ref;
+    })
+    .get('/api/attachments/:id/raw', ({ params, res }) => {
+      const item = attachments.get(params.id);
+      if (!item) throw new HttpError(404, 'attachment not found');
+      const bytes = fs.readFileSync(item.file);
+      res.writeHead(200, { 'content-type': item.mime, 'content-length': bytes.length, 'cache-control': 'private, max-age=300' });
+      res.end(bytes);
+      return undefined;
+    })
+
+    // reviews
+    .get('/api/reviews', () => reviews.list())
+    .post('/api/reviews', async ({ body }) => {
+      const input = jsonBody<{ scopeId: string; url?: string; host?: string; repo?: string; number?: number }>(body);
+      return reviews.add(input);
+    })
+    .delete('/api/reviews/:id', ({ params }) => {
+      reviews.remove(params.id);
+      return { ok: true };
+    })
+    .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
+    .get('/api/reviews/:id/comments', async ({ params }) => ({ comments: await reviews.comments(params.id) }))
+    .post('/api/reviews/:id/runs', async ({ params, body }) => reviews.start(params.id, jsonBody<{ kind: 'single' | 'complex' }>(body).kind ?? 'single'))
+    .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
+    .get('/api/reviews/:id/drafts', ({ params }) => reviews.drafts(params.id))
+    .post('/api/reviews/:id/drafts', ({ params, body }) => reviews.addDraft(params.id, jsonBody(body)))
+    .delete('/api/reviews/:id/drafts/:draftId', ({ params }) => reviews.removeDraft(params.id, params.draftId))
+    .post('/api/reviews/:id/submit', async ({ params, body }) => reviews.submit(params.id, jsonBody(body)))
+    .post('/api/reviews/:id/reply', async ({ params, body }) => {
+      const input = jsonBody<{ commentId: number; body: string }>(body);
+      await reviews.reply(params.id, input.commentId, input.body);
+      return { ok: true };
+    });
+
+  const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
+  stage('listen');
+  // The desktop shell reads this line to learn the port before it shows the window.
+  console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
+  // Catalog refresh (OpenRouter pricing/models) never blocks startup.
+  void models.warmCatalog();
+
+  const shutdown = async () => {
+    await sessions.dispose();
+    await models.close();
+    await server.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+  process.on('uncaughtException', (error) => console.error('[engine] uncaught', error));
+  process.on('unhandledRejection', (error) => console.error('[engine] unhandled', error));
+}
+
+function scanSkills(cwd: string): SkillInfo[] {
+  const dirs = [
+    path.join(cwd, '.pi', 'skills'),
+    path.join(cwd, '.agents', 'skills'),
+    path.join(paths.root(), 'skills'),
+  ];
+  const found: SkillInfo[] = [];
+  const seen = new Set<string>();
+  for (const dir of dirs) {
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const file = path.join(dir, entry.name, 'SKILL.md');
+      if (!fs.existsSync(file)) continue;
+      const raw = fs.readFileSync(file, 'utf8');
+      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? '';
+      const name = /^name:\s*(.+)$/m.exec(front)?.[1]?.trim() ?? entry.name;
+      const description = /^description:\s*(.+)$/m.exec(front)?.[1]?.trim() ?? '';
+      if (seen.has(name)) continue;
+      seen.add(name);
+      found.push({ name, description, source: dir.includes('.pi') ? 'project' : dir.includes('.agents') ? 'agents' : 'howlness', path: file });
+    }
+  }
+  return found;
+}
+
+void main().catch((error) => {
+  console.error('[engine] failed to start:', error);
+  process.exit(1);
+});

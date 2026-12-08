@@ -1,0 +1,505 @@
+# howlness — implementation plan
+
+**A desktop harness for coding agents, built on [PI](https://github.com/earendil-works/pi), starting with OpenRouter.**
+
+Status: v1.1, decisions closed (2026-12-08) · ready for the M0 spike
+Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature by feature)
+
+---
+
+## 1. Decisions already taken
+
+| # | Decision | Value |
+|---|---|---|
+| D1 | Project home | `AI Research\howlness` (sibling of `mai-workstation`), own git repo |
+| D2 | Engine integration | PI **SDK in-process**, pinned npm version, behind a thin adapter; our behaviour lives in PI extensions + custom tools |
+| D3 | UI stack | **Vite + Svelte 5 + TypeScript** SPA |
+| D4 | Shell / distribution | **Tauri 2 desktop app** (Windows first), supervising the Node engine as a child process |
+| D5 | Providers | OpenRouter only in the UI; provider layer stays generic so another provider is a local change |
+| D6 | Credentials | OS secret store (Windows Credential Manager) |
+| D7 | Feature scope | Every Harness-tab capability **except Jira and Figma**; **PR Reviews included** |
+| D8 | Engine changes expected | prompts, tools, providers, agent loop/compaction/retries, session storage → adapter seams + a documented local-package path to a patched PI |
+| D9 | Node runtime | **Node ≥ 22.19 required on the machine** (not bundled); preflight check + setup screen; optional bundled runtime later |
+| D10 | Attachments | **Images + documents (PDF/Word/Excel/PowerPoint) + text files in 1.0** |
+
+Non-goals for 1.0: Jira, Figma, OpenSpec/PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login.
+
+---
+
+## 2. What we are building
+
+A single-window desktop app that runs many long-lived coding-agent sessions:
+
+- **Scopes** — repos and folders in a left rail, each with its own sessions, git state and source control.
+- **Chat** — streaming markdown/thinking, tool cards with diffs, images, attachments, quotes, steering while it runs, stop/resend, fork.
+- **Questions & approvals** — the agent asks with choice cards; tool calls can be gated with allow-once/always/deny instead of "everything is allowed".
+- **Presets** — user-editable agent definitions (model, thinking level, system prompt, tool allowlist, skills), e.g. the ported `code-reviewer` and `developer` agents.
+- **Sub-agents & orchestrator** — child sessions drawn as cards with metrics; a coordinator session that can start/message/rename/archive other sessions.
+- **Project runner** — ▶ Run / ■ Stop works out how to run a project and keeps it running.
+- **Artifacts & source control** — file browser/editor, branch/worktree state, PR chips, commit-and-push handoffs, review-comment triage.
+- **PR Reviews** — review other people's pull requests: single or complex (two reviewers + judge), findings, diff, drafted comments posted as one review, addressed checks.
+- **Cost** — real USD per session/scope from OpenRouter pricing, instead of Copilot credits.
+- **Hackability** — new tools, presets, providers and panels are added by dropping a module, without touching the app shell.
+
+---
+
+## 3. Architecture
+
+### 3.1 Processes
+
+```
+┌───────────────────────────── Tauri 2 (Rust) ─────────────────────────────┐
+│  window · tray · notifications · file dialogs · updater · secret store   │
+│                                                                          │
+│   spawns and supervises ────────────────┐                                │
+│   `node <resources>/engine/main.mjs`     │  initialisation: invoke         │
+│   (env: token, port, data dir,           │  engine_info() → {port, token} │
+│    OPENROUTER_API_KEY from keychain)     │                                │
+│   preflight: Node found and ≥ 22.19      │                                │
+│                                          ▼                                │
+│  ┌──────────── WebView: Svelte 5 + Vite SPA ────────────┐                │
+│  │  chat · scopes · sessions · source control · settings │                │
+│  └───────────────┬───────────────────────────────────────┘                │
+└──────────────────┼────────────────────────────────────────────────────────┘
+                   │ HTTP (REST) + WebSocket, 127.0.0.1, bearer token
+                   ▼
+┌────────────── howlness-engine (system Node ≥ 22.19, D9) ─────────────────┐
+│  HTTP/WS API · run queue · event hub                                     │
+│  ├─ scopes: repo/folder registry, app-owned clones, worktrees, hooks      │
+│  ├─ git/GitHub: git CLI, gh CLI, PR status                              │
+│  ├─ features: ask_user, permissions, subagents, orchestrator, presets,   │
+│  │            skills, cost ledger, memory, notifications                │
+│  └─ pi/  ← adapter: the only place that imports @earendil-works/*        │
+│           createAgentSession · SessionManager · ModelRuntime ·           │
+│           ResourceLoader · custom tools · event normaliser                │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+The engine is a **long-lived** Node process: PI sessions are in-process objects, not one process per turn (Copilot's model). That is what makes steering, fork, approvals and real questions possible.
+
+### 3.2 Why this shape
+
+- **SDK over CLI/RPC**: typed events, in-process tool gating, blocking questions, child sessions for sub-agents. RPC would force us to reimplement dialogs over a JSON protocol for no benefit in a Node-only product.
+- **Separate engine process, not in Rust**: PI is TypeScript/Node; keeping it out of the Tauri core keeps the Rust shell thin and lets the engine run headless in tests and in the browser during development.
+- **Adapter directory**: all PI imports are confined to `apps/engine/src/pi/`. A PI minor with breaking changes touches one directory plus a conformance test, not the product.
+
+### 3.3 Transport & protocol
+
+- `GET http://127.0.0.1:<port>/api/...` for queries and commands; `ws://127.0.0.1:<port>/events` for the live stream.
+- Port: chosen by the OS (port 0) and reported by `engine_info()`; dev mode uses `VITE_ENGINE_URL`.
+- Auth: random 32-byte token per launch, passed by Tauri as an env var to the engine and to the SPA via `invoke`; every request needs `Authorization: Bearer`. Engine binds loopback only; CORS allowlist is exactly the Tauri origins plus `http://localhost:5173` in dev.
+- Each WS event carries `{ sessionId, seq }`; the hub keeps a 5 000-event ring buffer per session and replays from `?after=seq`, so a reloaded window never loses a turn.
+
+### 3.4 Data on disk (`%APPDATA%\howlness`)
+
+| Path | Content |
+|---|---|
+| `settings.json` | providers (OpenRouter only), hosts, limits, defaults, presets |
+| `scopes.json` | repos/folders, labels, order |
+| `sessions/index.json` | scope ↔ session mapping, title, branch, worktree, temporary/orchestrator/archived flags, preset, model, cost |
+| `sessions/pi/<id>.jsonl` | **PI's own session file** (source of truth for the transcript) |
+| `sessions/<id>.meta.json` | app-side session metadata (questions, approvals, run ids) |
+| `repos/clones/<host>/<owner>/<name>` | app-owned clones (never the user's checkout) |
+| `repos/harness/<owner>-<name>/<slug>` | per-session worktrees |
+| `runs/<scope>/profile.json`, `run.json`, `app.log` | project runner state |
+| `artifacts/`, `secrets.json` (names only) | attachment/image store, secret registry |
+| `ledger.json` | USD cost per session/model/scope |
+| `logs/engine.log`, `logs/pi/*.log` | diagnostics |
+
+No SQLite and **no native Node modules** in the engine: JSON + atomic writes (write-temp-then-rename), with a repository interface so a DB can replace it later. The engine ships as built JS + a pruned production `node_modules`; only **Node itself** comes from the machine (D9).
+
+### 3.5 Node discovery & preflight (D9)
+
+Windows GUI apps do not reliably inherit the shell's `PATH`, so the Rust shell resolves Node in this order:
+
+1. `HOWLNESS_NODE` env var, then a settings override (a path chosen in the setup screen).
+2. Standard locations: `%ProgramFiles%\nodejs\node.exe`, `%LOCALAPPDATA%\Programs\nodejs\node.exe`, nvm-windows / fnm / volta roots.
+3. `where node` as a last resort.
+
+Then it runs `node --version` and requires **≥ 22.19.0** (semver compare, not string compare). Failure shows a blocking setup screen with the exact requirement, a copyable `winget install OpenJS.NodeJS.LTS` command, a download link, and a "check again" button — never a half-started engine. The resolved path and version are logged and shown in Settings → About. Bundling a runtime later is a packaging-only change behind the same resolver.
+
+---
+
+## 4. The PI integration layer
+
+### 4.1 Session factory
+
+```ts
+// apps/engine/src/pi/session.ts (shape, not final API)
+const resourceLoader = new DefaultResourceLoader({
+  cwd,
+  noExtensions: true,                       // no project .pi/extensions unless trusted
+  extensionFactories: [permissions, promptComposition, cost], // our hooks
+  additionalSkillPaths: [...],
+});
+
+const { session } = await createAgentSession({
+  cwd,
+  model,                       // resolved from ModelRuntime (openrouter/*)
+  thinkingLevel,               // off | minimal | low | medium | high | xhigh | max
+  sessionManager,              // file-backed under sessions/pi, or in-memory for sub-agents
+  resourceLoader,              // our skills, prompt templates, context files
+  customTools: [askUser, task, suggestNextSteps, linkSessions, orchestratorTools],
+});
+session.bindExtensions();      // required after adding MCP factories
+session.subscribe(normalise);
+```
+
+- `AgentSessionRuntime` (`newSession`, `switchSession`, `fork`, `importFromJsonl`) backs the session menu.
+- `SessionManager` is authoritative — we never assign `session.agent.state.messages`.
+- Steering uses `session.steer()`; queued messages use `session.followUp()`; `abort()` + `waitForIdle()` drive Stop.
+- Compaction: default threshold, per-preset override through `DEFAULT_COMPACTION_SETTINGS`, `session_before_compact` used to inject our summary instructions.
+- Usage: every `message_update.usage` / `message_end.message.usage` (input, output, cacheRead, cacheWrite, `cost.*`) feeds the ledger; sub-agent sessions are separate rows.
+
+### 4.2 What each PI seam is used for
+
+| Seam | Used for |
+|---|---|
+| `createAgentSession` options | model, thinking, cwd, tools, presets, in-memory sub-agents |
+| `customTools` | `ask_user`, `task` (sub-agent), `suggest_next_steps`, `link_sessions`, orchestrator tools |
+| `extensionFactories` + hooks | `tool_call` gate (permissions), `before_agent_start` (system prompt composition), `context` (orchestrator digest), `tool_execution_*` (cards/metrics), `session_before_compact`, `agent_settled` (idle + notifications) |
+| `ResourceLoader` | our bundled skills, project `.pi/skills`/`.agents/skills`, `AGENTS.md` discovery |
+| `SessionManager` | persistence, resume, fork, raw JSONL read for the chat view |
+| `ModelRuntime` / `ModelRegistry` | OpenRouter-only model list with prices/context, `setModel`/`setThinkingLevel` |
+| `pi.registerProvider` | future providers; v1 uses PI's built-in `openrouter` provider unchanged |
+| `pi.appendEntry` | questions/approvals/decisions persisted into the session (survives resume) |
+| `pi.appendUsage` | sub-agent usage roll-up (plus our ledger) |
+
+### 4.3 Version policy
+
+- Pin `@earendil-works/pi-coding-agent` **exactly** (start at `1.8.0`); no carets. PI ships breaking changes in minors.
+- `apps/engine/src/pi/` is the only importer, with `pi-conformance.test.ts` asserting every event shape we consume.
+- Upgrade cadence: monthly, or when a needed feature lands. Budget half a day per bump; run the conformance + fake-provider E2E suites.
+- If the engine loop itself must change (D8): use PI's documented **local packages** flow — a pinned PI checkout plus `scripts/use-local-packages.mjs --consumer apps/engine --package @earendil-works/pi-coding-agent` — so we patch PI source without forking the app. This is the escape hatch, not the default.
+
+### 4.4 Trust model (important)
+
+PI loads project-local extensions from `.pi/extensions` after project trust, and extensions run with full user permissions. howlness will:
+
+1. Load **only bundled extensions and tools** by default (`noExtensions` + explicit `extensionFactories`); a custom `ResourceLoader` for skills/prompts only.
+2. Require an explicit, per-scope opt-in ("Trust project extensions") before loading `.pi/extensions`, with a warning dialog.
+3. Never load MCP servers from project config without the same opt-in.
+4. Treat tool gating as **best effort inside the process**: a malicious extension cannot be sandboxed. Real isolation (container/VM) is documented as out of scope for 1.0.
+
+---
+
+## 5. Feature ownership
+
+| Capability | Engine | UI | Tauri/Rust |
+|---|---|---|---|
+| Sessions, prompts, steering, fork, compaction | PI + adapter | chat, session list | — |
+| Permissions/approvals | `tool_call` gate + policy | approval cards, policy editor | — |
+| Questions | `ask_user` tool (blocks the turn) | question cards | notifications |
+| Presets/agents | factory options + prompt composition | preset editor | — |
+| Skills | resource loader, `/skill:name` | skill picker | — |
+| Models/cost | ModelRuntime, ledger | pickers, metrics line | — |
+| Sub-agents | child sessions, caps, usage | cards, badges | — |
+| Orchestrator | tools + digest | orchestrator card, launched list | — |
+| Scopes/clones/worktrees | registry, git, hooks | rails, chips | folder picker |
+| Source control | git/`gh` polling, prompts | chips, PR panel | open external |
+| Run/Stop | profile/run.json, process supervisor | run control | — |
+| Artifacts | file APIs, edit + dirty | tree, editor, diff | — |
+| PR Reviews | review runs, findings, posting | review rail, diff, comments | — |
+| Notifications | events + presence | in-app feed | OS notifications, tray |
+| Secrets | registry, env injection, redaction | secret button | Credential Manager |
+
+---
+
+## 6. Security
+
+- Loopback + bearer token; no remote bind. Token never logged.
+- API key never on disk from the engine: Rust reads it from Credential Manager and passes `OPENROUTER_API_KEY` in the child's env. Changing it restarts the engine (sessions reload from disk).
+- Path sandbox on every file endpoint: resolved real path must stay inside the scope's root (clone, worktree, folder) or the app data dir; deny list for `.env`, `.git/config`, key material.
+- Secret redaction on all engine → UI text (values from the secret registry).
+- Push guard: generated `pre-push` hook in app-owned clones — own branch only, never a default branch, never `--force`, never a delete.
+- Prompt-level rules ported from mai-workstation (secrets handling, never push default branch, never commit secrets).
+
+---
+
+## 7. Cost model
+
+- Unit: **USD estimate**, from the model catalog price × tokens (`cost.*` in PI usage) plus explicit `appendUsage` rows for sub-agents.
+- OpenRouter returns authoritative generation cost; where available we reconcile per turn and mark the line "estimated" vs "reported".
+- UI: per-session metrics line (context %, tokens, `$`), per-scope header total, ledger view in Settings, per-model breakdown.
+- Optional budget guard: warn/stop at a per-session or per-day cap (config; default off).
+
+---
+
+## 8. Hackability — how changes are made
+
+Everything below is a local change with no shell edits:
+
+**Add a tool** → `apps/engine/src/features/<feature>/tool.ts` using `defineTool` + register in the feature manifest. It appears in the session automatically.
+
+**Add a preset** → `settings.json` (or the Presets editor): `{ name, model, thinking, systemPromptAppend, tools, skills, subagentDefault }`.
+
+**Add a provider** → `apps/engine/src/providers/<name>.ts` with `registerProvider` (or a `models.json`-style baseUrl override for OpenAI-compatible endpoints) + one entry in the provider allowlist; the UI picker is data-driven. v1 ships `openrouter` only, the list is a config array.
+
+**Change prompt composition** → `apps/engine/src/features/prompt/` (writing style, rich blocks, ask guidance, place note, secrets policy) — composed per session, per preset, per run.
+
+**Change engine behaviour** → PI hooks first (`session_before_compact`, `context`, `tool_call`, `agent_settled`); if not reachable, the local-package patch flow (§4.3).
+
+**Add a panel** → Svelte route + component in `apps/desktop/src/lib/panels/`, registered in a manifest; engine side gets an API module if needed.
+
+---
+
+## 9. Repo layout & tooling
+
+```
+howlness/
+  pnpm-workspace.yaml
+  package.json                    # scripts: dev, build, test, lint, tauri
+  apps/
+    desktop/
+      src-tauri/                  # Rust: window, tray, notifier, engine supervisor, keyring, updater
+      src/                        # Svelte 5 SPA
+        lib/api/ ws/ stores/ components/ panels/ routes/
+      index.html  vite.config.ts
+    engine/
+      src/
+        main.ts  config.ts  http/  ws/  queue/
+        pi/                       # adapter (only importer of @earendil-works/*)
+        features/                 # ask, permissions, subagents, orchestrator, presets, cost, notifications
+        scopes/  git/  runs/  store/  providers/
+      test/                       # vitest
+  packages/
+    protocol/                     # shared types + zod schemas (EngineEvent, DTOs)
+    pi-ext/                       # reusable PI extensions (hooks, tools) shared by engine + tests
+  docs/
+    PLAN.md  GAP-ANALYSIS.md  SPIKE.md  ADR/
+```
+
+Tooling: pnpm workspaces, TypeScript strict, ESLint + Prettier, Vitest, Playwright (SPA against a real engine), `tsup`/`esbuild` for the engine bundle, `cargo` only in `src-tauri`.
+
+Testing strategy:
+- **Fake provider**: PI lets an extension register a provider with a scripted `streamSimple`; we ship a deterministic fake model so tool loops, questions, approvals, sub-agents and errors are tested offline.
+- Conformance tests around the adapter event mapping; golden JSONL fixtures from real OpenRouter runs (sanitised).
+- UI: component tests + a Playwright smoke suite (new session → streamed answer → tool card → question → answer).
+- Git/worktree logic: temporary repos in tests, same patterns as mai-workstation's tests.
+
+---
+
+## 10. Milestones
+
+Estimates assume one senior developer, full-time, learning PI as they go.
+
+### M0 — Spike (4–5 days) → `docs/SPIKE.md`
+
+Prove the eight unknowns before committing to the architecture:
+
+1. In-process session with OpenRouter (`OPENROUTER_API_KEY`), streaming text + tools.
+2. Blocking `ask_user` tool, survives UI disconnect (timeout/abort path).
+3. `tool_call` gate blocks a call and the model sees the reason.
+4. Child session as a sub-agent: stream to parent UI, final text back, usage roll-up, depth cap.
+5. Session dir control, resume by id, fork.
+6. Per-message skill selection and preset system-prompt/tool allowlist.
+7. Per-message cost fields with OpenRouter; whether actual cost is available.
+8. Tauri spawns the engine with the resolved **system Node** (preflight ≥ 22.19), readiness handshake, token, OS notification, keychain → env.
+
+**DoD**: all eight proven or an explicit workaround documented, plus a skeleton repo that builds.
+
+### M1 — Chat core (≈3 weeks) → release 0.1 without git
+
+Sessions (new/resume/fork/rename/archive/delete), timeline UI, streaming markdown + code + mermaid, tool cards (summary line + expand), thinking, stop, steer/follow-up, retry, error banners, attachments (images + text files), model/thinking/skill pickers, preset editor, metrics line, cost ledger, session cards and ordering.
+
+**DoD**: parity on chat/session behaviours in the checklist (§11.1–11.4); fake-provider E2E for a full tool loop, a question and an abort.
+
+### M2 — Scopes, worktrees, source control (≈2 weeks) → release 0.1
+
+Repos/folders/Scratch, app-owned clones + fetch, worktrees with branch naming and guards, pre-push hook, scope rail with status dots/reorder/search, source-control sub-tab with branch/ahead/behind/PR chips, commit-and-push handoff prompts, worktree removal safety, host detection via `gh`.
+
+**DoD**: can add a repo, start two isolated sessions, commit and push one branch through the agent, remove a clean worktree, and be refused on a dirty one.
+
+### M3 — Interactive layer (≈2 weeks) → release 0.2
+
+Question cards (recommended first, freeform, dismiss-and-stop, attachments), approval cards with per-session/preset policy (allow once/session/always, deny with reason), policy editor, suggest-next-steps buttons, session links, quotes, secret guard + registry, desktop notifications + presence + tray counts, "needs you" aggregation.
+
+**Documents (D10)**: an extractor module so PDF, Word, Excel and PowerPoint attachments become model-readable text — `pdf` → page text (page cap), `.docx` → Markdown via mammoth, `.xlsx` → one Markdown table per sheet (cell/row cap), `.pptx` → slide text — with per-file size limits (25 MB, 10 per message), an attachment preview chip, and the raw file still visible to the agent by path. Pure-JS libraries only; extraction runs in the engine, never in the webview.
+
+**DoD**: a session that asks three questions and one destructive tool call completes without touching the UI twice for the same answer; policy persists across resume; a PDF, a `.docx`, an `.xlsx` and a `.pptx` are each summarised correctly in one turn.
+
+### M4 — Orchestration & sub-agents (≈2 weeks) → release 0.2
+
+`task` sub-agents as cards with live tool/elapsed/tokens, concurrency and depth caps, read-only variants, reviewer/developer presets; orchestrator per scope with digest, `start_session`/`message_session`/`rename_session`/`archive_sessions`/`link_sessions`, launched-sessions list, limits, clear.
+
+**DoD**: orchestrator starts a worktree session, messages a running one, links both, and the UI reflects every state change live.
+
+### M5 — Run/Stop, artifacts, PR Reviews (≈3 weeks) → release 1.0
+
+Project runner (profile/run.json/app.log, detached start, deterministic stop, starting/running/exited states, temporary sessions); artifacts browser + markdown editor + diffs; PR Reviews: add by link, diff, single or complex (two reviewers + judge), findings cards, drafted comments posted as one review, posted list, addressed checks.
+
+**DoD**: run a real project from the app and stop it deterministically; complete one PR review end to end including a posted review.
+
+### M6 — Package & harden (≈2 weeks) → 1.0 installers
+
+Engine packaging (**built engine + pruned production `node_modules` + wasm assets as Tauri resources**, no bundled Node — D9), Node preflight UI, NSIS/MSI installer, tray + autostart, updater, crash recovery (resume interrupted sessions on launch), diagnostics bundle, performance pass (event batching, virtualised chat), security review, PI upgrade runbook, docs.
+
+**DoD**: clean Windows VM with only Node 22 LTS installed → install → first session → upgrade to a new engine version without losing sessions; a VM **without** Node shows the setup screen and never crashes.
+
+Release cuts: **0.1** = M1+M2 · **0.2** = M3+M4 · **1.0** = M5+M6. Roughly 15 weeks end to end; M5 can start in parallel with M4 by a second person.
+
+---
+
+## 11. Parity checklist (scope from D7)
+
+Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
+
+### 11.1 Page shell
+- [ ] three-column layout, collapsible rails with counts (P1)
+- [ ] scope routes, tabs (Sessions / Source control), remembered open session and drafts (P1/P2)
+- [ ] empty/loading/error states (P1)
+
+### 11.2 Scopes
+- [ ] add folder / repo / Scratch (+Quick) (P2)
+- [ ] rename, reorder (drag + menu), search, remove (P2)
+- [ ] open in Explorer / VS Code / GitHub (P2)
+- [ ] status dots: waiting, running, sub-agents (P2)
+- [ ] header path, clone path, git summary chips (P2)
+- [ ] import from the Copilot desktop app — **dropped** (no Copilot dependency)
+
+### 11.3 Sessions
+- [ ] new session draft with prompt + worktree toggle + branch preview (P1/P2)
+- [ ] resume by continuing; resume an interrupted run (P1)
+- [ ] fork/clone a session (P1 — new capability)
+- [ ] rename, archive/restore, delete, clear (P1)
+- [ ] temporary sessions in their own group (P5)
+- [ ] orchestrator card, launched sessions, work sessions, archived view (P4/P1)
+- [ ] session auto-selection and stickiness (P1)
+- [ ] "show/hide in Copilot app" — **dropped** (not applicable)
+
+### 11.4 Chat
+- [ ] streaming text + thinking, live "what it's doing now", elapsed, Stop (P1)
+- [ ] markdown, code fences, tables, mermaid, images (P1)
+- [ ] tool call summary + expandable calls, verbose toggle (P1)
+- [ ] MCP calls line (P1, when MCP lands)
+- [ ] tool images with lightbox (P3)
+- [ ] sub-agent cards + badges (P4)
+- [ ] question cards (P3)
+- [ ] approval cards (P3 — new capability)
+- [ ] steering/queued messages (P1 — better than today)
+- [ ] cancelled message → edit and resend / delete, retract note (P1)
+- [ ] retry after failure (P1)
+- [ ] quotes from the thread (P3)
+- [ ] prompt rail / jump to latest (P1)
+- [ ] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3)
+- [ ] secret guard (P3)
+- [ ] orchestrator/app message markers (P4)
+- [ ] session links as buttons (P4)
+- [ ] suggested next steps as buttons (P3)
+- [ ] rich markdown chips (Jira/Figma) — **dropped**; generic links only
+- [ ] metrics line: context %, tokens, cost, compactions, skills (P1)
+- [ ] error banner + retry (P1)
+- [ ] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
+
+### 11.5 Source control
+- [ ] clone/worktree list with chips and next action (P2)
+- [ ] branch, unpublished, ahead/behind, in sync, uncommitted, PR, closed PR, no PR, CI/conflicts (P2)
+- [ ] commit-and-push / rewrite PR description handoff prompts (P2)
+- [ ] remove worktree with safety check (P2)
+- [ ] PR comment triage + reply/resolve + handoff (P5)
+
+### 11.6 Run/Stop
+- [ ] draft prompt, temporary session, profile/run.json/app.log (P5)
+- [ ] starting/running/exited states, URL link, chat button (P5)
+- [ ] deterministic stop (command → pid tree), one run per scope (P5)
+
+### 11.7 Orchestrator
+- [ ] one per scope, canned openers (P4)
+- [ ] knowledge of sessions, branches, git, PRs via digest (P4)
+- [ ] start/message/rename/archive/link tools with limits (P4)
+- [ ] launched list, back-to-orchestrator, clear (P4)
+
+### 11.8 Models, presets, skills, auth
+- [ ] OpenRouter model list with prices/context (P1)
+- [ ] thinking level per model (P1)
+- [ ] context handling: compaction threshold + visible budget (P1)
+- [ ] presets/agents incl. code reviewer and developer (P1/M4)
+- [ ] skills: bundled + project, multi-select (P1)
+- [ ] key entry in Settings with OS keychain + test connection (P1)
+- [ ] credit/quota display: OpenRouter credits + USD ledger (P1)
+
+### 11.9 Usage, notifications, misc
+- [ ] USD per session/scope, ledger (P1)
+- [ ] desktop notification on question/finish, suppressed for the focused session (P3)
+- [ ] interrupted-session notice at launch (P1)
+- [ ] tray icon + counts (P3)
+- [ ] no Automations/OpenSpec coupling (by design)
+
+### 11.10 PR Reviews (D7)
+- [ ] add a PR by link; list with review badges (P5)
+- [ ] diff from GitHub, findings under lines (P5)
+- [ ] single or complex (two reviewers + judge) with model/effort setup (P5)
+- [ ] review files live, Markdown + findings views (P5)
+- [ ] draft comments, submit as one review with event + summary confirmation (P5)
+- [ ] posted list, addressed checks, on-GitHub threads (P5)
+- [ ] no writes to the repo; sessions read-only by policy (P5)
+
+---
+
+## 12. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| PI breaks APIs in a minor | adapter + UI break | exact pin, adapter isolation, conformance tests, monthly bump with a half-day budget, local-package patch path |
+| Permission gate is advisory only (in-process) | false sense of safety | fail-closed policy, deny lists for secrets/`.git`/push, explicit trust dialog, containerisation documented as the only real sandbox |
+| Sub-agents multiply cost/latency | surprise bills | concurrency/depth caps, `$` cap per run (optional), ledger visibility, prompt guidance |
+| Tauri + engine packaging (AV false positives, size) | install friction | code-sign, engine pure-JS (no native modules), resources-only install, test on a clean VM in M0 |
+| Node missing or too old on the user's machine (D9) | app cannot start | preflight with known-location probing (GUI apps miss `PATH`), clear setup screen, `winget` command, settings override, version shown in About |
+| Model registry refresh slow with many providers | UI stalls | restrict the runtime to OpenRouter models only (also a product decision) |
+| Session/ModelRuntime lifecycle bug after dispose | stale context | one `ModelRuntime` per engine, dispose order rule, regression test in M0 |
+| Compaction cost with cold cache | expensive long chats | expose compaction threshold/auto-compaction, show a notice when it fires, keep summaries cheap |
+| OpenRouter rate limits / outages | failed turns | queue with backoff, PI auto-retry surfaced in UI, clear error states |
+| PI session format changes (v3 → v4) | history unreadable | adapter reads through `SessionManager`; keep raw files; migration test on upgrade |
+
+---
+
+## 13. Decisions log
+
+Closed (from the review round):
+
+| # | Question | Decision |
+|---|---|---|
+| O1 | Node runtime | **Require Node ≥ 22.19 on the machine**; no bundling (D9); preflight + setup screen; bundling stays a packaging-only option later |
+| O2 | Platforms | **Windows-first**, portable code; macOS/Linux packaging after 1.0 |
+| O3 | PR Reviews timing | **Stays in 1.0 (M5)** |
+| O4 | Name | **`howlness`**, package scope `@howlness/*` |
+| O5 | Default session location | **App's clone by default, worktree opt-in** |
+| O6 | Attachments | **Images + documents + text in 1.0** (D10); document extraction lands in M3 |
+
+Still open (recommendations in brackets):
+
+| # | Question | Recommendation |
+|---|---|---|
+| O7 | MCP servers in 1.0? | Yes, but late (M3/M5); GitHub first via `gh` CLI, MCP only where it adds value |
+| O8 | Root `README.md` at the project root linking these docs? | Yes, a short one, created with the skeleton |
+
+## 14. Implementation status (0.1)
+
+Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence):
+
+| Area | Status |
+|---|---|
+| PI SDK integration (pinned 1.8.0), one adapter directory | shipped |
+| Sessions: create/resume/rename/archive/delete, streaming, tool cards, thinking, stop, steering, follow-ups | shipped |
+| Questions (`ask_user`, blocking) and tool approvals (once/session/always/deny, deny list) | shipped |
+| Presets (Default, Code reviewer, Developer, Explorer, Orchestrator) + editor, skills, model/effort pickers | shipped |
+| Scopes (repo/folder/Scratch), app clones, worktrees, push guard, git state | shipped |
+| Orchestrator tools (start/message/rename/archive/list/link) + digest | shipped |
+| Sub-agents (`task`) as child sessions with cards and usage | shipped |
+| Run/Stop (`profile.json`/`run.json`, deterministic stop) | shipped |
+| Artifacts browser/editor | shipped (scope folder) |
+| PR Reviews (add by link, diff, single/complex + judge, findings, drafts, submit) | shipped, first cut |
+| Cost in USD, ledger per session/scope | shipped |
+| Tauri shell: window, tray, notifications, Node preflight, keyring | shipped |
+| Packaging script | shipped (run before `tauri build`) |
+
+Deliberate deviations: Node is a prerequisite (no bundled runtime), a deterministic mock provider exists for offline
+development and tests, sessions use PI's own JSONL store plus an engine-written UI timeline, and fork is available in PI
+but not yet exposed in the session menu.
+
+## 15. Next actions
+
+1. Create the repo skeleton: `pnpm` workspace, engine boot + `/api/health`, Tauri window that finds Node and spawns the engine, `packages/protocol` stub, fake provider.
+2. Run M0 and write `SPIKE.md` with the eight results.
+3. Freeze the protocol (`packages/protocol`) and the parity checklist above as the test plan.
+4. Start M1 on the proven seams; do not build UI against unproven PI behaviour.

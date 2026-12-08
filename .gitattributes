@@ -1,0 +1,13 @@
+# Normalize line endings so concurrent agents never produce phantom diffs.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.vsix binary
+
+# PowerShell scripts must keep CRLF-safe handling.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf

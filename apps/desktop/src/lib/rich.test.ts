@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { parseFileRange, parseRich, parseTabs, parseTasks, sliceLines } from './rich';
+
+describe('parseRich', () => {
+  it('keeps plain markdown as text', () => {
+    const segments = parseRich('# Title\n\nSome **bold** text.');
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.type).toBe('text');
+  });
+
+  it('parses every widget kind with meta and body', () => {
+    const markdown = [
+      'Before',
+      '```mai-code',
+      'title: Handler',
+      'lang: ts',
+      'why: keeps it flat',
+      '---',
+      'const a = 1;',
+      '```',
+      '```mai-tasks',
+      'title: Checklist',
+      '---',
+      '- [x] 1 Done',
+      '- [ ] 2 Todo',
+      '```',
+      '```mai-diff',
+      'file: src/a.ts',
+      '---',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      '```',
+      '```mai-details',
+      'title: Notes',
+      '---',
+      'hidden text',
+      '```',
+      '```mai-tabs',
+      '=== Before',
+      'old',
+      '=== After',
+      'new',
+      '```',
+      'After',
+    ].join('\n');
+
+    const segments = parseRich(markdown);
+    const blocks = segments.filter((segment) => segment.type === 'block');
+    expect(blocks).toHaveLength(5);
+    const kinds = blocks.map((segment) => (segment.type === 'block' ? segment.block.kind : ''));
+    expect(kinds).toEqual(['code', 'tasks', 'diff', 'details', 'tabs']);
+
+    const code = blocks[0]!;
+    if (code.type === 'block') {
+      expect(code.block.meta.title).toBe('Handler');
+      expect(code.block.meta.lang).toBe('ts');
+      expect(code.block.body).toBe('const a = 1;');
+    }
+    expect(segments[0]!.type).toBe('text');
+    expect(segments[segments.length - 1]!.type).toBe('text');
+  });
+
+  it('leaves an unclosed fence as text (streaming)', () => {
+    const segments = parseRich('```mai-tasks\n- [ ] still streaming');
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.type).toBe('text');
+  });
+
+  it('supports tilde fences and longer backtick fences', () => {
+    const segments = parseRich('~~~mai-details\ntitle: T\n---\nbody\n~~~');
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.type).toBe('block');
+  });
+});
+
+describe('parseTasks', () => {
+  it('parses groups, states, ids and details', () => {
+    const groups = parseTasks([
+      '## Release',
+      '- [x] 1.1 Done',
+      '- [~] 1.2 Doing',
+      '  detail line',
+      '- [!] 1.3 Blocked',
+      '## Cleanup',
+      '- [ ] 2.1 Todo',
+    ].join('\n'));
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.name).toBe('Release');
+    expect(groups[0]!.items.map((item) => item.state)).toEqual(['done', 'doing', 'blocked']);
+    expect(groups[0]!.items[0]!.id).toBe('1.1');
+    expect(groups[0]!.items[1]!.details).toEqual(['detail line']);
+    expect(groups[1]!.items[0]!.state).toBe('open');
+  });
+
+  it('ignores lines that are not tasks', () => {
+    expect(parseTasks('just text')).toEqual([]);
+  });
+});
+
+describe('parseTabs', () => {
+  it('splits tabs on === lines', () => {
+    const tabs = parseTabs('=== Before\nold\n=== After\nnew');
+    expect(tabs.map((tab) => tab.title)).toEqual(['Before', 'After']);
+    expect(tabs[1]!.body).toBe('new');
+  });
+});
+
+describe('file ranges', () => {
+  it('parses path:from-to', () => {
+    expect(parseFileRange('src/a.ts:10-20')).toEqual({ path: 'src/a.ts', from: 10, to: 20 });
+    expect(parseFileRange('src/a.ts:10')).toEqual({ path: 'src/a.ts', from: 10, to: null });
+    expect(parseFileRange('src/a.ts')).toEqual({ path: 'src/a.ts', from: null, to: null });
+  });
+
+  it('slices the requested lines', () => {
+    const content = 'a\nb\nc\nd';
+    expect(sliceLines(content, 2, 3)).toBe('b\nc');
+    expect(sliceLines(content, null, null)).toBe(content);
+  });
+});

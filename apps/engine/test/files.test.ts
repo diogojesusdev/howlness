@@ -1,0 +1,53 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { listTree, readTextFile, safeJoin, writeTextFile } from '../src/files.js';
+import { tempDir } from './helpers/tmp.js';
+
+let dir = '';
+
+beforeEach(() => {
+  dir = tempDir('files-');
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 1;\n');
+  fs.mkdirSync(path.join(dir, 'node_modules'));
+  fs.writeFileSync(path.join(dir, 'node_modules', 'ignored.js'), 'nope');
+});
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('safeJoin', () => {
+  it('resolves paths inside the root', () => {
+    expect(safeJoin(dir, 'src/index.ts')).toBe(path.join(dir, 'src', 'index.ts'));
+  });
+
+  it('refuses escapes', () => {
+    expect(() => safeJoin(dir, '../secret.txt')).toThrow(/outside/);
+    expect(() => safeJoin(dir, 'src/../../secret.txt')).toThrow(/outside/);
+  });
+});
+
+describe('files', () => {
+  it('lists files without node_modules', () => {
+    const entries = listTree(dir, '', 3);
+    const paths = entries.map((entry) => entry.path);
+    expect(paths).toContain('src');
+    expect(paths).toContain('src/index.ts');
+    expect(paths.some((entry) => entry.startsWith('node_modules'))).toBe(false);
+  });
+
+  it('reads and writes text', () => {
+    const read = readTextFile(dir, 'src/index.ts');
+    expect(read.binary).toBe(false);
+    expect(read.content).toContain('export const a = 1');
+    writeTextFile(dir, 'src/new.ts', 'hello\n');
+    expect(fs.readFileSync(path.join(dir, 'src', 'new.ts'), 'utf8')).toBe('hello\n');
+  });
+
+  it('detects binary content', () => {
+    fs.writeFileSync(path.join(dir, 'image.bin'), Buffer.from([0, 1, 2, 3]));
+    expect(readTextFile(dir, 'image.bin').binary).toBe(true);
+  });
+});

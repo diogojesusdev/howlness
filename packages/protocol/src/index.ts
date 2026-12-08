@@ -1,0 +1,365 @@
+/**
+ * Wire protocol between the howlness engine and the desktop UI.
+ * Plain TypeScript types — no runtime dependencies.
+ */
+
+export type ScopeKind = 'repo' | 'folder';
+
+export interface Scope {
+  id: string;
+  kind: ScopeKind;
+  label: string;
+  /** Folder path (folder scopes) or the app-owned clone path (repo scopes). */
+  path: string;
+  host?: string;
+  repo?: string;
+  addedAt: string;
+}
+
+export interface ScopeGitRepo {
+  /** Session id owning this checkout, or null for the scope's own clone/folder. */
+  sessionId: string | null;
+  path: string;
+  branch: string | null;
+  upstream: string | null;
+  defaultBranch: string | null;
+  ahead: number;
+  behind: number;
+  changed: number;
+  detached: boolean;
+  unpublished: boolean;
+  error?: string;
+  pr: PullRequest | null;
+  closedPr?: { number: number; state: string } | null;
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  state: string;
+  headRef?: string;
+  baseRef?: string;
+  checks?: { passing: number; failing: number; pending: number };
+  comments?: number;
+  unresolved?: number;
+  review?: 'approved' | 'changes_requested' | 'pending' | null;
+}
+
+export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
+export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
+
+export interface SessionSummary {
+  id: string;
+  scopeId: string;
+  title: string;
+  kind: SessionKind;
+  state: SessionState;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+  branch?: string | null;
+  worktree?: string | null;
+  cwd: string;
+  model?: string | null;
+  thinking?: string | null;
+  presetId?: string | null;
+  presetName?: string | null;
+  skills?: string[];
+  costUsd: number;
+  tokens: number;
+  parentId?: string | null;
+  /** For orchestrator-started sessions. */
+  launchedBy?: string | null;
+  /** For review sessions. */
+  reviewId?: string | null;
+  hasQuestions?: boolean;
+  temporary?: boolean;
+  subagentsRunning?: number;
+}
+
+export interface ModelInfo {
+  provider: string;
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  maxTokens: number | null;
+  reasoning: boolean;
+  thinkingLevels: string[];
+  pricing: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  description: string;
+  builtin?: boolean;
+  model?: string | null;
+  thinking?: string | null;
+  /** Appended to the system prompt for sessions using this preset. */
+  systemPromptAppend?: string;
+  /** Tool names to enable (built-ins + ours). Empty = defaults. */
+  tools?: string[];
+  excludeTools?: string[];
+  skills?: string[];
+  /** Instructions guiding the agent to delegate through the task tool. */
+  delegate?: boolean;
+  hidden?: boolean;
+  color?: string;
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source: string;
+  path: string;
+}
+
+export interface AttachmentRef {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  kind: 'image' | 'text' | 'document';
+  extractedChars?: number;
+  note?: string;
+}
+
+export interface QuestionChoice {
+  label: string;
+  description?: string;
+}
+
+export interface Question {
+  id: string;
+  sessionId: string;
+  ref: string;
+  question: string;
+  context?: string;
+  choices: QuestionChoice[];
+  allowFreeform: boolean;
+  createdAt: string;
+  answeredAt?: string | null;
+  answer?: string | null;
+}
+
+export type ApprovalDecision = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
+
+export interface Approval {
+  id: string;
+  sessionId: string;
+  runId: string;
+  callId: string;
+  toolName: string;
+  title: string;
+  args: unknown;
+  reason?: string;
+  createdAt: string;
+  decision?: ApprovalDecision | null;
+}
+
+export interface NextStepItem {
+  label: string;
+  prompt: string;
+  kind?: 'session' | 'here' | 'open';
+  target?: string;
+}
+
+/** An image a tool returned (a ui_screenshot, or a read of an image file). */
+export interface ToolImage {
+  id: string;
+  name: string;
+}
+
+export type TimelineItem =
+  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: 'orchestrator' | 'app' | 'review' | 'resend'; }
+  | { kind: 'assistant'; id: string; at: string; text: string; model?: string; }
+  | { kind: 'thinking'; id: string; at: string; text: string; }
+  | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
+  | { kind: 'question'; id: string; at: string; question: Question; }
+  | { kind: 'approval'; id: string; at: string; approval: Approval; }
+  | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error'; text?: string; }
+  | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
+  | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
+  | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
+  | { kind: 'error'; id: string; at: string; text: string; }
+  | { kind: 'compaction'; id: string; at: string; summary?: string; };
+
+export interface SessionMetrics {
+  contextTokens: number;
+  contextWindow: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  compactions: number;
+  costUsd: number;
+  model?: string | null;
+  thinking?: string | null;
+}
+
+export interface ChatPayload {
+  items: TimelineItem[];
+  metrics: SessionMetrics;
+  questions: Question[];
+  approvals: Approval[];
+  subagents: SubagentInfo[];
+  /** Last user prompt, so the UI can offer "retry" after a failure. */
+  lastPrompt?: string | null;
+}
+
+export interface SubagentInfo {
+  childId: string;
+  parentId: string;
+  name: string;
+  task: string;
+  presetId?: string | null;
+  state: 'running' | 'done' | 'error';
+  startedAt: string;
+  endedAt?: string | null;
+  tokens: number;
+  toolCalls: number;
+  text?: string;
+}
+
+export interface Statement {
+  /** Engine info for the UI boot handshake (also used when running in a browser). */
+  port: number;
+  token: string;
+  dataDir: string;
+  version: string;
+  node: string;
+  openrouter: boolean;
+}
+
+export type EngineEvent =
+  | { type: 'hello'; sessionId: ''; seq: number; at: string; statement: Statement; }
+  | { type: 'session.state'; sessionId: string; seq: number; at: string; state: SessionState; }
+  | { type: 'session.updated'; sessionId: string; seq: number; at: string; session: SessionSummary; }
+  | { type: 'run.start'; sessionId: string; seq: number; at: string; runId: string; model?: string | null; thinking?: string | null; }
+  | { type: 'run.end'; sessionId: string; seq: number; at: string; runId: string; reason: 'done' | 'aborted' | 'error'; error?: string; }
+  | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
+  | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
+  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; }
+  | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
+  | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
+  | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }
+  | { type: 'usage'; sessionId: string; seq: number; at: string; runId: string; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; }
+  | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
+  | { type: 'question.asked'; sessionId: string; seq: number; at: string; question: Question; }
+  | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; }
+  | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
+  | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
+  | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
+  | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; text?: string; }
+  | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; quotes?: string[]; }
+  | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
+  | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
+  | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
+  | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; followUp: string[]; };
+
+export interface RunState {
+  scopeId: string;
+  state: 'stopped' | 'starting' | 'running' | 'exited';
+  url?: string | null;
+  pids: number[];
+  ports: number[];
+  sessionId?: string | null;
+  hasProfile?: boolean;
+  error?: string | null;
+}
+
+export interface AppState {
+  version: string;
+  node: string;
+  dataDir: string;
+  openrouter: boolean;
+  /** True when the engine runs with the built-in mock provider (no real key needed). */
+  mock?: boolean;
+  scopes: Scope[];
+  sessions: SessionSummary[];
+  runs: RunState[];
+  models: ModelInfo[];
+  presets: Preset[];
+  settings: Settings;
+}
+
+export interface Settings {
+  defaultModel: string | null;
+  defaultThinking: string;
+  defaultPresetId: string | null;
+  /** UI preference: navigation rail collapsed. */
+  hosts: string[];
+  approvalPolicy: ApprovalPolicy;
+  theme: 'dark' | 'light';
+  searchRoots: string[];
+}
+
+export interface ApprovalPolicy {
+  mode: 'ask' | 'safe' | 'all';
+  /** Shell commands matching these patterns are always denied. */
+  denyPatterns: string[];
+  /** Tool names always allowed. */
+  alwaysAllow: string[];
+}
+
+export interface GitFileChange {
+  path: string;
+  status: string;
+  staged: boolean;
+}
+
+export interface DiffFile {
+  path: string;
+  added: number;
+  removed: number;
+  patch: string;
+}
+
+export interface Review {
+  id: string;
+  scopeId: string;
+  number: number;
+  title: string;
+  url: string;
+  host: string;
+  repo: string;
+  headSha?: string | null;
+  createdAt: string;
+  runs: ReviewRun[];
+}
+
+export interface ReviewRun {
+  id: string;
+  reviewId: string;
+  kind: 'single' | 'complex';
+  state: 'queued' | 'running' | 'done' | 'error' | 'stopped';
+  createdAt: string;
+  sessionIds: string[];
+  judgeSessionId?: string | null;
+  findings?: Finding[];
+  verdict?: string | null;
+  error?: string | null;
+}
+
+export interface Finding {
+  id: string;
+  severity: 'blocker' | 'major' | 'minor' | 'nit' | 'info';
+  file: string;
+  line?: number | null;
+  problem: string;
+  fix?: string;
+  code?: string;
+  reviewers?: string[];
+}
+
+export interface ReviewCommentDraft {
+  id: string;
+  reviewId: string;
+  path: string;
+  line: number;
+  body: string;
+  findingId?: string | null;
+}

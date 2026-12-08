@@ -1,0 +1,178 @@
+# howlness
+
+A desktop harness for coding agents, built on [PI](https://github.com/earendil-works/pi). It runs long-lived agent
+sessions over OpenRouter in a Tauri window, with the chat, tools, questions, approvals, sub-agents, git worktrees,
+project runner and pull-request reviews you would expect from a coding agent GUI.
+
+![Harness](docs/images/harness.png)
+
+## Status
+
+Working first implementation (0.1):
+
+- **Sessions & chat** — streaming markdown (code, tables, Mermaid), thinking, tool cards, stop, steering, follow-ups,
+  fork-ready session files, rename/archive/delete, resume after restart.
+- **Questions & approvals** — the agent asks through `ask_user` (choice cards), and every tool call can be gated
+  (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
+- **Presets & skills** — Default, Code reviewer, Developer, Explorer, Orchestrator; user-editable presets; project and
+  app skills; per-message model, effort and skill pickers.
+- **Scopes** — repos (app-owned clone) and folders, Scratch (+Quick), drag reorder, search, rename, per-scope git state,
+  optional per-session worktrees with a pre-push guard.
+- **Sub-agents & orchestrator** — `task` delegations as cards with their own sessions, plus an orchestrator that can
+  start, message, rename, archive and link sessions.
+- **Run/Stop** — a temporary session works out how to run a project (`profile.json`, `run.json`), and Stop is
+  deterministic.
+- **UI testing** — agents open the running app in a headless browser, read the page as text with refs, click/type/
+  assert by themselves, read console errors and failed requests, and attach screenshots to the chat.
+- **Artifacts** — browse, read and edit files of the working folder, with changed-file badges.
+- **PR Reviews** — add a pull request link, read the diff, run a single review or a complex one (two reviewers + judge),
+  collect findings, draft line comments and post them as one review.
+- **Cost** — USD per session and per scope from the model catalog (not credits).
+- **Desktop shell** — Tauri 2 window, tray, native notifications, Node preflight screen, OpenRouter key in the Windows
+  Credential Manager.
+
+## Requirements
+
+- **Windows 10/11** (the shell is Windows-first; the engine and UI are portable).
+- **Node.js 22.19 or newer** on the machine. The app checks at launch and shows what to install.
+- **An OpenRouter API key.** Settings → OpenRouter. It is stored in Windows Credential Manager and passed to the engine
+  as an environment variable; it is never written to a config file.
+- Optional: **`gh`** signed in, for pull-request status and PR reviews.
+- **Google Chrome or Microsoft Edge** for UI testing (the agent drives the browser you already have — nothing is
+  downloaded). `HOWLNESS_BROWSER_PATH` overrides which executable is used.
+
+## Run it
+
+```bash
+npm install
+
+# browser development, with the deterministic mock provider (no key needed)
+npm run dev:fake
+
+# browser development against OpenRouter
+set OPENROUTER_API_KEY=sk-or-...
+npm run dev
+
+# the desktop window (starts the engine itself)
+npm run tauri -w @howlness/desktop dev
+```
+
+`npm run dev` starts the engine on port 8787 and Vite on <http://localhost:1420> with a per-launch token. In the Tauri
+shell the Rust side starts the engine, reads the key from Credential Manager and hands the UI the port and token.
+
+The mock provider (`--fake`, or `HOWLNESS_FAKE_MODEL=1`) speaks the OpenAI streaming protocol locally. Send a message
+containing `[tool]` to trigger a shell tool call (and the approval card) or `[ask]` to trigger an `ask_user` question.
+`[ui] http://localhost:3000` opens that URL in the test browser and screenshots it (the mock path used by the UI tests).
+
+## Testing a UI without the user
+
+Every agent that can change a UI also has the browser in which to check it. The tools are embedded in the engine, so the
+agent does not have to write a throwaway Playwright script to find out that a button does nothing:
+
+| Tool | What it does |
+|---|---|
+| `ui_open` | Opens the app in a headless browser. With no arguments it uses the address Howlness recorded for the running app (`run.json`), then the usual dev-server ports. `headed: true` shows the window. |
+| `ui_snapshot` | The page as compact text: controls with refs (`e12`), values, checked/disabled state, headings and visible text. Cheaper and more reliable than a screenshot for reading. |
+| `ui_act` | One user action by ref: click, fill, type, press, select, check/uncheck, hover, focus, scroll, goto, back, forward, reload, wait. Returns a fresh snapshot and any new console errors. |
+| `ui_assert` | Waits for text, an element, a role/name or the URL, and fails loudly (with a screenshot) when it does not happen. This is the definition of "it works". |
+| `ui_screenshot` | Attaches a PNG of the viewport, the full page or one element to the chat, so the user sees what the agent saw. |
+| `ui_logs` | Console errors/warnings, uncaught page errors, failed requests and 4xx/5xx responses since the last read. |
+| `ui_eval` | Reads app state the DOM cannot show (`localStorage`, a store) by evaluating an expression in the page. |
+| `ui_close` | Closes the page; the browser process exits when idle. |
+
+The behaviour is prompted too: the system prompt tells coding sessions to verify anything that renders instead of
+asking the user to check it, and to read `ui_logs` before claiming a page works. Tool results that contain images are
+stored as attachments, so the screenshots a tool takes appear in the chat card (and in `%APPDATA%` attachments).
+
+Each session gets its own browser context, so two agents never fight over a tab; the browser closes after ten minutes of
+idle time (`HOWLNESS_UI_IDLE_MS` to change). Iframes and canvases are counted but not walked — test the page that owns
+them. `HOWLNESS_BROWSER_CHANNEL=msedge` forces Edge when both browsers are installed.
+
+Desktop windows work too, through CDP: start the app with remote debugging
+(`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` for Tauri), then call
+`ui_open({ cdp: 'http://127.0.0.1:9333' })`. The agent drives the window that is open, and `ui_close` detaches without
+closing it.
+
+## The test loop
+
+**Desktop shortcuts.** Two are created on the desktop:
+
+| Shortcut | Starts |
+|---|---|
+| `howlness (dev)` | OpenRouter (key from Settings/Credential Manager or `OPENROUTER_API_KEY`) |
+| `howlness (dev, mock)` | The deterministic mock provider — no key needed; send `[tool]` or `[ask]` to exercise approvals and questions |
+
+Both run `scripts/dev-app.ps1`, which checks Node, opens a console with the logs, starts Vite and the Tauri window, and
+lets the Rust shell start the engine. Recreate the shortcuts any time with:
+
+```powershell
+npm run shortcut
+```
+
+**Tray icon.** The app stays in the tray:
+
+| Menu item | What it does |
+|---|---|
+| Show howlness | Brings the window back |
+| Restart harness | Kills the engine, starts it again with the current code, and reloads the UI onto it (new port and token) |
+| Open data folder | Opens `%APPDATA%\com.howlness.app` (sessions, logs, attachments) |
+| Quit | Stops the engine and exits |
+
+Closing the window hides it to the tray instead of quitting; the tray tooltip shows how many sessions wait for you.
+
+**Iterating.** UI edits hot-reload through Vite. Engine edits are picked up by **tray → Restart harness** (no window
+relaunch). Rust edits make `tauri dev` rebuild and restart the app by itself. The console window must stay open: closing
+it stops the dev app, so use the tray's Quit when you are done.
+
+For agent-driven UI checks, the window can be inspected over CDP:
+
+```powershell
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333'
+# then: agent-browser connect 9333
+```
+
+
+## Tests
+
+```bash
+npm test                 # engine unit tests + a booted-engine integration test (mock provider)
+npm run typecheck        # engine TypeScript
+```
+
+The integration test starts the real engine, creates a scope and session, waits for a streamed answer with a non-zero
+cost, then exercises the `ask_user` round-trip.
+
+## Architecture
+
+```
+apps/desktop            Tauri 2 shell (Rust) + Svelte 5 SPA (Vite, TypeScript)
+apps/engine             Node service: HTTP + WebSocket, PI SDK host, features
+packages/protocol       shared wire types (events, sessions, reviews)
+docs/                   plan, gap analysis, spike results
+```
+
+- The engine owns PI sessions in-process (`@earendil-works/pi-coding-agent`, pinned to 1.8.0). All PI imports live in
+  `apps/engine/src/pi/`, so upgrading PI is a one-directory change plus conformance tests.
+- Sessions are persisted by PI's own `SessionManager` under the app data folder; the UI timeline is an append-only JSONL
+  written by the engine, so tool calls, questions and approvals survive a restart.
+- Questions block the tool call until answered; approvals are a `tool_call` extension hook that can block a call with a
+  reason the model sees.
+- The UI talks to the engine over loopback HTTP + WebSocket with a per-launch bearer token and a replay buffer.
+
+Data lives in `%APPDATA%\com.howlness.app` (engine data dir: `%APPDATA%\howlness` when running the engine directly).
+Nothing personal is committed: see `.gitignore`.
+
+## Packaging
+
+```bash
+node scripts/package-engine.mjs          # bundles the engine + production dependencies into src-tauri/resources/engine
+npm run tauri -w @howlness/desktop build # installer (NSIS/MSI) in src-tauri/target/release/bundle
+```
+
+## Known limits
+
+- OpenRouter only (the provider layer is generic; adding another provider is a local change).
+- No Jira or Figma integrations (chosen scope).
+- Document attachments are extracted to text (PDF, Word, Excel, PowerPoint); images go through PI as image blocks.
+- The permission gate runs inside the engine process: it is a guardrail, not a sandbox.
+- PI is pinned exactly; minor releases may break APIs (the adapter and tests are there to make that cheap).

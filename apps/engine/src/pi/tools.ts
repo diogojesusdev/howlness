@@ -1,0 +1,211 @@
+import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+
+export interface NextStep {
+  label: string;
+  prompt: string;
+  kind?: 'session' | 'here' | 'open';
+  target?: string;
+}
+
+export interface SubagentRequest {
+  task: string;
+  name?: string;
+  preset?: string;
+  readOnly?: boolean;
+}
+
+export interface SubagentResult {
+  childId: string;
+  ok: boolean;
+  text: string;
+}
+
+export interface OrchestratorBridge {
+  startSession(input: { prompt: string; title?: string; worktree?: boolean }): Promise<string>;
+  messageSession(input: { sessionId: string; text: string }): Promise<void>;
+  renameSession(input: { sessionId: string; title: string }): void;
+  archiveSessions(input: { sessionIds: string[] }): void;
+  sessionRoster(): Array<{ id: string; title: string; state: string; branch?: string | null }>;
+}
+
+export interface ToolHost {
+  askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<string>;
+  suggestNextSteps(steps: NextStep[]): void;
+  linkSessions(sessionIds: string[], note?: string): void;
+  spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
+  orchestrator?: OrchestratorBridge;
+}
+
+const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
+
+const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }], details: {} });
+
+/** Our custom tools, built per session so each one closes over that session's services. */
+export function createCustomTools(host: ToolHost, { orchestrator = false }: { orchestrator?: boolean } = {}): ToolDefinition<any>[] {
+  const tools: ToolDefinition<any>[] = [
+    {
+      name: 'ask_user',
+      label: 'Ask the user',
+      description:
+        'Ask the user for a decision you cannot safely make alone (scope, ambiguity, a risky or irreversible step). '
+        + 'The answer arrives as the tool result. Ask one focused question per call, put the recommended choice first, and never '
+        + 'write the question as a chat message instead of calling this tool.',
+      promptSnippet: 'ask_user: ask the user a decision (the answer comes back as the tool result).',
+      promptGuidelines: [
+        'Use ask_user instead of guessing when a decision belongs to the user, or before a risky/irreversible step.',
+        'Never end your turn saying you are blocked: call ask_user.',
+      ],
+      parameters: schema({
+        question: { type: 'string', description: 'One sentence question.' },
+        context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
+        choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
+        allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
+      }, ['question']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const answer = await host.askUser({
+          question: String(params.question ?? ''),
+          context: typeof params.context === 'string' ? params.context : undefined,
+          choices: Array.isArray(params.choices) ? params.choices.map(String) : [],
+          allowFreeform: params.allow_freeform !== false,
+        }, signal);
+        return text(`The user answered: ${answer}`);
+      },
+    },
+    {
+      name: 'suggest_next_steps',
+      label: 'Suggest next steps',
+      description:
+        'Offer the user up to four next steps as buttons. Use it before your final reply whenever a sensible next step exists. '
+        + 'Each step has a short button label and the full prompt to run.',
+      promptSnippet: 'suggest_next_steps: offer buttons for what the user could do next.',
+      parameters: schema({
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              label: { type: 'string' },
+              prompt: { type: 'string' },
+              kind: { type: 'string', enum: ['session', 'here', 'open'] },
+              target: { type: 'string' },
+            },
+            required: ['label', 'prompt'],
+          },
+        },
+      }, ['steps']),
+      async execute(_callId: string, params: any) {
+        const steps = Array.isArray(params.steps) ? params.steps as NextStep[] : [];
+        host.suggestNextSteps(steps.slice(0, 4));
+        return text('Next steps are now buttons under your reply.');
+      },
+    },
+    {
+      name: 'link_sessions',
+      label: 'Link sessions',
+      description: 'Show buttons that open other sessions of this scope. Use the exact session ids from your state.',
+      promptSnippet: 'link_sessions: turn session ids into openable buttons.',
+      parameters: schema({
+        session_ids: { type: 'array', items: { type: 'string' } },
+        note: { type: 'string' },
+      }, ['session_ids']),
+      async execute(_callId: string, params: any) {
+        const ids = Array.isArray(params.session_ids) ? params.session_ids.map(String).slice(0, 6) : [];
+        host.linkSessions(ids, typeof params.note === 'string' ? params.note : undefined);
+        return text(`Linked ${ids.length} session${ids.length === 1 ? '' : 's'}.`);
+      },
+    },
+    {
+      name: 'task',
+      label: 'Delegate a task',
+      description:
+        'Delegate a self-contained piece of work to a sub-agent that runs in its own session with its own context. '
+        + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
+        + 'The sub-agent cannot ask the user; give it everything it needs and expect a written result.',
+      promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result.',
+      parameters: schema({
+        task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done.' },
+        name: { type: 'string', description: 'Short name shown on the sub-agent card.' },
+        preset: { type: 'string', description: 'Preset id for the sub-agent (default: explorer).' },
+        read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
+      }, ['task']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const result = await host.spawnSubagent({
+          task: String(params.task ?? ''),
+          name: typeof params.name === 'string' ? params.name : undefined,
+          preset: typeof params.preset === 'string' ? params.preset : undefined,
+          readOnly: params.read_only === true,
+        }, signal);
+        return text(result.ok ? result.text || '(the sub-agent finished without a final message)' : `The sub-agent failed: ${result.text}`);
+      },
+    },
+  ];
+
+  if (orchestrator && host.orchestrator) {
+    const bridge = host.orchestrator;
+    tools.push(
+      {
+        name: 'start_session',
+        label: 'Start a session',
+        description: 'Start a new work session in this repo/folder with a prompt. Optionally in its own git worktree. Returns the new session id.',
+        parameters: schema({
+          prompt: { type: 'string' },
+          title: { type: 'string' },
+          worktree: { type: 'boolean' },
+        }, ['prompt']),
+        async execute(_callId: string, params: any) {
+          const id = await bridge.startSession({
+            prompt: String(params.prompt ?? ''),
+            title: typeof params.title === 'string' ? params.title : undefined,
+            worktree: params.worktree === true,
+          });
+          return text(`Started session ${id}. It is listed under "Launched" in the sidebar.`);
+        },
+      },
+      {
+        name: 'message_session',
+        label: 'Message a session',
+        description: 'Send a message to an existing session of this scope (it continues that session).',
+        parameters: schema({
+          session_id: { type: 'string' },
+          text: { type: 'string' },
+        }, ['session_id', 'text']),
+        async execute(_callId: string, params: any) {
+          await bridge.messageSession({ sessionId: String(params.session_id ?? ''), text: String(params.text ?? '') });
+          return text('Message sent.');
+        },
+      },
+      {
+        name: 'rename_session',
+        label: 'Rename a session',
+        description: 'Rename a session of this scope.',
+        parameters: schema({ session_id: { type: 'string' }, title: { type: 'string' } }, ['session_id', 'title']),
+        async execute(_callId: string, params: any) {
+          bridge.renameSession({ sessionId: String(params.session_id ?? ''), title: String(params.title ?? '') });
+          return text('Renamed.');
+        },
+      },
+      {
+        name: 'archive_sessions',
+        label: 'Archive sessions',
+        description: 'Archive one or more sessions of this scope.',
+        parameters: schema({ session_ids: { type: 'array', items: { type: 'string' } } }, ['session_ids']),
+        async execute(_callId: string, params: any) {
+          bridge.archiveSessions({ sessionIds: Array.isArray(params.session_ids) ? params.session_ids.map(String) : [] });
+          return text('Archived.');
+        },
+      },
+      {
+        name: 'list_sessions',
+        label: 'List sessions',
+        description: 'List the sessions of this scope with their state and branch.',
+        parameters: schema({}),
+        async execute() {
+          const roster = bridge.sessionRoster();
+          return text(roster.map((entry) => `${entry.id} · ${entry.title} · ${entry.state}${entry.branch ? ` · ${entry.branch}` : ''}`).join('\n') || 'No sessions.');
+        },
+      },
+    );
+  }
+
+  return tools;
+}

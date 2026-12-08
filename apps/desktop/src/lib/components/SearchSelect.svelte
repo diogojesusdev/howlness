@@ -1,0 +1,350 @@
+<script lang="ts">
+/**
+ * A select for option lists that can grow long. The dropdown gets a filter
+ * input as soon as it holds more than `searchThreshold` options, and the
+ * keyboard works like a native select: arrows move, Enter picks, Esc closes.
+ */
+type Option = {
+  value: string;
+  label: string;
+  /** Right-aligned, muted detail (context window, kind, …). */
+  hint?: string;
+  /** Extra text matched by the filter but not shown. */
+  keywords?: string;
+};
+
+import Icon from './Icon.svelte';
+
+let {
+  options,
+  value = '',
+  placeholder = 'Select…',
+  searchPlaceholder = 'Filter…',
+  searchThreshold = 8,
+  emptyLabel = 'No matches',
+  disabled = false,
+  ariaLabel,
+  onchange,
+}: {
+  options: Option[];
+  value?: string;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  searchThreshold?: number;
+  emptyLabel?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  onchange?: (value: string) => void;
+} = $props();
+
+const listId = `hl-select-${Math.random().toString(36).slice(2, 9)}`;
+
+let open = $state(false);
+let query = $state('');
+let active = $state(0);
+let rootEl = $state<HTMLDivElement | null>(null);
+let triggerEl = $state<HTMLButtonElement | null>(null);
+let popupEl = $state<HTMLDivElement | null>(null);
+let listEl = $state<HTMLDivElement | null>(null);
+let searchEl = $state<HTMLInputElement | null>(null);
+
+const current = $derived(options.find((option) => option.value === value) ?? null);
+const searchable = $derived(options.length > searchThreshold);
+const shown = $derived.by(() => {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!searchable || terms.length === 0) return options;
+  return options.filter((option) => {
+    const haystack = `${option.label} ${option.hint ?? ''} ${option.keywords ?? ''}`.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+});
+const activeIndex = $derived(Math.min(active, Math.max(0, shown.length - 1)));
+const activeOption = $derived(shown[activeIndex] ?? null);
+
+function openMenu() {
+  if (disabled || open) return;
+  open = true;
+  query = '';
+  const index = options.findIndex((option) => option.value === value);
+  active = index < 0 ? 0 : index;
+}
+
+function closeMenu(refocus = false) {
+  if (!open) return;
+  open = false;
+  query = '';
+  if (refocus) triggerEl?.focus({ preventScroll: true });
+}
+
+function pick(option: Option) {
+  closeMenu(true);
+  if (option.value !== value) onchange?.(option.value);
+}
+
+function onTriggerKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (!open) openMenu();
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    if (open) closeMenu(true);
+    else openMenu();
+  } else if (event.key === 'Escape' && open) {
+    closeMenu(true);
+  }
+}
+
+function onMenuKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu(true);
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    active = Math.min(activeIndex + 1, Math.max(0, shown.length - 1));
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    active = Math.max(activeIndex - 1, 0);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    if (activeOption) pick(activeOption);
+  }
+}
+
+function onRootFocusOut(event: FocusEvent) {
+  if (!open) return;
+  const next = event.relatedTarget as Node | null;
+  // A null relatedTarget (scrollbar clicks, focus leaving the window) must not
+  // close the list; pointerdown outside handles those cases.
+  if (!next || rootEl?.contains(next)) return;
+  closeMenu(false);
+}
+
+/** Fixed positioning keeps the list out of the settings scroller's clipping. */
+function place() {
+  const trigger = triggerEl;
+  const popup = popupEl;
+  if (!trigger || !popup) return;
+  const rect = trigger.getBoundingClientRect();
+  if (rect.bottom < 0 || rect.top > window.innerHeight) {
+    closeMenu(false);
+    return;
+  }
+  const margin = 8;
+  const gap = 4;
+  const roomBelow = window.innerHeight - rect.bottom - gap - margin;
+  const roomAbove = rect.top - gap - margin;
+  // Stay close to the field: only flip up when there is no usable room below.
+  const openBelow = roomBelow >= 180 || roomBelow >= roomAbove;
+  const room = openBelow ? roomBelow : roomAbove;
+  const height = Math.max(160, Math.min(340, room));
+  const width = Math.min(Math.max(rect.width, 320), window.innerWidth - margin * 2);
+  const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
+  popup.style.left = `${Math.round(left)}px`;
+  popup.style.width = `${Math.round(width)}px`;
+  popup.style.maxHeight = `${Math.round(height)}px`;
+  if (openBelow) {
+    popup.style.top = `${Math.round(rect.bottom + gap)}px`;
+    popup.style.bottom = 'auto';
+  } else {
+    // Anchor by the bottom edge so a short filtered list still hugs the field.
+    popup.style.top = 'auto';
+    popup.style.bottom = `${Math.round(window.innerHeight - rect.top + gap)}px`;
+  }
+}
+
+$effect(() => {
+  if (!open) return;
+  place();
+  if (searchable) searchEl?.focus({ preventScroll: true });
+  else listEl?.focus({ preventScroll: true });
+
+  const reposition = (event: Event) => {
+    if (event.type === 'scroll' && popupEl?.contains(event.target as Node)) return;
+    place();
+  };
+  window.addEventListener('scroll', reposition, true);
+  window.addEventListener('resize', reposition);
+  return () => {
+    window.removeEventListener('scroll', reposition, true);
+    window.removeEventListener('resize', reposition);
+  };
+});
+
+$effect(() => {
+  if (!open) return;
+  if (shown.length === 0) return;
+  const target = listEl?.querySelectorAll<HTMLElement>('[data-option]')[activeIndex];
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+});
+
+$effect(() => {
+  if (!open) return;
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.target instanceof Node && rootEl?.contains(event.target)) return;
+    closeMenu(false);
+  };
+  document.addEventListener('pointerdown', onPointerDown, true);
+  return () => document.removeEventListener('pointerdown', onPointerDown, true);
+});
+</script>
+
+<div class="hl-select" class:disabled bind:this={rootEl} onfocusout={onRootFocusOut}>
+  <button
+    type="button"
+    class="hl-select-trigger"
+    class:open
+    bind:this={triggerEl}
+    {disabled}
+    aria-haspopup="listbox"
+    aria-expanded={open}
+    aria-controls={open ? listId : undefined}
+    aria-label={ariaLabel ? `${ariaLabel}: ${current?.label ?? placeholder}` : undefined}
+    title={current?.label ?? placeholder}
+    onclick={() => (open ? closeMenu(true) : openMenu())}
+    onkeydown={onTriggerKeydown}
+  >
+    <span class="hl-select-value" class:placeholder={!current}>{current?.label ?? placeholder}</span>
+    <span class="hl-select-caret"><Icon name="chevron-down" size={12} /></span>
+  </button>
+
+  {#if open}
+    <div class="hl-select-pop" bind:this={popupEl}>
+      {#if searchable}
+        <input
+          bind:this={searchEl}
+          class="hl-select-search"
+          type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeOption ? `${listId}-${activeIndex}` : undefined}
+          aria-label={ariaLabel ? `Filter ${ariaLabel.toLowerCase()}` : 'Filter options'}
+          placeholder={searchPlaceholder}
+          autocomplete="off"
+          spellcheck="false"
+          bind:value={query}
+          oninput={() => (active = 0)}
+          onkeydown={onMenuKeydown}
+        />
+      {/if}
+
+      <div
+        class="hl-select-list"
+        id={listId}
+        role="listbox"
+        aria-label={ariaLabel}
+        bind:this={listEl}
+        tabindex="-1"
+        aria-activedescendant={!searchable && activeOption ? `${listId}-${activeIndex}` : undefined}
+        onkeydown={onMenuKeydown}
+      >
+        {#each shown as option, index (option.value)}
+          <button
+            type="button"
+            class="hl-select-option"
+            class:active={index === activeIndex}
+            class:selected={option.value === value}
+            role="option"
+            id={`${listId}-${index}`}
+            aria-selected={option.value === value}
+            tabindex="-1"
+            data-option
+            onmouseenter={() => (active = index)}
+            onclick={() => pick(option)}
+          >
+            <span class="hl-select-check" aria-hidden="true">{#if option.value === value}<Icon name="check" size={12} />{/if}</span>
+            <span class="hl-select-option-label">{option.label}</span>
+            {#if option.hint}<span class="hl-select-option-hint">{option.hint}</span>{/if}
+          </button>
+        {/each}
+        {#if shown.length === 0}
+          <p class="hl-select-empty" role="status">{emptyLabel}</p>
+        {/if}
+      </div>
+
+      {#if searchable && query.trim()}
+        <div class="hl-select-count" role="status" aria-live="polite">{shown.length} of {options.length}</div>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .hl-select { min-width: 0; }
+  .hl-select-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 11px;
+    border: 1px solid var(--border-strong);
+    background: #201c19;
+    color: var(--text);
+    font: 13.5px var(--sans);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .14s, background .14s;
+  }
+  .hl-select-trigger:hover:not(:disabled),
+  .hl-select-trigger.open,
+  .hl-select-trigger:focus-visible { outline: none; border-color: var(--primary); }
+  .hl-select-trigger:disabled { opacity: .55; cursor: not-allowed; }
+  .hl-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-select-value.placeholder { color: var(--muted); }
+  .hl-select-caret { flex: none; color: var(--muted); }
+  .hl-select-trigger.open .hl-select-caret, .hl-select-trigger:hover .hl-select-caret { color: var(--accent); }
+
+  .hl-select-pop {
+    position: fixed;
+    z-index: 900;
+    display: flex;
+    flex-direction: column;
+    background: #201c19;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+  .hl-select-search {
+    flex: none;
+    width: 100%;
+    padding: 8px 11px;
+    border: 0;
+    border-bottom: 1px solid var(--border-strong);
+    background: #17140f;
+    color: var(--text);
+    font: 13.5px var(--sans);
+  }
+  .hl-select-search:focus { outline: none; }
+  .hl-select-search::placeholder { color: var(--faint); }
+  .hl-select-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+  .hl-select-list:focus { outline: none; }
+  .hl-select-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: 13px var(--sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .hl-select-option.active { background: rgba(217, 164, 65, 0.16); }
+  .hl-select-option.selected .hl-select-option-label { color: var(--accent); }
+  .hl-select-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
+  .hl-select-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-select-option-hint { flex: none; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-select-empty { margin: 0; padding: 8px 9px; color: var(--muted); font-size: 12px; }
+  .hl-select-count {
+    flex: none;
+    padding: 3px 9px;
+    border-top: 1px solid var(--border);
+    color: var(--faint);
+    font: 10px var(--mono);
+    text-align: right;
+  }
+</style>

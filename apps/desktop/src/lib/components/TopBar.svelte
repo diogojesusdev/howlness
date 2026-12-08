@@ -1,0 +1,63 @@
+<script lang="ts">
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+let busyTab = $state<'reviews' | null>(null);
+
+async function go(tab: 'harness' | 'reviews' | 'settings') {
+  store.tab = tab;
+  if (tab !== 'reviews') return;
+  // The review list comes from `gh` over the network: show the wait on the tab itself.
+  if (store.reviews.length > 0) return;
+  busyTab = 'reviews';
+  try {
+    await store.loadReviews();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    busyTab = null;
+  }
+}
+</script>
+
+<header class="hl-top">
+  <div class="hl-brand">
+    <span class="hl-logo" aria-hidden="true">◇</span>
+    <span>howlness</span>
+  </div>
+  <nav class="hl-tabs" aria-label="Sections">
+    <button type="button" class="hl-tab" class:on={store.tab === 'harness'} onclick={() => go('harness')}>
+      <Icon name="panels-top-left" size={15} />
+      Harness
+      {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
+    </button>
+    <button type="button" class="hl-tab" class:on={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
+      {#if busyTab === 'reviews'}<Spinner size={13} />{:else}<Icon name="git-pull-request" size={15} />{/if}
+      PR Reviews
+    </button>
+  </nav>
+  <div class="hl-top-right">
+    {#if store.app && !store.app.openrouter && !store.app.mock}
+      <button type="button" class="ws-chip warn" title="Add an OpenRouter key in Settings" onclick={() => go('settings')}>
+        <Icon name="key-round" size={12} />no API key
+      </button>
+    {/if}
+    {#if store.app?.mock}
+      <span class="ws-chip" title="The engine runs the deterministic mock provider; no API calls are made">
+        <Icon name="flask" size={12} />mock provider
+      </span>
+    {/if}
+    <span class="hl-conn" title={store.connected ? 'Engine connected' : 'Reconnecting to the engine'}>
+      <span class="hl-dot" class:ok={store.connected} class:err={!store.connected && !store.loading}></span>
+      {store.connected ? 'engine' : 'offline'}
+    </span>
+    {#if store.runningCount > 0}
+      <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
+    {/if}
+    <button type="button" class="ws-btn-small ws-btn-icon" class:on={store.tab === 'settings'} onclick={() => go('settings')}
+      title="Settings" aria-label="Settings">
+      <Icon name="settings" size={15} />
+    </button>
+  </div>
+</header>

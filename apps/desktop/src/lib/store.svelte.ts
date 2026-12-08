@@ -1,0 +1,858 @@
+import type {
+  AppState,
+  Approval,
+  ApprovalDecision,
+  AttachmentRef,
+  ChatPayload,
+  EngineEvent,
+  Finding,
+  ModelInfo,
+  Preset,
+  Question,
+  Review,
+  ReviewCommentDraft,
+  RunState,
+  Scope,
+  SessionMetrics,
+  SessionSummary,
+  Settings,
+  SkillInfo,
+  SubagentInfo,
+  TimelineItem,
+} from '@howlness/protocol';
+import { api } from './api';
+import { engineInfo, isTauri, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
+import { notify, setTrayCounts } from './notify';
+import { shouldNotify } from './notifyPolicy';
+
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'reviews';
+
+const EMPTY_METRICS: SessionMetrics = {
+  contextTokens: 0,
+  contextWindow: null,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  compactions: 0,
+  costUsd: 0,
+  model: null,
+  thinking: null,
+};
+
+export interface Toast {
+  id: number;
+  level: 'info' | 'warn' | 'error';
+  text: string;
+}
+
+class Store {
+  app = $state<AppState | null>(null);
+  loading = $state(true);
+  connected = $state(false);
+  error = $state<string | null>(null);
+  node = $state<NodeStatus | null>(null);
+  tab = $state<'harness' | 'reviews' | 'settings'>('harness');
+  scopeView = $state<Tab>('sessions');
+  scopeId = $state<string | null>(null);
+  sessionId = $state<string | null>(null);
+  draft = $state<{ scopeId: string; kind: 'session' | 'orchestrator'; prompt?: string; worktree?: boolean } | null>(null);
+
+  timeline = $state<TimelineItem[]>([]);
+  metrics = $state<SessionMetrics>({ ...EMPTY_METRICS });
+  questions = $state<Question[]>([]);
+  approvals = $state<Approval[]>([]);
+  subagents = $state<SubagentInfo[]>([]);
+  streaming = $state<{ text: string; thinking: string }>({ text: '', thinking: '' });
+  queue = $state<{ steering: string[]; followUp: string[] }>({ steering: [], followUp: [] });
+  /** Text snippets the user selected in the thread and attached to the next message. */
+  quotes = $state<string[]>([]);
+
+  models = $state<ModelInfo[]>([]);
+  presets = $state<Preset[]>([]);
+  skills = $state<SkillInfo[]>([]);
+  picks = $state<{ presetId: string | null; model: string | null; thinking: string; skills: string[] }>({
+    presetId: null,
+    model: null,
+    thinking: 'medium',
+    skills: [],
+  });
+  runs = $state<RunState[]>([]);
+  reviews = $state<Review[]>([]);
+  drafts = $state<ReviewCommentDraft[]>([]);
+  toasts = $state<Toast[]>([]);
+
+  lastSeq = 0;
+  #socket: WebSocket | null = null;
+  #retry = 0;
+  #toastId = 0;
+  #booted = false;
+
+  // ---------- boot ----------
+
+  async boot(): Promise<void> {
+    this.loading = true;
+    this.error = null;
+    this.node = null;
+    try {
+      await api.init();
+      await this.loadState();
+      this.connect();
+      // A tray restart replaces the engine (new port and token): reload the UI onto it.
+      if (await isTauri()) {
+        await onEngineReady(() => {
+          if (this.#booted) window.location.reload();
+          this.#booted = true;
+        });
+        this.#booted = true;
+      }
+      const lastScope = localStorage.getItem('howlness.scope');
+      const scope = this.app?.scopes.find((s) => s.id === lastScope) ?? this.app?.scopes[0] ?? null;
+      if (scope) await this.selectScope(scope.id);
+      else this.loading = false;
+    } catch (error) {
+      this.loading = false;
+      this.error = error instanceof Error ? error.message : String(error);
+      if (await isTauri()) {
+        this.node = await nodeStatus();
+        await onEngineFailed(async (message) => {
+          this.error = message;
+          this.node = await nodeStatus();
+        });
+      }
+    }
+  }
+
+  async loadState(): Promise<void> {
+    const state = await api.get<AppState>('/api/state');
+    this.app = state;
+    this.models = state.models;
+    this.presets = state.presets;
+    this.runs = state.runs;
+    this.applyTray();
+  }
+
+  async refreshState(): Promise<void> {
+    try {
+      await this.loadState();
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  connect(): void {
+    if (this.#socket) {
+      this.#socket.onclose = null;
+      this.#socket.close();
+    }
+    const url = `${api.wsUrl}?token=${encodeURIComponent(api.token)}&after=${this.lastSeq}`;
+    const socket = new WebSocket(url);
+    this.#socket = socket;
+    socket.onopen = () => {
+      this.connected = true;
+      this.#retry = 0;
+    };
+    socket.onmessage = (message) => {
+      try {
+        const event = JSON.parse(String(message.data)) as EngineEvent;
+        this.apply(event);
+      } catch {
+        // ignore malformed frames
+      }
+    };
+    socket.onclose = () => {
+      this.connected = false;
+      const delay = Math.min(8000, 500 * 2 ** this.#retry++);
+      setTimeout(() => this.connect(), delay);
+    };
+    socket.onerror = () => socket.close();
+  }
+
+  // ---------- events ----------
+
+  apply(event: EngineEvent): void {
+    if (event.seq > this.lastSeq) this.lastSeq = event.seq;
+    if (event.type === 'hello') return;
+    const isSelected = event.sessionId === this.sessionId;
+    switch (event.type) {
+      case 'session.updated': {
+        this.upsertSession(event.session);
+        this.applyTray();
+        return;
+      }
+      case 'session.state': {
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = event.state;
+          if (event.state === 'needs') session.hasQuestions = true;
+        }
+        this.applyTray();
+        return;
+      }
+      case 'run.start': {
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = 'running';
+          session.hasQuestions = false;
+        }
+        if (isSelected) {
+          this.streaming = { text: '', thinking: '' };
+          this.questions = [];
+          this.approvals = [];
+        }
+        this.applyTray();
+        return;
+      }
+      case 'text.delta': {
+        if (isSelected) this.streaming = { ...this.streaming, text: this.streaming.text + event.text };
+        return;
+      }
+      case 'thinking.delta': {
+        if (isSelected) this.streaming = { ...this.streaming, thinking: this.streaming.thinking + event.text };
+        return;
+      }
+      case 'message.end': {
+        if (isSelected) {
+          this.streaming = { text: '', thinking: '' };
+          this.appendItem({
+            kind: 'assistant',
+            id: `m_${event.seq}`,
+            at: event.at,
+            text: event.text,
+            model: this.session(event.sessionId)?.model ?? undefined,
+          });
+        }
+        return;
+      }
+      case 'tool.start': {
+        if (isSelected) {
+          this.appendItem({
+            kind: 'tool',
+            id: `t_${event.callId}`,
+            at: event.at,
+            callId: event.callId,
+            name: event.name,
+            title: event.title,
+            args: event.args,
+          });
+        }
+        return;
+      }
+      case 'tool.end': {
+        if (isSelected) {
+          const item = this.timeline.find((entry) => entry.kind === 'tool' && entry.callId === event.callId);
+          if (item && item.kind === 'tool') {
+            item.ok = event.ok;
+            item.resultText = event.resultText;
+            item.durationMs = event.durationMs;
+            if (event.images?.length) item.images = event.images;
+          }
+        }
+        return;
+      }
+      case 'usage': {
+        this.metrics = {
+          ...this.metrics,
+          inputTokens: this.metrics.inputTokens + event.input,
+          outputTokens: this.metrics.outputTokens + event.output,
+          cacheReadTokens: this.metrics.cacheReadTokens + event.cacheRead,
+          cacheWriteTokens: this.metrics.cacheWriteTokens + event.cacheWrite,
+          contextTokens: event.input + event.cacheRead,
+          costUsd: this.metrics.costUsd + (event.costUsd || 0),
+        };
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.costUsd = Number((session.costUsd + (event.costUsd || 0)).toFixed(6));
+          session.tokens += event.input + event.output + event.cacheRead;
+        }
+        return;
+      }
+      case 'question.asked': {
+        if (isSelected) {
+          this.questions = [...this.questions.filter((q) => q.id !== event.question.id), event.question];
+          this.appendItem({ kind: 'question', id: `q_${event.question.id}`, at: event.at, question: event.question });
+        }
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = 'needs';
+          session.hasQuestions = true;
+        }
+        this.applyTray();
+        this.#notify(event.sessionId, 'howlness — question for you', event.question.question.slice(0, 200));
+        return;
+      }
+      case 'question.answered': {
+        const question = this.questions.find((q) => q.id === event.questionId);
+        if (question) {
+          question.answer = event.answer;
+          question.answeredAt = event.at;
+        }
+        this.questions = this.questions.filter((q) => q.id !== event.questionId);
+        const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === event.questionId);
+        if (item && item.kind === 'question') {
+          item.question.answer = event.answer;
+          item.question.answeredAt = event.at;
+        }
+        return;
+      }
+      case 'approval.asked': {
+        if (isSelected) {
+          this.approvals = [...this.approvals.filter((a) => a.id !== event.approval.id), event.approval];
+          this.appendItem({ kind: 'approval', id: `a_${event.approval.id}`, at: event.at, approval: event.approval });
+        }
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = 'needs';
+          session.hasQuestions = true;
+        }
+        this.applyTray();
+        this.#notify(event.sessionId, 'howlness — approval needed', `${event.approval.toolName}: ${event.approval.title}`);
+        return;
+      }
+      case 'approval.resolved': {
+        this.approvals = this.approvals.filter((a) => a.id !== event.approvalId);
+        const item = this.timeline.find((entry) => entry.kind === 'approval' && entry.approval.id === event.approvalId);
+        if (item && item.kind === 'approval') item.approval.decision = event.decision;
+        return;
+      }
+      case 'subagent.start': {
+        this.subagents = [...this.subagents, {
+          childId: event.childId,
+          parentId: event.sessionId,
+          name: event.name,
+          task: event.task,
+          state: 'running',
+          startedAt: event.at,
+          tokens: 0,
+          toolCalls: 0,
+        }];
+        if (isSelected) {
+          this.appendItem({ kind: 'subagent', id: `sa_${event.childId}`, at: event.at, childId: event.childId, name: event.name, task: event.task, state: 'running' });
+        }
+        return;
+      }
+      case 'subagent.end': {
+        const subagent = this.subagents.find((item) => item.childId === event.childId);
+        if (subagent) {
+          subagent.state = event.ok ? 'done' : 'error';
+          subagent.endedAt = event.at;
+          subagent.text = event.text;
+        }
+        const item = this.timeline.find((entry) => entry.kind === 'subagent' && entry.childId === event.childId);
+        if (item && item.kind === 'subagent') {
+          item.state = event.ok ? 'done' : 'error';
+          item.text = event.text;
+        }
+        return;
+      }
+      case 'compaction': {
+        if (isSelected && event.phase === 'end') {
+          this.appendItem({ kind: 'compaction', id: `c_${event.seq}`, at: event.at });
+        }
+        return;
+      }
+      case 'queue': {
+        this.queue = { steering: event.steering, followUp: event.followUp };
+        return;
+      }
+      case 'run.end': {
+        if (isSelected) {
+          this.streaming = { text: '', thinking: '' };
+          void this.refreshChat();
+        }
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = event.reason === 'error' ? 'error' : 'idle';
+          if (event.reason === 'error') session.hasQuestions = false;
+        }
+        if (event.reason === 'done' && event.sessionId !== this.sessionId) {
+          const name = session?.title ?? 'A session';
+          this.#notify(event.sessionId, 'howlness — turn finished', name);
+        }
+        this.applyTray();
+        return;
+      }
+      case 'notice': {
+        this.toast(event.level, event.text);
+        return;
+      }
+      case 'message.user': {
+        if (isSelected) {
+          this.appendItem({
+            kind: 'user',
+            id: `u_${event.seq}`,
+            at: event.at,
+            text: event.text,
+            quotes: event.quotes,
+            from: event.from === 'orchestrator' ? 'orchestrator' : undefined,
+          });
+        }
+        const session = this.session(event.sessionId);
+        if (session) session.state = 'running';
+        return;
+      }
+      case 'message.cancelled': {
+        if (isSelected) {
+          this.appendItem({
+            kind: 'cancelled',
+            id: `cx_${event.seq}`,
+            at: event.at,
+            text: event.text,
+            runId: event.runId,
+          });
+        }
+        this.streaming = { text: '', thinking: '' };
+        return;
+      }
+      case 'next_steps': {
+        if (isSelected) {
+          this.appendItem({ kind: 'next', id: `n_${event.seq}`, at: event.at, steps: event.steps });
+        }
+        return;
+      }
+      case 'links': {
+        if (isSelected) {
+          this.appendItem({ kind: 'links', id: `l_${event.seq}`, at: event.at, sessionIds: event.sessionIds, note: event.note });
+        }
+        return;
+      }
+    }
+  }
+
+  appendItem(item: TimelineItem): void {
+    if (this.timeline.some((entry) => entry.id === item.id)) {
+      this.timeline = this.timeline.map((entry) => (entry.id === item.id ? item : entry));
+      return;
+    }
+    this.timeline = [...this.timeline, item];
+  }
+
+  upsertSession(session: SessionSummary): void {
+    if (!this.app) return;
+    const index = this.app.sessions.findIndex((item) => item.id === session.id);
+    if (index >= 0) this.app.sessions[index] = session;
+    else this.app.sessions = [...this.app.sessions, session];
+  }
+
+  session(id: string | null): SessionSummary | null {
+    if (!id || !this.app) return null;
+    return this.app.sessions.find((item) => item.id === id) ?? null;
+  }
+
+  scope(id: string | null): Scope | null {
+    if (!id || !this.app) return null;
+    return this.app.scopes.find((item) => item.id === id) ?? null;
+  }
+
+  get activeScope(): Scope | null {
+    return this.scope(this.scopeId);
+  }
+
+  get activeSession(): SessionSummary | null {
+    return this.session(this.sessionId);
+  }
+
+  get scopeSessions(): SessionSummary[] {
+    if (!this.app || !this.scopeId) return [];
+    return this.app.sessions
+      .filter((session) => session.scopeId === this.scopeId && session.kind !== 'review')
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  }
+
+  get workSessions(): SessionSummary[] {
+    return this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'orchestrator' && session.kind !== 'temporary' && !session.parentId);
+  }
+
+  get archivedSessions(): SessionSummary[] {
+    return this.scopeSessions.filter((session) => !!session.archivedAt);
+  }
+
+  get orchestrator(): SessionSummary | null {
+    return this.scopeSessions.find((session) => session.kind === 'orchestrator' && !session.archivedAt) ?? null;
+  }
+
+  get temporarySessions(): SessionSummary[] {
+    return this.scopeSessions.filter((session) => session.kind === 'temporary' && !session.archivedAt);
+  }
+
+  get waitingCount(): number {
+    return (this.app?.sessions ?? []).filter((session) => session.state === 'needs').length;
+  }
+
+  get runningCount(): number {
+    return (this.app?.sessions ?? []).filter((session) => session.state === 'running').length;
+  }
+
+  applyTray(): void {
+    void setTrayCounts(this.waitingCount, this.runningCount);
+  }
+
+  // ---------- navigation ----------
+
+  async selectScope(id: string): Promise<void> {
+    this.scopeId = id;
+    this.sessionId = null;
+    this.draft = null;
+    localStorage.setItem('howlness.scope', id);
+    this.loading = false;
+    this.scopeView = 'sessions';
+    const sessions = this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'temporary' && !session.parentId);
+    const remembered = localStorage.getItem(`howlness.session.${id}`);
+    const pick = sessions.find((session) => session.id === remembered)
+      ?? sessions.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+      ?? this.orchestrator
+      ?? null;
+    if (pick) await this.selectSession(pick.id);
+    else this.resetChat();
+    await this.loadGit(id).catch(() => undefined);
+  }
+
+  async selectSession(id: string | null): Promise<void> {
+    if (!id) {
+      this.draft = null;
+      this.resetChat();
+      return;
+    }
+    this.sessionId = id;
+    this.draft = null;
+    if (this.scopeId) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
+    const session = this.session(id);
+    if (session) {
+      this.picks = {
+        presetId: session.presetId ?? 'default',
+        model: session.model ?? null,
+        thinking: session.thinking ?? 'medium',
+        skills: session.skills ?? [],
+      };
+    }
+    this.resetChat();
+    await this.refreshChat();
+    if (session?.cwd) void this.loadSkills(session.cwd);
+  }
+
+  resetChat(): void {
+    this.timeline = [];
+    this.metrics = { ...EMPTY_METRICS };
+    this.questions = [];
+    this.approvals = [];
+    this.subagents = [];
+    this.streaming = { text: '', thinking: '' };
+  }
+
+  async refreshChat(): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    try {
+      const data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
+      if (this.sessionId !== id) return;
+      this.timeline = data.items;
+      this.metrics = data.metrics;
+      this.questions = data.questions;
+      this.approvals = data.approvals;
+      this.subagents = data.subagents;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  newSessionDraft(kind: 'session' | 'orchestrator' = 'session'): void {
+    if (!this.scopeId) return;
+    this.sessionId = null;
+    this.resetChat();
+    const settings = this.app?.settings;
+    this.picks = {
+      presetId: kind === 'orchestrator' ? 'orchestrator' : (settings?.defaultPresetId ?? 'default'),
+      model: settings?.defaultModel ?? null,
+      thinking: settings?.defaultThinking ?? 'medium',
+      skills: [],
+    };
+    this.draft = { scopeId: this.scopeId, kind };
+  }
+
+  /** Changes the model/thinking/preset/skills, on the live session when there is one. */
+  async setPick(kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[] | null): Promise<void> {
+    this.picks = { ...this.picks, [kind]: value };
+    const id = this.sessionId;
+    if (!id) return;
+    try {
+      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { [kind]: value });
+      this.upsertSession(session);
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  cancelDraft(): void {
+    this.draft = null;
+  }
+
+  // ---------- session actions ----------
+
+  async createSession(payload: {
+    prompt: string;
+    title?: string;
+    presetId?: string | null;
+    model?: string | null;
+    thinking?: string | null;
+    worktree?: boolean;
+    kind?: 'session' | 'orchestrator' | 'temporary';
+    attachments?: AttachmentRef[];
+    skills?: string[];
+    quotes?: string[];
+  }): Promise<void> {
+    if (!this.scopeId) return;
+    const scopeId = this.scopeId;
+    const session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
+      ...payload,
+      presetId: payload.presetId ?? this.picks.presetId,
+      model: payload.model ?? this.picks.model,
+      thinking: payload.thinking ?? this.picks.thinking,
+      skills: payload.skills ?? this.picks.skills,
+    });
+    await this.refreshState();
+    this.draft = null;
+    await this.selectSession(session.id);
+  }
+
+  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    const session = this.session(id);
+    if (!session) return;
+    await api.post(`/api/sessions/${id}/message`, { text, attachments, quotes });
+    this.quotes = [];
+    session.state = 'running';
+  }
+
+  /** Re-send the last prompt after a failure. */
+  async retryLast(): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/retry`, {});
+    const session = this.session(this.sessionId);
+    if (session) session.state = 'running';
+  }
+
+  /** Remove one timeline item (a cancelled message the user deletes). */
+  async deleteTimelineItem(itemId: string): Promise<void> {
+    if (!this.sessionId) return;
+    await api.del(`/api/sessions/${this.sessionId}/timeline/${encodeURIComponent(itemId)}`);
+    this.timeline = this.timeline.filter((item) => item.id !== itemId);
+  }
+
+  addQuote(text: string): void {
+    const value = text.replace(/\s+$/, '').trim();
+    if (!value) return;
+    const clipped = value.length > 600 ? `${value.slice(0, 600)}…` : value;
+    if (!this.quotes.includes(clipped)) this.quotes = [...this.quotes, clipped].slice(0, 5);
+  }
+
+  removeQuote(index: number): void {
+    this.quotes = this.quotes.filter((_, position) => position !== index);
+  }
+
+  clearQuotes(): void {
+    this.quotes = [];
+  }
+
+  /** Desktop notification, skipped while the user is looking at that session. */
+  #notify(sessionId: string, title: string, body: string): void {
+    if (!shouldNotify({
+      focused: typeof document !== 'undefined' && document.hasFocus(),
+      visible: typeof document !== 'undefined' && !document.hidden,
+      activeSessionId: this.sessionId,
+      sessionId,
+    })) return;
+    void notify(title, body);
+  }
+
+  async steer(text: string): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/steer`, { text });
+  }
+
+  async abort(): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/abort`, {});
+  }
+
+  async answer(questionId: string, answer: string): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/answer`, { questionId, answer });
+    this.questions = this.questions.filter((q) => q.id !== questionId);
+  }
+
+  async decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/approval`, { approvalId, decision });
+    this.approvals = this.approvals.filter((a) => a.id !== approvalId);
+  }
+
+  async renameSession(id: string, title: string): Promise<void> {
+    await api.post(`/api/sessions/${id}/rename`, { title });
+    await this.refreshState();
+  }
+
+  async archiveSession(id: string, archived: boolean): Promise<void> {
+    await api.post(`/api/sessions/${id}/archive`, { archived });
+    await this.refreshState();
+    if (archived && this.sessionId === id) {
+      const next = this.workSessions[0] ?? this.orchestrator ?? null;
+      await this.selectSession(next?.id ?? null);
+    }
+  }
+
+  async deleteSession(id: string): Promise<void> {
+    await api.del(`/api/sessions/${id}`);
+    if (this.sessionId === id) await this.selectSession(null);
+    await this.refreshState();
+  }
+
+  async saveSettings(patch: Partial<Settings>): Promise<void> {
+    const settings = await api.post<Settings>('/api/settings', patch);
+    if (this.app) this.app.settings = settings;
+  }
+
+  async savePreset(preset: Preset): Promise<void> {
+    this.presets = await api.put<Preset[]>('/api/presets', preset);
+  }
+
+  async deletePreset(id: string): Promise<void> {
+    this.presets = await api.del<Preset[]>(`/api/presets/${id}`);
+  }
+
+  // ---------- scopes ----------
+
+  async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }): Promise<Scope> {
+    const scope = await api.post<Scope>('/api/scopes', input);
+    await this.refreshState();
+    await this.selectScope(scope.id);
+    return scope;
+  }
+
+  async quickScope(): Promise<void> {
+    const scope = await api.post<Scope>('/api/scopes/scratch', {});
+    await this.refreshState();
+    await this.selectScope(scope.id);
+    this.newSessionDraft('session');
+  }
+
+  async removeScope(id: string): Promise<void> {
+    await api.del(`/api/scopes/${id}`);
+    await this.refreshState();
+    if (this.scopeId === id) {
+      const next = this.app?.scopes[0] ?? null;
+      if (next) await this.selectScope(next.id);
+      else {
+        this.scopeId = null;
+        this.sessionId = null;
+        this.resetChat();
+      }
+    }
+  }
+
+  async renameScope(id: string, label: string): Promise<void> {
+    await api.post(`/api/scopes/${id}/rename`, { label });
+    await this.refreshState();
+  }
+
+  async reorderScopes(ids: string[]): Promise<void> {
+    const scopes = await api.post<Scope[]>('/api/scopes/order', { ids });
+    if (this.app) this.app.scopes = scopes;
+  }
+
+  // ---------- git ----------
+
+  async loadGit(scopeId: string): Promise<unknown> {
+    return api.get(`/api/scopes/${scopeId}/git`);
+  }
+
+  async openIn(target: 'folder' | 'vscode'): Promise<void> {
+    if (!this.scopeId) return;
+    try {
+      await api.post(`/api/scopes/${this.scopeId}/open`, { target });
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // ---------- skills ----------
+
+  async loadSkills(cwd: string): Promise<void> {
+    try {
+      const data = await api.get<{ skills: SkillInfo[] }>(`/api/skills?cwd=${encodeURIComponent(cwd)}`);
+      this.skills = data.skills;
+    } catch {
+      this.skills = [];
+    }
+  }
+
+  // ---------- runs ----------
+
+  runFor(scopeId: string): RunState | null {
+    return this.runs.find((run) => run.scopeId === scopeId) ?? null;
+  }
+
+  async startRun(): Promise<void> {
+    if (!this.scopeId) return;
+    await api.post(`/api/scopes/${this.scopeId}/run`, {});
+    await this.refreshState();
+  }
+
+  async stopRun(): Promise<void> {
+    if (!this.scopeId) return;
+    await api.post(`/api/scopes/${this.scopeId}/run/stop`, {});
+    await this.refreshState();
+  }
+
+  // ---------- reviews ----------
+
+  async loadReviews(): Promise<void> {
+    this.reviews = await api.get<Review[]>('/api/reviews');
+  }
+
+  async addReview(input: { scopeId?: string; url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
+    const review = await api.post<Review>('/api/reviews', { scopeId: input.scopeId ?? this.scopeId, ...input });
+    await this.loadReviews();
+    return review;
+  }
+
+  async startReview(reviewId: string, kind: 'single' | 'complex'): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/runs`, { kind });
+    await this.loadReviews();
+    await this.refreshState();
+  }
+
+  async loadReviewDrafts(reviewId: string): Promise<void> {
+    this.drafts = await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`);
+  }
+
+  async addDraft(reviewId: string, draft: { path: string; line: number; body: string; findingId?: string | null }): Promise<void> {
+    this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
+  }
+
+  async removeDraft(reviewId: string, draftId: string): Promise<void> {
+    this.drafts = await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`);
+  }
+
+  async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/submit`, { event, body });
+    this.drafts = [];
+    await this.loadReviews();
+  }
+
+  async loadFindings(reviewId: string, runId: string): Promise<Finding[]> {
+    return api.get<Finding[]>(`/api/reviews/${reviewId}/runs/${runId}/findings`);
+  }
+
+  // ---------- toasts ----------
+
+  toast(level: Toast['level'], text: string): void {
+    const id = ++this.#toastId;
+    this.toasts = [...this.toasts, { id, level, text }];
+    setTimeout(() => {
+      this.toasts = this.toasts.filter((toast) => toast.id !== id);
+    }, level === 'error' ? 9000 : 4500);
+  }
+}
+
+export const store = new Store();

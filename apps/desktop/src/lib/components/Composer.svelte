@@ -1,0 +1,204 @@
+<script lang="ts">
+import type { AttachmentRef } from '@howlness/protocol';
+import { api } from '../api';
+import { fmtTokens } from '../format';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+let {
+  placeholder = 'Message the agent…',
+  busy = false,
+  initial = '',
+  onSend,
+  onSteer,
+  onStop,
+  onDraftChange,
+}: {
+  placeholder?: string;
+  busy?: boolean;
+  initial?: string;
+  onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
+  onSteer?: (text: string) => Promise<void> | void;
+  onStop?: () => Promise<void> | void;
+  onDraftChange?: (text: string) => void;
+} = $props();
+
+let text = $state(initial);
+let attachments = $state<AttachmentRef[]>([]);
+let uploading = $state(false);
+let dragOver = $state(false);
+let area = $state<HTMLTextAreaElement | undefined>();
+let fileInput = $state<HTMLInputElement | undefined>();
+let sending = $state(false);
+let stopping = $state(false);
+let lastInitial = initial;
+
+// "Edit and resend" hands the cancelled prompt back to the composer.
+$effect(() => {
+  if (initial !== lastInitial) {
+    lastInitial = initial;
+    text = initial;
+    if (area) area.focus();
+  }
+});
+
+$effect(() => {
+  if (area) {
+    area.style.height = 'auto';
+    area.style.height = `${Math.min(area.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
+  }
+});
+
+async function upload(list: FileList | File[] | null) {
+  if (!list) return;
+  const files = [...list].slice(0, 10 - attachments.length);
+  if (files.length === 0) return;
+  uploading = true;
+  try {
+    for (const file of files) {
+      if (file.size > 25 * 1024 * 1024) {
+        continue;
+      }
+      attachments = [...attachments, await api.upload(file)];
+    }
+  } catch {
+    // the engine reports the reason through the api error; the toast is added by the caller
+  } finally {
+    uploading = false;
+  }
+}
+
+async function submit() {
+  const value = text.trim();
+  const quotes = [...store.quotes];
+  if (!value && attachments.length === 0) return;
+  if (sending) return;
+  sending = true;
+  try {
+    if (busy && onSteer) await onSteer(value);
+    else await onSend(value, attachments, quotes);
+    text = '';
+    attachments = [];
+    store.clearQuotes();
+    onDraftChange?.('');
+  } finally {
+    sending = false;
+  }
+}
+
+async function stop() {
+  if (!onStop || stopping) return;
+  stopping = true;
+  try {
+    await onStop();
+  } finally {
+    stopping = false;
+  }
+}
+
+function keydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    void submit();
+  }
+}
+
+const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
+</script>
+
+<div class="ws-composer" class:drag={dragOver}
+  role="group" aria-label="Message composer"
+  ondragover={(event) => { event.preventDefault(); dragOver = true; }}
+  ondragleave={() => (dragOver = false)}
+  ondrop={(event) => { event.preventDefault(); dragOver = false; void upload(event.dataTransfer?.files ?? null); }}
+  onpaste={(event) => {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length) { event.preventDefault(); void upload(files); }
+  }}>
+  {#if store.quotes.length > 0}
+    <div class="hl-quotes" aria-label="Quoted from the conversation">
+      {#each store.quotes as quote, index (quote)}
+        <div class="hl-quote">
+          <span class="hl-quote-mark"><Icon name="quote" size={12} /></span>
+          <span class="hl-quote-text" title={quote}>{quote.length > 160 ? `${quote.slice(0, 160)}…` : quote}</span>
+          <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => store.removeQuote(index)}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if attachments.length > 0 || uploading}
+    <div class="hl-chips">
+      {#each attachments as file (file.id)}
+        <span class="hl-chip {file.kind === 'image' ? 'info' : ''}" title={`${file.name} · ${fmtTokens(file.size)} bytes`}>
+          <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
+          <button type="button" class="hl-chip-x" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} onclick={() => (attachments = attachments.filter((a) => a.id !== file.id))}>
+            <Icon name="x" size={12} />
+          </button>
+        </span>
+      {/each}
+      {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
+    </div>
+  {/if}
+
+  <div class="hl-composer-row">
+    <textarea bind:this={area} bind:value={text} placeholder={busy ? 'Add to the running turn (steer)…' : placeholder}
+      rows="1" spellcheck="true" aria-label="Message"
+      oninput={(event) => { text = event.currentTarget.value; onDraftChange?.(text); }}
+      onkeydown={keydown}></textarea>
+
+    <div class="hl-composer-actions">
+      <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
+      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
+        disabled={uploading || attachments.length >= 10} onclick={() => fileInput?.click()}>
+        {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
+      </button>
+      {#if busy && onStop}
+        <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={stopping} title="Stop the turn" disabled={stopping} onclick={stop}>
+          {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
+          {stopping ? 'Stopping…' : 'Stop'}
+        </button>
+      {/if}
+      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!text.trim() && attachments.length === 0) || uploading}
+        title={busy ? 'Send to the running turn' : 'Send (Enter)'} onclick={submit}>
+        {#if sending}<Spinner size={13} />{:else}<Icon name={busy ? 'arrow-right' : 'send'} size={14} />{/if}
+        {sending ? 'Sending…' : busy ? 'Steer' : 'Send'}
+      </button>
+    </div>
+  </div>
+  <div class="hl-composer-hint">
+    <span>Enter sends · Shift+Enter new line</span>
+    {#if busy}<span class="ws-faint">the agent is working; your message joins the current turn</span>{/if}
+  </div>
+</div>
+
+<style>
+  .hl-composer-row { display: flex; gap: 8px; align-items: flex-end; }
+  .hl-composer-row textarea {
+    flex: 1;
+    resize: none;
+    background: transparent;
+    border: 0;
+    outline: none;
+    color: var(--text);
+    font: 13.5px/1.5 var(--sans);
+    padding: 6px 2px;
+    max-height: 40vh;
+  }
+  .hl-composer-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
+  .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .ws-composer.drag { border-color: var(--primary); }
+  .hl-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; opacity: .7; }
+  .hl-chip-x:hover { opacity: 1; color: var(--error); }
+  .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
+  .hl-quote {
+    display: flex; align-items: center; gap: 6px; max-width: 100%;
+    border: 1px solid var(--border-strong); border-left: 2px solid var(--primary);
+    background: #241f1b; padding: 3px 7px; font: 11.5px var(--mono); color: var(--muted);
+  }
+  .hl-quote-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 56ch; }
+  .hl-quote-mark { color: var(--primary); }
+</style>

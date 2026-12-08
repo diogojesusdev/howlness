@@ -1,0 +1,326 @@
+<script lang="ts">
+import type { Preset } from '@howlness/protocol';
+import { api } from '../api';
+import { isTauri } from '../boot';
+import { fmtUsd, shortModel } from '../format';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import SearchSelect from './SearchSelect.svelte';
+import Spinner from './Spinner.svelte';
+
+let key = $state('');
+let keyBusy = $state(false);
+let saving = $state<string | null>(null);
+let presetBusy = $state<'save' | 'new' | 'delete' | null>(null);
+let selectedPreset = $state<string | null>(null);
+let draft = $state<Preset | null>(null);
+let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
+
+const settings = $derived(store.app?.settings ?? null);
+const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
+const modelOptions = $derived([
+  { value: '', label: 'Automatic (best available)' },
+  ...store.models.map((model) => ({
+    value: `${model.provider}/${model.id}`,
+    label: model.name,
+    hint: model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : 'ctx ?',
+    keywords: `${model.provider}/${model.id}`,
+  })),
+]);
+const presetOptions = $derived(presetList.map((preset) => ({
+  value: preset.id,
+  label: preset.name,
+  keywords: preset.description,
+})));
+const modes = [
+  { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
+  { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
+  { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
+];
+
+$effect(() => {
+  if (!selectedPreset && presetList.length > 0) selectPreset(presetList[0]!.id);
+  void loadHosts();
+});
+
+function selectPreset(id: string) {
+  selectedPreset = id;
+  const preset = store.presets.find((item) => item.id === id);
+  draft = preset ? { ...preset } : null;
+}
+
+async function loadHosts() {
+  try {
+    hosts = await api.get('/api/hosts');
+  } catch {
+    hosts = null;
+  }
+}
+
+async function saveKey() {
+  if (!key.trim()) return;
+  keyBusy = true;
+  try {
+    // The desktop shell keeps it in Windows Credential Manager for the next launch.
+    if (await isTauri()) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('set_api_key', { key: key.trim() });
+      } catch {
+        // the engine still gets it for this run
+      }
+    }
+    await store.saveSettings({ openrouterKey: key.trim() } as never);
+    key = '';
+    await store.refreshState();
+    store.toast('info', 'Key accepted. Models reloaded.');
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    keyBusy = false;
+  }
+}
+
+async function patch(patchValue: Record<string, unknown>, label: string) {
+  saving = label;
+  try {
+    await store.saveSettings(patchValue as never);
+    await store.refreshState();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    saving = null;
+  }
+}
+
+async function savePresetDraft() {
+  if (!draft) return;
+  presetBusy = 'save';
+  try {
+    await store.savePreset(draft);
+    store.toast('info', `Preset ${draft.name} saved`);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    presetBusy = null;
+  }
+}
+
+async function newPreset() {
+  const preset: Preset = {
+    id: `custom-${Date.now().toString(36)}`,
+    name: 'New agent',
+    description: '',
+    systemPromptAppend: '',
+  };
+  presetBusy = 'new';
+  try {
+    await store.savePreset(preset);
+    selectPreset(preset.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    presetBusy = null;
+  }
+}
+
+async function deletePreset(id: string) {
+  if (!window.confirm('Delete this preset?')) return;
+  presetBusy = 'delete';
+  try {
+    await store.deletePreset(id);
+    selectedPreset = null;
+    draft = null;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    presetBusy = null;
+  }
+}
+
+async function refreshHosts() {
+  await loadHosts();
+  await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
+}
+
+const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
+</script>
+
+<div class="hl-scroll" style="padding:12px;display:grid;gap:14px;max-width:980px;margin:0 auto">
+  <header class="hl-row" style="justify-content:space-between">
+    <h2>Settings</h2>
+    <span class="hl-row hl-settings-meta">
+      {#if saving || keyBusy || presetBusy}
+        <span class="hl-saving" role="status"><Spinner size={11} /> saving…</span>
+      {/if}
+      <span class="ws-faint small">{store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
+    </span>
+  </header>
+
+  <section class="ws-group" aria-label="OpenRouter">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="key-round" size={14} /> OpenRouter</span>
+      <span class="ws-count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? 'key configured' : 'no key'}</span>
+    </header>
+    <div class="hl-field">
+      <span>API key</span>
+      <div class="hl-row">
+        <input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
+        <button type="button" class="ws-btn-send" class:is-busy={keyBusy} disabled={keyBusy || !key.trim()} onclick={saveKey}>
+          {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
+          {keyBusy ? 'Saving…' : 'Save key'}
+        </button>
+      </div>
+      <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
+    </div>
+  </section>
+
+  <section class="ws-group" aria-label="Defaults">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="sliders" size={14} /> Defaults for new sessions</span></header>
+    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div class="hl-field" style="min-width:280px">
+        <span>Model</span>
+        <SearchSelect
+          options={modelOptions}
+          value={settings?.defaultModel ?? ''}
+          placeholder="Automatic (best available)"
+          searchPlaceholder="Filter models…"
+          ariaLabel="Default model"
+          onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
+      </div>
+      <label class="hl-field" style="min-width:160px">
+        <span>Effort</span>
+        <select value={settings?.defaultThinking ?? 'medium'} onchange={(event) => patch({ defaultThinking: event.currentTarget.value }, 'thinking')}>
+          {#each ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as level (level)}<option value={level}>{level}</option>{/each}
+        </select>
+      </label>
+      <div class="hl-field" style="min-width:200px">
+        <span>Agent preset</span>
+        <SearchSelect
+          options={presetOptions}
+          value={settings?.defaultPresetId ?? 'default'}
+          placeholder="Default"
+          searchPlaceholder="Filter presets…"
+          ariaLabel="Default agent preset"
+          onchange={(next) => patch({ defaultPresetId: next }, 'preset')} />
+      </div>
+    </div>
+    {#if store.app?.settings.defaultModel}
+      <small class="ws-faint">Current default: {shortModel(store.app.settings.defaultModel)}</small>
+    {/if}
+  </section>
+
+  <section class="ws-group" aria-label="Approvals">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="shield-check" size={14} /> Tool permissions</span><span class="ws-count">{policy.mode}</span></header>
+    <div class="hl-row" role="radiogroup" aria-label="Approval mode">
+      {#each modes as mode (mode.id)}
+        <button type="button" role="radio" aria-checked={policy.mode === mode.id} class="ws-btn-small" class:on={policy.mode === mode.id}
+          class:is-busy={saving === 'mode'} title={mode.note} onclick={() => patch({ approvalPolicy: { ...policy, mode: mode.id } }, 'mode')}>
+          {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name={mode.icon} size={13} />{/if}
+          {mode.label}
+        </button>
+      {/each}
+    </div>
+    <label class="hl-field">
+      <span>Always denied (one pattern per line, * wildcard)</span>
+      <textarea value={(policy.denyPatterns ?? []).join('\n')}
+        onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')}></textarea>
+    </label>
+    <label class="hl-field">
+      <span>Always allowed tools (comma separated)</span>
+      <input value={(policy.alwaysAllow ?? []).join(', ')}
+        onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
+    </label>
+  </section>
+
+  <section class="ws-group" aria-label="Hosts">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="globe" size={14} /> GitHub hosts</span>
+      <span class="ws-count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</span>
+      <button type="button" class="ws-btn-small" class:is-busy={saving === 'hosts'} disabled={saving === 'hosts'} onclick={refreshHosts}>
+        {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
+        Refresh
+      </button>
+    </header>
+    <div class="hl-chips">
+      {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
+        <span class="hl-chip info"><Icon name="globe" size={11} />{host}</span>
+      {/each}
+      {#if (hosts?.hosts ?? []).length === 0}
+        <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
+      {/if}
+    </div>
+  </section>
+
+  <section class="ws-group" aria-label="Presets">
+    <header class="ws-group-head">
+      <span class="ws-group-name"><Icon name="bot" size={14} /> Agent presets</span>
+      <button type="button" class="ws-btn-new" class:is-busy={presetBusy === 'new'} disabled={presetBusy === 'new'} onclick={newPreset}>
+        {#if presetBusy === 'new'}<Spinner size={11} />{:else}<Icon name="plus" size={13} />{/if}
+        New
+      </button>
+    </header>
+    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div style="display:grid;gap:4px;min-width:220px">
+        {#each presetList as preset (preset.id)}
+          <button type="button" class="ws-btn-small hl-preset-pick" class:on={preset.id === selectedPreset} onclick={() => selectPreset(preset.id)}>
+            <Icon name={preset.id === selectedPreset ? 'circle-check' : 'bot'} size={13} />
+            {preset.name}{preset.builtin ? ' · builtin' : ''}
+          </button>
+        {/each}
+      </div>
+      {#if draft}
+        <div style="flex:1;display:grid;gap:8px;min-width:320px">
+          <label class="hl-field"><span>Name</span><input bind:value={draft.name} /></label>
+          <label class="hl-field"><span>Description</span><input bind:value={draft.description} /></label>
+          <div class="hl-row">
+            <label class="hl-field" style="flex:1"><span>System prompt (appended)</span>
+              <textarea bind:value={draft.systemPromptAppend} style="min-height:120px"></textarea>
+            </label>
+          </div>
+          <div class="hl-row">
+            <label class="hl-field" style="flex:1"><span>Tools (comma separated, empty = defaults)</span>
+              <input value={(draft.tools ?? []).join(', ')} onchange={(event) => draft && (draft.tools = event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean))} />
+            </label>
+            <label class="hl-field" style="flex:1"><span>Excluded tools</span>
+              <input value={(draft.excludeTools ?? []).join(', ')} onchange={(event) => draft && (draft.excludeTools = event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean))} />
+            </label>
+          </div>
+          <div class="hl-row">
+            <button type="button" class="ws-btn-send" class:is-busy={presetBusy === 'save'} disabled={presetBusy !== null} onclick={savePresetDraft}>
+              {#if presetBusy === 'save'}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+              {presetBusy === 'save' ? 'Saving…' : 'Save preset'}
+            </button>
+            {#if !draft.builtin}
+              <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={presetBusy === 'delete'} disabled={presetBusy !== null} onclick={() => deletePreset(draft!.id)}>
+                {#if presetBusy === 'delete'}<Spinner size={11} />{:else}<Icon name="trash" size={13} />{/if}
+                Delete
+              </button>
+            {/if}
+            {#if draft.builtin}<span class="ws-faint small">Builtin presets are stored as overrides.</span>{/if}
+          </div>
+        </div>
+      {/if}
+    </div>
+  </section>
+
+  <section class="ws-group" aria-label="About">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>
+    <div class="hl-chips">
+      <span class="hl-chip"><Icon name="activity" size={11} />engine {store.app?.version}</span>
+      <span class="hl-chip"><Icon name="cpu" size={11} />node {store.app?.node}</span>
+      <span class="hl-chip"><Icon name="blocks" size={11} />PI SDK 1.8.0</span>
+      {#if store.app?.openrouter}<span class="hl-chip ok"><Icon name="check" size={11} />OpenRouter ready</span>{:else}<span class="hl-chip warn"><Icon name="key-round" size={11} />no API key</span>{/if}
+      <span class="hl-chip">total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</span>
+    </div>
+    <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>
+  </section>
+</div>
+
+<style>
+  .ws-btn-small.on { border-color: var(--primary); color: var(--accent); background: #2a2413; }
+  section.ws-group { padding: 10px; }
+  section.ws-group .ws-group-head { padding: 2px 0 4px; }
+  .hl-settings-meta { justify-content: flex-end; gap: 10px; }
+  .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
+  .hl-preset-pick { justify-content: flex-start; }
+  .hl-preset-pick.on { border-color: var(--primary); color: var(--accent); background: #2a2413; }
+</style>

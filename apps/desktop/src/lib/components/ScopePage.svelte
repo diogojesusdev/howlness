@@ -1,0 +1,234 @@
+<script lang="ts">
+import type { ScopeGitRepo } from '@howlness/protocol';
+import { api } from '../api';
+import { store } from '../store.svelte';
+import { fmtUsd } from '../format';
+import { openExternal } from '../shell';
+import Artifacts from './Artifacts.svelte';
+import ChatView from './ChatView.svelte';
+import Icon from './Icon.svelte';
+import RunControl from './RunControl.svelte';
+import SessionList from './SessionList.svelte';
+import SourceControl from './SourceControl.svelte';
+import Spinner from './Spinner.svelte';
+
+let git = $state<ScopeGitRepo[] | null>(null);
+let openError = $state<string | null>(null);
+let openingIn = $state<'folder' | 'vscode' | null>(null);
+
+const scope = $derived(store.activeScope);
+const run = $derived(store.scopeId ? store.runFor(store.scopeId) : null);
+const sessions = $derived(store.scopeSessions.filter((session) => !session.archivedAt));
+const needing = $derived(sessions.filter((session) => session.state === 'needs'));
+const agentsWorking = $derived(sessions.reduce((sum, session) => sum + (session.subagentsRunning ?? 0), 0));
+const spent = $derived(sessions.reduce((sum, session) => sum + (session.costUsd ?? 0), 0));
+const cloning = $derived(scope?.kind === 'repo');
+
+const overview = $derived.by(() => {
+  if (!git) return null;
+  const totals = {
+    trees: git.filter((item) => item.sessionId).length,
+    dirty: git.filter((item) => item.changed > 0).length,
+    toPush: git.filter((item) => item.ahead > 0 || item.unpublished).length,
+    failing: git.filter((item) => (item.pr?.checks?.failing ?? 0) > 0).length,
+    noPr: git.filter((item) => !item.pr && item.branch && item.branch !== item.defaultBranch).length,
+    repos: git.length,
+  };
+  const first = git.find((item) => !item.sessionId) ?? git[0] ?? null;
+  return { totals, first };
+});
+
+async function loadGit() {
+  if (!scope) return;
+  try {
+    const data = await api.get<{ repos: ScopeGitRepo[] }>(`/api/scopes/${scope.id}/git`);
+    git = data.repos;
+  } catch {
+    git = [];
+  }
+}
+
+$effect(() => {
+  const id = scope?.id;
+  if (!id) return;
+  git = null;
+  void loadGit();
+  const timer = setInterval(() => void loadGit(), 10_000);
+  return () => clearInterval(timer);
+});
+
+async function openIn(target: 'folder' | 'vscode') {
+  openError = null;
+  openingIn = target;
+  try {
+    await store.openIn(target);
+  } catch (error) {
+    openError = error instanceof Error ? error.message : String(error);
+  } finally {
+    openingIn = null;
+  }
+}
+
+async function startRun() {
+  if (!scope) return;
+  try {
+    await store.startRun();
+    await store.refreshState();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function stopRun() {
+  try {
+    await store.stopRun();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+function openSession(id: string) {
+  store.scopeView = 'sessions';
+  void store.selectSession(id);
+}
+
+function newSession(kind: 'session' | 'orchestrator') {
+  store.newSessionDraft(kind);
+}
+
+const tab = $derived(store.scopeView);
+</script>
+
+<div class="hz-main">
+  <div class="hz-head">
+    <div class="hz-id">
+      <span class="ws-key">
+        <Icon name={scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
+        {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
+      </span>
+      <h2>{scope?.label}</h2>
+      <span class="hz-path" title={scope?.path}>{scope?.path}</span>
+      <span class="hz-open">
+        <button type="button" class="ws-btn-small" title="Open the folder in the file explorer" disabled={openingIn !== null} onclick={() => openIn('folder')}>
+          {#if openingIn === 'folder'}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}
+          Explorer
+        </button>
+        <button type="button" class="ws-btn-small" title="Open the folder in VS Code" disabled={openingIn !== null} onclick={() => openIn('vscode')}>
+          {#if openingIn === 'vscode'}<Spinner size={11} />{:else}<Icon name="code" size={13} />{/if}
+          VS Code
+        </button>
+        {#if scope?.kind === 'repo' && scope.host && scope.repo}
+          <button type="button" class="ws-btn-small" title={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)}>
+            <Icon name="external-link" size={13} />GitHub
+          </button>
+        {/if}
+      </span>
+    </div>
+
+    <div class="hz-bar">
+      <RunControl {run} onRun={startRun} onStop={stopRun} onOpen={openSession} />
+      {#if needing.length > 0}
+        <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>
+          <Icon name="message-circle-question" size={13} />{needing.length} question{needing.length === 1 ? '' : 's'} for you
+        </button>
+      {/if}
+      {#if agentsWorking > 0}
+        <span class="ws-tag ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</span>
+      {/if}
+      <span class="grow"></span>
+      {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
+    </div>
+
+    <div class="hz-gitline" aria-label="Source control">
+      <span class="hz-gitline-label">Source control</span>
+      {#if scope?.kind === 'repo'}
+        {#if overview && overview.totals.repos > 0}
+          {#if overview.totals.trees > 0}<span class="hl-chip"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</span>{/if}
+          {#if overview.totals.dirty > 0}<span class="hl-chip info"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</span>{/if}
+          {#if overview.totals.toPush > 0}<span class="hl-chip info"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</span>{/if}
+          {#if overview.totals.noPr > 0}<span class="hl-chip warn"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</span>{/if}
+          {#if overview.totals.failing > 0}<span class="hl-chip err"><Icon name="x" size={12} />{overview.totals.failing} failing</span>{/if}
+        {:else}
+          <span class="ws-faint small">{cloning ? 'Nothing checked out yet: new sessions run in the app\'s clone.' : 'Not a git repo'}</span>
+        {/if}
+      {:else if overview?.first}
+        {@const item = overview.first}
+        {#if item.error}
+          {#if /not a git/i.test(item.error)}
+            <span class="ws-faint small">Not a git repo</span>
+          {:else}
+            <span class="hl-chip err"><Icon name="circle-alert" size={12} />git error</span>
+          {/if}
+        {:else}
+          <span class="hl-chip"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</span>
+          {#if item.unpublished}<span class="hl-chip warn">no remote branch</span>{/if}
+          {#if item.behind > 0}<span class="hl-chip warn"><Icon name="arrow-down" size={12} />{item.behind} behind</span>{/if}
+          {#if item.ahead > 0}<span class="hl-chip info"><Icon name="arrow-up" size={12} />{item.ahead} ahead</span>{/if}
+          {#if item.changed > 0}<span class="hl-chip info"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</span>{/if}
+          {#if item.pr}
+            <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
+              <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
+            </button>
+          {/if}
+        {/if}
+      {:else}
+        <span class="ws-faint small">Not a git repo</span>
+      {/if}
+      {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
+    </div>
+  </div>
+
+  <nav class="ws-tabs" aria-label="Scope views">
+    <button type="button" class="ws-tab" class:active={tab === 'sessions'} onclick={() => (store.scopeView = 'sessions')}>
+      <Icon name="messages" size={14} />Sessions
+      {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
+    </button>
+    <button type="button" class="ws-tab" class:active={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
+      <Icon name="git-branch" size={14} />Source control
+    </button>
+    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} onclick={() => (store.scopeView = 'artifacts')}>
+      <Icon name="files" size={14} />Artifacts
+    </button>
+  </nav>
+
+  <div class="ws-panes">
+    {#if tab === 'sessions'}
+      <div class="ws-main hz-chat-pane">
+        {#if store.draft}
+          <ChatView draft />
+        {:else if store.activeSession}
+          <ChatView />
+        {:else}
+          <div class="ws-chat ws-chat-empty">
+            <div class="hl-empty" style="height:auto">
+              <div class="hl-empty-card">
+                <h2>{scope?.label}</h2>
+                <p>No session selected. Start one with <strong>New</strong>, or pick one on the right.</p>
+                <div class="hl-keys">
+                  <button type="button" class="ws-btn-new" onclick={() => newSession('session')}>
+                    <Icon name="plus" size={14} />New session
+                  </button>
+                  <button type="button" class="ws-btn-small" onclick={() => newSession('orchestrator')}>
+                    <Icon name="workflow" size={14} />Orchestrator
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        {/if}
+        <div class="ws-divider"></div>
+        <SessionList />
+      </div>
+    {:else if tab === 'source'}
+      <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
+    {:else}
+      <Artifacts scopeId={scope?.id ?? ''} />
+    {/if}
+  </div>
+</div>
+
+<style>
+  .hz-main { height: 100%; }
+  .ws-panes { min-height: 0; }
+  .hz-path { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

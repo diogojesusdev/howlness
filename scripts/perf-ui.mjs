@@ -1,0 +1,184 @@
+/**
+ * UI performance probe: serves the built SPA, drives it in headless Chromium and
+ * reports startup timings plus CPU cost while sessions stream.
+ *
+ * The engine must already be running with the mock provider on the port/token the
+ * SPA was built with (8787 / dev-token by default):
+ *
+ *   $env:HOWLNESS_FAKE_MODEL='1'; $env:HOWLNESS_PORT='8787';
+ *   $env:HOWLNESS_TOKEN='dev-token'; $env:HOWLNESS_DATA_DIR='.tmp-perf/ui-data'
+ *   node .tmp-perf/dist/main.js
+ *
+ *   node scripts/perf-ui.mjs                 # 1 stream, 10s
+ *   node scripts/perf-ui.mjs --sessions 3    # 3 concurrent streams
+ */
+import { createServer } from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const argv = process.argv.slice(2);
+const valueOf = (flag, fallback) => {
+  const index = argv.indexOf(flag);
+  return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback;
+};
+const engineBase = valueOf('--engine', 'http://127.0.0.1:8787');
+const token = valueOf('--token', 'dev-token');
+const port = Number(valueOf('--serve', '4180'));
+const streams = Number(valueOf('--sessions', '1'));
+const seconds = Number(valueOf('--seconds', '10'));
+const dist = path.join(root, 'apps', 'desktop', 'dist');
+const workspace = path.join(root, '.tmp-perf', 'ui-workspace');
+
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json',
+};
+
+async function api(method, url, body) {
+  const response = await fetch(`${engineBase}${url}`, {
+    method,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new Error(`${method} ${url} → ${response.status}: ${data?.error ?? text}`);
+  return data;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(predicate, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await predicate();
+    if (value) return value;
+    await sleep(100);
+  }
+  throw new Error('timed out');
+}
+
+fs.mkdirSync(workspace, { recursive: true });
+fs.writeFileSync(path.join(workspace, 'README.md'), '# perf workspace\n');
+
+const state = await api('GET', '/api/state');
+let scope = state.scopes.find((item) => item.kind === 'folder' && item.path === workspace) ?? state.scopes[0];
+if (!scope) scope = await api('POST', '/api/scopes', { kind: 'folder', path: workspace });
+let session = state.sessions.find((item) => item.scopeId === scope.id && item.kind !== 'temporary');
+if (!session) {
+  session = await api('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'hello' });
+}
+const extra = [];
+while (extra.length < streams - 1) {
+  const created = await api('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'hello there' });
+  extra.push(created);
+}
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  let file = path.join(dist, decodeURIComponent(url.pathname));
+  if (!file.startsWith(dist)) return res.writeHead(403).end();
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
+  const body = fs.readFileSync(file);
+  res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream', 'content-length': body.length });
+  res.end(body);
+});
+await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1320, height: 840 } });
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Performance.enable');
+
+await page.addInitScript(() => {
+  window.__perf = { longTasks: 0, longTaskMs: 0, frames: 0, maxFrameGap: 0, startedAt: 0 };
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        window.__perf.longTasks += 1;
+        window.__perf.longTaskMs += entry.duration;
+      }
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {
+    // older chromium
+  }
+});
+
+const navigationStarted = Date.now();
+await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => !document.body.textContent?.includes('Starting the engine'), null, { timeout: 60000 });
+await page.waitForSelector('.ws-chat', { timeout: 60000 });
+const readyMs = Date.now() - navigationStarted;
+await page.waitForSelector('.hl-thread, .ws-chat', { timeout: 60000 });
+const firstPaint = await page.evaluate(() => {
+  const entry = performance.getEntriesByType('paint').find((item) => item.name === 'first-contentful-paint');
+  return entry ? entry.startTime : null;
+});
+
+const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((item) => [item.name, item.value]));
+const trim = (value) => Number(value.toFixed(3));
+
+const boot = await metrics();
+await sleep(3000);
+const idle = await metrics();
+
+// Start `streams` concurrent turns; the UI shows the first one.
+const all = [session, ...extra];
+for (const item of all) await api('POST', `/api/sessions/${item.id}/message`, { text: '[slow] go' });
+await page.evaluate(() => {
+  window.__perf.startedAt = performance.now();
+  window.__perf.longTasks = 0;
+  window.__perf.longTaskMs = 0;
+  window.__perf.frames = 0;
+  window.__perf.maxFrameGap = 0;
+  let last = performance.now();
+  const tick = (now) => {
+    window.__perf.frames += 1;
+    window.__perf.maxFrameGap = Math.max(window.__perf.maxFrameGap, now - last);
+    last = now;
+    if (now - window.__perf.startedAt < 120000) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+await sleep(seconds * 1000);
+const streaming = await metrics();
+const perf = await page.evaluate(() => window.__perf);
+
+const report = {
+  engine: engineBase,
+  sessionsStreaming: all.length,
+  startup: {
+    navigationToChatMs: readyMs,
+    firstContentfulPaintMs: firstPaint === null ? null : Math.round(firstPaint),
+    jsHeapMb: trim((boot.JSHeapUsedSize ?? 0) / 1048576),
+  },
+  idle3s: {
+    taskMs: trim((idle.TaskDuration - boot.TaskDuration) * 1000),
+    scriptMs: trim((idle.ScriptDuration - boot.ScriptDuration) * 1000),
+    layoutMs: trim((idle.LayoutDuration - boot.LayoutDuration) * 1000),
+  },
+  streaming: {
+    seconds,
+    taskMs: trim((streaming.TaskDuration - idle.TaskDuration) * 1000),
+    scriptMs: trim((streaming.ScriptDuration - idle.ScriptDuration) * 1000),
+    layoutMs: trim((streaming.LayoutDuration - idle.LayoutDuration) * 1000),
+    styleMs: trim((streaming.RecalcStyleDuration - idle.RecalcStyleDuration) * 1000),
+    longTasks: perf.longTasks,
+    longTaskMs: trim(perf.longTaskMs),
+    frames: perf.frames,
+    maxFrameGapMs: trim(perf.maxFrameGap),
+    jsHeapMbEnd: trim((streaming.JSHeapUsedSize ?? 0) / 1048576),
+  },
+};
+console.log(JSON.stringify(report, null, 2));
+
+await browser.close();
+server.close();

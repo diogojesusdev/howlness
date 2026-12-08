@@ -1,0 +1,252 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * A deterministic OpenAI-compatible provider used when HOWLNESS_FAKE_MODEL=1.
+ * It lets the whole app (sessions, tools, questions, approvals, timelines) run
+ * and be tested without a real API key.
+ */
+export interface MockProvider {
+  baseUrl: string;
+  close: () => Promise<void>;
+}
+
+interface ChatMessage {
+  role: string;
+  content?: unknown;
+  tool_calls?: unknown[];
+}
+
+const RICH_REPLY = [
+  'Here is a worked example with every rich block.\n\n',
+  '```mai-tasks\n',
+  'title: Release checklist\n',
+  '---\n',
+  '- [x] 1 Add the feature\n',
+  '- [~] 2 Run the tests\n',
+  '- [ ] 3 Update the changelog\n',
+  '  Mention the new flags in the changelog entry.\n',
+  '```\n\n',
+  '```mai-diff\n',
+  'title: Fix the handler\n',
+  'file: src/handler.ts\n',
+  '---\n',
+  '@@ -1,3 +1,3 @@\n',
+  '-return old\n',
+  '+return next\n',
+  '```\n\n',
+  '```mai-code\n',
+  'title: Handler\n',
+  'lang: ts\n',
+  'why: The early return keeps the happy path flat.\n',
+  '---\n',
+  "export function handle(input: string) {\n",
+  "  if (!input) return 'empty';\n",
+  "  return input.trim();\n",
+  '}\n',
+  '```\n\n',
+  '```mai-details\n',
+  'title: Why this matters\n',
+  '---\n',
+  'A small diff is quicker to review and cheaper to revert.\n',
+  '```\n\n',
+  '```mai-tabs\n',
+  '=== Before\n',
+  'The handler returned the raw input.\n',
+  '=== After\n',
+  'The handler trims the input and guards the empty case.\n',
+  '```\n',
+].join('');
+
+const SLOW_REPLY = 'This reply is intentionally long so a turn can be stopped mid-stream.\n\n'
+  + Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: the engine keeps streaming, and the UI keeps up.`).join('\n\n');
+
+const MARKDOWN_REPLY = [
+  '**Summary** — the engine is wired correctly and this reply came through the mock provider.\n\n',
+  '1. The session was created from the UI.\n',
+  '2. PI streamed this text as deltas.\n',
+  '3. The cost line is computed from the usage record below.\n\n',
+  '```ts\nconst answer = 42;\n```\n\n',
+  '```mermaid\nflowchart LR\n  UI --> Engine\n  Engine --> PI\n  PI --> OpenRouter\n```\n',
+  '\n> Ask a follow-up and this same thread continues.\n',
+].join('');
+
+export async function startMockProvider(): Promise<MockProvider> {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname === '/v1/models' || url.pathname === '/models') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-coder', object: 'model', owned_by: 'howlness' }] }));
+      return;
+    }
+    if (url.pathname.endsWith('/chat/completions')) {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        let payload: { messages?: ChatMessage[] } = {};
+        try {
+          payload = JSON.parse(body || '{}');
+        } catch {
+          payload = {};
+        }
+        void streamReply(res, payload.messages ?? []);
+      });
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const baseUrl = `http://127.0.0.1:${port}/v1`;
+
+  return {
+    baseUrl,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): Promise<void> {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  });
+
+  const last = [...messages].reverse().find((message) => message.role === 'user');
+  const text = textOf(last?.content) ?? '';
+  const lastMessage = messages[messages.length - 1];
+  const hasToolResult = lastMessage?.role === 'tool';
+  const toolResults = messages.filter((message) => message.role === 'tool').length;
+  const wantsAsk = /\[ask\]|ask me/i.test(text);
+  const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
+  const wantsSub = /\[sub\]/i.test(text) && !hasToolResult;
+  const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
+  const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
+
+  const send = (delta: Record<string, unknown>, finish: string | null = null) => {
+    res.write(`data: ${JSON.stringify({
+      id: 'chatcmpl-mock',
+      object: 'chat.completion.chunk',
+      created: Math.floor(Date.now() / 1000),
+      model: 'mock-coder',
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    })}\n\n`);
+  };
+
+  send({ role: 'assistant', content: '' });
+
+  // The UI-testing flow: open the URL in the prompt, then screenshot what is there.
+  if (!hasToolResult && uiUrl) {
+    sendToolCall(send, 'ui_open', { url: uiUrl });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+  if (hasToolResult && uiUrl && toolResults === 1) {
+    sendToolCall(send, 'ui_screenshot', { label: 'the app', full_page: true });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (!hasToolResult && (wantsAsk || wantsTool || wantsSub || wantsOrch)) {
+    const call = wantsSub
+      ? {
+        name: 'task',
+        args: { task: 'Explore the folder and report what you find', name: 'Explorer', read_only: true },
+      }
+      : wantsOrch
+        ? {
+          name: 'start_session',
+          args: { prompt: 'Child session work', title: 'Child from orchestrator' },
+        }
+        : wantsAsk
+          ? {
+            name: 'ask_user',
+            args: {
+              question: 'Which approach should I take for the change?',
+              context: 'This is what the mock provider asks to exercise the question card.',
+              choices: ['The focused change (recommended)', 'The broader refactor'],
+              allow_freeform: true,
+            },
+          }
+          : {
+            name: 'bash',
+            args: { command: 'echo hello from the mock provider' },
+          };
+    send({
+      tool_calls: [{
+        index: 0,
+        id: `call_${Date.now()}`,
+        type: 'function',
+        function: { name: call.name, arguments: JSON.stringify(call.args) },
+      }],
+    }, 'tool_calls');
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  const wantsRich = /\[rich\]/i.test(text);
+  const wantsSlow = /\[slow\]/i.test(text);
+
+  const reply = hasToolResult
+    ? 'The tool call finished, so I can continue. Nothing else is needed here.\n\nThe mock provider is doing its job: tool calls, results and the follow-up turn all flow through the same session.'
+    : wantsSlow
+      ? SLOW_REPLY
+      : wantsRich
+        ? `You said: “${text.trim().slice(0, 120)}”.\n\n${RICH_REPLY}`
+        : `You said: “${text.trim().slice(0, 200)}”.\n\n${MARKDOWN_REPLY}`;
+
+  const chunkSize = wantsSlow ? 24 : 18;
+  const delay = wantsSlow ? 90 : 18;
+  for (const piece of chunkText(reply, chunkSize)) {
+    if (res.destroyed) return;
+    send({ content: piece });
+    await sleep(delay);
+  }
+  send({ content: '' }, 'stop');
+  res.write(`data: ${JSON.stringify({
+    id: 'chatcmpl-mock',
+    object: 'chat.completion.chunk',
+    created: Math.floor(Date.now() / 1000),
+    model: 'mock-coder',
+    choices: [],
+    usage: { prompt_tokens: 420, completion_tokens: 260, total_tokens: 680 },
+  })}\n\n`);
+  res.write('data: [DONE]\n\n');
+  res.end();
+}
+
+function sendToolCall(
+  send: (delta: Record<string, unknown>, finish?: string | null) => void,
+  name: string,
+  args: Record<string, unknown>,
+): void {
+  send({
+    tool_calls: [{
+      index: 0,
+      id: `call_${Date.now()}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    }],
+  }, 'tool_calls');
+}
+
+function chunkText(text: string, size: number): string[] {  const chunks: string[] = [];
+  for (let i = 0; i < text.length; i += size) chunks.push(text.slice(i, i + size));
+  return chunks;
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((block) => (block && typeof block === 'object' && typeof (block as { text?: string }).text === 'string' ? (block as { text: string }).text : ''))
+    .join('');
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

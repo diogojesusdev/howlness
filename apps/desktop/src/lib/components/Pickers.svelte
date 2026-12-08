@@ -1,0 +1,160 @@
+<script lang="ts">
+import type { ModelInfo } from '@howlness/protocol';
+import { shortModel } from '../format';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+let { compact = false }: { compact?: boolean } = $props();
+
+type Picker = 'preset' | 'model' | 'thinking' | 'skills' | null;
+let open = $state<Picker>(null);
+let search = $state('');
+/** The picker whose change is being saved on the session. */
+let saving = $state<Picker>(null);
+
+const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
+const model = $derived(store.models.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
+const thinking = $derived(store.picks.thinking || 'medium');
+
+const models = $derived.by(() => {
+  const query = search.trim().toLowerCase();
+  const list = store.models.filter((item) => !query || `${item.id} ${item.name}`.toLowerCase().includes(query));
+  return list.slice(0, 80);
+});
+
+const skills = $derived.by(() => {
+  const query = search.trim().toLowerCase();
+  return store.skills.filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query));
+});
+
+const thinkingLevels = $derived.by(() => {
+  if (model?.thinkingLevels?.length) return model.thinkingLevels;
+  return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+});
+
+function toggle(next: Picker) {
+  open = open === next ? null : next;
+  search = '';
+}
+
+async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[]) {
+  open = null;
+  saving = picker;
+  try {
+    await store.setPick(kind, value);
+  } finally {
+    saving = null;
+  }
+}
+
+async function chooseModel(item: ModelInfo) {
+  await apply('model', 'model', `${item.provider}/${item.id}`);
+}
+</script>
+
+<svelte:window onclick={(event) => {
+  const target = event.target as HTMLElement | null;
+  if (open && target && !target.closest('.hl-picker')) open = null;
+}} />
+
+<div class="hl-pickers" class:compact>
+  {#if store.presets.length > 0}
+    <div class="hl-picker">
+      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} title="Agent preset: the system prompt and tools the agent starts with" onclick={() => toggle('preset')}>
+        {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
+        <span>agent</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
+        <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
+      </button>
+      {#if open === 'preset'}
+        <div class="hl-picker-pop" role="menu">
+          {#each store.presets.filter((item) => !item.hidden) as item (item.id)}
+            <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
+              onclick={() => apply('preset', 'presetId', item.id)}>
+              <span>{item.name}</span>
+              <small>{item.description}</small>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="hl-picker">
+    <button type="button" class="hl-picker-btn" class:on={open === 'model'} title="Model" onclick={() => toggle('model')}>
+      {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
+      <span>model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'model'}
+      <div class="hl-picker-pop" role="menu">
+        <input class="hl-picker-search" placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} />
+        {#each models as item (`${item.provider}/${item.id}`)}
+          <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
+            onclick={() => chooseModel(item)}>
+            <span>{item.name}</span>
+            <small>{item.id} · {item.contextWindow ? `${Math.round(item.contextWindow / 1000)}k ctx` : 'ctx ?'}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}</small>
+          </button>
+        {/each}
+        {#if models.length === 0}<div class="hl-picker-item"><small>No models. Add an OpenRouter key in Settings and reload.</small></div>{/if}
+      </div>
+    {/if}
+  </div>
+
+  <div class="hl-picker">
+    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} title="Reasoning effort" onclick={() => toggle('thinking')}>
+      {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
+      <span>effort</span><span class="hl-picker-value">{thinking}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'thinking'}
+      <div class="hl-picker-pop" role="menu">
+        {#each thinkingLevels as level (level)}
+          <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
+            onclick={() => apply('thinking', 'thinking', level)}>
+            <span>{level}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="hl-picker">
+    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} title="Skills loaded for this message" onclick={() => toggle('skills')}>
+      {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
+      <span>skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'skills'}
+      <div class="hl-picker-pop" role="menu">
+        {#if store.skills.length > 8}
+          <input class="hl-picker-search" placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} />
+        {/if}
+        <button type="button" class="hl-picker-item" onclick={() => apply('skills', 'skills', [])}>
+          <span>Automatic</span><small>PI picks the skill from its name and description.</small>
+        </button>
+        {#each skills as skill (skill.path)}
+          <button type="button" class="hl-picker-item" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
+            onclick={() => {
+              const next = store.picks.skills.includes(skill.name)
+                ? store.picks.skills.filter((name: string) => name !== skill.name)
+                : [...store.picks.skills, skill.name];
+              void apply('skills', 'skills', next);
+            }}>
+            <span>{skill.name}</span><small>{skill.description || skill.source}</small>
+          </button>
+        {/each}
+        {#if skills.length === 0}
+          <div class="hl-picker-item"><small>{store.skills.length === 0 ? 'No skills found in this folder.' : 'No skills match.'}</small></div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .hl-picker-btn.on { border-color: var(--primary); color: var(--text); }
+  .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
+  .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
+  .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 5px 9px; min-height: 28px; gap: 5px; }
+</style>

@@ -1,0 +1,478 @@
+<script lang="ts">
+import type { TimelineItem } from '@howlness/protocol';
+import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
+import { openExternal } from '../shell';
+import { store } from '../store.svelte';
+import ApprovalCard from './ApprovalCard.svelte';
+import AskCard from './AskCard.svelte';
+import Composer from './Composer.svelte';
+import Icon from './Icon.svelte';
+import Markdown from './Markdown.svelte';
+import Pickers from './Pickers.svelte';
+import Spinner from './Spinner.svelte';
+import ToolCard from './ToolCard.svelte';
+import RichMessage from './rich/RichMessage.svelte';
+
+let { draft = false }: { draft?: boolean } = $props();
+
+let scroller = $state<HTMLDivElement | undefined>();
+let follow = $state(true);
+let menu = $state(false);
+let renaming = $state(false);
+let renameText = $state('');
+let prefill = $state(store.draft?.prompt ?? '');
+let composerKey = $state(0);
+let quotePos = $state<{ x: number; y: number } | null>(null);
+let pendingQuote = '';
+/** A header action (archive, delete, copy a link) that is waiting on the engine. */
+let actionBusy = $state<'archive' | 'delete' | null>(null);
+let copied = $state(false);
+let retrying = $state(false);
+/** The suggestion chip whose prompt is being turned into a session or a message. */
+let stepBusy = $state<string | null>(null);
+
+const session = $derived(store.activeSession);
+const scope = $derived(store.activeScope);
+const running = $derived(session?.state === 'running');
+const streaming = $derived(store.streaming);
+const liveText = $derived(streaming.text);
+
+$effect(() => {
+  // keep the thread pinned to the bottom while following it
+  if (follow && scroller) {
+    void store.timeline.length;
+    void liveText.length;
+    void store.questions.length;
+    void store.approvals.length;
+    requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    });
+  }
+});
+
+function onScroll() {
+  if (!scroller) return;
+  const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+  follow = distance < 60;
+}
+
+async function answer(questionId: string, text: string) {
+  await store.answer(questionId, text);
+}
+
+async function decide(approvalId: string, decision: 'allow_once' | 'allow_session' | 'allow_always' | 'deny') {
+  await store.decide(approvalId, decision);
+}
+
+async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: string[] = []) {
+  if (draft) {
+    try {
+      await store.createSession({ prompt: text, title: text.slice(0, 80), attachments, quotes });
+    } catch (error) {
+      store.toast('error', error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
+  try {
+    await store.sendMessage(text, attachments, quotes);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+function editAndResend(item: Extract<TimelineItem, { kind: 'cancelled' }>) {
+  prefill = item.text;
+  composerKey += 1;
+  requestAnimationFrame(() => {
+    const area = document.querySelector<HTMLTextAreaElement>('.ws-composer textarea');
+    area?.focus();
+  });
+}
+
+async function retry() {
+  retrying = true;
+  try {
+    await store.retryLast();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    retrying = false;
+  }
+}
+
+function captureSelection() {
+  const selection = window.getSelection();
+  const text = selection?.toString().trim() ?? '';
+  if (!text || text.length < 2 || !selection || selection.rangeCount === 0) {
+    quotePos = null;
+    return;
+  }
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  if (!rect.width && !rect.height) {
+    quotePos = null;
+    return;
+  }
+  pendingQuote = text;
+  quotePos = { x: rect.left + rect.width / 2, y: rect.top - 6 };
+}
+
+function takeQuote() {
+  if (pendingQuote) store.addQuote(pendingQuote);
+  window.getSelection()?.removeAllRanges();
+  quotePos = null;
+  pendingQuote = '';
+}
+
+$effect(() => {
+  // hide the quote button when switching sessions
+  void store.sessionId;
+  quotePos = null;
+});
+
+async function steer(text: string) {
+  if (draft) return send(text, []);
+  try {
+    await store.steer(text);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function stop() {
+  try {
+    await store.abort();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function runStep(step: { label: string; prompt: string; kind?: 'session' | 'here' | 'open'; target?: string }) {
+  if (step.kind === 'open' && step.target) {
+    await openExternal(step.target);
+    return;
+  }
+  stepBusy = step.label;
+  try {
+    if (step.kind === 'session') await store.createSession({ prompt: step.prompt, title: step.label });
+    else await store.sendMessage(step.prompt, []);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    stepBusy = null;
+  }
+}
+
+async function copyLink() {
+  if (!session) return;
+  try {
+    await navigator.clipboard?.writeText(`howlness://session/${session.id}`);
+    copied = true;
+    setTimeout(() => (copied = false), 1600);
+    store.toast('info', 'Session link copied');
+  } catch {
+    store.toast('warn', 'The clipboard is not available here');
+  }
+}
+
+async function archive() {
+  menu = false;
+  if (!session) return;
+  actionBusy = 'archive';
+  try {
+    await store.archiveSession(session.id, true);
+  } finally {
+    actionBusy = null;
+  }
+}
+
+async function remove() {
+  menu = false;
+  if (!session) return;
+  if (!window.confirm(`Delete ${session.title}? This cannot be undone.`)) return;
+  actionBusy = 'delete';
+  try {
+    await store.deleteSession(session.id);
+  } finally {
+    actionBusy = null;
+  }
+}
+
+async function saveRename() {
+  if (session && renameText.trim()) await store.renameSession(session.id, renameText.trim());
+  renaming = false;
+}
+
+const metrics = $derived(store.metrics);
+const contextPct = $derived.by(() => {
+  if (!metrics.contextWindow) return null;
+  return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
+});
+
+function itemKey(item: TimelineItem): string {
+  return item.id;
+}
+
+const kindLabel = $derived(session
+  ? session.kind === 'orchestrator'
+    ? { icon: 'workflow' as const, text: 'orchestrator' }
+    : session.kind === 'temporary'
+      ? { icon: 'play' as const, text: 'run' }
+      : session.kind === 'review'
+        ? { icon: 'scan-search' as const, text: 'review' }
+        : { icon: 'message-square' as const, text: 'session' }
+  : null);
+</script>
+
+<div class="ws-chat">
+  <div class="ws-chat-head">
+    {#if draft}
+      <div class="hz-id">
+        <span class="ws-key">
+          <Icon name={store.draft?.kind === 'orchestrator' ? 'workflow' : 'message-square'} size={13} />
+          {store.draft?.kind === 'orchestrator' ? 'orchestrator' : 'new session'}
+        </span>
+        <h2>New session · {scope?.label}</h2>
+      </div>
+    {:else if session}
+      <div class="hz-id">
+        {#if kindLabel}
+          <span class="ws-key"><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+        {/if}
+        {#if renaming}
+          <input class="hz-scope-input" value={renameText} oninput={(event) => (renameText = event.currentTarget.value)}
+            onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }}
+            onblur={saveRename} aria-label="Session name" />
+        {:else}
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{session.title}</h2>
+        {/if}
+        {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
+        {#if session.state === 'needs'}<span class="ws-tag warn"><Icon name="circle-alert" size={12} />needs you</span>{/if}
+        {#if session.state === 'interrupted'}<span class="ws-tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</span>{/if}
+        <span class="grow"></span>
+        <div class="hz-head-actions">
+          {#if session.launchedBy}
+            <button type="button" class="ws-btn-tiny" title="Back to the orchestrator" onclick={() => store.selectSession(session.launchedBy ?? null)}>
+              <Icon name="workflow" size={12} />Orchestrator
+            </button>
+          {/if}
+          <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>
+            {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
+          </button>
+          <span class="ws-head-menu">
+            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session menu" title="Rename, archive or delete" aria-expanded={menu} onclick={() => (menu = !menu)}>
+              {#if actionBusy}<Spinner size={11} />{:else}<Icon name="more" size={14} stroke={2} />{/if}
+            </button>
+            {#if menu}
+              <div class="ws-menu" role="menu">
+                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
+                  <Icon name="pencil" size={14} />Rename…
+                </button>
+                <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
+                  <Icon name="archive" size={14} />Archive
+                </button>
+                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
+                  <Icon name="trash" size={14} />Delete…
+                </button>
+              </div>
+            {/if}
+          </span>
+        </div>
+      </div>
+      <div class="ws-chips">
+        {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
+        {#if session.branch}<span class="hl-chip"><Icon name="git-branch" size={12} />{session.branch}</span>{/if}
+        {#if session.model}<span class="hl-chip info"><Icon name="cpu" size={12} />{shortModel(session.model)}</span>{/if}
+        {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
+        {#if session.costUsd > 0}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
+      </div>
+    {:else}
+      <div class="hz-id"><h2>No session selected</h2></div>
+    {/if}
+  </div>
+
+  <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
+    onmousedown={() => (quotePos = null)} role="log" aria-label="Conversation">
+    {#if draft}
+      <div class="hl-thread">
+        <div class="ws-faint small hl-draft-note">
+          The first message starts the session{scope?.kind === 'repo' ? ' in the app\'s clone' : ' in the folder'}. Ask for anything: explore, change code, run tests, debug.
+        </div>
+      </div>
+    {:else if store.timeline.length === 0 && !liveText}
+      <div class="hl-empty" style="height:auto;padding:30px 10px">
+        <div class="hl-empty-card">
+          <h2>Start the conversation</h2>
+          <p>{session?.kind === 'orchestrator'
+            ? 'Ask where the work stands, or have it start and message the other sessions of this scope.'
+            : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
+        </div>
+      </div>
+    {:else}
+      <div class="hl-thread">
+        {#each store.timeline as item (itemKey(item))}
+          {#if item.kind === 'user'}
+            <div class="ws-msg-user">
+              <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">
+                {#if item.from}<span class="ws-msg-label">{item.from === 'orchestrator' ? 'from orchestrator' : item.from === 'app' ? 'from howlness' : item.from}</span>{/if}
+                <div class="hl-user-text">{item.text}</div>
+                {#if item.attachments?.length}
+                  <div class="hl-chips">
+                    {#each item.attachments as file (file.id)}<span class="hl-chip"><Icon name={file.kind === 'image' ? 'image' : 'file-text'} size={12} />{file.name}</span>{/each}
+                  </div>
+                {/if}
+              </div>
+            </div>
+          {:else if item.kind === 'assistant'}
+            <div class="hl-msg hl-msg-copilot">
+              <RichMessage text={item.text} sessionId={store.sessionId} />
+            </div>
+          {:else if item.kind === 'thinking'}
+            <details class="hl-thinking">
+              <summary>thinking</summary>
+              <Markdown text={item.text} />
+            </details>
+          {:else if item.kind === 'tool'}
+            <ToolCard {item} />
+          {:else if item.kind === 'question'}
+            <AskCard question={item.question} onAnswer={(text) => answer(item.question.id, text)}
+              onDecide={async () => answer(item.question.id, 'You decide: pick the most sensible option and continue.')}
+              onDismiss={async () => { await store.abort(); }} />
+          {:else if item.kind === 'approval'}
+            <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
+          {:else if item.kind === 'subagent'}
+            <div class="ws-sa-card" style="padding:6px 9px">
+              <div class="ws-sa-head">
+                {#if item.state === 'running'}<Spinner size={12} />{:else}<Icon name="git-fork" size={13} class="ws-sa-icon" />{/if}
+                <span class="ws-sa-name">{item.name}</span>
+                <span class="ws-sa-state">{item.state}</span>
+                <span class="grow"></span>
+                <button type="button" class="ws-btn-tiny" onclick={() => store.selectSession(item.childId)}>
+                  <Icon name="arrow-up-right" size={12} />Open
+                </button>
+              </div>
+              <div class="ws-sa-task">{item.task}</div>
+              {#if item.text}<div class="ws-sa-reply">{item.text.slice(0, 600)}{item.text.length > 600 ? '…' : ''}</div>{/if}
+            </div>
+          {:else if item.kind === 'next'}
+            <div class="hl-next">
+              <span class="hl-next-label">Next steps</span>
+              <div class="hl-next-buttons">
+                {#each item.steps as step (step.label)}
+                  <button type="button" class="ws-btn-small" class:is-busy={stepBusy === step.label} disabled={stepBusy !== null} title={step.prompt} onclick={() => runStep(step)}>
+                    {#if stepBusy === step.label}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}
+                    {step.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {:else if item.kind === 'links'}
+            <div class="hl-links">
+              {#if item.note}<span class="hl-next-label">{item.note}</span>{/if}
+              <div class="hl-next-buttons">
+                {#each item.sessionIds as linked (linked)}
+                  <button type="button" class="ws-btn-small" onclick={() => store.selectSession(linked)}>
+                    <Icon name="message-square" size={13} />
+                    {store.session(linked)?.title ?? linked.slice(0, 8)}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {:else if item.kind === 'cancelled'}
+            <div class="ws-msg-user">
+              <div class="ws-bubble ws-bubble-cancelled">
+                <span class="ws-msg-label">cancelled</span>
+                <div class="hl-user-text">{item.text}</div>
+                {#if item.quotes?.length}
+                  <div class="hl-chips">{#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}</div>
+                {/if}
+                <div class="hl-cancelled-actions">
+                  <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}>
+                    <Icon name="pencil" size={12} />Edit and resend
+                  </button>
+                  <button type="button" class="ws-btn-tiny" onclick={() => store.deleteTimelineItem(item.id)}>
+                    <Icon name="trash" size={12} />Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          {:else if item.kind === 'compaction'}
+            <div class="ws-faint small hl-compaction">— context compacted —</div>
+          {:else if item.kind === 'error'}
+            <div class="banner banner-error small hl-error-banner">
+              <span>{item.text}</span>
+              <button type="button" class="ws-btn-tiny" class:is-busy={retrying} disabled={retrying} onclick={retry}>
+                {#if retrying}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
+                Retry
+              </button>
+            </div>
+          {/if}
+        {/each}
+
+        {#if running && (liveText || streaming.thinking)}
+          <div class="hl-msg hl-msg-copilot">
+            {#if streaming.thinking}<details class="hl-thinking" open><summary>thinking…</summary><Markdown text={streaming.thinking} /></details>{/if}
+            {#if liveText}<Markdown text={liveText} />{/if}
+            <div class="ws-working"><Spinner size={10} /> working…</div>
+          </div>
+        {:else if running}
+          <div class="ws-working"><Spinner size={10} /> working…</div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+
+  {#if quotePos}
+    <button type="button" class="hl-quote-btn" style={`left:${quotePos.x}px; top:${quotePos.y}px`} title="Quote the selected text in your next message"
+      onmousedown={(event) => event.preventDefault()} onclick={takeQuote}>
+      <Icon name="quote" size={12} /> Quote
+    </button>
+  {/if}
+
+  <div class="hl-composer-wrap">
+    <div class="hl-pickers-line"><Pickers compact /></div>
+    {#key composerKey}
+      <Composer busy={running && !draft} initial={prefill}
+        placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
+        onSend={send} onSteer={steer} onStop={stop}
+        onDraftChange={(text) => { if (store.draft) store.draft = { ...store.draft, prompt: text }; }} />
+    {/key}
+    <div class="hl-metrics">
+      {#if contextPct !== null}
+        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens`}>ctx {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span></span>
+      {:else}
+        <span>ctx {fmtTokens(metrics.contextTokens)}</span>
+      {/if}
+      <span class="hl-metric-strong">{fmtTokens(metrics.inputTokens)} in · {fmtTokens(metrics.outputTokens)} out</span>
+      {#if metrics.cacheReadTokens > 0}<span>cache {fmtTokens(metrics.cacheReadTokens)}</span>{/if}
+      <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
+      {#if metrics.compactions > 0}<span>{metrics.compactions} compaction{metrics.compactions === 1 ? '' : 's'}</span>{/if}
+      {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
+      {#if store.queue.steering.length > 0}<span>{store.queue.steering.length} queued</span>{/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .ws-chat { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ws-chat-head { display: grid; gap: 4px; padding: 4px 2px 6px; border-bottom: 1px solid var(--border); }
+  .hl-user-text { white-space: pre-wrap; }
+  .hl-composer-wrap { display: grid; gap: 4px; }
+  .hl-pickers-line { display: flex; gap: 6px; }
+  .hl-draft-note { padding: 8px 4px; }
+  .hl-compaction { text-align: center; padding: 4px; }
+  .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
+  .hl-next, .hl-links { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
+  .hl-next-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .hl-next-buttons { display: flex; gap: 7px; flex-wrap: wrap; }
+  .hl-quote-btn {
+    position: fixed; z-index: 60; transform: translate(-50%, -100%);
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #2a2413; color: var(--accent); border: 1px solid var(--primary);
+    font: 11.5px var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
+  }
+  .hl-quote-btn:hover { background: #38301a; }
+  .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
+  .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ws-bubble-cancelled { opacity: .72; border-style: dashed; }
+</style>
