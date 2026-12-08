@@ -78,6 +78,44 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
   }, 60_000);
 
+  it('runs a command in the scope folder and reports the exit code', async () => {
+    const response = await fetch(`${harness.base}/api/scopes/${scopeId}/exec`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ command: 'echo terminal-ok' }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    const text = await response.text();
+    expect(text).toContain('terminal-ok');
+    expect(text).toMatch(/\[exit 0\]/);
+  }, 30_000);
+
+  it('refuses an empty terminal command', async () => {
+    const response = await fetch(`${harness.base}/api/scopes/${scopeId}/exec`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ command: '   ' }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('masks a stored secret in terminal output', async () => {
+    await harness.api('POST', '/api/secrets', { name: 'TERM_TOKEN', value: 'super-secret-terminal-value' });
+    try {
+      const response = await fetch(`${harness.base}/api/scopes/${scopeId}/exec`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ command: 'echo $env:TERM_TOKEN' }),
+      });
+      const text = await response.text();
+      expect(text).toContain('***TERM_TOKEN***');
+      expect(text).not.toContain('super-secret-terminal-value');
+    } finally {
+      await harness.api('DELETE', '/api/secrets/TERM_TOKEN');
+    }
+  }, 30_000);
+
   it('keeps My Notes user-owned, and lets a session read them', async () => {
     const body = '# Future work\n\n- add a search over notes\n';
     const saved = await harness.api<{ content: string; updatedAt: string | null }>('PUT', `/api/scopes/${scopeId}/notes`, { content: body });

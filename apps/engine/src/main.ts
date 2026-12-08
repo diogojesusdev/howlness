@@ -17,7 +17,8 @@ import type { HarnessBridge } from './pi/tools.js';
 import { HarnessHost } from './harness.js';
 import { ReviewStore } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
-import { gitChanges, listTree, readTextFile, writeTextFile } from './files.js';
+import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
+import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
@@ -361,14 +362,29 @@ async function main(): Promise<void> {
     .get('/api/scopes/:id/files', ({ params, url }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
+      const query = (url.searchParams.get('q') ?? '').trim();
+      if (query) return { root: scope.path, entries: searchFiles(scope.path, query) };
       const rel = url.searchParams.get('path') ?? '';
-      const depth = Math.min(6, Number(url.searchParams.get('depth') ?? 3) || 3);
+      const rawDepth = url.searchParams.get('depth');
+      const parsed = rawDepth === null ? 3 : Number(rawDepth);
+      const depth = Number.isFinite(parsed) ? Math.min(6, Math.max(0, Math.trunc(parsed))) : 3;
       return { root: scope.path, entries: listTree(scope.path, rel, depth) };
     })
     .get('/api/scopes/:id/file', ({ params, url }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
       return readTextFile(scope.path, url.searchParams.get('path') ?? '');
+    })
+    // The Artifacts tab's terminal: run one command in the scope folder and stream
+    // its output back as plain text. Aborting the request kills the process tree.
+    .post('/api/scopes/:id/exec', async ({ params, body, res }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = jsonBody<{ command?: unknown }>(body);
+      const command = typeof input.command === 'string' ? input.command.trim() : '';
+      if (!command) throw new HttpError(400, 'command must be a non-empty string');
+      await runCommand(scope.path, command, res);
+      return undefined;
     })
     .put('/api/scopes/:id/file', ({ params, body }) => {
       const scope = scopes.get(params.id);

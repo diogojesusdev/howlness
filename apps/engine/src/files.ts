@@ -66,6 +66,55 @@ export function listTree(root: string, relative = '', depth = 3): FileEntry[] {
   return entries;
 }
 
+const MAX_SEARCH_VISITS = 20_000;
+
+/**
+ * Paths matching `query` (case-insensitive), for the Artifacts filter. Skips the
+ * same generated folders as `listTree`, never descends into hidden folders (tool
+ * state such as .git, .dev-data or a worktree store) and stops after `limit`
+ * hits, so a broad query cannot walk an entire checkout.
+ */
+export function searchFiles(root: string, query: string, limit = 200): FileEntry[] {
+  const needle = query.trim().toLowerCase();
+  const found: FileEntry[] = [];
+  if (!needle) return found;
+  let visited = 0;
+
+  const walk = (dir: string, prefix: string): void => {
+    if (found.length >= limit || visited > MAX_SEARCH_VISITS) return;
+    let names: fs.Dirent[] = [];
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    names.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    for (const entry of names) {
+      if (IGNORED.has(entry.name)) continue;
+      visited += 1;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name.startsWith('.')) continue;
+        if (rel.toLowerCase().includes(needle)) found.push({ path: rel, name: entry.name, dir: true, size: 0 });
+        walk(full, rel);
+      } else if (entry.isFile() && rel.toLowerCase().includes(needle)) {
+        let size = 0;
+        try {
+          size = fs.statSync(full).size;
+        } catch {
+          size = 0;
+        }
+        found.push({ path: rel, name: entry.name, dir: false, size });
+      }
+      if (found.length >= limit || visited > MAX_SEARCH_VISITS) return;
+    }
+  };
+
+  walk(safeJoin(root, ''), '');
+  return found;
+}
+
 export function readTextFile(root: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
   const file = safeJoin(root, relative);
   const stat = fs.statSync(file);

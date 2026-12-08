@@ -61,6 +61,40 @@ export class ApiClient {
     return this.request<T>('DELETE', path, body);
   }
 
+  /**
+   * Run a command in a scope folder, calling `onChunk` with output as it arrives.
+   * Aborting `signal` closes the request, which kills the command's process tree.
+   */
+  async runScopeCommand(scopeId: string, command: string, onChunk: (text: string) => void, signal?: AbortSignal): Promise<void> {
+    if (!this.ready) await this.init();
+    const response = await fetch(`${this.base}/api/scopes/${scopeId}/exec`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ command }),
+      signal,
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      let message = `${response.status} ${response.statusText}`;
+      try {
+        const data = JSON.parse(text) as { error?: unknown };
+        if (data && typeof data.error === 'string') message = data.error;
+      } catch {
+        // not JSON: keep the status text
+      }
+      throw new Error(message);
+    }
+    if (!response.body) return;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) onChunk(decoder.decode(value, { stream: true }));
+    }
+    onChunk(decoder.decode());
+  }
+
   async upload(file: File): Promise<AttachmentRef> {
     const info = await engineInfo();
     const response = await fetch(`http://127.0.0.1:${info.port}/api/attachments`, {
