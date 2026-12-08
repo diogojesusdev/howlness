@@ -385,28 +385,43 @@ async function drop(targetId: string) {
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={session.title}
         onclick={() => toggleSelected(session.id)}>
         <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
-        <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
-        {#if (session.queued ?? 0) > 0}
-          <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
-        {/if}
+        <span class="hz-sess-body">
+          <span class="hz-sess-line">
+            {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+            <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+          </span>
+          {#if session.presetName}
+            <span class="hz-sess-agent"><Icon name="bot" size={9} />{session.presetName}</span>
+          {/if}
+        </span>
       </button>
     {:else}
       <button type="button" class="hz-sess-open" title={session.title}
         onclick={() => void openSession(scopeId, session)}>
-        {#if openingId === session.id}
-          <Spinner size={10} />
-        {:else if archived}
-          <Icon name="archive" size={11} />
-        {:else}
-          <span class="hz-sess-mark">{#if stateDot(session)}<span class={`ws-status ${stateDot(session) === 'error' ? 'failed' : stateDot(session)}`}></span>{/if}</span>
-        {/if}
-        {#if session.kind === 'orchestrator'}<span class="hz-sess-kind" title="Orchestrator"><Icon name="workflow" size={11} /></span>{/if}
-        {#if session.launchedBy}<span class="hz-sess-kind" title="Started by the orchestrator"><Icon name="orbit" size={11} /></span>{/if}
-        {#if session.kind === 'temporary'}<span class="hz-sess-kind" title="Temporary session (Run)"><Icon name="play" size={11} /></span>{/if}
-        <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
-        {#if (session.queued ?? 0) > 0}
-          <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
-        {/if}
+        <span class="hz-sess-mark">
+          {#if openingId === session.id}
+            <Spinner size={10} />
+          {:else if archived}
+            <Icon name="archive" size={11} />
+          {:else if stateDot(session)}
+            <span class={`ws-status ${stateDot(session) === 'error' ? 'failed' : stateDot(session)}`}></span>
+          {/if}
+        </span>
+        <span class="hz-sess-body">
+          <span class="hz-sess-line">
+            {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+            <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            {#if (session.queued ?? 0) > 0}
+              <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
+            {/if}
+          </span>
+          {#if session.presetName}
+            <span class="hz-sess-agent" title={`Agent: ${session.presetName}`}>
+              <Icon name="bot" size={9} />{session.presetName}
+              {#if session.launchedBy}<Icon name="orbit" size={9} />{/if}
+            </span>
+          {/if}
+        </span>
       </button>
       {#if !archived && (session.skillsUsed?.length ?? 0) > 0}
         <button type="button" class="hz-sess-skills" aria-expanded={skillsFor === session.id}
@@ -676,9 +691,14 @@ async function drop(targetId: string) {
   .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
-  .hz-sess-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 5px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .hz-sess-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; padding: 4px 4px 4px 5px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .hz-sess-body { flex: 1; min-width: 0; display: grid; }
+  .hz-sess-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .hz-sess-emoji { flex: none; font-size: 12px; line-height: 1.3; }
   .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
-  .hz-sess-kind { flex: none; display: inline-flex; color: var(--faint); }
+  /* The agent driving the session, one line under its name: quieter than the title */
+  .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
+  .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-skills { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; border: 0; background: transparent; color: var(--faint); font: 9.5px var(--mono); cursor: pointer; }
@@ -687,7 +707,7 @@ async function drop(targetId: string) {
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
-  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; }
+  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
   .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
@@ -699,7 +719,7 @@ async function drop(targetId: string) {
 
   /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
-  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; border: 1px solid var(--border-strong); color: #201c19; }
+  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: #201c19; }
   .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
   .hz-sess.checked { background: rgba(217, 164, 65, 0.1); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }

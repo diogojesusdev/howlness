@@ -34,6 +34,8 @@ const INTERNAL_TOOLS = new Set([
   'harness_status',
   // Reads the user's own notes; nothing may write them.
   'read_my_notes',
+  // Names the session with an emoji: a label, not a change to the machine.
+  'set_session_emoji',
 ]);
 
 /**

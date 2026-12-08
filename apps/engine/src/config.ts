@@ -131,7 +131,7 @@ export const BUILTIN_PRESETS: Preset[] = [
     description: 'Read-only exploration and answers about the codebase.',
     builtin: true,
     color: '#7dcfff',
-    tools: ['read', 'grep', 'find', 'ls', 'read_my_notes'],
+    tools: ['read', 'grep', 'find', 'ls', 'read_my_notes', 'set_session_emoji'],
     systemPromptAppend:
       'You explore the codebase and answer questions about it. You may only read files and search: no edits, no shell '
       + 'commands that change anything. Cite files as path:line.',

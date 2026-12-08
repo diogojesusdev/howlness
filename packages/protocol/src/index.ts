@@ -91,6 +91,8 @@ export interface SessionSummary {
   id: string;
   scopeId: string;
   title: string;
+  /** The one emoji the session is shown with, before its name. */
+  emoji?: string;
   kind: SessionKind;
   state: SessionState;
   createdAt: string;

@@ -88,6 +88,8 @@ export interface ToolHost {
   plan?: PlanBridge;
   /** The user's My Notes for this scope (always present in production). */
   notes?: NotesBridge;
+  /** Sets the emoji the session is shown with; throws when the value is not one. */
+  setEmoji?(emoji: string): void;
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
@@ -293,6 +295,31 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       },
     );
+  }
+
+  if (host.setEmoji) {
+    const setEmoji = host.setEmoji;
+    tools.push({
+      name: 'set_session_emoji',
+      label: 'Set the session emoji',
+      description:
+        'Set the one emoji this session is shown with in the list of sessions, before its name. Call it once, early, with a '
+        + 'single emoji that captures the work (🐛 bug hunt, 🧪 tests, 📝 docs, 🚀 a release, 🔍 a review). Call it again only '
+        + 'when the work changes direction. A word, a letter or several emoji are refused.',
+      promptSnippet: 'set_session_emoji: the one emoji the user sees before this session\'s name.',
+      promptGuidelines: [
+        'Pick the emoji on your first turn, before the first reply; it is a face for the work, not decoration.',
+        'One emoji only: no letters, no words, no sequences of emoji.',
+      ],
+      parameters: schema({
+        emoji: { type: 'string', description: 'One emoji, e.g. 🐛.' },
+      }, ['emoji']),
+      async execute(_callId: string, params: any) {
+        const emoji = String(params.emoji ?? '').trim();
+        setEmoji(emoji);
+        return text(`Session emoji set to ${emoji}.`);
+      },
+    });
   }
 
   if (host.harness) {

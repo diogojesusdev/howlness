@@ -143,6 +143,16 @@ test('starts a top-level session with + New, inside the app\'s Scratch folder', 
   await expect(page.locator('.hz-scope-row', { hasText: 'Scratch' })).toHaveCount(1);
 });
 
+test('shows every session with its emoji and the agent driving it', async ({ page }) => {
+  await openHarness(page);
+  await startSession(page, 'Name this session.');
+  const row = page.locator('.hz-sess', { hasText: 'Name this session.' }).first();
+  await expect(row.locator('.hz-sess-emoji')).toHaveText('💬');
+  await expect(row.locator('.hz-sess-agent')).toContainText('Default');
+  // The same emoji prefixes the title in the chat header.
+  await expect(page.locator('.hl-title-emoji')).toHaveText('💬');
+});
+
 test('shows the skills a session used, and when it used them', async ({ page }) => {
   const scope = await ensureScope();
   const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, {

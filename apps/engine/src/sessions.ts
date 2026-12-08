@@ -34,6 +34,7 @@ import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import type { SecretStore } from './secrets.js';
+import { defaultEmoji, firstEmoji } from './emoji.js';
 import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -52,6 +53,8 @@ export interface SessionRecord {
   title: string;
   kind: SessionKind;
   state: SessionState;
+  /** The one emoji the user sees before the session's name. */
+  emoji?: string;
   cwd: string;
   piFile?: string | null;
   branch?: string | null;
@@ -205,6 +208,11 @@ export class SessionHost {
         record.skillUses = record.skills.map((name) => ({ at: record.createdAt, name, how: 'picked' as const }));
         changed = true;
       }
+      // Sessions that predate the emoji still get one, so every row has a face.
+      if (!record.emoji) {
+        record.emoji = defaultEmoji(record.kind, record.presetId);
+        changed = true;
+      }
       this.#records.set(record.id, record);
     }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
@@ -305,6 +313,7 @@ export class SessionHost {
       presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
       skillsUsed: record.skillUses?.length ? [...new Set(record.skillUses.map((use) => use.name))] : undefined,
+      emoji: record.emoji,
       costUsd: record.costUsd,
       tokens: record.tokens,
       parentId: record.parentId ?? null,
@@ -444,6 +453,7 @@ export class SessionHost {
       title: cleanTitle(input.title).slice(0, 120) || 'Session',
       kind,
       state: 'idle',
+      emoji: defaultEmoji(kind, preset.id),
       cwd,
       branch,
       worktree,
@@ -502,6 +512,8 @@ export class SessionHost {
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
+    // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
+    const emojiAllowed = !preset.tools?.length || preset.tools.includes('set_session_emoji');
 
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
@@ -511,6 +523,7 @@ export class SessionHost {
       additionalSkillPaths: skillPaths(record.cwd),
       appendSystemPrompt: [
         preset.systemPromptAppend ?? '',
+        emojiAllowed ? EMOJI_GUIDANCE : '',
         ASK_GUIDANCE,
         PLAN_GUIDANCE,
         uiTools.length ? UI_GUIDANCE : '',
@@ -1403,6 +1416,25 @@ export class SessionHost {
     this.#publishSummary(record);
   }
 
+  /**
+   * The emoji a session is shown with, chosen by the agent through
+   * `set_session_emoji`. Anything that is not an emoji is refused, so a typo
+   * cannot become the session's face.
+   */
+  setEmoji(sessionId: string, value: string): SessionSummary {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const emoji = firstEmoji(value);
+    if (!emoji) throw fail('Pass one emoji, e.g. 🛠️: a letter, a word or punctuation is not an emoji.', 400);
+    if (record.emoji !== emoji) {
+      record.emoji = emoji;
+      record.updatedAt = nowIso();
+      this.#save();
+      this.#publishSummary(record);
+    }
+    return this.summary(record);
+  }
+
   async archive(sessionId: string, archived: boolean): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
@@ -1590,6 +1622,9 @@ export class SessionHost {
         });
         this.#hub.publish({ type: 'links', sessionId: record.id, sessionIds, note });
       },
+      setEmoji: (emoji: string) => {
+        this.setEmoji(record.id, emoji);
+      },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
@@ -1713,6 +1748,11 @@ const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_use
   + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
   + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
 
+const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '
+  + 'set_session_emoji with exactly one emoji that captures what this session is for (the work, not the app: 🐛 for a bug hunt, '
+  + '🧪 for tests, 📝 for docs), and change it only if the work changes direction. A session that never gets one keeps a generic '
+  + 'emoji, so choose a real one early rather than leaving it.';
+
 const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an objective that takes more than a couple of steps, call '
   + 'set_goal with the objective (and what "done" means when it is not obvious), and set its status to done or blocked when that '
   + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
@@ -1759,6 +1799,7 @@ function toolTitle(name: string, args: unknown): string {
   if (!args || typeof args !== 'object') return name;
   const value = args as Record<string, unknown>;
   if (name.startsWith('ui_')) return uiTitle(name, value);
+  if (name === 'set_session_emoji') return typeof value.emoji === 'string' ? value.emoji : 'pick an emoji';
   if (typeof value.command === 'string') return value.command.slice(0, 140);
   if (typeof value.path === 'string') return value.path;
   if (typeof value.query === 'string') return value.query;

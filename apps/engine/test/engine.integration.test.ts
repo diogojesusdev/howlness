@@ -492,4 +492,18 @@ rl.on('line', (line) => {
       await harness.api('DELETE', '/api/secrets/E2E_TEST_TOKEN');
     }, 60_000);
   });
+
+  it('gives every session an emoji, and lets the agent set one', async () => {
+    type State = { sessions: Array<{ id: string; emoji?: string }> };
+    const session = await createSession('Name this session.');
+    const initial = await harness.api<State>('GET', '/api/state');
+    expect(initial.sessions.find((item) => item.id === session.id)?.emoji).toBe('💬');
+
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[emoji] pick a face for this one' });
+    const chosen = await harness.waitFor(async () => {
+      const data = await harness.api<State>('GET', '/api/state');
+      return data.sessions.find((item) => item.id === session.id)?.emoji === '🛠️' ? '🛠️' : null;
+    });
+    expect(chosen).toBe('🛠️');
+  }, 60_000);
 });

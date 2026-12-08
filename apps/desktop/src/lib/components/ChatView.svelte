@@ -338,6 +338,7 @@ const kindLabel = $derived(session
             onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }}
             onblur={saveRename} aria-label="Session name" />
         {:else}
+          {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{session.title}</h2>
         {/if}
         {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
@@ -594,6 +595,7 @@ const kindLabel = $derived(session
 <style>
   .ws-chat { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   .ws-chat-head { display: grid; gap: 4px; padding: 4px 2px 6px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
   .hl-composer-wrap { display: grid; gap: 4px; }

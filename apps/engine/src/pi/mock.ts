@@ -128,6 +128,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
   // [skill]: open a project skill file, the path a real agent takes when it uses one.
   const wantsSkill = /\[skill\]/i.test(text) && !hasToolResult;
+  // [emoji]: name the session with an emoji, as every session is asked to.
+  const wantsEmoji = /\[emoji\]/i.test(text) && !hasToolResult;
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
@@ -190,6 +192,13 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
 
   if (wantsSkill) {
     sendToolCall(send, 'read', { path: '.github/skills/from-project/SKILL.md' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsEmoji) {
+    sendToolCall(send, 'set_session_emoji', { emoji: '🛠️' });
     res.write('data: [DONE]\n\n');
     res.end();
     return;
