@@ -17,14 +17,7 @@ import type {
   TimelineItem,
   ToolImage,
 } from '@howlness/protocol';
-import {
-  DefaultResourceLoader,
-  SessionManager,
-  SettingsManager,
-  createAgentSession,
-  type AgentSession,
-  type AgentSessionEvent,
-} from '@earendil-works/pi-coding-agent';
+import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { BUILTIN_PRESETS, loadPresets, type SettingsStore } from './config.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
@@ -112,6 +105,15 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 
 const SKILLS_DIR = () => path.join(paths.root(), 'skills');
 
+/**
+ * The PI SDK entry point re-exports the whole CLI and TUI and costs seconds to
+ * import. Keeping it out of the module graph lets the HTTP server listen first;
+ * opening a session is the only thing that needs it.
+ */
+type PiSdk = typeof import('@earendil-works/pi-coding-agent');
+let piSdk: Promise<PiSdk> | null = null;
+const loadPiSdk = (): Promise<PiSdk> => (piSdk ??= import('@earendil-works/pi-coding-agent'));
+
 export interface SessionHostOptions {
   hub: EventHub;
   timeline: TimelineStore;
@@ -144,6 +146,9 @@ export class SessionHost {
   #onSettled?: (sessionId: string) => void;
   #records = new Map<string, SessionRecord>();
   #live = new Map<string, LiveSession>();
+  #metas = new Map<string, SessionMeta>();
+  #dirty = false;
+  #saveTimer: NodeJS.Timeout | null = null;
   #presets: Preset[];
 
   constructor(options: SessionHostOptions) {
@@ -164,24 +169,50 @@ export class SessionHost {
 
   #load(): void {
     const list = readJson<SessionRecord[]>(paths.sessionIndex(), []);
+    let changed = false;
     for (const record of list) {
       if (!record?.id) continue;
-      if (record.state === 'running') record.state = 'interrupted';
+      if (record.state === 'running') {
+        record.state = 'interrupted';
+        changed = true;
+      }
       this.#records.set(record.id, record);
     }
-    this.#save();
+    // Only rewrite the index at boot when a crashed turn actually needs fixing.
+    if (changed) this.#save();
   }
 
+  /**
+   * The index is written at most a few times a second, not on every event: with
+   * several sessions streaming, usage and state updates used to rewrite the whole
+   * file synchronously for each message and each turn boundary.
+   */
   #save(): void {
-    writeJson(paths.sessionIndex(), [...this.#records.values()]);
+    this.#dirty = true;
+    if (this.#saveTimer) return;
+    this.#saveTimer = setTimeout(() => {
+      this.#saveTimer = null;
+      this.#flush();
+    }, 200);
+    this.#saveTimer.unref?.();
+  }
+
+  #flush(): void {
+    if (!this.#dirty) return;
+    this.#dirty = false;
+    writeJson(paths.sessionIndex(), [...this.#records.values()], false);
   }
 
   #meta(record: SessionRecord): SessionMeta {
-    const file = paths.sessionMeta(record.id);
-    return readJson<SessionMeta>(file, { questions: [], approvals: [], subagents: [] });
+    const cached = this.#metas.get(record.id);
+    if (cached) return cached;
+    const meta = readJson<SessionMeta>(paths.sessionMeta(record.id), { questions: [], approvals: [], subagents: [] });
+    this.#metas.set(record.id, meta);
+    return meta;
   }
 
   #saveMeta(record: SessionRecord, meta: SessionMeta): void {
+    this.#metas.set(record.id, meta);
     writeJson(paths.sessionMeta(record.id), meta);
   }
 
@@ -299,6 +330,9 @@ export class SessionHost {
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
+    // The PI runtime loads lazily after boot: wait for it instead of failing a
+    // session the user starts in the first seconds after the window appears.
+    if (!this.#models.runtime) await this.#models.whenReady();
     if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
     const scope = input.scope;
     const kind: SessionKind = input.kind ?? 'work';
@@ -390,6 +424,7 @@ export class SessionHost {
   }
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
+    const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
     const permissionPolicy = this.#settings.get().approvalPolicy;
     const sessionAllowed = new Set<string>();
@@ -1111,7 +1146,9 @@ export class SessionHost {
       this.#live.delete(sessionId);
     }
     this.#records.delete(sessionId);
+    this.#metas.delete(sessionId);
     this.#save();
+    this.#flush();
     void this.#ui?.closeSession(sessionId);
     fs.rmSync(paths.sessionMeta(sessionId), { force: true });
     this.#timeline.remove(sessionId);
@@ -1338,6 +1375,7 @@ export class SessionHost {
     }
     this.#live.clear();
     this.#save();
+    this.#flush();
     await this.#ui?.closeAll();
   }
 }

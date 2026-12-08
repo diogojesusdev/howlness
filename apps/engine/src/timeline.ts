@@ -40,6 +40,7 @@ export class TimelineStore {
     } catch {
       items = [];
     }
+    items = dedupe(items);
     this.#cache.set(id, items);
     return items;
   }
@@ -59,7 +60,14 @@ export class TimelineStore {
     fs.rmSync(this.file(id), { force: true });
   }
 
-  /** Replace an item with the same id (question answered, tool finished). */
+  /**
+   * Replace an item with the same id (question answered, tool finished).
+   *
+   * The file is append-only: the updated line is appended and `list` keeps the
+   * last line per id. Rewriting the whole thread for every tool result made
+   * finishing a tool O(thread size) — a long thread re-wrote hundreds of KB per
+   * call, synchronously, while every other session waited on the event loop.
+   */
   replace(id: string, item: TimelineItem): void {
     const items = this.list(id);
     const index = items.findIndex((entry) => entry.id === item.id);
@@ -68,7 +76,11 @@ export class TimelineStore {
       return;
     }
     items[index] = item;
-    this.#write(id, items);
+    try {
+      fs.appendFileSync(this.file(id), `${JSON.stringify(item)}\n`, 'utf8');
+    } catch {
+      // keep the in-memory item; the next rewrite (removeItem) persists it
+    }
   }
 
   /** Remove one item (the UI can delete a cancelled message). */
@@ -83,7 +95,7 @@ export class TimelineStore {
 
   #write(id: string, items: TimelineItem[]): void {
     try {
-      fs.writeFileSync(this.file(id), `${items.map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
+      fs.writeFileSync(this.file(id), `${dedupe(items).map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
     } catch {
       // best effort
     }
@@ -96,6 +108,22 @@ export class TimelineStore {
 }
 
 export const timelineItemId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+/** Append-only files repeat an id when an item was replaced: the last line wins, the first position sticks. */
+function dedupe(items: TimelineItem[]): TimelineItem[] {
+  const positions = new Map<string, number>();
+  const out: TimelineItem[] = [];
+  for (const item of items) {
+    const at = positions.get(item.id);
+    if (at === undefined) {
+      positions.set(item.id, out.length);
+      out.push(item);
+    } else {
+      out[at] = item;
+    }
+  }
+  return out;
+}
 
 export function textOfContent(content: unknown): string {
   if (typeof content === 'string') return content;

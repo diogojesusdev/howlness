@@ -101,6 +101,7 @@ class Store {
   #restartRequested = false;
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
+  #trayTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ---------- boot ----------
 
@@ -154,6 +155,20 @@ class Store {
     }
     this.#bootId = state.bootId;
     this.applyTray();
+    // The engine loads its PI runtime after the window appears, so the first
+    // state can carry no models. Ask for the catalog in the background (the
+    // request waits in the engine until the runtime is ready) instead of
+    // leaving the picker empty until the next full state refresh.
+    if (state.models.length === 0) void this.loadModels();
+  }
+
+  async loadModels(): Promise<void> {
+    try {
+      const data = await api.get<{ models: ModelInfo[] }>('/api/models');
+      if (data.models.length > 0) this.models = data.models;
+    } catch {
+      // the picker keeps the catalog it had; the next refresh retries
+    }
   }
 
   async refreshState(): Promise<void> {
@@ -527,7 +542,13 @@ class Store {
   }
 
   applyTray(): void {
-    void setTrayCounts(this.waitingCount, this.runningCount);
+    // Several sessions update in bursts (usage, run start/end, questions):
+    // one tray tooltip update per burst is enough and avoids IPC churn.
+    if (this.#trayTimer) return;
+    this.#trayTimer = setTimeout(() => {
+      this.#trayTimer = null;
+      void setTrayCounts(this.waitingCount, this.runningCount);
+    }, 250);
   }
 
   // ---------- navigation ----------

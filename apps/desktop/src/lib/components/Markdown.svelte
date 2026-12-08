@@ -1,10 +1,10 @@
 <script lang="ts">
 import { renderMarkdown } from '../markdown';
 
-let { text = '', proseClass = '' }: { text?: string; proseClass?: string } = $props();
+let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
-let rendered = $derived(renderMarkdown(text));
+let rendered = $derived(renderMarkdown(text, { highlight: !streaming }));
 let mermaidReady = false;
 
 async function drawMermaid(root: HTMLDivElement) {

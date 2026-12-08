@@ -2,38 +2,52 @@ import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
 
-const marked = new Marked({
-  gfm: true,
-  breaks: true,
-});
+/**
+ * Two parsers: one that highlights code and one that only escapes it. A
+ * streaming message re-renders the whole answer every few frames, and running
+ * highlight.js over every code block each time costs more than the markdown
+ * parse itself; the finished message is rendered with the highlighter.
+ */
+function createMarked(highlight: boolean): Marked {
+  const instance = new Marked({
+    gfm: true,
+    breaks: true,
+  });
+  instance.use({
+    renderer: {
+      code({ text, lang }: { text: string; lang?: string }) {
+        const language = (lang ?? '').trim().split(/\s+/)[0] ?? '';
+        if (language === 'mermaid') {
+          return `<pre class="hl-mermaid" data-mermaid-block="1">${escapeHtml(text)}</pre>`;
+        }
+        if (!highlight) {
+          return `<pre><code class="hljs language-${escapeAttr(language)}">${escapeHtml(text)}</code></pre>`;
+        }
+        let body: string;
+        try {
+          body = language && hljs.getLanguage(language)
+            ? hljs.highlight(text, { language }).value
+            : hljs.highlightAuto(text).value;
+        } catch {
+          body = escapeHtml(text);
+        }
+        return `<pre><code class="hljs language-${escapeAttr(language)}">${body}</code></pre>`;
+      },
+      link({ href, title, tokens }: { href: string; title?: string | null; tokens: unknown[] }) {
+        const text = this.parser.parseInline(tokens as never);
+        const safeHref = /^https?:\/\//i.test(href) || href.startsWith('#') || href.startsWith('mailto:') ? href : '#';
+        return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
+      },
+      html({ text }: { text: string }) {
+        return escapeHtml(text);
+      },
+    },
+  });
+  return instance;
+}
 
-marked.use({
-  renderer: {
-    code({ text, lang }: { text: string; lang?: string }) {
-      const language = (lang ?? '').trim().split(/\s+/)[0] ?? '';
-      if (language === 'mermaid') {
-        return `<pre class="hl-mermaid" data-mermaid-block="1">${escapeHtml(text)}</pre>`;
-      }
-      let body: string;
-      try {
-        body = language && hljs.getLanguage(language)
-          ? hljs.highlight(text, { language }).value
-          : hljs.highlightAuto(text).value;
-      } catch {
-        body = escapeHtml(text);
-      }
-      return `<pre><code class="hljs language-${escapeAttr(language)}">${body}</code></pre>`;
-    },
-    link({ href, title, tokens }: { href: string; title?: string | null; tokens: unknown[] }) {
-      const text = this.parser.parseInline(tokens as never);
-      const safeHref = /^https?:\/\//i.test(href) || href.startsWith('#') || href.startsWith('mailto:') ? href : '#';
-      return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
-    },
-    html({ text }: { text: string }) {
-      return escapeHtml(text);
-    },
-  },
-});
+const marked = createMarked(true);
+const streamingMarked = createMarked(false);
 
 function escapeHtml(text: string): string {
   return text
@@ -48,11 +62,12 @@ function escapeAttr(text: string): string {
 }
 
 /** Markdown → sanitised HTML, with mermaid blocks left as placeholders. */
-export function renderMarkdown(text: string): string {
+export function renderMarkdown(text: string, options: { highlight?: boolean } = {}): string {
   if (!text) return '';
+  const parser = options.highlight === false ? streamingMarked : marked;
   let html: string;
   try {
-    html = marked.parse(text) as string;
+    html = parser.parse(text) as string;
   } catch {
     html = `<p>${escapeHtml(text)}</p>`;
   }

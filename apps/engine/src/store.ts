@@ -13,10 +13,10 @@ export function readJson<T>(file: string, fallback: T): T {
 }
 
 /** Atomic write: temp file + rename, creating parent directories. */
-export function writeJson(file: string, data: unknown): void {
+export function writeJson(file: string, data: unknown, pretty = true): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, pretty ? 2 : 0)}\n`, 'utf8');
   fs.renameSync(tmp, file);
 }
 

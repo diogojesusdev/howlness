@@ -38,11 +38,9 @@ async function main(): Promise<void> {
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
   const models = new ModelHost();
-  // Offline-first: never let the catalog endpoint keep the engine from booting.
-  await models.init().catch((error) => {
-    models.error = error instanceof Error ? error.message : String(error);
-  });
-  stage('models');
+  // Loading the PI SDK is by far the slowest part of boot (its entry point
+  // re-exports the whole CLI and TUI, seconds of module evaluation), so it is
+  // started after the HTTP server is reachable; see `bootModels` below.
   const presets = loadPresets();
   const ui = new BrowserHost();
   // The harness changing itself: the bridge is handed to sessions so a session
@@ -108,7 +106,7 @@ async function main(): Promise<void> {
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
-    models: await models.list(),
+    models: models.cached(),
     presets: sessions.presets(),
     settings: settings.get(),
   });
@@ -383,9 +381,18 @@ async function main(): Promise<void> {
   stage('listen');
   // The desktop shell reads this line to learn the port before it shows the window.
   console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
-  // Catalog refresh (OpenRouter pricing/models) never blocks startup; a probe boot
-  // (the self-update sandbox) skips the network entirely.
-  if (process.env.HOWLNESS_PROBE !== '1') void models.warmCatalog();
+  // Load the PI runtime after the shell can already reach us: a session or a
+  // model request that needs it awaits `whenReady()` instead of a slow boot.
+  // The delay lets the UI's first state/chat requests through before the SDK's
+  // synchronous module evaluation blocks the event loop for a few seconds.
+  const bootModels = async () => {
+    await models.init();
+    stage('models');
+    // Catalog refresh (OpenRouter pricing/models) never blocks startup; a probe
+    // boot (the self-update sandbox) skips the network entirely.
+    if (process.env.HOWLNESS_PROBE !== '1') await models.warmCatalog();
+  };
+  setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), 1500).unref?.();
 
   const shutdown = async () => {
     harness?.stop();

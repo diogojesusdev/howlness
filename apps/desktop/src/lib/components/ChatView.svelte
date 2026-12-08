@@ -35,7 +35,37 @@ const session = $derived(store.activeSession);
 const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
 const streaming = $derived(store.streaming);
-const liveText = $derived(streaming.text);
+
+/**
+ * The streaming bubble is re-rendered at most every 80ms, not on every token:
+ * each render parses the whole answer (markdown, syntax highlighting and a full
+ * `innerHTML` replacement), which is quadratic in the length of the reply. At 12
+ * renders a second a reader cannot tell the difference, and a long answer stops
+ * pinning a core for the whole stream.
+ */
+const STREAM_RENDER_MS = 80;
+let rendered = $state({ text: '', thinking: '' });
+let renderTimer: ReturnType<typeof setTimeout> | null = null;
+
+$effect(() => {
+  const text = streaming.text;
+  const thinking = streaming.thinking;
+  if (!text && !thinking) {
+    rendered = { text: '', thinking: '' };
+    return;
+  }
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    rendered = { text: store.streaming.text, thinking: store.streaming.thinking };
+  }, STREAM_RENDER_MS);
+});
+
+$effect(() => () => {
+  if (renderTimer) clearTimeout(renderTimer);
+});
+
+const liveText = $derived(rendered.text);
 
 $effect(() => {
   // keep the thread pinned to the bottom while following it
@@ -420,10 +450,10 @@ const kindLabel = $derived(session
           {/if}
         {/each}
 
-        {#if running && (liveText || streaming.thinking)}
+        {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if streaming.thinking}<details class="hl-thinking" open><summary>thinking…</summary><Markdown text={streaming.thinking} /></details>{/if}
-            {#if liveText}<Markdown text={liveText} />{/if}
+            {#if rendered.thinking}<details class="hl-thinking" open><summary>thinking…</summary><Markdown text={rendered.thinking} streaming /></details>{/if}
+            {#if liveText}<Markdown text={liveText} streaming />{/if}
             <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
         {:else if running}

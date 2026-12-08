@@ -52,9 +52,43 @@ $effect(() => {
   const id = scope?.id;
   if (!id) return;
   git = null;
-  void loadGit();
-  const timer = setInterval(() => void loadGit(), 10_000);
-  return () => clearInterval(timer);
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let inFlight = false;
+  const refresh = async () => {
+    // Each poll spawns several git processes per repo. Skip it while the window
+    // is hidden in the tray, and never let polls pile up on each other.
+    if (document.hidden || inFlight) return;
+    inFlight = true;
+    try {
+      await loadGit();
+    } finally {
+      inFlight = false;
+    }
+  };
+  const start = () => {
+    if (!timer) timer = setInterval(() => void refresh(), 10_000);
+  };
+  const stop = () => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  const onVisibility = () => {
+    if (document.hidden) {
+      stop();
+    } else {
+      start();
+      void refresh();
+    }
+  };
+  void refresh();
+  start();
+  document.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
 });
 
 async function openIn(target: 'folder' | 'vscode') {

@@ -36,4 +36,19 @@ describe('TimelineStore', () => {
     store.remove('s2');
     expect(store.list('s2')).toHaveLength(0);
   });
+
+  it('persists an appended replacement and keeps the original position', () => {
+    const store = new TimelineStore();
+    store.append('s3', { kind: 'user', id: 'u1', at: new Date().toISOString(), text: 'hello' });
+    store.append('s3', { kind: 'tool', id: 't1', at: new Date().toISOString(), callId: 'c1', name: 'bash', title: 'ls' });
+    store.append('s3', { kind: 'assistant', id: 'a1', at: new Date().toISOString(), text: 'done' });
+    store.replace('s3', { kind: 'tool', id: 't1', at: new Date().toISOString(), callId: 'c1', name: 'bash', title: 'ls', ok: true, resultText: 'finished' });
+
+    // a fresh store reads the file from disk, where the replacement is a later line
+    const items = new TimelineStore().list('s3');
+    expect(items.map((item) => item.id)).toEqual(['u1', 't1', 'a1']);
+    const tool = items[1]!;
+    expect(tool.kind).toBe('tool');
+    if (tool.kind === 'tool') expect(tool.resultText).toBe('finished');
+  });
 });

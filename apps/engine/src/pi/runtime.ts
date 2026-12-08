@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ModelInfo } from '@howlness/protocol';
-import { ModelRuntime } from '@earendil-works/pi-coding-agent';
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { openRouterKey } from '../config.js';
 import { paths } from '../paths.js';
-import { ensureDir } from '../store.js';
+import { ensureDir, readJson, writeJson } from '../store.js';
 import { startMockProvider, type MockProvider } from './mock.js';
 
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -12,11 +12,18 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 export const FAKE_MODEL = process.env.HOWLNESS_FAKE_MODEL === '1';
 const MOCK_MODEL_ID = 'mock/mock-coder';
+/** The last catalog we built. Small, and it lets the picker work before the SDK loads. */
+const modelsCachePath = () => path.join(paths.root(), 'models-cache.json');
 
 /**
  * One ModelRuntime for the whole engine: its catalog and credential resolution
  * are shared by every session. In fake mode a local OpenAI-compatible provider
  * is started so the app works offline.
+ *
+ * The PI SDK is imported lazily: importing its package entry point costs several
+ * seconds (it re-exports the whole CLI and TUI), which used to sit between process
+ * start and the engine listening. Boot now schedules `init()` after the HTTP
+ * server is reachable; anything that needs a live runtime awaits `whenReady()`.
  */
 export class ModelHost {
   runtime: ModelRuntime | null = null;
@@ -24,8 +31,32 @@ export class ModelHost {
   fake = FAKE_MODEL;
   mock: MockProvider | null = null;
   #models: ModelInfo[] = [];
+  #ready: Promise<void> | null = null;
 
-  async init(): Promise<void> {
+  constructor() {
+    this.#models = readJson<{ models?: ModelInfo[] }>(modelsCachePath(), {}).models ?? [];
+  }
+
+  /** Idempotent: boot schedules it, and a session created during boot awaits the same promise. */
+  init(): Promise<void> {
+    this.#ready ??= this.#start();
+    return this.#ready;
+  }
+
+  whenReady(): Promise<void> {
+    return this.#ready ?? this.init();
+  }
+
+  async #start(): Promise<void> {
+    try {
+      await this.#warmUp();
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
+      this.runtime = null;
+    }
+  }
+
+  async #warmUp(): Promise<void> {
     const agentDir = path.join(paths.root(), 'pi-agent');
     ensureDir(agentDir);
     ensureDir(paths.piSessions());
@@ -55,6 +86,7 @@ export class ModelHost {
       };
       fs.writeFileSync(modelsPath, JSON.stringify(config, null, 2));
     }
+    const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
     try {
       this.runtime = await ModelRuntime.create({
         authPath: path.join(agentDir, 'auth.json'),
@@ -104,12 +136,25 @@ export class ModelHost {
       }
     }
     this.#models = collected.filter((model) => !!model.id);
+    if (this.#models.length > 0) {
+      try {
+        writeJson(modelsCachePath(), { models: this.#models });
+      } catch {
+        // a cache we cannot write only costs the picker its head start
+      }
+    }
+    return this.#models;
+  }
+
+  /** The catalog as it is right now, without waiting for the SDK. */
+  cached(): ModelInfo[] {
     return this.#models;
   }
 
   /** OpenRouter only (or the mock provider in fake mode): keeps the catalog small and the product focused. */
   async list(): Promise<ModelInfo[]> {
-    if (this.#models.length === 0) await this.refreshCache();
+    await this.whenReady();
+    if (this.#models.length === 0 && this.runtime) await this.refreshCache();
     return this.#models;
   }
 
@@ -139,6 +184,7 @@ export class ModelHost {
   }
 
   async close(): Promise<void> {
+    await this.#ready?.catch(() => undefined);
     await this.mock?.close();
   }
 }

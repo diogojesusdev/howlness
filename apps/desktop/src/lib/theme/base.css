@@ -862,3 +862,9 @@ a.att-chip:hover { border-color: var(--primary); }
 .mem-delete { flex: none; }
 .mem-add { display: flex; align-items: flex-start; gap: 8px; }
 .mem-add textarea { flex: 1; }
+
+/* A window hidden in the tray keeps its DOM: stop decorative animation there so
+   an app with several running sessions does not keep painting in the background. */
+.hl-window-hidden *,
+.hl-window-hidden *::before,
+.hl-window-hidden *::after { animation-play-state: paused !important; }
