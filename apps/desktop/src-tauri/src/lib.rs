@@ -374,9 +374,14 @@ pub fn run() {
             let tray_menu = menu.clone();
             let menu_supervisor = supervisor.clone();
 
-            TrayIconBuilder::with_id("main")
+            let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("howlness")
-                .menu(&tray_menu)
+                .menu(&tray_menu);
+            // Without an image Windows draws an empty slot in the notification area.
+            if let Some(icon) = handle.default_window_icon().cloned() {
+                tray = tray.icon(icon);
+            }
+            tray
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
