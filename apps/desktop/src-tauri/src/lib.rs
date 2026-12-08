@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State, WindowEvent};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -376,6 +376,9 @@ pub fn run() {
 
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("howlness")
+                // The menu belongs to the right click. Without this, a left click
+                // would open the menu too, while the handler below opens the window.
+                .show_menu_on_left_click(false)
                 .menu(&tray_menu);
             // Without an image Windows draws an empty slot in the notification area.
             if let Some(icon) = handle.default_window_icon().cloned() {
@@ -406,7 +409,15 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let tauri::tray::TrayIconEvent::Click { .. } = event {
+                    // Only a left-button release opens the window. This used to match
+                    // every Click, so a right click focused the window before the tray
+                    // menu (Show / Restart / data folder / Quit) could be used.
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
                         if let Some(window) = tray.app_handle().get_webview_window("main") {
                             let _ = window.show();
                             let _ = window.set_focus();
