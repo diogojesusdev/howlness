@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const bundlePath = path.join(root, '.test-tmp', 'engine-test.mjs');
 
-const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core'];
+const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml'];
 
 export async function buildTestEngine() {
   fs.mkdirSync(path.dirname(bundlePath), { recursive: true });

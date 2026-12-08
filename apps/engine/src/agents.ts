@@ -1,0 +1,335 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AssetContent, AssetInstallResult, AssetOrigin, Preset } from '@howlness/protocol';
+import { AssetError, assertAssetName, slugify } from './assets.js';
+import { BUILTIN_PRESETS } from './config.js';
+import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
+import { fetchGithubAgent } from './asset-github.js';
+import { paths } from './paths.js';
+import { readJson } from './store.js';
+
+const CACHE_TTL_MS = 1200;
+let agentCache: { cwd: string; at: number; agents: Preset[] } | null = null;
+
+export function invalidateAgents(): void {
+  agentCache = null;
+}
+
+const TOOL_ALIASES: Record<string, string> = {
+  read: 'read',
+  view: 'read',
+  open: 'read',
+  write: 'write',
+  create: 'write',
+  edit: 'edit',
+  replace: 'edit',
+  grep: 'grep',
+  search: 'grep',
+  find: 'find',
+  glob: 'find',
+  ls: 'ls',
+  list: 'ls',
+  bash: 'bash',
+  shell: 'bash',
+  execute: 'bash',
+  terminal: 'bash',
+  task: 'task',
+  agent: 'task',
+  ask: 'ask_user',
+  ask_user: 'ask_user',
+  webfetch: 'web_fetch',
+  web_fetch: 'web_fetch',
+  websearch: 'web_search',
+  web_search: 'web_search',
+};
+
+const CUSTOM_TOOLS = new Set([
+  'suggest_next_steps',
+  'link_sessions',
+  'read_my_notes',
+  'set_goal',
+  'todo_write',
+  'harness_status',
+  'harness_apply',
+  'start_session',
+  'message_session',
+  'rename_session',
+  'archive_sessions',
+  'list_sessions',
+]);
+
+function mapTools(values: string[] | undefined): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  if (values.some((value) => value === '*' || value.toLowerCase() === 'all')) return undefined;
+  const mapped = new Set<string>();
+  for (const value of values) {
+    const key = value.toLowerCase();
+    const hit = TOOL_ALIASES[key] ?? (CUSTOM_TOOLS.has(key) || key.startsWith('ui_') ? key : undefined);
+    if (hit) mapped.add(hit);
+  }
+  return mapped.size ? [...mapped] : undefined;
+}
+
+export function builtinAgents(): Preset[] {
+  return BUILTIN_PRESETS.map((preset) => ({
+    ...preset,
+    origin: 'builtin' as const,
+    path: null,
+    editable: true,
+  }));
+}
+
+export function agentMarkdown(preset: Preset): string {
+  return writeFrontmatter({
+    name: preset.name,
+    description: preset.description,
+    model: preset.model ?? undefined,
+    thinking: preset.thinking ?? undefined,
+    tools: preset.tools,
+    'exclude-tools': preset.excludeTools,
+    skills: preset.skills,
+    delegate: preset.delegate,
+    hidden: preset.hidden,
+    color: preset.color,
+  }, preset.systemPromptAppend ?? '');
+}
+
+function fileId(file: string): string {
+  const base = path.basename(file);
+  return base.replace(/\.agent\.md$/i, '').replace(/\.md$/i, '');
+}
+
+function parseAgentFile(file: string, origin: AssetOrigin, id: string): Preset | null {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  const front = readFrontmatter(raw);
+  if (front.error) return null;
+  const name = stringField(front.data, 'name') ?? id;
+  const description = stringField(front.data, 'description') ?? '';
+  return {
+    id,
+    name,
+    description,
+    systemPromptAppend: front.body,
+    model: stringField(front.data, 'model') ?? null,
+    thinking: stringField(front.data, 'thinking') ?? null,
+    tools: mapTools(listField(front.data, 'tools')),
+    excludeTools: mapTools(listField(front.data, 'exclude-tools', 'exclude_tools')),
+    skills: listField(front.data, 'skills'),
+    delegate: boolField(front.data, 'delegate'),
+    hidden: boolField(front.data, 'hidden'),
+    color: stringField(front.data, 'color'),
+    origin,
+    path: file,
+    editable: true,
+  };
+}
+
+function listAgentFiles(dir: string): string[] {
+  if (!dir) return [];
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((entry) => entry.isFile() && /\.(agent\.)?md$/i.test(entry.name))
+    .map((entry) => path.join(dir, entry.name));
+}
+
+export function userAgentDir(): string {
+  return path.join(paths.root(), 'agents');
+}
+
+function projectAgentDir(cwd: string): string {
+  return cwd ? path.join(cwd, '.github', 'agents') : '';
+}
+
+/** The effective agent inventory: project files are separate, a user file shadows a builtin id. */
+export function listAgents(cwd: string): Preset[] {
+  const now = Date.now();
+  if (agentCache && agentCache.cwd === cwd && now - agentCache.at < CACHE_TTL_MS) return agentCache.agents;
+  const builtins = builtinAgents();
+  const user = listAgentFiles(userAgentDir())
+    .map((file) => {
+      const id = fileId(file);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) return null;
+      return parseAgentFile(file, 'user', id);
+    })
+    .filter((entry): entry is Preset => entry !== null);
+  const userById = new Map(user.map((entry) => [entry.id, entry]));
+  const project = listAgentFiles(projectAgentDir(cwd))
+    .map((file) => {
+      const stem = fileId(file);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(stem)) return null;
+      return parseAgentFile(file, 'project', `project:${stem}`);
+    })
+    .filter((entry): entry is Preset => entry !== null);
+
+  const result: Preset[] = [];
+  for (const preset of builtins) {
+    if (userById.has(preset.id)) continue;
+    result.push(preset);
+  }
+  for (const preset of user) {
+    if (BUILTIN_PRESETS.some((builtin) => builtin.id === preset.id)) preset.overridesBuiltin = true;
+    result.push(preset);
+  }
+  for (const preset of project) result.push(preset);
+  agentCache = { cwd, at: now, agents: result };
+  return result;
+}
+
+export function getAgent(id: string | null | undefined, cwd: string): Preset {
+  const agents = listAgents(cwd);
+  return agents.find((agent) => agent.id === id)
+    ?? agents.find((agent) => agent.id === 'default')
+    ?? BUILTIN_PRESETS[0]!;
+}
+
+export function readAgent(cwd: string, id: string): AssetContent {
+  const agent = listAgents(cwd).find((entry) => entry.id === id);
+  if (!agent) throw new AssetError(`No agent named "${id}" is available here.`, 404);
+  let content = '';
+  if (agent.path) {
+    try {
+      content = fs.readFileSync(agent.path, 'utf8');
+    } catch {
+      throw new AssetError(`Could not read ${agent.name}.`, 500);
+    }
+  } else {
+    content = agentMarkdown(agent);
+  }
+  return {
+    kind: 'agent',
+    name: agent.name,
+    origin: agent.origin ?? 'builtin',
+    path: agent.path ?? null,
+    content,
+    editable: true,
+    overridesBuiltin: agent.overridesBuiltin,
+  };
+}
+
+function destinationFor(cwd: string, target: 'user' | 'project', id: string): { dir: string; origin: AssetOrigin } {
+  if (target === 'project') {
+    if (!cwd) throw new AssetError('Choose a folder before installing into it.');
+    return { dir: projectAgentDir(cwd), origin: 'project' };
+  }
+  return { dir: userAgentDir(), origin: 'user' };
+}
+
+function validateFileId(cwd: string, id: string, target: 'user' | 'project'): string {
+  const bare = target === 'project' && id.startsWith('project:') ? id.slice('project:'.length) : id;
+  return assertAssetName(bare, 'Agent');
+}
+
+export function saveAgent(input: {
+  cwd: string;
+  id?: string | null;
+  content: string;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+}): AssetContent {
+  const front = readFrontmatter(input.content);
+  if (front.error) throw new AssetError(`The agent frontmatter is not valid YAML: ${front.error}`);
+  const name = stringField(front.data, 'name');
+  if (!name) throw new AssetError('An agent needs a name in its frontmatter.');
+  if (!stringField(front.data, 'description')) throw new AssetError('An agent needs a description in its frontmatter.');
+  const target = input.target ?? 'user';
+  const wanted = input.id ?? null;
+  let id = wanted
+    ? validateFileId(input.cwd, wanted, target)
+    : slugify(name);
+  id = slugify(id);
+  if (!id) throw new AssetError('Could not derive a file name from that agent name.');
+  const { dir } = destinationFor(input.cwd, target, id);
+  const file = path.join(dir, `${id}.agent.md`);
+  const existed = fs.existsSync(file);
+  if (!wanted && existed && input.overwrite !== true) {
+    throw new AssetError(`An agent named "${id}" already exists. Confirm to replace it.`, 409);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+  invalidateAgents();
+  return readAgent(input.cwd, target === 'project' ? `project:${id}` : id);
+}
+
+export function revertAgent(id: string): boolean {
+  if (!BUILTIN_PRESETS.some((preset) => preset.id === id)) return false;
+  const file = path.join(userAgentDir(), `${id}.agent.md`);
+  if (!fs.existsSync(file)) return false;
+  fs.rmSync(file, { force: true });
+  invalidateAgents();
+  return true;
+}
+
+export function deleteAgent(cwd: string, id: string): void {
+  const agent = listAgents(cwd).find((entry) => entry.id === id);
+  if (!agent) throw new AssetError(`No agent named "${id}" is available here.`, 404);
+  if (agent.origin === 'builtin' || !agent.path) {
+    throw new AssetError('Howlness agents cannot be deleted. Revert an edit instead.');
+  }
+  const resolved = path.resolve(agent.path);
+  const allowed = [path.resolve(userAgentDir()), path.resolve(projectAgentDir(cwd) || path.join(paths.root(), '.none'))];
+  if (!allowed.some((root) => resolved.startsWith(`${root}${path.sep}`))) {
+    throw new AssetError('That agent file is outside the library folders.');
+  }
+  fs.rmSync(resolved, { force: true });
+  invalidateAgents();
+}
+
+export async function installAgentFromGithub(input: {
+  cwd: string;
+  url: string;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+}): Promise<AssetInstallResult> {
+  const asset = await fetchGithubAgent(input.url);
+  const id = assertAssetName(slugify(asset.name), 'Agent');
+  const target = input.target ?? 'user';
+  const { dir, origin } = destinationFor(input.cwd, target, id);
+  const file = path.join(dir, `${id}.agent.md`);
+  const replaced = fs.existsSync(file);
+  if (replaced && input.overwrite !== true) {
+    throw new AssetError(`An agent named "${id}" already exists. Confirm to replace it.`, 409);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, asset.files[0]!.content.endsWith('\n') ? asset.files[0]!.content : `${asset.files[0]!.content}\n`, 'utf8');
+  invalidateAgents();
+  return { kind: 'agent', name: asset.name, origin, path: file, replaced };
+}
+
+/**
+ * Older howlness versions kept custom agents in presets.json. Move them to
+ * `.agent.md` files once, then keep the old file as a backup.
+ */
+export function migrateLegacyPresets(): number {
+  const legacy = readJson<Preset[]>(paths.presets(), []);
+  if (!Array.isArray(legacy) || legacy.length === 0) return 0;
+  let written = 0;
+  try {
+    for (const preset of legacy) {
+      if (!preset?.id || !preset.name) continue;
+      const id = slugify(preset.id);
+      if (!id) continue;
+      const file = path.join(userAgentDir(), `${id}.agent.md`);
+      if (fs.existsSync(file)) continue;
+      fs.mkdirSync(userAgentDir(), { recursive: true });
+      fs.writeFileSync(file, agentMarkdown({ ...preset, origin: 'user', path: file }), 'utf8');
+      written += 1;
+    }
+    if (written > 0) {
+      invalidateAgents();
+      fs.renameSync(paths.presets(), `${paths.presets()}.migrated`);
+    }
+  } catch {
+    // A failed migration keeps presets.json; the next boot retries.
+  }
+  return written;
+}

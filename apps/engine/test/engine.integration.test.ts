@@ -282,6 +282,30 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(parent.id);
   }, 90_000);
 
+  it('lists, edits and reverts the agent and skill library over HTTP', async () => {
+    const cwd = encodeURIComponent(harness.workspace);
+    const agents = await harness.api<{ agents: Array<{ id: string; origin: string }> }>('GET', `/api/agents?cwd=${cwd}`);
+    expect(agents.agents.some((agent) => agent.id === 'default' && agent.origin === 'builtin')).toBe(true);
+
+    const skills = await harness.api<{ skills: Array<{ name: string; origin: string }> }>('GET', `/api/skills?cwd=${cwd}`);
+    expect(skills.skills.some((skill) => skill.name === 'howlness-verify' && skill.origin === 'builtin')).toBe(true);
+
+    const original = await harness.api<{ content: string }>('GET', `/api/agents/code-reviewer/content?cwd=${cwd}`);
+    await harness.api('PUT', '/api/agents/code-reviewer/content', {
+      content: original.content.replace('You are a senior code reviewer.', 'You are my reviewer.'),
+      target: 'user',
+      cwd: harness.workspace,
+    });
+    const edited = await harness.api<{ agents: Array<{ id: string; origin: string; overridesBuiltin?: boolean }> }>('GET', `/api/agents?cwd=${cwd}`);
+    const copy = edited.agents.find((agent) => agent.id === 'code-reviewer');
+    expect(copy?.origin).toBe('user');
+    expect(copy?.overridesBuiltin).toBe(true);
+
+    await harness.api('POST', '/api/agents/code-reviewer/revert', {});
+    const restored = await harness.api<{ agents: Array<{ id: string; origin: string }> }>('GET', `/api/agents?cwd=${cwd}`);
+    expect(restored.agents.find((agent) => agent.id === 'code-reviewer')?.origin).toBe('builtin');
+  }, 30_000);
+
   it('creates an isolated git worktree for a session', async () => {
     const repoDir = path.join(harness.workspace, 'repo');
     fs.mkdirSync(repoDir, { recursive: true });

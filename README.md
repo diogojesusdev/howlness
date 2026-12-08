@@ -20,8 +20,11 @@ Working first implementation (0.1):
   rename/archive/delete, resume after restart.
 - **Questions & approvals** — the agent asks through `ask_user` (choice cards), and every tool call can be gated
   (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
-- **Presets & skills** — Default, Code reviewer, Developer, Explorer, Orchestrator; user-editable presets; project and
-  app skills; per-message model, effort and skill pickers.
+- **Agents & skills** — six built-in agents, your own Copilot-style `.agent.md` agents and `SKILL.md` skills, grouped by
+  **Howlness**, **Your library** and **This folder**. Project skills load from `.github/skills`, `.claude/skills`,
+  `.agents/skills` and `.pi/skills`; personal skills from the howlness library, `~/.agents/skills` and `~/.copilot/skills`.
+  Install either kind from a github.com link, edit the embedded howlness versions as your own copy, and revert to the
+  shipped version at any time. Per-session model, effort and skill pickers.
 - **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
   The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
   agent redefines either as the work changes, so the end state stays in view for both of you.
@@ -248,4 +251,5 @@ npm run tauri -w @howlness/desktop build # installer (NSIS/MSI) in src-tauri/tar
 - No Jira or Figma integrations (chosen scope).
 - Document attachments are extracted to text (PDF, Word, Excel, PowerPoint); images go through PI as image blocks.
 - The permission gate runs inside the engine process: it is a guardrail, not a sandbox.
+- Agent and skill installs accept only github.com links; a skill folder's files are installed when they are text (binary assets are rejected), and each file is capped at 2 MB.
 - PI is pinned exactly; minor releases may break APIs (the adapter and tests are there to make that cheap).

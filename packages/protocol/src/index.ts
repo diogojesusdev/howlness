@@ -115,6 +115,9 @@ export interface ModelInfo {
   pricing: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
 }
 
+/** Where a skill or agent definition comes from. */
+export type AssetOrigin = 'builtin' | 'user' | 'project';
+
 export interface Preset {
   id: string;
   name: string;
@@ -132,13 +135,56 @@ export interface Preset {
   delegate?: boolean;
   hidden?: boolean;
   color?: string;
+  /** Where the definition comes from: shipped with howlness, installed by the user, or read from the folder. */
+  origin?: AssetOrigin;
+  /** The `.agent.md` file behind the agent, when it has one. */
+  path?: string | null;
+  /** Whether the definition can be edited in place (builtins are edited through a user copy). */
+  editable?: boolean;
+  /** True when a user copy replaces the howlness version of the same id. */
+  overridesBuiltin?: boolean;
 }
 
 export interface SkillInfo {
   name: string;
   description: string;
+  /** Human label for the origin, e.g. "Howlness" or ".github/skills". */
   source: string;
   path: string;
+  origin: AssetOrigin;
+  /** Whether the skill can be edited (builtins are edited through a user copy). */
+  editable: boolean;
+  /** True when a user copy replaces the howlness version of the same name. */
+  overridesBuiltin?: boolean;
+}
+
+/** The editable body of a skill or agent, plus where it lives. */
+export interface AssetContent {
+  kind: 'skill' | 'agent';
+  name: string;
+  origin: AssetOrigin;
+  path: string | null;
+  content: string;
+  editable: boolean;
+  overridesBuiltin?: boolean;
+}
+
+export interface AssetInstallRequest {
+  url: string;
+  /** Install into the user's library (default) or into the active folder. */
+  target?: 'user' | 'project';
+  /** The folder/repo cwd for a project install. */
+  cwd?: string;
+  /** Replace an existing file with the same name. */
+  overwrite?: boolean;
+}
+
+export interface AssetInstallResult {
+  kind: 'skill' | 'agent';
+  name: string;
+  origin: AssetOrigin;
+  path: string;
+  replaced: boolean;
 }
 
 /** Which part of the app a changed file belongs to. */

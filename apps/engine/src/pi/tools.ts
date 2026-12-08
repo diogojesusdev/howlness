@@ -88,6 +88,8 @@ const text = (value: string) => ({ content: [{ type: 'text' as const, text: valu
 
 /** Our custom tools, built per session so each one closes over that session's services. */
 export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
+  const agentChoices = host.sessions?.sessionCatalog().presets ?? [];
+  const agentList = agentChoices.map((agent) => `${agent.id} (${agent.name})`).join(', ');
   const tools: ToolDefinition<any>[] = [
     {
       name: 'ask_user',
@@ -166,12 +168,13 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       description:
         'Delegate a self-contained piece of work to a sub-agent that runs in its own session with its own context. '
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
+        + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
         + 'The sub-agent cannot ask the user; give it everything it needs and expect a written result.',
       promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result.',
       parameters: schema({
         task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done.' },
         name: { type: 'string', description: 'Short name shown on the sub-agent card.' },
-        preset: { type: 'string', description: 'Preset id for the sub-agent (default: explorer).' },
+        preset: { type: 'string', description: `Agent id for the sub-agent (default: explorer)${agentList ? `. Available: ${agentList}` : ''}.` },
         read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
       }, ['task']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {

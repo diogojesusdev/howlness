@@ -162,20 +162,6 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
 ];
 
-export function loadPresets(): Preset[] {
-  const saved = readJson<Preset[]>(paths.presets(), []);
-  const byId = new Map<string, Preset>(BUILTIN_PRESETS.map((p) => [p.id, { ...p }]));
-  for (const preset of saved) {
-    if (!preset?.id) continue;
-    byId.set(preset.id, { ...(byId.get(preset.id) ?? {}), ...preset, builtin: byId.has(preset.id) });
-  }
-  return [...byId.values()];
-}
-
-export function savePresets(presets: Preset[]): void {
-  writeJson(paths.presets(), presets.filter((p) => !p.builtin));
-}
-
 export function openRouterKey(): string | null {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   return key || null;

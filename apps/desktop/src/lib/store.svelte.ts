@@ -60,6 +60,8 @@ class Store {
   scopeView = $state<Tab>('sessions');
   scopeId = $state<string | null>(null);
   sessionId = $state<string | null>(null);
+  /** The folder whose project skills/agents the pickers and library show. */
+  cwd = $state('');
   draft = $state<{ scopeId: string; kind: 'session' | 'orchestrator'; prompt?: string; worktree?: boolean } | null>(null);
 
   timeline = $state<TimelineItem[]>([]);
@@ -576,6 +578,10 @@ class Store {
     this.scopeId = id;
     this.sessionId = null;
     this.draft = null;
+    const scope = this.app?.scopes.find((entry) => entry.id === id);
+    this.cwd = scope?.path ?? '';
+    void this.loadAgents(this.cwd);
+    void this.loadSkills(this.cwd);
     localStorage.setItem('howlness.scope', id);
     this.loading = false;
     this.scopeView = 'sessions';
@@ -610,7 +616,11 @@ class Store {
     }
     this.resetChat();
     await this.refreshChat();
-    if (session?.cwd) void this.loadSkills(session.cwd);
+    if (session?.cwd) {
+      this.cwd = session.cwd;
+      void this.loadAgents(session.cwd);
+      void this.loadSkills(session.cwd);
+    }
   }
 
   resetChat(): void {
@@ -700,7 +710,7 @@ class Store {
       presetId: payload.presetId ?? this.picks.presetId,
       model: payload.model ?? this.picks.model,
       thinking: payload.thinking ?? this.picks.thinking,
-      skills: payload.skills ?? this.picks.skills,
+      skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
     });
     await this.refreshState();
     this.draft = null;
@@ -841,14 +851,6 @@ class Store {
   async saveSettings(patch: Partial<Settings>): Promise<void> {
     const settings = await api.post<Settings>('/api/settings', patch);
     if (this.app) this.app.settings = settings;
-  }
-
-  async savePreset(preset: Preset): Promise<void> {
-    this.presets = await api.put<Preset[]>('/api/presets', preset);
-  }
-
-  async deletePreset(id: string): Promise<void> {
-    this.presets = await api.del<Preset[]>(`/api/presets/${id}`);
   }
 
   // ---------- scopes ----------
@@ -1029,7 +1031,7 @@ class Store {
     }
   }
 
-  // ---------- skills ----------
+  // ---------- skills & agents ----------
 
   async loadSkills(cwd: string): Promise<void> {
     try {
@@ -1038,6 +1040,19 @@ class Store {
     } catch {
       this.skills = [];
     }
+  }
+
+  async loadAgents(cwd: string): Promise<void> {
+    try {
+      const data = await api.get<{ agents: Preset[] }>(`/api/agents?cwd=${encodeURIComponent(cwd)}`);
+      this.presets = data.agents;
+    } catch {
+      // Keep the last known list; the next refresh retries.
+    }
+  }
+
+  async refreshLibrary(): Promise<void> {
+    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd)]);
   }
 
   // ---------- runs ----------

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ModelInfo } from '@howlness/protocol';
+import type { AssetOrigin, ModelInfo } from '@howlness/protocol';
 import { shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -25,8 +25,15 @@ const models = $derived.by(() => {
 
 const skills = $derived.by(() => {
   const query = search.trim().toLowerCase();
-  return store.skills.filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query));
+  const rank: Record<AssetOrigin, number> = { project: 0, user: 1, builtin: 2 };
+  return store.skills
+    .filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query))
+    .sort((a, b) => (rank[a.origin] - rank[b.origin]) || a.name.localeCompare(b.name));
 });
+
+function originLabel(origin?: AssetOrigin): string {
+  return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : 'howlness';
+}
 
 const thinkingLevels = $derived.by(() => {
   if (model?.thinkingLevels?.length) return model.thinkingLevels;
@@ -72,9 +79,12 @@ async function chooseModel(item: ModelInfo) {
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
               onclick={() => apply('preset', 'presetId', item.id)}>
               <span>{item.name}</span>
-              <small>{item.description}</small>
+              <small>{originLabel(item.origin)}{item.description ? ` · ${item.description}` : ''}</small>
             </button>
           {/each}
+          <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { open = null; store.tab = 'settings'; }}>
+            <span><Icon name="settings" size={12} /> Manage skills & agents</span><small>Install from GitHub, edit, revert.</small>
+          </button>
         </div>
       {/if}
     </div>
@@ -120,7 +130,7 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} title="Skills loaded for this message" onclick={() => toggle('skills')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} title="Skills forced for this session; automatic lets the model choose" onclick={() => toggle('skills')}>
       {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
       <span>skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
@@ -141,12 +151,15 @@ async function chooseModel(item: ModelInfo) {
                 : [...store.picks.skills, skill.name];
               void apply('skills', 'skills', next);
             }}>
-            <span>{skill.name}</span><small>{skill.description || skill.source}</small>
+            <span>{skill.name}</span><small>{skill.source} · {skill.description || skill.name}</small>
           </button>
         {/each}
         {#if skills.length === 0}
           <div class="hl-picker-item"><small>{store.skills.length === 0 ? 'No skills found in this folder.' : 'No skills match.'}</small></div>
         {/if}
+        <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { open = null; store.tab = 'settings'; }}>
+          <span><Icon name="settings" size={12} /> Manage skills & agents</span><small>Install from GitHub, edit, revert.</small>
+        </button>
       </div>
     {/if}
   </div>
@@ -157,4 +170,5 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
   .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
   .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 5px 9px; min-height: 28px; gap: 5px; }
+  .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
 </style>

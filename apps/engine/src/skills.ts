@@ -1,40 +1,346 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import type { SkillInfo } from '@howlness/protocol';
+import type { AssetContent, AssetInstallResult, AssetOrigin, SkillInfo } from '@howlness/protocol';
+import { AssetError, assertAssetName } from './assets.js';
+import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES } from './builtin.js';
+import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
+import { fetchGithubSkill } from './asset-github.js';
 import { paths } from './paths.js';
 
-/**
- * The skills available to a session in `cwd`: project skills, `.agents` skills
- * and the harness's own. Used by `/api/skills` and by the session digest, so a
- * coordinating session can choose the skills a new session should load.
- */
-export function scanSkills(cwd: string): SkillInfo[] {
-  const dirs = [
-    path.join(cwd, '.pi', 'skills'),
-    path.join(cwd, '.agents', 'skills'),
-    path.join(paths.root(), 'skills'),
+interface SkillRoot {
+  origin: AssetOrigin;
+  dir: string;
+  label: string;
+}
+
+const MAX_SCAN_DEPTH = 4;
+const CACHE_TTL_MS = 1200;
+let skillCache: { cwd: string; at: number; skills: SkillInfo[] } | null = null;
+let builtinsReadyFor: string | null = null;
+
+export function invalidateSkills(): void {
+  skillCache = null;
+}
+
+function isDirectory(value: string): boolean {
+  try {
+    return fs.statSync(value).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function projectSkillRoots(cwd: string): SkillRoot[] {
+  if (!cwd) return [];
+  return [
+    { origin: 'project', dir: path.join(cwd, '.github', 'skills'), label: '.github/skills' },
+    { origin: 'project', dir: path.join(cwd, '.claude', 'skills'), label: '.claude/skills' },
+    { origin: 'project', dir: path.join(cwd, '.agents', 'skills'), label: '.agents/skills' },
+    { origin: 'project', dir: path.join(cwd, '.pi', 'skills'), label: '.pi/skills' },
   ];
-  const found: SkillInfo[] = [];
-  const seen = new Set<string>();
-  for (const dir of dirs) {
-    let entries: fs.Dirent[] = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const file = path.join(dir, entry.name, 'SKILL.md');
-      if (!fs.existsSync(file)) continue;
-      const raw = fs.readFileSync(file, 'utf8');
-      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? '';
-      const name = /^name:\s*(.+)$/m.exec(front)?.[1]?.trim() ?? entry.name;
-      const description = /^description:\s*(.+)$/m.exec(front)?.[1]?.trim() ?? '';
-      if (seen.has(name)) continue;
-      seen.add(name);
-      found.push({ name, description, source: dir.includes('.pi') ? 'project' : dir.includes('.agents') ? 'agents' : 'howlness', path: file });
-    }
+}
+
+export function userSkillRoot(): SkillRoot {
+  return { origin: 'user', dir: path.join(paths.root(), 'skills'), label: 'Your library' };
+}
+
+/** Personal skill folders that Copilot CLI and the Agent Skills spec already use. */
+function sharedUserSkillRoots(): SkillRoot[] {
+  return [
+    { origin: 'user', dir: path.join(os.homedir(), '.agents', 'skills'), label: '~/.agents/skills' },
+    { origin: 'user', dir: path.join(os.homedir(), '.copilot', 'skills'), label: '~/.copilot/skills' },
+  ];
+}
+
+export function builtinSkillRoot(): SkillRoot {
+  return { origin: 'builtin', dir: path.join(paths.root(), '.builtin', 'skills'), label: 'Howlness' };
+}
+
+function readSkillFile(file: string, origin: AssetOrigin, label: string, fallbackName: string): SkillInfo | null {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  const front = readFrontmatter(raw);
+  const name = (stringField(front.data, 'name') ?? fallbackName).trim();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) return null;
+  return {
+    name,
+    description: stringField(front.data, 'description') ?? '',
+    source: label,
+    path: file,
+    origin,
+    editable: true,
+  };
+}
+
+/** Find every SKILL.md under a root, up to a shallow depth. */
+function findSkillFiles(dir: string, depth = 0): string[] {
+  if (depth > MAX_SCAN_DEPTH || !isDirectory(dir)) return [];
+  const direct = path.join(dir, 'SKILL.md');
+  if (fs.existsSync(direct)) return [direct];
+  const found: string[] = [];
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name.startsWith('.')) continue;
+    found.push(...findSkillFiles(path.join(dir, entry.name), depth + 1));
   }
   return found;
+}
+
+export function ensureBuiltinSkills(): void {
+  const root = builtinSkillRoot().dir;
+  if (builtinsReadyFor === root) return;
+  builtinsReadyFor = root;
+  fs.mkdirSync(root, { recursive: true });
+  const keep = new Set<string>();
+  for (const skill of BUILTIN_SKILLS) {
+    keep.add(skill.name);
+    const dir = path.join(root, skill.name);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'SKILL.md');
+    let current = '';
+    try {
+      current = fs.readFileSync(file, 'utf8');
+    } catch {
+      // written below
+    }
+    const content = writeFrontmatter({ name: skill.name, description: skill.description }, skill.content);
+    if (current !== content) fs.writeFileSync(file, content, 'utf8');
+  }
+  // Drop embedded skills that this version no longer ships.
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory() && !keep.has(entry.name)) fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+  }
+}
+
+/** The effective skill inventory: project wins over user, user wins over howlness. */
+export function listSkills(cwd: string): SkillInfo[] {
+  const now = Date.now();
+  if (skillCache && skillCache.cwd === cwd && now - skillCache.at < CACHE_TTL_MS) return skillCache.skills;
+  ensureBuiltinSkills();
+  const roots = [...projectSkillRoots(cwd), userSkillRoot(), ...sharedUserSkillRoots(), builtinSkillRoot()];
+  const skills: SkillInfo[] = [];
+  const seen = new Set<string>();
+  for (const root of roots) {
+    for (const file of findSkillFiles(root.dir)) {
+      const fallback = path.basename(path.dirname(file));
+      const skill = readSkillFile(file, root.origin, root.label, fallback);
+      if (!skill || seen.has(skill.name)) continue;
+      seen.add(skill.name);
+      skills.push(skill);
+    }
+  }
+  const userRoot = path.resolve(userSkillRoot().dir);
+  for (const skill of skills) {
+    const managed = skill.origin === 'user' && path.resolve(skill.path).startsWith(`${userRoot}${path.sep}`);
+    if (managed && BUILTIN_SKILL_NAMES.has(skill.name)) skill.overridesBuiltin = true;
+  }
+  const sorted = skills.sort((a, b) => a.name.localeCompare(b.name));
+  skillCache = { cwd, at: now, skills: sorted };
+  return sorted;
+}
+
+/** Kept for callers that only need names and descriptions (session digest, tools). */
+export function scanSkills(cwd: string): SkillInfo[] {
+  return listSkills(cwd);
+}
+
+/**
+ * The `<skill>` blocks PI itself would build for `/skill:name`, for a session
+ * that forced one or more skills in the picker. Built here instead of prefixing
+ * `/skill:name` because PI only expands one command when the text starts with
+ * it, and our prompt has more than that.
+ */
+export function forceSkillPrompt(cwd: string, names: string[]): string {
+  if (names.length === 0) return '';
+  const available = listSkills(cwd);
+  const blocks: string[] = [];
+  for (const name of names) {
+    const skill = available.find((entry) => entry.name === name);
+    if (!skill) continue;
+    try {
+      const { body } = readFrontmatter(fs.readFileSync(skill.path, 'utf8'));
+      blocks.push(
+        `<skill name="${skill.name}" location="${skill.path}">\n`
+        + `References are relative to ${path.dirname(skill.path)}.\n\n${body.trim()}\n</skill>`,
+      );
+    } catch {
+      // A skill that disappeared between the picker and this turn is skipped.
+    }
+  }
+  return blocks.join('\n\n');
+}
+
+/** Directories handed to PI's resource loader, in precedence order. */
+export function skillPaths(cwd: string): string[] {
+  ensureBuiltinSkills();
+  const roots = [...projectSkillRoots(cwd), userSkillRoot(), ...sharedUserSkillRoots(), builtinSkillRoot()];
+  const found: string[] = [];
+  for (const root of roots) {
+    if (!isDirectory(root.dir)) continue;
+    if (!found.includes(root.dir)) found.push(root.dir);
+  }
+  return found;
+}
+
+function findSkill(cwd: string, name: string): SkillInfo {
+  const skill = listSkills(cwd).find((entry) => entry.name === name);
+  if (!skill) throw new AssetError(`No skill named "${name}" is available here.`, 404);
+  return skill;
+}
+
+export function readSkill(cwd: string, name: string): AssetContent {
+  const skill = findSkill(cwd, name);
+  let content = '';
+  try {
+    content = fs.readFileSync(skill.path, 'utf8');
+  } catch {
+    throw new AssetError(`Could not read ${skill.name}.`, 500);
+  }
+  return {
+    kind: 'skill',
+    name: skill.name,
+    origin: skill.origin,
+    path: skill.path,
+    content,
+    editable: true,
+    overridesBuiltin: skill.overridesBuiltin,
+  };
+}
+
+function isUnder(root: string, file: string): boolean {
+  const resolvedRoot = path.resolve(root);
+  const resolvedFile = path.resolve(file);
+  return resolvedFile === resolvedRoot || resolvedFile.startsWith(`${resolvedRoot}${path.sep}`);
+}
+
+function isManagedUserSkill(file: string): boolean {
+  return isUnder(userSkillRoot().dir, file);
+}
+
+function skillDestination(cwd: string, target: 'user' | 'project', name: string): { root: string; origin: AssetOrigin } {
+  if (target === 'project') {
+    if (!cwd) throw new AssetError('Choose a folder before installing into it.');
+    return { root: path.join(cwd, '.github', 'skills'), origin: 'project' };
+  }
+  return { root: userSkillRoot().dir, origin: 'user' };
+}
+
+function assertInside(root: string, file: string): void {
+  const resolvedRoot = path.resolve(root);
+  const resolvedFile = path.resolve(file);
+  if (resolvedFile !== resolvedRoot && !resolvedFile.startsWith(`${resolvedRoot}${path.sep}`)) {
+    throw new AssetError('The asset contains an unsafe file path.');
+  }
+}
+
+export function saveSkill(input: {
+  cwd: string;
+  name?: string;
+  content: string;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+}): AssetContent {
+  const front = readFrontmatter(input.content);
+  const name = (stringField(front.data, 'name') ?? input.name ?? '').trim();
+  assertAssetName(name, 'Skill');
+  if (!stringField(front.data, 'description')) throw new AssetError('A skill needs a description in its frontmatter.');
+  if (input.name && input.name !== name) throw new AssetError('The skill name cannot change while editing. Create a new skill instead.');
+  const target = input.target ?? 'user';
+  let dir = '';
+  if (target === 'project') {
+    if (!input.cwd) throw new AssetError('Choose a folder before saving into it.');
+    // Edit a folder skill where it already lives (.github, .claude, .agents or .pi).
+    const existing = input.name ? listSkills(input.cwd).find((entry) => entry.name === name) : undefined;
+    dir = existing && existing.origin === 'project'
+      ? path.dirname(existing.path)
+      : path.join(input.cwd, '.github', 'skills', name);
+  } else {
+    // Editing a skill that already lives in a shared personal folder writes it
+    // back there; everything else (including a builtin copy) goes to our library.
+    const existing = input.name ? listSkills(input.cwd).find((entry) => entry.name === name) : undefined;
+    const shared = existing && existing.origin === 'user' && !isManagedUserSkill(existing.path);
+    dir = shared ? path.dirname(existing.path) : path.join(userSkillRoot().dir, name);
+  }
+  const file = path.join(dir, 'SKILL.md');
+  const existed = fs.existsSync(file);
+  if (existed && input.overwrite !== true && input.name === undefined) {
+    throw new AssetError(`A skill named "${name}" already exists.`, 409);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+  invalidateSkills();
+  return readSkill(input.cwd, name);
+}
+
+export function newSkill(input: { cwd: string; content: string; target?: 'user' | 'project' }): AssetContent {
+  return saveSkill(input);
+}
+
+export function deleteSkill(cwd: string, name: string, target?: 'user' | 'project'): void {
+  const skill = findSkill(cwd, name);
+  if (skill.origin === 'builtin') throw new AssetError('Howlness skills cannot be deleted. Revert an edit instead.');
+  const dir = path.dirname(skill.path);
+  const allowed = skill.origin === 'project'
+    ? projectSkillRoots(cwd).map((root) => root.dir)
+    : [userSkillRoot().dir, ...sharedUserSkillRoots().map((root) => root.dir)];
+  if (!allowed.some((root) => isUnder(root, dir))) throw new AssetError('That skill is outside the library folders.');
+  fs.rmSync(dir, { recursive: true, force: true });
+  invalidateSkills();
+}
+
+export function revertSkill(name: string): boolean {
+  const dir = path.join(userSkillRoot().dir, name);
+  if (!BUILTIN_SKILL_NAMES.has(name) || !fs.existsSync(dir)) return false;
+  fs.rmSync(dir, { recursive: true, force: true });
+  invalidateSkills();
+  return true;
+}
+
+function writeSkillFiles(root: string, name: string, files: Array<{ path: string; content: string }>): string {
+  const dir = path.join(root, name);
+  for (const file of files) {
+    const target = path.join(dir, file.path);
+    assertInside(dir, target);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, file.content, 'utf8');
+  }
+  return path.join(dir, 'SKILL.md');
+}
+
+export async function installSkillFromGithub(input: {
+  cwd: string;
+  url: string;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+}): Promise<AssetInstallResult> {
+  const asset = await fetchGithubSkill(input.url);
+  assertAssetName(asset.name, 'Skill');
+  const target = input.target ?? 'user';
+  const { root, origin } = skillDestination(input.cwd, target, asset.name);
+  const dir = path.join(root, asset.name);
+  const replaced = fs.existsSync(dir);
+  if (replaced && input.overwrite !== true) {
+    throw new AssetError(`A skill named "${asset.name}" already exists. Confirm to replace it.`, 409);
+  }
+  if (replaced) fs.rmSync(dir, { recursive: true, force: true });
+  const file = writeSkillFiles(root, asset.name, asset.files);
+  invalidateSkills();
+  return { kind: 'skill', name: asset.name, origin, path: file, replaced };
 }

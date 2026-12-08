@@ -22,7 +22,7 @@ import type {
   ToolImage,
 } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
-import { BUILTIN_PRESETS, loadPresets, type SettingsStore } from './config.js';
+import { type SettingsStore } from './config.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
 import type { ScopeStore } from './scopes.js';
@@ -30,11 +30,12 @@ import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
-import { scanSkills } from './skills.js';
+import { forceSkillPrompt, listSkills, skillPaths } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import { createCustomTools, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { getAgent, listAgents } from './agents.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
@@ -118,8 +119,6 @@ const cleanTitle = (text: string): string => String(text ?? '')
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
-const SKILLS_DIR = () => path.join(paths.root(), 'skills');
-
 /**
  * The PI SDK entry point re-exports the whole CLI and TUI and costs seconds to
  * import. Keeping it out of the module graph lets the HTTP server listen first;
@@ -136,7 +135,6 @@ export interface SessionHostOptions {
   settings: SettingsStore;
   models: ModelHost;
   attachments: AttachmentStore;
-  presets?: Preset[];
   /** The browser the sessions test their apps in (absent in headless engine tests). */
   ui?: BrowserHost;
   /** How sessions change the harness itself (absent in tests and packaged builds). */
@@ -164,7 +162,6 @@ export class SessionHost {
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
   #saveTimer: NodeJS.Timeout | null = null;
-  #presets: Preset[];
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -176,7 +173,6 @@ export class SessionHost {
     this.#ui = options.ui;
     this.#harness = options.harness;
     this.#onSettled = options.onSettled;
-    this.#presets = options.presets ?? loadPresets();
     this.#load();
   }
 
@@ -253,18 +249,12 @@ export class SessionHost {
     return this.#records.get(id) ?? null;
   }
 
-  preset(id: string | null | undefined): Preset {
-    return this.#presets.find((preset) => preset.id === id)
-      ?? this.#presets.find((preset) => preset.id === 'default')
-      ?? BUILTIN_PRESETS[0]!;
+  preset(id: string | null | undefined, cwd = ''): Preset {
+    return getAgent(id, cwd);
   }
 
-  presets(): Preset[] {
-    return this.#presets;
-  }
-
-  setPresets(presets: Preset[]): void {
-    this.#presets = presets;
+  presets(cwd = ''): Preset[] {
+    return listAgents(cwd);
   }
 
   summary(record: SessionRecord): SessionSummary {
@@ -289,7 +279,7 @@ export class SessionHost {
       model: record.model ?? null,
       thinking: record.thinking,
       presetId: record.presetId,
-      presetName: this.preset(record.presetId).name,
+      presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
       costUsd: record.costUsd,
       tokens: record.tokens,
@@ -393,7 +383,7 @@ export class SessionHost {
       }
     }
 
-    const preset = this.preset(input.presetId ?? (scope.self ? 'harness' : this.#settings.get().defaultPresetId));
+    const preset = this.preset(input.presetId ?? (scope.self ? 'harness' : this.#settings.get().defaultPresetId), cwd);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
     const policy = this.#settings.get();
@@ -472,7 +462,7 @@ export class SessionHost {
       agentDir,
       settingsManager: SettingsManager.inMemory({}),
       noExtensions: true,
-      additionalSkillPaths: [SKILLS_DIR()],
+      additionalSkillPaths: skillPaths(record.cwd),
       appendSystemPrompt: [
         preset.systemPromptAppend ?? '',
         ASK_GUIDANCE,
@@ -553,7 +543,7 @@ export class SessionHost {
     const existing = this.#live.get(record.id);
     if (existing) return existing;
     const model = this.#models.find(record.model);
-    const live = await this.#open(record, this.preset(record.presetId), model);
+    const live = await this.#open(record, this.preset(record.presetId, record.cwd), model);
     this.#live.set(record.id, live);
     return live;
   }
@@ -930,9 +920,8 @@ export class SessionHost {
   ): Promise<string> {
     const parts: string[] = [];
     const record = live.record;
-    if (record.skills.length > 0) {
-      parts.push(`${record.skills.map((name) => `/skill:${name}`).join(' ')}`);
-    }
+    const forced = forceSkillPrompt(record.cwd, record.skills);
+    if (forced) parts.push(forced);
     if (quotes?.length) {
       const quoted = quotes
         .map((quote) => quote.trim())
@@ -1391,7 +1380,7 @@ export class SessionHost {
       kind: 'work',
       cwd: parent.record.cwd,
       presetId,
-      skills: [],
+      skills: undefined,
       parentId: parent.record.id,
       depth,
       wait: true,
@@ -1482,9 +1471,9 @@ export class SessionHost {
       // not a git folder
     }
     // What the coordinator can hand work to: the agents and skills of this scope.
-    const presets = this.#presets.filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
+    const presets = listAgents(record.cwd).filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
     if (presets.length) lines.push(`Presets: ${presets.join(', ')}`);
-    const skills = scanSkills(record.cwd).map((skill) => skill.name);
+    const skills = listSkills(record.cwd).map((skill) => skill.name);
     if (skills.length) lines.push(`Skills: ${skills.join(', ')}`);
     return lines.join('\n');
   }
@@ -1556,9 +1545,9 @@ export class SessionHost {
           if (!target) throw new Error('the scope of this session is gone');
           const wanted = preset?.trim();
           if (wanted) {
-            const known = this.#presets.find((item) => item.id === wanted && !item.hidden);
+            const known = listAgents(record.cwd).find((item) => item.id === wanted && !item.hidden);
             if (!known) {
-              const available = this.#presets.filter((item) => !item.hidden).map((item) => item.id).join(', ');
+              const available = listAgents(record.cwd).filter((item) => !item.hidden).map((item) => item.id).join(', ');
               throw new Error(`unknown preset "${wanted}"; available presets: ${available}`);
             }
           }
@@ -1588,10 +1577,10 @@ export class SessionHost {
           .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
           .map((item) => ({ id: item.id, title: item.title, state: item.state, branch: item.branch })),
         sessionCatalog: () => ({
-          presets: this.#presets
+          presets: listAgents(record.cwd)
             .filter((item) => !item.hidden)
             .map((item) => ({ id: item.id, name: item.name, description: item.description })),
-          skills: scanSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
+          skills: listSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
         }),
       },
     };

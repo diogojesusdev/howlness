@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AttachmentRef, Preset, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
-import { SettingsStore, loadPresets, savePresets, openRouterKey } from './config.js';
+import { SettingsStore, openRouterKey } from './config.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
@@ -20,7 +20,8 @@ import { gitChanges, listTree, readTextFile, writeTextFile } from './files.js';
 import { readNotes, writeNotes } from './notes.js';
 import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
-import { scanSkills } from './skills.js';
+import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
+import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -31,6 +32,8 @@ async function main(): Promise<void> {
   ensureDir(paths.piSessions());
   ensureDir(paths.attachments());
   ensureDir(paths.reviews());
+  ensureBuiltinSkills();
+  migrateLegacyPresets();
   ensureKeyEnv();
   stage('dirs');
 
@@ -43,7 +46,6 @@ async function main(): Promise<void> {
   // Loading the PI SDK is by far the slowest part of boot (its entry point
   // re-exports the whole CLI and TUI, seconds of module evaluation), so it is
   // started after the HTTP server is reachable; see `bootModels` below.
-  const presets = loadPresets();
   const ui = new BrowserHost();
   // The harness changing itself: the bridge is handed to sessions so a session
   // on the source checkout can apply its own change; the host is built next.
@@ -72,7 +74,6 @@ async function main(): Promise<void> {
     settings,
     models,
     attachments,
-    presets,
     ui,
     harness: harnessBridge,
     onSettled: (sessionId) => harness?.onSessionSettled(sessionId),
@@ -117,26 +118,71 @@ async function main(): Promise<void> {
     .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
     .get('/api/state', () => state())
     .get('/api/models', async () => ({ models: await models.list() }))
-    .get('/api/skills', ({ url }) => {
-      const cwd = url.searchParams.get('cwd') ?? '';
-      return { skills: cwd ? scanSkills(cwd) : [] };
+    .get('/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '') }))
+    .get('/api/skills/:name/content', ({ params, url }) => readSkill(url.searchParams.get('cwd') ?? '', params.name))
+    .put('/api/skills/:name/content', ({ params, body }) => {
+      const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
+      if (!input.content) throw new HttpError(400, 'the skill content is required');
+      return saveSkill({
+        cwd: input.cwd ?? '',
+        name: params.name,
+        content: input.content,
+        target: input.target === 'project' ? 'project' : 'user',
+        overwrite: input.overwrite,
+      });
     })
-    .get('/api/presets', () => sessions.presets())
-    .put('/api/presets', ({ body }) => {
-      const preset = jsonBody<Preset>(body);
-      if (!preset.id || !preset.name) throw new HttpError(400, 'preset needs an id and a name');
-      const list = sessions.presets().filter((item) => item.id !== preset.id);
-      list.push({ ...preset, builtin: sessions.presets().find((item) => item.id === preset.id)?.builtin });
-      savePresets(list);
-      sessions.setPresets(loadPresets());
-      return sessions.presets();
+    .post('/api/skills', ({ body }) => {
+      const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
+      if (!input.content) throw new HttpError(400, 'the skill content is required');
+      return saveSkill({
+        cwd: input.cwd ?? '',
+        content: input.content,
+        target: input.target === 'project' ? 'project' : 'user',
+        overwrite: input.overwrite,
+      });
     })
-    .delete('/api/presets/:id', ({ params }) => {
-      const list = sessions.presets().filter((item) => item.id !== params.id);
-      savePresets(list);
-      sessions.setPresets(loadPresets());
-      return sessions.presets();
+    .delete('/api/skills/:name', ({ params, url }) => {
+      const target = url.searchParams.get('target');
+      deleteSkill(url.searchParams.get('cwd') ?? '', params.name, target === 'project' ? 'project' : undefined);
+      return { ok: true };
     })
+    .post('/api/skills/:name/revert', ({ params }) => {
+      if (!revertSkill(params.name)) throw new HttpError(404, 'there is no user copy of that builtin skill');
+      return { ok: true };
+    })
+    .post('/api/skills/install', async ({ body }) => installSkillFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
+    .get('/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '') }))
+    .get('/api/agents/:id/content', ({ params, url }) => readAgent(url.searchParams.get('cwd') ?? '', params.id))
+    .put('/api/agents/:id/content', ({ params, body }) => {
+      const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
+      if (!input.content) throw new HttpError(400, 'the agent content is required');
+      return saveAgent({
+        cwd: input.cwd ?? '',
+        id: params.id,
+        content: input.content,
+        target: input.target === 'project' ? 'project' : 'user',
+        overwrite: input.overwrite,
+      });
+    })
+    .post('/api/agents', ({ body }) => {
+      const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
+      if (!input.content) throw new HttpError(400, 'the agent content is required');
+      return saveAgent({
+        cwd: input.cwd ?? '',
+        content: input.content,
+        target: input.target === 'project' ? 'project' : 'user',
+        overwrite: input.overwrite,
+      });
+    })
+    .delete('/api/agents/:id', ({ params, url }) => {
+      deleteAgent(url.searchParams.get('cwd') ?? '', params.id);
+      return { ok: true };
+    })
+    .post('/api/agents/:id/revert', ({ params }) => {
+      if (!revertAgent(params.id)) throw new HttpError(404, 'there is no user copy of that builtin agent');
+      return { ok: true };
+    })
+    .post('/api/agents/install', async ({ body }) => installAgentFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
@@ -443,6 +489,16 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown());
   process.on('uncaughtException', (error) => console.error('[engine] uncaught', error));
   process.on('unhandledRejection', (error) => console.error('[engine] unhandled', error));
+}
+
+function installInput(body: AssetInstallRequest): { url: string; target: 'user' | 'project'; cwd: string; overwrite: boolean } {
+  if (!body?.url?.trim()) throw new HttpError(400, 'a GitHub link is required');
+  return {
+    url: body.url.trim(),
+    target: body.target === 'project' ? 'project' : 'user',
+    cwd: body.cwd ?? '',
+    overwrite: body.overwrite === true,
+  };
 }
 
 void main().catch((error) => {

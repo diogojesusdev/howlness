@@ -16,7 +16,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 const esbuild = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
-const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core'];
+const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml'];
 execFileSync(esbuild, [
   path.join(root, 'apps', 'engine', 'src', 'main.ts'),
   '--bundle',

@@ -1,23 +1,38 @@
 <script lang="ts">
-import type { Preset } from '@howlness/protocol';
 import { api } from '../api';
 import { isTauri } from '../boot';
 import { fmtUsd, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import Library, { type LibraryItem } from './Library.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
 let key = $state('');
 let keyBusy = $state(false);
 let saving = $state<string | null>(null);
-let presetBusy = $state<'save' | 'new' | 'delete' | null>(null);
-let selectedPreset = $state<string | null>(null);
-let draft = $state<Preset | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 
 const settings = $derived(store.app?.settings ?? null);
 const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
+const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !preset.hidden).map((preset) => ({
+  id: preset.id,
+  name: preset.name,
+  description: preset.description,
+  origin: preset.origin ?? 'builtin',
+  source: preset.origin === 'project' ? '.github/agents' : preset.origin === 'user' ? 'Your library' : 'Howlness',
+  path: preset.path ?? null,
+  overridesBuiltin: preset.overridesBuiltin,
+})));
+const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
+  id: skill.name,
+  name: skill.name,
+  description: skill.description,
+  origin: skill.origin,
+  source: skill.source,
+  path: skill.path,
+  overridesBuiltin: skill.overridesBuiltin,
+})));
 const modelOptions = $derived([
   { value: '', label: 'Automatic (best available)' },
   ...store.models.map((model) => ({
@@ -39,15 +54,8 @@ const modes = [
 ];
 
 $effect(() => {
-  if (!selectedPreset && presetList.length > 0) selectPreset(presetList[0]!.id);
   void loadHosts();
 });
-
-function selectPreset(id: string) {
-  selectedPreset = id;
-  const preset = store.presets.find((item) => item.id === id);
-  draft = preset ? { ...preset } : null;
-}
 
 async function loadHosts() {
   try {
@@ -93,51 +101,6 @@ async function patch(patchValue: Record<string, unknown>, label: string) {
   }
 }
 
-async function savePresetDraft() {
-  if (!draft) return;
-  presetBusy = 'save';
-  try {
-    await store.savePreset(draft);
-    store.toast('info', `Preset ${draft.name} saved`);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    presetBusy = null;
-  }
-}
-
-async function newPreset() {
-  const preset: Preset = {
-    id: `custom-${Date.now().toString(36)}`,
-    name: 'New agent',
-    description: '',
-    systemPromptAppend: '',
-  };
-  presetBusy = 'new';
-  try {
-    await store.savePreset(preset);
-    selectPreset(preset.id);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    presetBusy = null;
-  }
-}
-
-async function deletePreset(id: string) {
-  if (!window.confirm('Delete this preset?')) return;
-  presetBusy = 'delete';
-  try {
-    await store.deletePreset(id);
-    selectedPreset = null;
-    draft = null;
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    presetBusy = null;
-  }
-}
-
 async function refreshHosts() {
   await loadHosts();
   await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
@@ -150,7 +113,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   <header class="hl-row" style="justify-content:space-between">
     <h2>Settings</h2>
     <span class="hl-row hl-settings-meta">
-      {#if saving || keyBusy || presetBusy}
+      {#if saving || keyBusy}
         <span class="hl-saving" role="status"><Spinner size={11} /> saving…</span>
       {/if}
       <span class="ws-faint small">{store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
@@ -250,57 +213,23 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
   </section>
 
-  <section class="ws-group" aria-label="Presets">
-    <header class="ws-group-head">
-      <span class="ws-group-name"><Icon name="bot" size={14} /> Agent presets</span>
-      <button type="button" class="ws-btn-new" class:is-busy={presetBusy === 'new'} disabled={presetBusy === 'new'} onclick={newPreset}>
-        {#if presetBusy === 'new'}<Spinner size={11} />{:else}<Icon name="plus" size={13} />{/if}
-        New
-      </button>
-    </header>
-    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div style="display:grid;gap:4px;min-width:220px">
-        {#each presetList as preset (preset.id)}
-          <button type="button" class="ws-btn-small hl-preset-pick" class:on={preset.id === selectedPreset} onclick={() => selectPreset(preset.id)}>
-            <Icon name={preset.id === selectedPreset ? 'circle-check' : 'bot'} size={13} />
-            {preset.name}{preset.builtin ? ' · builtin' : ''}
-          </button>
-        {/each}
-      </div>
-      {#if draft}
-        <div style="flex:1;display:grid;gap:8px;min-width:320px">
-          <label class="hl-field"><span>Name</span><input bind:value={draft.name} /></label>
-          <label class="hl-field"><span>Description</span><input bind:value={draft.description} /></label>
-          <div class="hl-row">
-            <label class="hl-field" style="flex:1"><span>System prompt (appended)</span>
-              <textarea bind:value={draft.systemPromptAppend} style="min-height:120px"></textarea>
-            </label>
-          </div>
-          <div class="hl-row">
-            <label class="hl-field" style="flex:1"><span>Tools (comma separated, empty = defaults)</span>
-              <input value={(draft.tools ?? []).join(', ')} onchange={(event) => draft && (draft.tools = event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean))} />
-            </label>
-            <label class="hl-field" style="flex:1"><span>Excluded tools</span>
-              <input value={(draft.excludeTools ?? []).join(', ')} onchange={(event) => draft && (draft.excludeTools = event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean))} />
-            </label>
-          </div>
-          <div class="hl-row">
-            <button type="button" class="ws-btn-send" class:is-busy={presetBusy === 'save'} disabled={presetBusy !== null} onclick={savePresetDraft}>
-              {#if presetBusy === 'save'}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-              {presetBusy === 'save' ? 'Saving…' : 'Save preset'}
-            </button>
-            {#if !draft.builtin}
-              <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={presetBusy === 'delete'} disabled={presetBusy !== null} onclick={() => deletePreset(draft!.id)}>
-                {#if presetBusy === 'delete'}<Spinner size={11} />{:else}<Icon name="trash" size={13} />{/if}
-                Delete
-              </button>
-            {/if}
-            {#if draft.builtin}<span class="ws-faint small">Builtin presets are stored as overrides.</span>{/if}
-          </div>
-        </div>
-      {/if}
-    </div>
-  </section>
+  <Library
+    kind="agent"
+    title="Agents"
+    blurb="The specialist an agent session starts with. Howlness ships a few; install your own from GitHub or add .github/agents to a repo."
+    items={agentItems}
+    cwd={store.cwd}
+    projectCwd={store.cwd}
+    onChanged={() => store.refreshLibrary()} />
+
+  <Library
+    kind="skill"
+    title="Skills"
+    blurb="Instructions loaded only when a task needs them. Put a skill in .github/skills to share it with the repo."
+    items={skillItems}
+    cwd={store.cwd}
+    projectCwd={store.cwd}
+    onChanged={() => store.refreshLibrary()} />
 
   <section class="ws-group" aria-label="About">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>
@@ -321,6 +250,4 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   section.ws-group .ws-group-head { padding: 2px 0 4px; }
   .hl-settings-meta { justify-content: flex-end; gap: 10px; }
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
-  .hl-preset-pick { justify-content: flex-start; }
-  .hl-preset-pick.on { border-color: var(--primary); color: var(--accent); background: #2a2413; }
 </style>
