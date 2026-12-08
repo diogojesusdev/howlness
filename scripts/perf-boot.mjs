@@ -35,12 +35,17 @@ const sessions = Number(valueOf('--sessions', '0'));
 const workDir = path.join(root, '.tmp-perf');
 const dist = path.join(workDir, 'dist');
 
-function killTree(pid) {
-  if (!pid) return;
+function killTree(child) {
+  if (!child?.pid) return;
   try {
-    execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    child.kill('SIGKILL');
   } catch {
     // already gone
+  }
+  try {
+    execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  } catch {
+    // taskkill is denied under the agent sandbox; the kill above is enough for a single process
   }
 }
 
@@ -156,7 +161,7 @@ async function once(index) {
     }
   }
 
-  killTree(child.pid);
+  killTree(child);
   fs.closeSync(outFd);
   fs.closeSync(errFd);
   await sleep(150);
