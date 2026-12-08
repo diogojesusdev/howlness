@@ -57,6 +57,13 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
 }
 </script>
 
+<svelte:window
+  onclick={(event) => {
+    const target = event.target as HTMLElement | null;
+    if (menuFor && target && !target.closest('.ws-head-menu')) menuFor = null;
+  }}
+  onkeydown={(event) => { if (event.key === 'Escape') menuFor = null; }} />
+
 <aside class="ws-sessions" aria-label="Sessions">
   <div class="ws-sessions-head">
     <h3 class="ws-sessions-title">{showArchived ? 'Archived' : 'Sessions'}</h3>

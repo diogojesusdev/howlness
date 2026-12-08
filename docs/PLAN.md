@@ -377,9 +377,9 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] question cards (P3)
 - [ ] approval cards (P3 — new capability)
 - [ ] steering/queued messages (P1 — better than today)
-- [ ] cancelled message → edit and resend / delete, retract note (P1)
-- [ ] retry after failure (P1)
-- [ ] quotes from the thread (P3)
+- [x] cancelled message → edit and resend / delete, retract note (P1)
+- [x] retry after failure (P1)
+- [x] quotes from the thread (P3)
 - [ ] prompt rail / jump to latest (P1)
 - [ ] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3)
 - [ ] secret guard (P3)
@@ -388,8 +388,8 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] suggested next steps as buttons (P3)
 - [ ] rich markdown chips (Jira/Figma) — **dropped**; generic links only
 - [ ] metrics line: context %, tokens, cost, compactions, skills (P1)
-- [ ] error banner + retry (P1)
-- [ ] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
+- [x] error banner + retry (P1)
+- [x] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
 
 ### 11.5 Source control
 - [ ] clone/worktree list with chips and next action (P2)
@@ -490,12 +490,15 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Artifacts browser/editor | shipped (scope folder) |
 | PR Reviews (add by link, diff, single/complex + judge, findings, drafts, submit) | shipped, first cut |
 | Cost in USD, ledger per session/scope | shipped |
+| Chat parity: quotes, cancelled messages (edit/delete), retry, rich `mai-*` blocks | shipped |
+| Tests: unit (engine + SPA), one-engine integration flows, Playwright E2E (system Chrome, mock provider) | shipped |
 | Tauri shell: window, tray, notifications, Node preflight, keyring | shipped |
 | Packaging script | shipped (run before `tauri build`) |
 
 Deliberate deviations: Node is a prerequisite (no bundled runtime), a deterministic mock provider exists for offline
 development and tests, sessions use PI's own JSONL store plus an engine-written UI timeline, and fork is available in PI
-but not yet exposed in the session menu.
+but not yet exposed in the session menu. Test runs pre-bundle the engine (`.test-tmp/engine-test.mjs`) because importing
+PI through tsx costs ~10s per boot; the bundle starts in under a second.
 
 ## 15. Next actions
 

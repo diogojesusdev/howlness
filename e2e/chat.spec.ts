@@ -1,8 +1,18 @@
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
+const scopeName = path.basename(workspace);
+const newSessionButton = '.ws-group-head button.ws-btn-new';
+
+test.beforeEach(async ({ page }) => {
+  // Point the SPA at the engine this run started, regardless of Vite env.
+  await page.addInitScript(({ port, token }) => {
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
+});
 
 /** The scope is idempotent, so every test can call this. */
 async function ensureScope(): Promise<void> {
@@ -16,22 +26,28 @@ async function ensureScope(): Promise<void> {
 
 async function openHarness(page: Page): Promise<void> {
   await ensureScope();
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
-  // The scope is selected automatically (fresh profile → first scope).
-  await expect(page.getByRole('button', { name: '+ New', exact: true })).toBeVisible();
+  const scope = page.locator('.hz-scope', { hasText: scopeName }).first();
+  await expect(scope).toBeVisible({ timeout: 20_000 });
+  await scope.click();
+  await expect(page.locator(newSessionButton)).toBeVisible({ timeout: 20_000 });
 }
 
 /** Start a new session from the UI and send its first message. */
 async function startSession(page: Page, prompt: string): Promise<void> {
-  await page.getByRole('button', { name: '+ New', exact: true }).click();
+  await page.locator(newSessionButton).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill(prompt);
   await page.getByRole('button', { name: 'Send' }).click();
 }
 
 async function waitForAssistant(page: Page, text: string | RegExp): Promise<void> {
-  await expect(page.locator('.hl-msg-copilot')).toContainText(text, { timeout: 30_000 });
+  const last = page.locator('.hl-msg-copilot').last();
+  await expect(last).toContainText(text, { timeout: 45_000 });
+  // The streaming preview uses the same class; wait until it is replaced by the
+  // final timeline item (which has no working indicator).
+  await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
 }
 
 test('streams an answer with markdown and a cost line', async ({ page }) => {
@@ -50,8 +66,9 @@ test('asks a question and continues after the answer', async ({ page }) => {
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card).toContainText('Which approach');
-  await page.getByRole('button', { name: /The focused change/ }).click();
-  await expect(card).toContainText('Answer: The focused change');
+  await page.getByRole('radio', { name: /The focused change/ }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('The focused change');
   await waitForAssistant(page, 'mock provider');
 });
 
@@ -71,7 +88,7 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await startSession(page, '[rich] show me everything');
   await expect(page.getByText('Release checklist')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.rich')).toHaveCount(5);
-  await expect(page.locator('.rich')).toContainText('+1');
+  await expect(page.locator('.rich').filter({ hasText: 'Fix the handler' })).toContainText('+1');
   await page.getByRole('tab', { name: 'After' }).click();
   await expect(page.locator('.rich-tablist')).toContainText('After');
   await expect(page.getByText('trims the input')).toBeVisible();
@@ -104,14 +121,19 @@ test('quotes a selected passage into the next message', async ({ page }) => {
 
 test('cancels a turn, edits the prompt back and deletes the cancelled message', async ({ page }) => {
   await openHarness(page);
-  await startSession(page, '[slow] keep streaming until I stop you');
+  // First turn creates the session (PI needs a moment); cancel the second turn,
+  // which starts instantly and streams long enough to stop it reliably.
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming until I stop you');
+  await page.getByRole('button', { name: 'Send' }).click();
   const stop = page.getByRole('button', { name: 'Stop' });
-  await expect(stop).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(800);
+  await expect(stop).toBeVisible({ timeout: 20_000 });
   await stop.click();
 
   const cancelled = page.locator('.ws-bubble-cancelled');
-  await expect(cancelled).toBeVisible();
+  await expect(cancelled).toBeVisible({ timeout: 20_000 });
   await expect(cancelled).toContainText('[slow]');
 
   await page.getByRole('button', { name: 'Edit and resend' }).click();

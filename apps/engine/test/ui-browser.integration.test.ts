@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BrowserHost } from '../src/ui/browser.js';
 import { createUiTools } from '../src/pi/ui-tools.js';
 import { runDirOf } from '../src/runs.js';
+import { probeUniqueApp } from '../src/ui/target.js';
 import { startFixtureApp, type FixtureApp } from './helpers/fixture-app.js';
 import { detectBrowser } from './helpers/browser-availability.js';
 import { startBrowserWithCdp } from './helpers/chrome-cdp.js';import { repoRoot } from './helpers/engine.js';
@@ -171,6 +172,20 @@ describe.skipIf(!browserAvailable)('UI tools in a real browser', () => {
     expect(textOf(result)).toContain('Nothing is listening');
     expect(textOf(result)).toContain('Start the app');
   }, 60_000);
+
+  it('refuses to guess when several dev servers are running', async () => {
+    const second = await startFixtureApp();
+    try {
+      const ambiguous = await probeUniqueApp([app.url, second.url], 3_000);
+      expect(ambiguous.url).toBeNull();
+      expect(ambiguous.ambiguous).toHaveLength(2);
+
+      const single = await probeUniqueApp([app.url], 1_000);
+      expect(single.url).toBe(app.url);
+    } finally {
+      await second.close();
+    }
+  }, 30_000);
 
   it('tells a new session to open a page first', async () => {
     const fresh = createUiTools({ browser, sessionId: 'session-fresh', scopeId: 'scope-ui', cwd: repoRoot, scopeLabel: 'fresh' });

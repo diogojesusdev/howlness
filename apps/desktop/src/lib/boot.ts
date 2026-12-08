@@ -9,6 +9,8 @@ export interface EngineInfo {
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
+    /** Tests can point the SPA at an engine without rebuilding it. */
+    __HOWLNESS_ENGINE__?: { port: number; token: string };
   }
 }
 
@@ -22,6 +24,8 @@ export async function engineInfo(): Promise<EngineInfo> {
     const info = await invoke<{ port: number; token: string; dataDir: string; version: string; node: string }>('engine_info');
     return info;
   }
+  const injected = window.__HOWLNESS_ENGINE__;
+  if (injected?.port) return { port: injected.port, token: injected.token };
   const env = import.meta.env as Record<string, string | undefined>;
   return {
     port: Number(env.VITE_ENGINE_PORT ?? 8787),

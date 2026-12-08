@@ -127,7 +127,9 @@ export class BrowserHost {
     const width = clamp(options.width ?? VIEWPORT.width, 320, 3840);
     const height = clamp(options.height ?? VIEWPORT.height, 240, 2160);
     let state = this.#sessions.get(sessionId);
-    if (state && (state.page.isClosed() || !this.#browser?.isConnected())) {
+    // A dead page, or a launched browser that went away, is replaced. An attached
+    // browser is not ours to judge: keep it until the page itself closes.
+    if (state && (state.page.isClosed() || (!state.attached && this.#browser?.isConnected() !== true))) {
       await this.closeSession(sessionId);
       state = undefined;
     }
@@ -153,8 +155,7 @@ export class BrowserHost {
     }
 
     const before = state.page.url();
-    const current = state.page.url();
-    const sameUrl = current === url || (current !== 'about:blank' && stripHash(current) === stripHash(url));
+    const sameUrl = before === url || (before !== 'about:blank' && stripHash(before) === stripHash(url));
     if (!sameUrl) {
       await state.page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
     } else {

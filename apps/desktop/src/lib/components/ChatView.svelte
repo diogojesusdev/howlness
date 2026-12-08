@@ -223,6 +223,13 @@ const kindLabel = $derived(session
   : null);
 </script>
 
+<svelte:window
+  onclick={(event) => {
+    const target = event.target as HTMLElement | null;
+    if (menu && target && !target.closest('.ws-head-menu')) menu = false;
+  }}
+  onkeydown={(event) => { if (event.key === 'Escape') menu = false; }} />
+
 <div class="ws-chat">
   <div class="ws-chat-head">
     {#if draft}
@@ -315,6 +322,11 @@ const kindLabel = $derived(session
               <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">
                 {#if item.from}<span class="ws-msg-label">{item.from === 'orchestrator' ? 'from orchestrator' : item.from === 'app' ? 'from howlness' : item.from}</span>{/if}
                 <div class="hl-user-text">{item.text}</div>
+                {#if item.quotes?.length}
+                  <div class="hl-chips">
+                    {#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}
+                  </div>
+                {/if}
                 {#if item.attachments?.length}
                   <div class="hl-chips">
                     {#each item.attachments as file (file.id)}<span class="hl-chip"><Icon name={file.kind === 'image' ? 'image' : 'file-text'} size={12} />{file.name}</span>{/each}

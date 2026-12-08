@@ -25,7 +25,7 @@ export interface ResolveOptions {
   waitMs?: number;
 }
 
-interface ProbeResult {
+export interface ProbeResult {
   ok: boolean;
   status: number;
   contentType: string;
@@ -114,16 +114,23 @@ export async function resolveAppTarget(options: ResolveOptions): Promise<AppTarg
   }
 
   const candidates = COMMON_PORTS.filter((port) => !NEVER_OPEN.has(String(port))).map((port) => `http://127.0.0.1:${port}/`);
-  const probed = await waitForAny(candidates, Math.min(waitMs, 6_000));
-  if (probed) {
+  const probed = await probeUniqueApp(candidates, Math.min(waitMs, 6_000));
+  if (probed.url) {
     const target = options.path ? normalizeUrlUrl(options.path, probed.url) ?? probed.url : probed.url;
     return {
       url: target,
       source: 'probe',
-      status: probed.result.status,
-      title: probed.result.title,
+      status: probed.result!.status,
+      title: probed.result!.title,
       note: `Nothing was recorded for this folder, so I used the dev server on port ${new URL(probed.url).port}.`,
     };
+  }
+  if (probed.ambiguous.length) {
+    // Several apps are running: guessing would verify the wrong one.
+    throw new Error(
+      `Several dev servers answered: ${probed.ambiguous.join(', ')}.\n`
+      + 'Pass the one that belongs to this project: ui_open({ url: "http://localhost:<port>" }).',
+    );
   }
 
   throw new Error(
@@ -164,6 +171,23 @@ async function waitForAny(urls: string[], timeoutMs: number): Promise<{ url: str
       const partial = results.find((entry) => entry.result.status > 0);
       return partial ?? null;
     }
+    await sleep(600);
+  }
+}
+
+/**
+ * Guess only when the guess is unambiguous: with several dev servers running
+ * (one per worktree, for example) opening any of them could verify the wrong app.
+ */
+export async function probeUniqueApp(urls: string[], timeoutMs: number): Promise<{ url: string | null; result: ProbeResult | null; ambiguous: string[] }> {
+  if (!urls.length) return { url: null, result: null, ambiguous: [] };
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const results = await Promise.all(urls.map(async (url) => ({ url, result: await probe(url) })));
+    const apps = results.filter((entry) => looksLikeApp(entry.result));
+    if (apps.length === 1) return { url: apps[0]!.url, result: apps[0]!.result, ambiguous: [] };
+    if (apps.length > 1) return { url: null, result: null, ambiguous: apps.map((entry) => entry.url) };
+    if (Date.now() >= deadline) return { url: null, result: null, ambiguous: [] };
     await sleep(600);
   }
 }

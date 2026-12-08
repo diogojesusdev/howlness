@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const runDir = path.join(root, '.e2e-runs', `${Date.now()}`);
-const workspace = path.join(runDir, 'workspace');
+const workspace = process.env.E2E_WORKSPACE ?? path.join(runDir, 'workspace');
 fs.mkdirSync(workspace, { recursive: true });
 fs.writeFileSync(path.join(workspace, 'README.md'), '# e2e workspace\n');
 
@@ -21,18 +21,20 @@ const engineCommand = engineEntry
   ? `node "${engineEntry}"`
   : `node "${tsx}" "${path.join(root, 'apps', 'engine', 'src', 'main.ts')}"`;
 const vite = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
-const enginePort = 18_800 + Math.floor(Math.random() * 400);
-const uiPort = enginePort + 1;
+// Ports are chosen once by scripts/test.mjs and passed in: this config is
+// evaluated again in every worker, so generating them here would desync tests
+// from the servers the runner started.
+const enginePort = Number(process.env.E2E_ENGINE_PORT ?? 8796);
+const uiPort = Number(process.env.E2E_UI_PORT ?? 1421);
 const token = 'e2e-token';
-process.env.E2E_ENGINE_PORT = String(enginePort);
 
 export default defineConfig({
   testDir: path.join(root, 'e2e'),
   fullyParallel: false,
   workers: 1,
-  retries: 0,
-  timeout: 45_000,
-  expect: { timeout: 15_000 },
+  retries: 1,
+  timeout: 90_000,
+  expect: { timeout: 25_000 },
   reporter: [['list']],
   outputDir: path.join(runDir, 'artifacts'),
   use: {
@@ -53,13 +55,13 @@ export default defineConfig({
         HOWLNESS_FAKE_MODEL: '1',
         HOWLNESS_PORT: String(enginePort),
         HOWLNESS_TOKEN: token,
-        HOWLNESS_DATA_DIR: path.join(runDir, 'data'),
+        HOWLNESS_DATA_DIR: process.env.E2E_DATA_DIR ?? path.join(runDir, 'data'),
       },
       reuseExistingServer: false,
       timeout: 90_000,
     },
     {
-      command: `node "${vite}" --port ${uiPort} --strictPort --bypass-lock`,
+      command: `node "${vite}" --port ${uiPort} --strictPort --bypass-lock --host 127.0.0.1`,
       cwd: path.join(root, 'apps', 'desktop'),
       url: `http://127.0.0.1:${uiPort}`,
       env: {

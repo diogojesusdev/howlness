@@ -81,6 +81,15 @@ export function createUiTools(ctx: UiToolContext): ToolDefinition<any>[] {
               `Attached to the browser at ${params.cdp.trim()}${attached.reusedPage ? '' : ' (opened a new tab)'} — ${summarizePage(attached.info)}.`,
               'This is an existing window, so ui_close detaches without closing it.',
             ];
+            const navigateTo = typeof params.url === 'string' && params.url.trim()
+              ? params.url.trim()
+              : typeof params.path === 'string' && params.path.trim()
+                ? new URL(params.path.trim(), attached.info.url).toString()
+                : null;
+            if (navigateTo) {
+              const moved = await browser.navigate(ctx.sessionId, navigateTo);
+              lines.push(`Now at ${summarizePage(moved)}.`);
+            }
             const snapshot = params.snapshot === false ? null : await browser.snapshot(ctx.sessionId, { full: params.full === true });
             if (snapshot) lines.push('', formatSnapshot(snapshot, { maxChars: maxChars(params.max_chars, 9000) }));
             return text(lines.join('\n'));

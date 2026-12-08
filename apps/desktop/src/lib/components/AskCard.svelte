@@ -74,7 +74,7 @@ async function dismiss() {
             onclick={() => { choice = index; free = ''; }}>
             <span class="hl-ask-choice-head">
               <span class="hl-ask-choice-mark"><Icon name={choice === index ? 'circle-check' : 'circle-dot'} size={14} /></span>
-              {item.label}{index === 0 ? ' · recommended' : ''}
+              {item.label}{index === 0 && !/recommended/i.test(item.label) ? ' · recommended' : ''}
             </span>
             {#if item.description}<small>{item.description}</small>{/if}
           </button>

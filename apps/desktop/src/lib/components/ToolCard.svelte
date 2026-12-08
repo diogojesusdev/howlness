@@ -2,6 +2,7 @@
 import type { TimelineItem } from '@howlness/protocol';
 import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
+import { api } from '../api';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -9,8 +10,14 @@ let { item }: { item: Extract<TimelineItem, { kind: 'tool' }> } = $props();
 
 let open = $state(false);
 
+// A screenshot is the point of the card: show it as soon as it arrives.
+$effect(() => {
+  if (item.images?.length) open = true;
+});
+
 const kindIcon = $derived.by((): IconName => {
   const name = item.name.toLowerCase();
+  if (name.startsWith('ui_')) return 'globe';
   if (name.includes('bash') || name.includes('shell') || name.includes('power')) return 'terminal';
   if (name.includes('read')) return 'file-text';
   if (name.includes('edit') || name.includes('write')) return 'pencil';
@@ -27,6 +34,7 @@ const argText = $derived.by(() => {
     if (typeof value.command === 'string') return value.command;
     if (typeof value.path === 'string') return value.path;
     if (typeof value.query === 'string') return value.query;
+    if (typeof value.expression === 'string') return value.expression;
     return JSON.stringify(value, null, 2);
   } catch {
     return String(item.args);
@@ -41,6 +49,7 @@ const pending = $derived(item.ok === undefined && !item.resultText);
   <summary>
     <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {item.name}</span>
     <span class="hl-tool-title">{item.title || summaryTitle}</span>
+    {#if item.images?.length}<span class="hl-tool-shot" title="screenshot"><Icon name="image" size={12} /></span>{/if}
     {#if pending}<Spinner size={11} />
     {:else if item.ok === true}<span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
     {:else if item.ok === false}<span class="hl-tool-bad" title="failed"><Icon name="x" size={13} /></span>{/if}
@@ -57,6 +66,16 @@ const pending = $derived(item.ok === undefined && !item.resultText);
     {:else if pending}
       <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running…</span>
     {/if}
+    {#if item.images?.length}
+      <div class="ws-block-label">Screenshot{item.images.length > 1 ? 's' : ''}</div>
+      <div class="hl-tool-images">
+        {#each item.images as image (image.id)}
+          <a href={api.attachmentUrl(image.id)} target="_blank" rel="noreferrer">
+            <img src={api.attachmentUrl(image.id)} alt={image.name} loading="lazy" />
+          </a>
+        {/each}
+      </div>
+    {/if}
   </div>
 </details>
 
@@ -64,4 +83,8 @@ const pending = $derived(item.ok === undefined && !item.resultText);
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-running { display: inline-flex; align-items: center; gap: 6px; }
+  .hl-tool-shot { display: inline-flex; align-items: center; color: var(--muted); }
+  .hl-tool-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px; }
+  .hl-tool-images a { display: block; line-height: 0; border: 1px solid var(--border-strong); }
+  .hl-tool-images img { display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; }
 </style>
