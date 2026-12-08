@@ -252,6 +252,15 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(orchestrator.id);
   }, 90_000);
 
+  it('lets an ordinary session start a session of its own', async () => {
+    const parent = await createSession('[orch] delegate the follow-up work');
+    const child = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.launchedBy === parent.id) ?? null;
+    }, 45_000);
+    expect(child.launchedBy).toBe(parent.id);
+  }, 90_000);
+
   it('creates an isolated git worktree for a session', async () => {
     const repoDir = path.join(harness.workspace, 'repo');
     fs.mkdirSync(repoDir, { recursive: true });

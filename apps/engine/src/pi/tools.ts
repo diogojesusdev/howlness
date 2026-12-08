@@ -21,12 +21,26 @@ export interface SubagentResult {
   text: string;
 }
 
-export interface OrchestratorBridge {
-  startSession(input: { prompt: string; title?: string; worktree?: boolean }): Promise<string>;
+/** What a session can do to the other sessions of its scope. */
+export interface SessionBridge {
+  startSession(input: {
+    prompt: string;
+    title?: string;
+    worktree?: boolean;
+    /** Preset id for the new session: developer, explorer, code-reviewer, harness… */
+    preset?: string;
+    /** Skill names the new session should load. */
+    skills?: string[];
+  }): Promise<string>;
   messageSession(input: { sessionId: string; text: string }): Promise<void>;
   renameSession(input: { sessionId: string; title: string }): void;
   archiveSessions(input: { sessionIds: string[] }): void;
   sessionRoster(): Array<{ id: string; title: string; state: string; branch?: string | null }>;
+  /** The presets and skills a new session can be started with. */
+  sessionCatalog(): {
+    presets: Array<{ id: string; name: string; description: string }>;
+    skills: Array<{ name: string; description: string }>;
+  };
 }
 
 /** How a session on the harness source changes the app it is running in. */
@@ -50,7 +64,8 @@ export interface ToolHost {
   suggestNextSteps(steps: NextStep[]): void;
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
-  orchestrator?: OrchestratorBridge;
+  /** Other sessions of this scope: every session may coordinate them. */
+  sessions?: SessionBridge;
   /** Set only for sessions that run on the harness's own source checkout. */
   harness?: {
     status(): Promise<string>;
@@ -65,7 +80,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }], details: {} });
 
 /** Our custom tools, built per session so each one closes over that session's services. */
-export function createCustomTools(host: ToolHost, { orchestrator = false }: { orchestrator?: boolean } = {}): ToolDefinition<any>[] {
+export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   const tools: ToolDefinition<any>[] = [
     {
       name: 'ask_user',
@@ -273,38 +288,63 @@ export function createCustomTools(host: ToolHost, { orchestrator = false }: { or
     );
   }
 
-  if (orchestrator && host.orchestrator) {
-    const bridge = host.orchestrator;
+  if (host.sessions) {
+    const bridge = host.sessions;
     tools.push(
       {
         name: 'start_session',
         label: 'Start a session',
-        description: 'Start a new work session in this repo/folder with a prompt. Optionally in its own git worktree. Returns the new session id.',
+        description:
+          'Start a new session in this repo/folder that works in the background on its own, and return its id without '
+          + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
+          + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
+          + 'constraints and definition of done. Use task instead when you need the result inside this turn.',
+        promptSnippet: 'start_session: start a background session with the right preset and skills, and get its id.',
+        promptGuidelines: [
+          'Delegate work that is independent and does not fit in this conversation; keep decisions and verification here.',
+          'Never invent preset or skill names: list_sessions returns the ones this scope offers.',
+        ],
         parameters: schema({
-          prompt: { type: 'string' },
-          title: { type: 'string' },
-          worktree: { type: 'boolean' },
+          prompt: { type: 'string', description: 'Full instructions for the new session.' },
+          title: { type: 'string', description: 'Short title for the session card.' },
+          preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer, harness…).' },
+          skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
+          worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {
-          const id = await bridge.startSession({
-            prompt: String(params.prompt ?? ''),
-            title: typeof params.title === 'string' ? params.title : undefined,
-            worktree: params.worktree === true,
-          });
-          return text(`Started session ${id}. It is listed under "Launched" in the sidebar.`);
+          try {
+            const id = await bridge.startSession({
+              prompt: String(params.prompt ?? ''),
+              title: typeof params.title === 'string' ? params.title : undefined,
+              preset: typeof params.preset === 'string' ? params.preset : undefined,
+              skills: Array.isArray(params.skills) ? params.skills.map(String) : undefined,
+              worktree: params.worktree === true,
+            });
+            return text(`Started session ${id}. It works in the background; list_sessions shows its state.`);
+          } catch (error) {
+            return text(`Could not start that session: ${error instanceof Error ? error.message : String(error)}`);
+          }
         },
       },
       {
         name: 'message_session',
         label: 'Message a session',
-        description: 'Send a message to an existing session of this scope (it continues that session).',
+        description:
+          'Send a message to another session of this scope; it continues that session. The call returns immediately and '
+          + 'does not wait for an answer; a message that arrives mid-turn is queued and sent when that turn ends. Say who '
+          + 'you are and what you need in the text itself: the other session gets the message, not your conversation.',
+        promptSnippet: 'message_session: hand work or context to another session (async, no reply).',
         parameters: schema({
           session_id: { type: 'string' },
           text: { type: 'string' },
         }, ['session_id', 'text']),
         async execute(_callId: string, params: any) {
-          await bridge.messageSession({ sessionId: String(params.session_id ?? ''), text: String(params.text ?? '') });
-          return text('Message sent.');
+          try {
+            await bridge.messageSession({ sessionId: String(params.session_id ?? ''), text: String(params.text ?? '') });
+            return text('Message sent.');
+          } catch (error) {
+            return text(`Could not message that session: ${error instanceof Error ? error.message : String(error)}`);
+          }
         },
       },
       {
@@ -330,11 +370,21 @@ export function createCustomTools(host: ToolHost, { orchestrator = false }: { or
       {
         name: 'list_sessions',
         label: 'List sessions',
-        description: 'List the sessions of this scope with their state and branch.',
+        description:
+          'List the other sessions of this scope with their state and branch, followed by the presets and skills a new '
+          + 'session can be started with.',
         parameters: schema({}),
         async execute() {
           const roster = bridge.sessionRoster();
-          return text(roster.map((entry) => `${entry.id} · ${entry.title} · ${entry.state}${entry.branch ? ` · ${entry.branch}` : ''}`).join('\n') || 'No sessions.');
+          const catalog = bridge.sessionCatalog();
+          const sessions = roster.length
+            ? roster.map((entry) => `${entry.id} · ${entry.title} · ${entry.state}${entry.branch ? ` · ${entry.branch}` : ''}`).join('\n')
+            : 'No other sessions.';
+          const presets = catalog.presets.length
+            ? catalog.presets.map((preset) => `${preset.id} (${preset.name})`).join(', ')
+            : 'none';
+          const skills = catalog.skills.length ? catalog.skills.map((skill) => skill.name).join(', ') : 'none';
+          return text(`${sessions}\n\nPresets: ${presets}\nSkills: ${skills}`);
         },
       },
     );

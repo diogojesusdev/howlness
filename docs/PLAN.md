@@ -34,7 +34,9 @@ A single-window desktop app that runs many long-lived coding-agent sessions:
 - **Chat** — streaming markdown/thinking, tool cards with diffs, images, attachments, quotes, steering while it runs, stop/resend, fork.
 - **Questions & approvals** — the agent asks with choice cards; tool calls can be gated with allow-once/always/deny instead of "everything is allowed".
 - **Presets** — user-editable agent definitions (model, thinking level, system prompt, tool allowlist, skills), e.g. the ported `code-reviewer` and `developer` agents.
-- **Sub-agents & orchestrator** — child sessions drawn as cards with metrics; a coordinator session that can start/message/rename/archive other sessions.
+- **Sub-agents & sessions** — child sessions drawn as cards with metrics; any session can start/message/rename/archive
+  other sessions of its scope with a chosen preset and skills, and the Orchestrator preset is that capability plus a
+  delegation-first prompt.
 - **Project runner** — ▶ Run / ■ Stop works out how to run a project and keeps it running.
 - **Artifacts & source control** — file browser/editor, branch/worktree state, PR chips, commit-and-push handoffs, review-comment triage.
 - **PR Reviews** — review other people's pull requests: single or complex (two reviewers + judge), findings, diff, drafted comments posted as one review, addressed checks.
@@ -320,9 +322,9 @@ Question cards (recommended first, freeform, dismiss-and-stop, attachments), app
 
 ### M4 — Orchestration & sub-agents (≈2 weeks) → release 0.2
 
-`task` sub-agents as cards with live tool/elapsed/tokens, concurrency and depth caps, read-only variants, reviewer/developer presets; orchestrator per scope with digest, `start_session`/`message_session`/`rename_session`/`archive_sessions`/`link_sessions`, launched-sessions list, limits, clear.
+`task` sub-agents as cards with live tool/elapsed/tokens, concurrency and depth caps, read-only variants, reviewer/developer presets; every session coordinating the others (`start_session` with preset and skills, `message_session`, `rename_session`, `archive_sessions`, `list_sessions`, `link_sessions`), with a digest for the coordinating preset, launched-sessions list and limits.
 
-**DoD**: orchestrator starts a worktree session, messages a running one, links both, and the UI reflects every state change live.
+**DoD**: an ordinary session starts a worktree session with a chosen preset, messages a running one, links both, and the UI reflects every state change live.
 
 ### M5 — Run/Stop, artifacts, PR Reviews (≈3 weeks) → release 1.0
 

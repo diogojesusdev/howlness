@@ -29,6 +29,7 @@ import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { safeJoin } from './files.js';
+import { scanSkills } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -487,7 +488,7 @@ export class SessionHost {
       : SessionManager.create(record.cwd, paths.piSessions());
 
     const host = this.#toolHost(record);
-    const customTools = [...createCustomTools(host, { orchestrator: record.kind === 'orchestrator' }), ...uiTools];
+    const customTools = [...createCustomTools(host), ...uiTools];
 
     const { session } = await createAgentSession({
       cwd: record.cwd,
@@ -1445,7 +1446,7 @@ export class SessionHost {
     return { childId: child.record.id, ok, text };
   }
 
-  // ---------- orchestrator ----------
+  // ---------- other sessions ----------
 
   async #digest(record: SessionRecord): Promise<string> {
     const scope = this.#scopes.get(record.scopeId);
@@ -1470,6 +1471,11 @@ export class SessionHost {
     } catch {
       // not a git folder
     }
+    // What the coordinator can hand work to: the agents and skills of this scope.
+    const presets = this.#presets.filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
+    if (presets.length) lines.push(`Presets: ${presets.join(', ')}`);
+    const skills = scanSkills(record.cwd).map((skill) => skill.name);
+    if (skills.length) lines.push(`Skills: ${skills.join(', ')}`);
     return lines.join('\n');
   }
 
@@ -1528,35 +1534,53 @@ export class SessionHost {
           return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
         },
       },
-      orchestrator: record.kind === 'orchestrator'
-        ? {
-          startSession: async ({ prompt, title, worktree }) => {
-            const target = scope();
-            if (!target) throw new Error('scope not found');
-            const created = await this.create({
-              scope: target,
-              title: title || prompt.slice(0, 60),
-              kind: 'work',
-              prompt,
-              worktree,
-              launchedBy: record.id,
-            });
-            return created.record.id;
-          },
-          messageSession: async ({ sessionId, text }) => {
-            await this.message(sessionId, text, [], { from: 'orchestrator' });
-          },
-          renameSession: ({ sessionId, title }) => {
-            void this.rename(sessionId, title);
-          },
-          archiveSessions: ({ sessionIds }) => {
-            for (const id of sessionIds) void this.archive(id, true);
-          },
-          sessionRoster: () => this.records()
-            .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
-            .map((item) => ({ id: item.id, title: item.title, state: item.state, branch: item.branch })),
-        }
-        : undefined,
+      // Every session may coordinate the others: start, message, rename and
+      // archive sessions of its own scope. The Orchestrator preset differs only
+      // in its prompt, which tells it to delegate instead of doing the work.
+      sessions: {
+        startSession: async ({ prompt, title, worktree, preset, skills }) => {
+          const target = scope();
+          if (!target) throw new Error('the scope of this session is gone');
+          const wanted = preset?.trim();
+          if (wanted) {
+            const known = this.#presets.find((item) => item.id === wanted && !item.hidden);
+            if (!known) {
+              const available = this.#presets.filter((item) => !item.hidden).map((item) => item.id).join(', ');
+              throw new Error(`unknown preset "${wanted}"; available presets: ${available}`);
+            }
+          }
+          const created = await this.create({
+            scope: target,
+            title: title || prompt.slice(0, 60),
+            kind: 'work',
+            prompt,
+            worktree: worktree === true && !target.self,
+            presetId: wanted || undefined,
+            skills,
+            launchedBy: record.id,
+          });
+          return created.record.id;
+        },
+        messageSession: async ({ sessionId, text }) => {
+          if (sessionId === record.id) throw new Error('that is this session; just answer here');
+          await this.message(sessionId, text, [], { from: record.kind === 'orchestrator' ? 'orchestrator' : undefined });
+        },
+        renameSession: ({ sessionId, title }) => {
+          void this.rename(sessionId, title);
+        },
+        archiveSessions: ({ sessionIds }) => {
+          for (const id of sessionIds) void this.archive(id, true);
+        },
+        sessionRoster: () => this.records()
+          .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
+          .map((item) => ({ id: item.id, title: item.title, state: item.state, branch: item.branch })),
+        sessionCatalog: () => ({
+          presets: this.#presets
+            .filter((item) => !item.hidden)
+            .map((item) => ({ id: item.id, name: item.name, description: item.description })),
+          skills: scanSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
+        }),
+      },
     };
   }
 

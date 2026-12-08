@@ -338,8 +338,8 @@ const kindLabel = $derived(session
         <span class="grow"></span>
         <div class="hz-head-actions">
           {#if session.launchedBy}
-            <button type="button" class="ws-btn-tiny" title="Back to the orchestrator" onclick={() => store.selectSession(session.launchedBy ?? null)}>
-              <Icon name="workflow" size={12} />Orchestrator
+            <button type="button" class="ws-btn-tiny" title="Back to the session that started this" onclick={() => store.selectSession(session.launchedBy ?? null)}>
+              <Icon name="workflow" size={12} />Back
             </button>
           {/if}
           <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>

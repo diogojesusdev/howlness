@@ -29,8 +29,9 @@ Working first implementation (0.1):
   optional per-session worktrees with a pre-push guard.
 - **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
   and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
-- **Sub-agents & orchestrator** — `task` delegations as cards with their own sessions, plus an orchestrator that can
-  start, message, rename, archive and link sessions.
+- **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every
+  session can start, message, list, rename and archive other sessions of its scope (choosing their preset and skills)
+  and link them. The Orchestrator preset has the same tools with a delegation-first prompt.
 - **Run/Stop** — a temporary session works out how to run a project (`profile.json`, `run.json`), and Stop is
   deterministic.
 - **UI testing** — agents open the running app in a headless browser, read the page as text with refs, click/type/
