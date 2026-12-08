@@ -55,35 +55,67 @@ fs.mkdirSync(dataDir, { recursive: true });
 console.log(`howlness dev · node ${node.version} · ${fake ? 'mock model' : 'OpenRouter'} · http://localhost:${uiPort}`);
 
 const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-const engine = spawn(node.command, [tsx, path.join(root, 'apps', 'engine', 'src', 'main.ts')], {
-  cwd: root,
-  env: {
-    ...process.env,
-    HOWLNESS_PORT: String(port),
-    HOWLNESS_TOKEN: token,
-    HOWLNESS_DATA_DIR: dataDir,
-    ...(fake ? { HOWLNESS_FAKE_MODEL: '1' } : {}),
-  },
-  stdio: 'inherit',
-});
-
 const vite = spawn(node.command, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
   cwd: path.join(root, 'apps', 'desktop'),
   env: { ...process.env, VITE_ENGINE_PORT: String(port), VITE_ENGINE_TOKEN: token, HOWLNESS_UI_PORT: String(uiPort) },
   stdio: 'inherit',
 });
 
+/**
+ * The engine can change itself: after applying new code it exits with code 75
+ * and this launcher starts it again on the same port and token, so the UI
+ * reconnects to the new engine by itself.
+ */
+const RESTART_EXIT_CODE = 75;
+let engine = null;
+let restarts = 0;
+let stopping = false;
+
+function startEngine() {
+  const child = spawn(node.command, [tsx, path.join(root, 'apps', 'engine', 'src', 'main.ts')], {
+    cwd: root,
+    env: {
+      ...process.env,
+      HOWLNESS_PORT: String(port),
+      HOWLNESS_TOKEN: token,
+      HOWLNESS_DATA_DIR: dataDir,
+      ...(fake ? { HOWLNESS_FAKE_MODEL: '1' } : {}),
+    },
+    stdio: 'inherit',
+  });
+  engine = child;
+  // An engine that ran for a while is not flapping.
+  const settled = setTimeout(() => { restarts = 0; }, 20_000);
+  child.on('exit', (code) => {
+    clearTimeout(settled);
+    engine = null;
+    if (stopping) return;
+    if (code === RESTART_EXIT_CODE) {
+      restarts += 1;
+      if (restarts > 5) {
+        console.error('howlness: the engine asked to restart too often; stopping. Fix the code, then run npm run dev again.');
+        vite.kill();
+        process.exit(1);
+      }
+      console.log('howlness: applying the harness change (starting the engine again)…');
+      startEngine();
+      return;
+    }
+    if (code && code !== 0) {
+      console.error(`engine exited with ${code}`);
+      vite.kill();
+      process.exit(code);
+    }
+  });
+}
+
+startEngine();
+
 const shutdown = () => {
-  engine.kill();
+  stopping = true;
+  engine?.kill();
   vite.kill();
   setTimeout(() => process.exit(0), 250);
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-engine.on('exit', (code) => {
-  if (code && code !== 0) {
-    console.error(`engine exited with ${code}`);
-    vite.kill();
-    process.exit(code);
-  }
-});

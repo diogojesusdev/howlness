@@ -28,12 +28,27 @@ export interface OrchestratorBridge {
   sessionRoster(): Array<{ id: string; title: string; state: string; branch?: string | null }>;
 }
 
+/** How a session on the harness source changes the app it is running in. */
+export interface HarnessBridge {
+  /** The scope whose sessions may change the harness, or null without a checkout. */
+  scopeId: string | null;
+  /** A readable digest of the pending change. */
+  status(): Promise<string>;
+  /** Boots the new code in a sandbox, then restarts when the session's turn ends. */
+  apply(input: { by: string; force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
+}
+
 export interface ToolHost {
   askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<string>;
   suggestNextSteps(steps: NextStep[]): void;
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   orchestrator?: OrchestratorBridge;
+  /** Set only for sessions that run on the harness's own source checkout. */
+  harness?: {
+    status(): Promise<string>;
+    apply(input: { force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
+  };
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
@@ -139,6 +154,48 @@ export function createCustomTools(host: ToolHost, { orchestrator = false }: { or
       },
     },
   ];
+
+  if (host.harness) {
+    const harness = host.harness;
+    tools.push(
+      {
+        name: 'harness_status',
+        label: 'Harness status',
+        description:
+          'Report what differs between the harness source on disk and the code this engine is running, whether a restart '
+          + 'is needed, and which sessions a restart would interrupt.',
+        promptSnippet: 'harness_status: see the pending harness change and who a restart would interrupt.',
+        parameters: schema({}),
+        async execute() {
+          return text(await harness.status());
+        },
+      },
+      {
+        name: 'harness_apply',
+        label: 'Apply to the harness',
+        description:
+          'Apply your changes to howlness itself: boots the new engine in a throwaway data folder to prove it starts, then '
+          + 'restarts the harness when this turn ends. Refused when the new code cannot start, or when another session would be '
+          + 'interrupted and force is not set (ask the user first).',
+        promptSnippet: 'harness_apply: restart the harness with your change once this turn ends (sandbox-booted first).',
+        promptGuidelines: [
+          'Call harness_apply only after the change is complete and `npm run typecheck` passes.',
+          'It applies when this turn ends: never claim the change is live before the restart happens.',
+        ],
+        parameters: schema({
+          force: { type: 'boolean', description: 'Restart even though other sessions are working: they will be interrupted.' },
+          note: { type: 'string', description: 'One line for the user about what this applies.' },
+        }),
+        async execute(_callId: string, params: any) {
+          const result = await harness.apply({
+            force: params.force === true,
+            note: typeof params.note === 'string' ? params.note : undefined,
+          });
+          return text(result.text);
+        },
+      },
+    );
+  }
 
   if (orchestrator && host.orchestrator) {
     const bridge = host.orchestrator;

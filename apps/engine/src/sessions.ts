@@ -35,7 +35,7 @@ import { safeJoin } from './files.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { createCustomTools, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -122,6 +122,10 @@ export interface SessionHostOptions {
   presets?: Preset[];
   /** The browser the sessions test their apps in (absent in headless engine tests). */
   ui?: BrowserHost;
+  /** How sessions change the harness itself (absent in tests and packaged builds). */
+  harness?: HarnessBridge;
+  /** Called when a turn ends, so a queued harness restart can go ahead. */
+  onSettled?: (sessionId: string) => void;
 }
 
 /**
@@ -136,6 +140,8 @@ export class SessionHost {
   #models: ModelHost;
   #attachments: AttachmentStore;
   #ui?: BrowserHost;
+  #harness?: HarnessBridge;
+  #onSettled?: (sessionId: string) => void;
   #records = new Map<string, SessionRecord>();
   #live = new Map<string, LiveSession>();
   #presets: Preset[];
@@ -148,6 +154,8 @@ export class SessionHost {
     this.#models = options.models;
     this.#attachments = options.attachments;
     this.#ui = options.ui;
+    this.#harness = options.harness;
+    this.#onSettled = options.onSettled;
     this.#presets = options.presets ?? loadPresets();
     this.#load();
   }
@@ -299,7 +307,9 @@ export class SessionHost {
     let worktree: string | null = null;
     if (!cwd) {
       try {
-        if (input.worktree) {
+        // Self-scope sessions edit the checkout the engine booted from: a
+        // worktree would be a copy nothing ever applies.
+        if (input.worktree && !scope.self) {
           const prepared = await this.#scopes.ensureWorktree(scope, input.title);
           cwd = prepared.cwd;
           branch = prepared.branch;
@@ -314,7 +324,7 @@ export class SessionHost {
       }
     }
 
-    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId);
+    const preset = this.preset(input.presetId ?? (scope.self ? 'harness' : this.#settings.get().defaultPresetId));
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
     const policy = this.#settings.get();
@@ -600,6 +610,7 @@ export class SessionHost {
     live.settleResolve?.();
     live.settleResolve = null;
     live.settleReject = null;
+    this.#onSettled?.(live.record.id);
   }
 
   #failRun(live: LiveSession, error: unknown): void {
@@ -624,6 +635,7 @@ export class SessionHost {
     live.settleResolve = null;
     live.settleReject = null;
     reject?.(error);
+    this.#onSettled?.(live.record.id);
   }
 
   async abort(sessionId: string): Promise<void> {
@@ -1258,6 +1270,12 @@ export class SessionHost {
         this.#hub.publish({ type: 'links', sessionId: record.id, sessionIds, note });
       },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
+      harness: this.#harness && this.#harness.scopeId === record.scopeId
+        ? {
+          status: () => this.#harness!.status(),
+          apply: (input) => this.#harness!.apply({ ...input, by: record.id }),
+        }
+        : undefined,
       orchestrator: record.kind === 'orchestrator'
         ? {
           startSession: async ({ prompt, title, worktree }) => {

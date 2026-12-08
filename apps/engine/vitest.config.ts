@@ -10,6 +10,7 @@ export default defineConfig({
       'test/files.test.ts',
       'test/timeline.test.ts',
       'test/core.test.ts',
+      'test/harness.test.ts',
       'test/rich.test.ts',
       'test/ui-tools.test.ts',
     ],

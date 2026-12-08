@@ -14,13 +14,17 @@ project runner and pull-request reviews you would expect from a coding agent GUI
 Working first implementation (0.1):
 
 - **Sessions & chat** — streaming markdown (code, tables, Mermaid), thinking, tool cards, stop, steering, follow-ups,
-  fork-ready session files, rename/archive/delete, resume after restart.
+  quote a passage into the next message, cancelled messages you can edit-and-resend or delete, retry after an error,
+  and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Fork-ready session files, rename/archive/delete,
+  resume after restart.
 - **Questions & approvals** — the agent asks through `ask_user` (choice cards), and every tool call can be gated
   (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
 - **Presets & skills** — Default, Code reviewer, Developer, Explorer, Orchestrator; user-editable presets; project and
   app skills; per-message model, effort and skill pickers.
 - **Scopes** — repos (app-owned clone) and folders, Scratch (+Quick), drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard.
+- **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
+  and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
 - **Sub-agents & orchestrator** — `task` delegations as cards with their own sessions, plus an orchestrator that can
   start, message, rename, archive and link sessions.
 - **Run/Stop** — a temporary session works out how to run a project (`profile.json`, `run.json`), and Stop is
@@ -131,19 +135,76 @@ For agent-driven UI checks, the window can be inspected over CDP:
 
 ```powershell
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333'
-# then: agent-browser connect 9333
+# then either: agent-browser connect 9333
+# or, from a session: ui_open({ cdp: 'http://127.0.0.1:9333' })
 ```
 
+`ui_open({ cdp })` attaches the embedded test browser to that window: the agent can snapshot it, act on it and
+assert against it, and `ui_close` detaches without closing it.
+
+## Changing the harness from the harness
+
+The checkout the engine was started from is always the first row in the rail, marked **Harness**. Sessions there change
+the app that is running them: the `Harness engineer` preset is preselected, the session gets the `harness_status` and
+`harness_apply` tools, and the scope can be neither renamed nor removed.
+
+| Changed | Takes effect by |
+|---|---|
+| `apps/desktop/src` (Svelte UI) | Vite hot-reloads it |
+| `apps/engine/src`, `packages/protocol/src` | restarting the engine |
+| `apps/desktop/src-tauri` (Rust) | a full `npm run tauri dev` rebuild; it cannot be applied from inside the app |
+
+The engine fingerprints the checkout at boot and knows which of the three is pending. A slim banner above the workspace
+says so, with **Restart & apply**, **Check**, **Later** and an auto-restart switch. *Check* boots the new code in a
+throwaway data folder first, so a change that cannot start is refused with the boot error while the running engine keeps
+going — the harness does not brick itself on a typo.
+
+**Pending sessions come first.** A restart interrupts whatever is working; the banner names those sessions before you
+confirm, and `harness_apply` refuses while another session is busy unless it is explicitly forced.
+
+**How a session applies its own change.** It calls `harness_apply`. That boots the new engine in the sandbox, then the
+restart is scheduled for the end of the turn, so the agent's last message is not lost. In the desktop app the UI asks
+the Rust shell to restart the engine (the same path as *tray → Restart harness*); under `npm run dev` the engine exits
+with code 75, the launcher starts it again on the same port and token, and the page reconnects by itself.
+
+**Auto-restart** is off by default. With the banner's *Auto* switch on, a pending change restarts the harness a few
+seconds after the last session goes idle, with the countdown shown and a pause button; it never restarts over a running
+session. Nothing is committed or pushed by the app: landing the change stays a normal git decision.
+
+In an installed build there is no source checkout, so the capability stays out of the way. `HOWLNESS_SOURCE_ROOT` points
+it at a checkout (a fork, or a clone you keep elsewhere).
 
 ## Tests
 
 ```bash
-npm test                 # engine unit tests + a booted-engine integration test (mock provider)
-npm run typecheck        # engine TypeScript
+npm test                 # fast unit tests + one booted engine with the mock provider (~20s)
+npm run test:unit        # pure logic only: engine + SPA, no boot, no browser (~2s)
+npm run test:integration # the engine/chat flows against a real engine and mock model
+npm run test:e2e         # 6 Playwright tests in real Chrome (~1.5min, uses your installed Chrome)
+npm run test:all         # everything
+npm run check            # engine tsc + desktop svelte-check
+npm run verify           # check + unit + integration (the gate before landing)
 ```
 
-The integration test starts the real engine, creates a scope and session, waits for a streamed answer with a non-zero
-cost, then exercises the `ask_user` round-trip.
+The suite is built to stay quick and offline:
+
+- **Unit** covers permissions, file guards, the timeline store, GitHub/diff parsing, the rich-block parser, notification
+  policy and formatters. No engine, no network.
+- **Integration** (`test/engine.integration.test.ts`) boots the engine once and drives it over HTTP with the
+  deterministic mock provider: streaming and cost, `ask_user`, quotes, cancellation + delete, retry, steering,
+  attachments and session files, sub-agents, the orchestrator and worktree creation. It uses a pre-bundled engine
+  (`.test-tmp/engine-test.mjs`) because importing PI through tsx costs ~10s per boot; the bundle starts in under a second.
+- **E2E** uses Playwright with `channel: 'chrome'` (nothing to download). It starts one engine and one Vite dev server,
+  points the SPA at that engine via `window.__HOWLNESS_ENGINE__` (no rebuild needed), and covers streaming markdown,
+  question cards, tool approvals, rich widgets, quoting and cancel/edit/delete. Ports are picked once in
+  `scripts/chat-suite.mjs`; the Playwright config is re-evaluated in every worker, so ports and workspace must not be
+  generated there.
+- Everything runs on a Node that satisfies PI (>= 22.19): the launcher prefers `HOWLNESS_NODE`, then `.tools/node`,
+  then the current `node`. Configs and temp files live in `.test-tmp`/`.e2e-runs`, and the suites are listed explicitly,
+  so other work in the repository cannot change what these commands run.
+
+The separate UI-testing suites (`test/ui-browser.*`, `test/ui-agent.*`) drive a real headless Chrome/Edge against a
+fixture app; they are not part of `npm test` and skip themselves when no browser is available.
 
 ## Architecture
 

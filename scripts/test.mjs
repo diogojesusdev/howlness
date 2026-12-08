@@ -4,6 +4,7 @@
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTestEngine, bundlePath } from './build-test-engine.mjs';
@@ -68,7 +69,7 @@ function generatedConfig(name, root, test) {
 function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   const engineConfig = generatedConfig('vitest.unit.config.mjs', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/timeline.test.ts', 'test/core.test.ts', 'test/ui-tools.test.ts'],
+    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/timeline.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/ui-tools.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -103,6 +104,18 @@ async function integration() {
   run(node, [vitest, 'run', '--root', engineRoot, '--config', config], engineRoot);
 }
 
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 async function e2e() {
   await buildTestEngine();
   console.log(`\n▸ browser E2E · ${node} + system Chrome`);
@@ -110,7 +123,25 @@ async function e2e() {
   // sandbox does not allow here: keep everything inside the repository instead.
   const tmp = path.join(root, '.e2e-runs', 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
-  run(node, [playwright, 'test'], root, { TEMP: tmp, TMP: tmp, TMPDIR: tmp });
+  const enginePort = await freePort();
+  let uiPort = await freePort();
+  while (uiPort === enginePort) uiPort = await freePort();
+  // One workspace and data dir for the whole run: the config is re-evaluated in
+  // every worker, so anything generated there would change between workers.
+  const runDir = path.join(root, '.e2e-runs', `${Date.now()}`);
+  const workspace = path.join(runDir, 'workspace');
+  const dataDir = path.join(runDir, 'data');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.writeFileSync(path.join(workspace, 'README.md'), '# e2e workspace\n');
+  run(node, [playwright, 'test', ...process.argv.slice(3)], root, {
+    TEMP: tmp,
+    TMP: tmp,
+    TMPDIR: tmp,
+    E2E_ENGINE_PORT: String(enginePort),
+    E2E_UI_PORT: String(uiPort),
+    E2E_WORKSPACE: workspace,
+    E2E_DATA_DIR: dataDir,
+  });
 }
 
 const mode = process.argv[2] ?? 'unit';

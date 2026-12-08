@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { AppState, ApprovalDecision, AttachmentRef, Preset, Settings, SkillInfo } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
-import { paths, randomToken, VERSION } from './paths.js';
+import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
 import { SettingsStore, loadPresets, savePresets, openRouterKey } from './config.js';
 import { ScopeStore } from './scopes.js';
@@ -12,6 +12,8 @@ import { TimelineStore } from './timeline.js';
 import { SessionHost } from './sessions.js';
 import { RunManager } from './runs.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
+import type { HarnessBridge } from './pi/tools.js';
+import { HarnessHost } from './harness.js';
 import { ReviewStore } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, writeTextFile } from './files.js';
@@ -43,7 +45,50 @@ async function main(): Promise<void> {
   stage('models');
   const presets = loadPresets();
   const ui = new BrowserHost();
-  const sessions = new SessionHost({ hub, timeline, scopes, settings, models, attachments, presets, ui });
+  // The harness changing itself: the bridge is handed to sessions so a session
+  // on the source checkout can apply its own change; the host is built next.
+  let harness: HarnessHost | null = null;
+  const harnessBridge: HarnessBridge = {
+    get scopeId() {
+      return harness?.scope?.id ?? null;
+    },
+    status: () => harness
+      ? harness.describe()
+      : Promise.resolve('This build runs a packaged engine, so there is no harness source to change.'),
+    apply: async (input) => {
+      if (!harness) return { ok: false, text: 'This build runs a packaged engine, so there is no harness source to change.' };
+      try {
+        const result = await harness.apply({ when: 'turn', force: input.force, by: input.by, note: input.note });
+        return { ok: true, text: result.text };
+      } catch (error) {
+        return { ok: false, text: `Not applied: ${error instanceof Error ? error.message : String(error)}` };
+      }
+    },
+  };
+  const sessions = new SessionHost({
+    hub,
+    timeline,
+    scopes,
+    settings,
+    models,
+    attachments,
+    presets,
+    ui,
+    harness: harnessBridge,
+    onSettled: (sessionId) => harness?.onSessionSettled(sessionId),
+  });
+  harness = new HarnessHost({
+    scopes,
+    settings,
+    hub,
+    pendingSessions: () => sessions.summaries()
+      .filter((session) => !session.archivedAt && !session.parentId && (session.state === 'running' || session.state === 'needs'))
+      .map((session) => ({ id: session.id, title: session.title, state: session.state })),
+    supervised: process.env.HOWLNESS_SUPERVISED === '1',
+    bootedAt: new Date().toISOString(),
+  });
+  harness.start();
+  stage('harness');
   const runs = new RunManager(scopes, sessions);
   const reviews = new ReviewStore(scopes, sessions);
   const hosts = new GitHubHosts(settings);
@@ -58,6 +103,8 @@ async function main(): Promise<void> {
     dataDir: paths.root(),
     openrouter: !!openRouterKey(),
     mock: FAKE_MODEL,
+    bootId: BOOT_ID,
+    harness: harness?.snapshot() ?? null,
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
@@ -67,7 +114,7 @@ async function main(): Promise<void> {
   });
 
   server
-    .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, uptimeMs: Date.now() - startedAt }))
+    .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
     .get('/api/state', () => state())
     .get('/api/models', async () => ({ models: await models.list() }))
     .get('/api/skills', ({ url }) => {
@@ -104,6 +151,22 @@ async function main(): Promise<void> {
       return settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+
+    // harness: the app changing its own source, then restarting to apply it
+    .get('/api/harness', () => harness!.status())
+    .post('/api/harness/check', async () => harness!.check())
+    .post('/api/harness/apply', async ({ body }) => {
+      const input = jsonBody<{ when?: 'now' | 'turn'; force?: boolean; by?: string; note?: string }>(body ?? {});
+      const result = await harness!.apply(input);
+      return { ok: result.ok, text: result.text, status: result.status };
+    })
+    .post('/api/harness/auto', ({ body }) => ({
+      status: harness!.setAuto(jsonBody<{ autoApply?: boolean }>(body ?? {}).autoApply === true),
+    }))
+    .post('/api/harness/snooze', ({ body }) => {
+      const minutes = Number(jsonBody<{ minutes?: number }>(body ?? {}).minutes ?? 10);
+      return { status: harness!.snooze(Math.max(1, Math.min(120, minutes)) * 60_000) };
+    })
 
     // scopes
     .post('/api/scopes', ({ body }) => {
@@ -150,7 +213,7 @@ async function main(): Promise<void> {
         skills: input.skills ?? [],
         attachments: input.attachments ?? [],
         quotes: input.quotes ?? [],
-        worktree: input.worktree === true,
+        worktree: input.worktree === true && !scope.self,
       });
       return created.summary;
     })
@@ -320,10 +383,12 @@ async function main(): Promise<void> {
   stage('listen');
   // The desktop shell reads this line to learn the port before it shows the window.
   console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
-  // Catalog refresh (OpenRouter pricing/models) never blocks startup.
-  void models.warmCatalog();
+  // Catalog refresh (OpenRouter pricing/models) never blocks startup; a probe boot
+  // (the self-update sandbox) skips the network entirely.
+  if (process.env.HOWLNESS_PROBE !== '1') void models.warmCatalog();
 
   const shutdown = async () => {
+    harness?.stop();
     await sessions.dispose();
     await models.close();
     await server.close();

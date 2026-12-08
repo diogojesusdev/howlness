@@ -126,6 +126,13 @@ async function drop(targetId: string) {
 }
 </script>
 
+<svelte:window
+  onclick={(event) => {
+    const target = event.target as HTMLElement | null;
+    if (menuFor && target && !target.closest('.ws-head-menu')) menuFor = null;
+  }}
+  onkeydown={(event) => { if (event.key === 'Escape') menuFor = null; }} />
+
 <div class="ws-top hz-scopes">
   <div class="ws-sessions-head">
     <h3 class="ws-sessions-title">Repos &amp; folders</h3>
@@ -195,8 +202,8 @@ async function drop(targetId: string) {
     {#each scopes as scope (scope.id)}
       {@const status = statusOf(scope.id)}
       {@const busyRow = busyId === scope.id}
-      <li class="hz-scope-row" class:on={scope.id === store.scopeId} class:dragging={dragId === scope.id}
-        draggable={renaming !== scope.id}
+      <li class="hz-scope-row" class:on={scope.id === store.scopeId} class:dragging={dragId === scope.id} class:hz-self={scope.self === true}
+        draggable={renaming !== scope.id && !scope.self}
         ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}
         ondragover={(event) => event.preventDefault()}
         ondrop={(event) => { event.preventDefault(); void drop(scope.id); }}
@@ -213,14 +220,18 @@ async function drop(targetId: string) {
           </span>
         {:else}
           <button type="button" class="hz-scope" class:active={scope.id === store.scopeId}
-            title={`${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
+            title={scope.self
+              ? `${scope.path} — the harness itself: sessions here change this app`
+              : `${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
             onclick={() => void open(scope.id)}
-            ondblclick={(event) => { event.preventDefault(); startRename(scope.id, scope.label); }}>
+            ondblclick={(event) => { if (scope.self) return; event.preventDefault(); startRename(scope.id, scope.label); }}>
             <span class="hz-scope-icon" aria-hidden="true">
-              {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
+              {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.self ? 'wrench' : scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
             </span>
             <span class="hz-scope-name">{scope.label}</span>
-            {#if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
+            {#if scope.self && store.harness?.requiresRestart}
+              <span class="ws-status needs" title="Code changed: restart the harness to apply it"></span>
+            {:else if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
             {:else if status.running > 0}<span class="ws-status running" title="A session is working"></span>{/if}
             {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
           </button>
@@ -238,12 +249,16 @@ async function drop(targetId: string) {
               <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menuFor = null; void store.openIn('vscode'); }}>
                 <Icon name="code" size={14} />Open in VS Code
               </button>
-              <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
-                <Icon name="pencil" size={14} />Rename…
-              </button>
-              <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => remove(scope.id, scope.label)}>
-                <Icon name="trash" size={14} />Remove from tab…
-              </button>
+              {#if scope.self}
+                <div class="ws-menu-note">This is the harness itself: sessions here change this app. It always stays listed.</div>
+              {:else}
+                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
+                  <Icon name="pencil" size={14} />Rename…
+                </button>
+                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => remove(scope.id, scope.label)}>
+                  <Icon name="trash" size={14} />Remove from tab…
+                </button>
+              {/if}
             </div>
           {/if}
         </span>
@@ -251,3 +266,8 @@ async function drop(targetId: string) {
     {/each}
   </ul>
 </div>
+
+<style>
+  .hz-self .hz-scope-icon { color: var(--primary); }
+  .ws-menu-note { padding: 4px 10px 6px; max-width: 230px; font-size: 11px; line-height: 1.4; color: var(--muted); }
+</style>

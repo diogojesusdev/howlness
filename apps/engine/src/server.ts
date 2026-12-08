@@ -168,7 +168,13 @@ export class ApiServer {
       if (result === undefined || res.writableEnded) return;
       this.#send(res, 200, result);
     } catch (error) {
-      const status = error instanceof HttpError ? error.status : 500;
+      // Handlers use both HttpError and `fail()`-style errors that carry a status.
+      const carried = (error as { status?: unknown } | null)?.status;
+      const status = error instanceof HttpError
+        ? error.status
+        : typeof carried === 'number' && Number.isInteger(carried) && carried >= 400 && carried <= 599
+          ? carried
+          : 500;
       const message = error instanceof Error ? error.message : String(error);
       if (status >= 500) console.error('[http]', method, url.pathname, error);
       this.#send(res, status, { error: message });

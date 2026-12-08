@@ -49,7 +49,9 @@ export class ScopeStore {
   }
 
   list(): Scope[] {
-    return this.#ordered ? [...this.#scopes] : [...this.#scopes].sort((a, b) => a.label.localeCompare(b.label));
+    const sorted = this.#ordered ? [...this.#scopes] : [...this.#scopes].sort((a, b) => a.label.localeCompare(b.label));
+    // The harness's own checkout is always the first row: it is the app itself.
+    return [...sorted.filter((scope) => scope.self), ...sorted.filter((scope) => !scope.self)];
   }
 
   get(id: string): Scope | null {
@@ -115,6 +117,45 @@ export class ScopeStore {
     this.#save();
   }
 
+  /**
+   * Registers the checkout the running engine was started from. It is not a
+   * normal scope: sessions there edit the code of this very app, so it is
+   * pinned first, never renamed and never removed.
+   */
+  ensureSelf(dir: string, label = 'howlness'): Scope {
+    const resolved = path.resolve(dir);
+    const id = scopeIdOf({ kind: 'folder', path: resolved });
+    // Exactly one row is the harness: a checkout used earlier stops being it.
+    for (const other of this.#scopes) {
+      if (other.id !== id) other.self = false;
+    }
+    const existing = this.get(id);
+    if (existing) {
+      const rename = !existing.label || existing.label === path.basename(resolved);
+      existing.self = true;
+      if (rename) existing.label = label;
+      this.#pinFirst(existing);
+      this.#save();
+      return existing;
+    }
+    // A folder the user added earlier under the same path becomes the self scope.
+    const scope: Scope = {
+      id,
+      kind: 'folder',
+      label,
+      path: resolved,
+      addedAt: new Date().toISOString(),
+      self: true,
+    };
+    this.#scopes.unshift(scope);
+    this.#save();
+    return scope;
+  }
+
+  #pinFirst(scope: Scope): void {
+    this.#scopes = [scope, ...this.#scopes.filter((item) => item.id !== scope.id)];
+  }
+
   scratch(): Scope {
     const dir = paths.scratch();
     fs.mkdirSync(dir, { recursive: true });
@@ -135,6 +176,7 @@ export class ScopeStore {
   rename(id: string, label: string): Scope | null {
     const scope = this.get(id);
     if (!scope) return null;
+    if (scope.self) throw fail('The harness source keeps its name: it is this app.', 409);
     const name = String(label ?? '').replace(/\s+/g, ' ').trim();
     if (name.length > MAX_LABEL) throw fail(`The name can have at most ${MAX_LABEL} characters`);
     scope.label = name || (scope.kind === 'repo' ? (scope.repo?.split('/').pop() ?? scope.repo ?? 'repo') : path.basename(scope.path));
@@ -144,15 +186,18 @@ export class ScopeStore {
 
   reorder(ids: string[]): Scope[] {
     if (!Array.isArray(ids)) throw fail('ids must be a list of scope ids');
-    const current = this.list();
+    const pinned = this.#scopes.filter((scope) => scope.self);
+    const current = this.list().filter((scope) => !scope.self);
     const named = [...new Set(ids)].map((id) => current.find((scope) => scope.id === id)).filter(Boolean) as Scope[];
-    this.#scopes = [...named, ...current.filter((scope) => !named.includes(scope))];
+    this.#scopes = [...pinned, ...named, ...current.filter((scope) => !named.includes(scope))];
     this.#ordered = true;
     this.#save();
     return this.list();
   }
 
   remove(id: string): boolean {
+    const target = this.get(id);
+    if (target?.self) throw fail('The harness source is always listed: sessions there change the app you are using.', 409);
     const before = this.#scopes.length;
     this.#scopes = this.#scopes.filter((scope) => scope.id !== id);
     if (this.#scopes.length === before) return false;

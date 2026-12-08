@@ -35,7 +35,12 @@ export const paths = {
   logs: () => path.join(dataDir(), 'logs'),
   presets: () => path.join(dataDir(), 'presets.json'),
   scratch: () => path.join(dataDir(), 'scratch'),
+  /** What the last self-update applied, so the new engine can say when. */
+  harness: () => path.join(dataDir(), 'harness.json'),
 };
+
+/** Unique per engine process: the UI notices a restart when it changes. */
+export const BOOT_ID = crypto.randomBytes(6).toString('hex');
 
 export const randomToken = () => crypto.randomBytes(24).toString('base64url');
 

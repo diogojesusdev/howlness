@@ -151,6 +151,9 @@ fn engine_command(app: &tauri::AppHandle, node: &str) -> Result<Command, String>
         .env("HOWLNESS_PORT", "0")
         .env("HOWLNESS_DATA_DIR", &data_dir)
         .env("HOWLNESS_HOST", "127.0.0.1")
+        // This shell owns the engine process: a self-update asks the UI to call
+        // restart_engine instead of exiting on its own.
+        .env("HOWLNESS_SUPERVISED", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

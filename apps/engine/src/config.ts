@@ -1,4 +1,4 @@
-import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
+import type { ApprovalPolicy, HarnessSettings, Preset, Settings } from '@howlness/protocol';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
 
@@ -19,6 +19,10 @@ export const DEFAULT_POLICY: ApprovalPolicy = {
   alwaysAllow: [],
 };
 
+export const DEFAULT_HARNESS: HarnessSettings = {
+  autoApply: false,
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   defaultModel: null,
   defaultThinking: 'medium',
@@ -27,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvalPolicy: DEFAULT_POLICY,
   theme: 'dark',
   searchRoots: [],
+  harness: DEFAULT_HARNESS,
 };
 
 export class SettingsStore {
@@ -35,6 +40,7 @@ export class SettingsStore {
   constructor() {
     this.#settings = { ...DEFAULT_SETTINGS, ...readJson<Partial<Settings>>(paths.settings(), {}) };
     this.#settings.approvalPolicy = { ...DEFAULT_POLICY, ...(this.#settings.approvalPolicy ?? {}) };
+    this.#settings.harness = { ...DEFAULT_HARNESS, ...(this.#settings.harness ?? {}) };
   }
 
   get(): Settings {
@@ -46,6 +52,7 @@ export class SettingsStore {
       ...this.#settings,
       ...patch,
       approvalPolicy: { ...this.#settings.approvalPolicy, ...(patch.approvalPolicy ?? {}) },
+      harness: { ...(this.#settings.harness ?? DEFAULT_HARNESS), ...(patch.harness ?? {}) },
     };
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
@@ -119,6 +126,30 @@ export const BUILTIN_PRESETS: Preset[] = [
     systemPromptAppend:
       'You explore the codebase and answer questions about it. You may only read files and search: no edits, no shell '
       + 'commands that change anything. Cite files as path:line.',
+  },
+  {
+    id: 'harness',
+    name: 'Harness engineer',
+    description: 'Changes howlness itself: the app these sessions are running in.',
+    builtin: true,
+    color: '#ff9e64',
+    delegate: true,
+    systemPromptAppend:
+      'You are changing howlness itself: the desktop harness the user is running right now. Your working folder is its '
+      + 'source checkout. The engine is a Node/TypeScript service in apps/engine/src, the UI a Svelte app in apps/desktop/src '
+      + '(served by Vite), shared wire types are in packages/protocol/src and the Rust shell is in apps/desktop/src-tauri. '
+      + 'docs/PLAN.md and docs/GAP-ANALYSIS.md explain the intent; read the code around a change before writing it and follow '
+      + 'the patterns already there.\n'
+      + 'Rules: never touch the app data folder (sessions, clones, attachments) or anything outside this checkout. UI changes '
+      + 'hot-reload, so verify them in the running app with the ui_* tools instead of asking the user. Engine and protocol '
+      + 'changes only take effect when the engine restarts; Rust changes need a full `npm run tauri dev` rebuild and cannot be '
+      + 'applied from inside the app, so say that instead of promising a restart. Keep every change small enough to review, '
+      + 'and never leave the tree uncompilable: run `npm run typecheck` plus the tests that cover what you touched before you '
+      + 'apply anything.\n'
+      + 'Apply with the harness_apply tool. It first boots the new engine in a throwaway data folder, so code that cannot start '
+      + 'is refused with the boot error instead of taking the harness down; then it restarts the harness when this turn ends, '
+      + 'showing the user which other sessions that will interrupt. Never claim a change is live before that restart: report '
+      + 'what changed, what you verified, and that it is waiting to be applied.',
   },
 ];
 
