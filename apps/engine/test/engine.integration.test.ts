@@ -19,8 +19,23 @@ async function createSession(prompt: string, extra: Record<string, unknown> = {}
   return harness.api('POST', `/api/scopes/${scopeId}/sessions`, { prompt, title: prompt.slice(0, 40), ...extra });
 }
 
-async function chat(id: string): Promise<{ items: TimelineLike[]; metrics: { costUsd: number; contextTokens: number }; questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string }> }> {
+async function chat(id: string): Promise<{
+  items: TimelineLike[];
+  metrics: { costUsd: number; contextTokens: number };
+  questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string }>;
+  queue: Array<{ id: string; text: string }>;
+}> {
   return harness.api('GET', `/api/sessions/${id}/chat`);
+}
+
+type QueueResult = { queued: boolean; item?: { id: string; text: string } };
+
+/** Waits until the session's turn is blocked on a question (it is "running"). */
+async function waitForQuestion(id: string): Promise<{ id: string; question: string }> {
+  return harness.waitFor(async () => {
+    const data = await chat(id);
+    return data.questions.find((item) => !item.answeredAt) ?? null;
+  });
 }
 
 async function waitForAssistant(id: string, timeoutMs = 30_000): Promise<TimelineLike> {
@@ -59,6 +74,58 @@ describe('engine and chat flows (mock provider)', () => {
       return data.questions.find((item) => item.id === question.id && item.answeredAt) ?? null;
     });
     expect(answered.answer).toBe('The focused change');
+  }, 60_000);
+
+  it('queues messages while a turn runs, and edits, reorders, removes and sends them', async () => {
+    const session = await createSession('[ask] Queue a follow-up for me');
+    await waitForQuestion(session.id);
+
+    const first = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'second message' });
+    expect(first.queued).toBe(true);
+    expect(first.item?.text).toBe('second message');
+    const second = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'third message' });
+    expect(second.queued).toBe(true);
+
+    let data = await chat(session.id);
+    expect(data.queue.map((item) => item.text)).toEqual(['second message', 'third message']);
+    // A queued message is not in the transcript yet: it has not been sent.
+    expect(data.items.some((item) => item.kind === 'user' && item.text === 'second message')).toBe(false);
+
+    await harness.api('POST', `/api/sessions/${session.id}/queue/order`, { ids: [second.item!.id, first.item!.id] });
+    data = await chat(session.id);
+    expect(data.queue.map((item) => item.text)).toEqual(['third message', 'second message']);
+
+    await harness.api('PUT', `/api/sessions/${session.id}/queue/${second.item!.id}`, { text: 'third message (edited)' });
+    data = await chat(session.id);
+    expect(data.queue[0]!.text).toBe('third message (edited)');
+
+    await harness.api('DELETE', `/api/sessions/${session.id}/queue/${second.item!.id}`);
+    data = await chat(session.id);
+    expect(data.queue.map((item) => item.text)).toEqual(['second message']);
+
+    // Send now jumps the queue and interrupts the turn blocked on the question.
+    await harness.api('POST', `/api/sessions/${session.id}/queue/${first.item!.id}/send`, {});
+    const sent = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'second message');
+    expect(sent.text).toBe('second message');
+    data = await chat(session.id);
+    expect(data.queue).toHaveLength(0);
+    expect(data.items.some((item) => item.kind === 'cancelled')).toBe(true);
+  }, 60_000);
+
+  it('drains the queue in order when a turn ends on its own', async () => {
+    const session = await createSession('[ask] Wait for my answer, then continue');
+    const question = await waitForQuestion(session.id);
+
+    const queued = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'queued while waiting' });
+    expect(queued.queued).toBe(true);
+
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Go ahead' });
+    const sent = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'queued while waiting');
+    expect(sent.text).toBe('queued while waiting');
+    // The queued message got its own answer, and the queue is empty again.
+    await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && item.text?.includes('queued while waiting'));
+    const data = await chat(session.id);
+    expect(data.queue).toHaveLength(0);
   }, 60_000);
 
   it('stores quotes on the first and on later messages', async () => {

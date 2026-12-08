@@ -154,6 +154,7 @@ async function action(session: SessionSummary, kind: 'archive' | 'restore' | 'de
               <span class="ws-card-meta">
                 {session.presetName ?? 'Default'}{#if session.branch} · {session.branch}{/if} · {fmtTime(session.updatedAt)}
                 {#if session.hasQuestions} · <span style="color: var(--warn)">needs you</span>{/if}
+                {#if (session.queued ?? 0) > 0} · <span style="color: var(--primary)">{session.queued} queued</span>{/if}
               </span>
             </span>
             {#if (session.subagentsRunning ?? 0) > 0}<span class="ws-sa-badge" title="sub-agents working"><Icon name="git-fork" size={11} /> {session.subagentsRunning}</span>{/if}

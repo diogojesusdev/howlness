@@ -281,10 +281,31 @@ async function main(): Promise<void> {
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
     .post('/api/sessions/:id/message', async ({ params, body }) => {
-      const input = jsonBody<{ text: string; attachments?: AttachmentRef[]; quotes?: string[] }>(body);
-      await sessions.message(params.id, input.text ?? '', input.attachments ?? [], { quotes: input.quotes ?? [] });
+      const input = jsonBody<{
+        text: string; attachments?: AttachmentRef[]; quotes?: string[];
+        /** queue (default while working), now (interrupt the turn), steer (join it) */
+        mode?: 'queue' | 'now' | 'steer';
+      }>(body);
+      const result = await sessions.message(params.id, input.text ?? '', input.attachments ?? [], {
+        mode: input.mode,
+        quotes: input.quotes ?? [],
+      });
+      return { ok: true, queued: result.queued, item: result.item ?? null };
+    })
+    // the message queue: one message sent now, one edited, one removed, the order
+    .post('/api/sessions/:id/queue/:itemId/send', async ({ params }) => {
+      await sessions.sendQueuedNow(params.id, params.itemId);
       return { ok: true };
     })
+    .put('/api/sessions/:id/queue/:itemId', ({ params, body }) => ({
+      queue: sessions.editQueued(params.id, params.itemId, jsonBody<{ text: string }>(body).text),
+    }))
+    .delete('/api/sessions/:id/queue/:itemId', ({ params }) => ({
+      queue: sessions.removeQueued(params.id, params.itemId),
+    }))
+    .post('/api/sessions/:id/queue/order', ({ params, body }) => ({
+      queue: sessions.reorderQueue(params.id, jsonBody<{ ids: string[] }>(body).ids),
+    }))
     .post('/api/sessions/:id/retry', async ({ params }) => {
       await sessions.retry(params.id);
       return { ok: true };

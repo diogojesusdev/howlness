@@ -82,6 +82,8 @@ export interface SessionSummary {
   hasQuestions?: boolean;
   temporary?: boolean;
   subagentsRunning?: number;
+  /** Messages queued for this session while it works. */
+  queued?: number;
 }
 
 export interface ModelInfo {
@@ -276,6 +278,10 @@ export interface ChatPayload {
   questions: Question[];
   approvals: Approval[];
   subagents: SubagentInfo[];
+  /** Messages waiting for the current turn to end, in order. */
+  queue: QueuedMessage[];
+  /** What PI has been told mid-turn (steering), for the "in this turn" line. */
+  steering: string[];
   /** Last user prompt, so the UI can offer "retry" after a failure. */
   lastPrompt?: string | null;
 }
@@ -292,6 +298,20 @@ export interface SubagentInfo {
   tokens: number;
   toolCalls: number;
   text?: string;
+}
+
+/**
+ * A message the user sent while the agent was working. It waits in order until
+ * the current turn ends, unless the user sends it now or removes/edits it.
+ */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  createdAt: string;
+  attachments?: AttachmentRef[];
+  quotes?: string[];
+  /** Set when the message was not typed in the composer (orchestrator, review…). */
+  from?: 'orchestrator' | 'app' | 'review' | 'resend' | null;
 }
 
 export interface Statement {
@@ -330,7 +350,7 @@ export type EngineEvent =
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
-  | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; followUp: string[]; }
+  | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
   | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; };
 

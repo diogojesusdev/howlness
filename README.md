@@ -15,8 +15,9 @@ Working first implementation (0.1):
 
 - **Sessions & chat** — streaming markdown (code, tables, Mermaid), thinking, tool cards, stop, steering, follow-ups,
   quote a passage into the next message, cancelled messages you can edit-and-resend or delete, retry after an error,
-  and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Fork-ready session files, rename/archive/delete,
-  resume after restart.
+  and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Messages sent while the agent works join a visible
+  queue (edit, reorder, remove, or *Send now* to interrupt and jump ahead). Fork-ready session files,
+  rename/archive/delete, resume after restart.
 - **Questions & approvals** — the agent asks through `ask_user` (choice cards), and every tool call can be gated
   (allow once / for the session / always / deny) with a deny-by-default list for dangerous commands and secret paths.
 - **Presets & skills** — Default, Code reviewer, Developer, Explorer, Orchestrator; user-editable presets; project and

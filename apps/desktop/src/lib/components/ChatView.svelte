@@ -30,6 +30,10 @@ let copied = $state(false);
 let retrying = $state(false);
 /** The suggestion chip whose prompt is being turned into a session or a message. */
 let stepBusy = $state<string | null>(null);
+/** The queued message being edited inline, and the one the engine is acting on. */
+let editingId = $state<string | null>(null);
+let editingText = $state('');
+let queueBusy = $state<string | null>(null);
 
 const session = $derived(store.activeSession);
 const scope = $derived(store.activeScope);
@@ -159,10 +163,55 @@ $effect(() => {
   quotePos = null;
 });
 
-async function steer(text: string) {
-  if (draft) return send(text, []);
+// ---------- the message queue ----------
+
+function startEdit(item: { id: string; text: string }) {
+  editingId = item.id;
+  editingText = item.text;
+}
+
+async function saveEdit(item: { id: string }) {
+  const value = editingText.trim();
+  if (!value || queueBusy) return;
+  queueBusy = item.id;
   try {
-    await store.steer(text);
+    await store.editQueued(item.id, value);
+    editingId = null;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    queueBusy = null;
+  }
+}
+
+async function sendQueuedNow(item: { id: string }) {
+  if (queueBusy) return;
+  queueBusy = item.id;
+  try {
+    await store.sendQueuedNow(item.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    queueBusy = null;
+  }
+}
+
+async function removeQueued(item: { id: string }) {
+  if (queueBusy) return;
+  queueBusy = item.id;
+  try {
+    await store.removeQueued(item.id);
+    if (editingId === item.id) editingId = null;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    queueBusy = null;
+  }
+}
+
+async function moveQueued(item: { id: string }, delta: -1 | 1) {
+  try {
+    await store.moveQueued(item.id, delta);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
@@ -471,11 +520,48 @@ const kindLabel = $derived(session
   {/if}
 
   <div class="hl-composer-wrap">
+    {#if store.queueItems.length > 0 && !draft}
+      <div class="hl-queue" aria-label="Queued messages">
+        <div class="hl-queue-head">
+          <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
+          <span class="ws-faint">runs in order when the turn ends · send now jumps the queue</span>
+        </div>
+        {#each store.queueItems as item, index (item.id)}
+          <div class="hl-queue-item">
+            {#if editingId === item.id}
+              <textarea class="hl-queue-edit" bind:value={editingText} rows="2" aria-label="Edit the queued message"
+                onkeydown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void saveEdit(item); }
+                  if (event.key === 'Escape') editingId = null;
+                }}></textarea>
+              <span class="hl-queue-actions">
+                <button type="button" class="ws-btn-tiny" title="Save the edit" onclick={() => void saveEdit(item)}>
+                  {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if} Save
+                </button>
+                <button type="button" class="ws-btn-tiny" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></button>
+              </span>
+            {:else}
+              <span class="hl-queue-text" title={item.text}>{item.text}</span>
+              <span class="hl-queue-actions">
+                {#if item.attachments?.length}<span class="hl-chip" title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</span>{/if}
+                <button type="button" class="ws-btn-tiny hl-queue-send" title="Send now: jumps the queue and interrupts the running turn" onclick={() => void sendQueuedNow(item)}>
+                  {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
+                </button>
+                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Edit this message" aria-label="Edit this message" onclick={() => startEdit(item)}><Icon name="pencil" size={12} /></button>
+                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Move up" aria-label="Move up" disabled={index === 0} onclick={() => void moveQueued(item, -1)}><Icon name="chevron-up" size={12} /></button>
+                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Move down" aria-label="Move down" disabled={index === store.queueItems.length - 1} onclick={() => void moveQueued(item, 1)}><Icon name="chevron-down" size={12} /></button>
+                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Remove from the queue" aria-label="Remove from the queue" onclick={() => void removeQueued(item)}><Icon name="x" size={12} /></button>
+              </span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
     <div class="hl-pickers-line"><Pickers compact /></div>
     {#key composerKey}
       <Composer busy={running && !draft} initial={prefill}
         placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
-        onSend={send} onSteer={steer} onStop={stop}
+        onSend={send} onStop={stop}
         onDraftChange={(text) => { if (store.draft) store.draft = { ...store.draft, prompt: text }; }} />
     {/key}
     <div class="hl-metrics">
@@ -489,7 +575,8 @@ const kindLabel = $derived(session
       <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
       {#if metrics.compactions > 0}<span>{metrics.compactions} compaction{metrics.compactions === 1 ? '' : 's'}</span>{/if}
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
-      {#if store.queue.steering.length > 0}<span>{store.queue.steering.length} queued</span>{/if}
+      {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
+      {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
     </div>
   </div>
 </div>
@@ -502,6 +589,17 @@ const kindLabel = $derived(session
   .hl-composer-wrap { display: grid; gap: 4px; }
   .hl-pickers-line { display: flex; gap: 6px; }
   .hl-draft-note { padding: 8px 4px; }
+  /* The queue sits right above the composer: it is the next thing the agent will do. */
+  .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
+  .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
+  .hl-queue-item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
+  .hl-queue-item:first-of-type { border-top: 0; }
+  .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--sans); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .hl-queue-send { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
+  .hl-queue-send:hover:not(:disabled) { background: rgba(217, 164, 65, 0.12); }
+  .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
   .hl-next, .hl-links { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }

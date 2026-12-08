@@ -11,7 +11,6 @@ let {
   busy = false,
   initial = '',
   onSend,
-  onSteer,
   onStop,
   onDraftChange,
 }: {
@@ -19,7 +18,6 @@ let {
   busy?: boolean;
   initial?: string;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
-  onSteer?: (text: string) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
   onDraftChange?: (text: string) => void;
 } = $props();
@@ -76,8 +74,9 @@ async function submit() {
   if (sending) return;
   sending = true;
   try {
-    if (busy && onSteer) await onSteer(value);
-    else await onSend(value, attachments, quotes);
+    // While the agent works the engine queues the message; the queue panel above
+    // offers send-now (interrupt), edit, reorder and remove.
+    await onSend(value, attachments, quotes);
     text = '';
     attachments = [];
     store.clearQuotes();
@@ -145,7 +144,7 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
   {/if}
 
   <div class="hl-composer-row">
-    <textarea bind:this={area} bind:value={text} placeholder={busy ? 'Add to the running turn (steer)…' : placeholder}
+    <textarea bind:this={area} bind:value={text} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder}
       rows="1" spellcheck="true" aria-label="Message"
       oninput={(event) => { text = event.currentTarget.value; onDraftChange?.(text); }}
       onkeydown={keydown}></textarea>
@@ -163,15 +162,15 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
         </button>
       {/if}
       <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!text.trim() && attachments.length === 0) || uploading}
-        title={busy ? 'Send to the running turn' : 'Send (Enter)'} onclick={submit}>
-        {#if sending}<Spinner size={13} />{:else}<Icon name={busy ? 'arrow-right' : 'send'} size={14} />{/if}
-        {sending ? 'Sending…' : busy ? 'Steer' : 'Send'}
+        title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+        {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
+        {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
       </button>
     </div>
   </div>
   <div class="hl-composer-hint">
     <span>Enter sends · Shift+Enter new line</span>
-    {#if busy}<span class="ws-faint">the agent is working; your message joins the current turn</span>{/if}
+    {#if busy}<span class="ws-faint">the agent is working; your message waits in the queue — Send now interrupts the turn</span>{/if}
   </div>
 </div>
 

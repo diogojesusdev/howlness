@@ -10,6 +10,7 @@ import type {
   HarnessStatus,
   ModelInfo,
   Preset,
+  QueuedMessage,
   Question,
   Review,
   ReviewCommentDraft,
@@ -66,7 +67,10 @@ class Store {
   approvals = $state<Approval[]>([]);
   subagents = $state<SubagentInfo[]>([]);
   streaming = $state<{ text: string; thinking: string }>({ text: '', thinking: '' });
-  queue = $state<{ steering: string[]; followUp: string[] }>({ steering: [], followUp: [] });
+  /** Messages waiting for the running turn to end, in order. */
+  queueItems = $state<QueuedMessage[]>([]);
+  /** What the agent has been told mid-turn. */
+  steering = $state<string[]>([]);
   /** Text snippets the user selected in the thread and attached to the next message. */
   quotes = $state<string[]>([]);
 
@@ -396,7 +400,8 @@ class Store {
         return;
       }
       case 'queue': {
-        this.queue = { steering: event.steering, followUp: event.followUp };
+        this.queueItems = event.items ?? [];
+        this.steering = event.steering ?? [];
         return;
       }
       case 'harness.status': {
@@ -600,6 +605,8 @@ class Store {
     this.questions = [];
     this.approvals = [];
     this.subagents = [];
+    this.queueItems = [];
+    this.steering = [];
     this.streaming = { text: '', thinking: '' };
   }
 
@@ -614,6 +621,8 @@ class Store {
       this.questions = data.questions;
       this.approvals = data.approvals;
       this.subagents = data.subagents;
+      this.queueItems = data.queue ?? [];
+      this.steering = data.steering ?? [];
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
@@ -687,9 +696,47 @@ class Store {
     if (!id) return;
     const session = this.session(id);
     if (!session) return;
-    await api.post(`/api/sessions/${id}/message`, { text, attachments, quotes });
+    // While the agent works the engine queues the message (see queueItems); when
+    // it is idle this starts the next turn straight away.
+    const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes });
     this.quotes = [];
-    session.state = 'running';
+    if (!result?.queued) session.state = 'running';
+  }
+
+  // ---------- message queue ----------
+
+  /** Sends one queued message now: it jumps the queue and interrupts the turn. */
+  async sendQueuedNow(itemId: string): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
+  }
+
+  async editQueued(itemId: string, text: string): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    const result = await api.put<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`, { text });
+    this.queueItems = result.queue;
+  }
+
+  async removeQueued(itemId: string): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    const result = await api.del<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`);
+    this.queueItems = result.queue;
+  }
+
+  /** Moves a queued message one slot up or down. */
+  async moveQueued(itemId: string, delta: -1 | 1): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    const ids = this.queueItems.map((item) => item.id);
+    const from = ids.indexOf(itemId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    const result = await api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids });
+    this.queueItems = result.queue;
   }
 
   /** Re-send the last prompt after a failure. */

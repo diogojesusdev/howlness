@@ -7,6 +7,7 @@ import type {
   AttachmentRef,
   ChatPayload,
   Preset,
+  QueuedMessage,
   Question,
   Scope,
   SessionKind,
@@ -70,6 +71,8 @@ interface SessionMeta {
   questions: Question[];
   approvals: Approval[];
   subagents: SubagentInfo[];
+  /** Messages waiting for the current turn to end, in the user's order. */
+  queue: QueuedMessage[];
 }
 
 interface LiveSession {
@@ -88,6 +91,10 @@ interface LiveSession {
   approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
   unsubscribe: () => void;
   meta: SessionMeta;
+  /** What PI has accepted as steering for this turn. */
+  steering: string[];
+  /** Set while a send-now aborts the turn, so the queue does not drain into it. */
+  holdQueue: boolean;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -205,8 +212,18 @@ export class SessionHost {
 
   #meta(record: SessionRecord): SessionMeta {
     const cached = this.#metas.get(record.id);
-    if (cached) return cached;
-    const meta = readJson<SessionMeta>(paths.sessionMeta(record.id), { questions: [], approvals: [], subagents: [] });
+    if (cached) {
+      // Older meta files (and queues from a previous engine) may predate a field.
+      if (!Array.isArray(cached.queue)) cached.queue = [];
+      return cached;
+    }
+    const stored = readJson<Partial<SessionMeta>>(paths.sessionMeta(record.id), {});
+    const meta: SessionMeta = {
+      questions: stored.questions ?? [],
+      approvals: stored.approvals ?? [],
+      subagents: stored.subagents ?? [],
+      queue: Array.isArray(stored.queue) ? stored.queue : [],
+    };
     this.#metas.set(record.id, meta);
     return meta;
   }
@@ -271,6 +288,7 @@ export class SessionHost {
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       temporary: record.temporary === true,
       subagentsRunning,
+      queued: meta.queue.length,
     };
   }
 
@@ -304,6 +322,8 @@ export class SessionHost {
       questions: meta.questions,
       approvals: meta.approvals.filter((approval) => !approval.decision),
       subagents: meta.subagents,
+      queue: meta.queue,
+      steering: live?.steering ?? [],
       lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
     };
   }
@@ -401,7 +421,7 @@ export class SessionHost {
     };
     this.#records.set(record.id, record);
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [] });
 
     const live = await this.#open(record, preset, model);
     this.#live.set(record.id, live);
@@ -490,6 +510,8 @@ export class SessionHost {
       approvals: new Map(),
       unsubscribe: () => undefined,
       meta,
+      steering: [],
+      holdQueue: false,
     };
     liveRef.current = live;
 
@@ -514,33 +536,163 @@ export class SessionHost {
 
   // ---------- prompts ----------
 
+  /**
+   * A message that arrives while the turn is running is queued by default; the
+   * user can edit, reorder, remove or send it now (which interrupts the turn).
+   * `steer` still injects the text into the running turn.
+   */
   async message(
     sessionId: string,
     text: string,
     attachments: AttachmentRef[] = [],
     options: {
+      mode?: 'queue' | 'now' | 'steer';
       steer?: boolean;
       from?: 'orchestrator' | 'app' | 'review' | 'resend';
       quotes?: string[];
       note?: string;
     } = {},
-  ): Promise<void> {
+  ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     const live = await this.#ensureLive(record);
+    const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running) {
-      const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
-      if (options.steer) await live.session.steer(prompt);
-      else await live.session.followUp(prompt);
-      this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes);
-      return;
+      if (mode === 'steer') {
+        const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
+        await live.session.steer(prompt);
+        this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes);
+        return { queued: false };
+      }
+      if (mode === 'queue') return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes) };
+      // Send now: stop the running turn, then send this message as the next one.
+      await this.abort(sessionId);
     }
     const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note);
     started.settled.catch((error) => this.#failRun(live, error));
+    return { queued: false };
   }
 
   async steer(sessionId: string, text: string): Promise<void> {
-    await this.message(sessionId, text, [], { steer: true });
+    await this.message(sessionId, text, [], { mode: 'steer' });
+  }
+
+  // ---------- message queue ----------
+
+  /** The messages waiting for the turn to end, in the user's order. */
+  queued(sessionId: string): QueuedMessage[] {
+    return this.#queueOf(sessionId).meta.queue;
+  }
+
+  #enqueue(
+    live: LiveSession,
+    text: string,
+    attachments: AttachmentRef[],
+    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    quotes?: string[],
+  ): QueuedMessage {
+    const item: QueuedMessage = {
+      id: shortId('qm'),
+      text,
+      createdAt: nowIso(),
+      attachments: attachments.length ? attachments : undefined,
+      quotes: quotes?.length ? quotes : undefined,
+      from: from ?? null,
+    };
+    live.meta.queue.push(item);
+    this.#saveMeta(live.record, live.meta);
+    this.#publishQueue(live);
+    this.#publishSummary(live.record);
+    return item;
+  }
+
+  #queueOf(sessionId: string): { record: SessionRecord; meta: SessionMeta; live?: LiveSession } {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const live = this.#live.get(sessionId);
+    return { record, meta: live?.meta ?? this.#meta(record), live };
+  }
+
+  editQueued(sessionId: string, itemId: string, text: string): QueuedMessage[] {
+    const { record, meta, live } = this.#queueOf(sessionId);
+    const item = meta.queue.find((entry) => entry.id === itemId);
+    if (!item) throw fail('that message is not in the queue', 404);
+    const value = String(text ?? '').trim();
+    if (!value) throw fail('a queued message cannot be empty');
+    item.text = value;
+    this.#saveMeta(record, meta);
+    this.#publishQueueFor(record, meta, live?.steering ?? []);
+    this.#publishSummary(record);
+    return meta.queue;
+  }
+
+  removeQueued(sessionId: string, itemId: string): QueuedMessage[] {
+    const { record, meta, live } = this.#queueOf(sessionId);
+    const next = meta.queue.filter((entry) => entry.id !== itemId);
+    if (next.length === meta.queue.length) throw fail('that message is not in the queue', 404);
+    meta.queue = next;
+    this.#saveMeta(record, meta);
+    this.#publishQueueFor(record, meta, live?.steering ?? []);
+    this.#publishSummary(record);
+    return meta.queue;
+  }
+
+  reorderQueue(sessionId: string, ids: string[]): QueuedMessage[] {
+    const { record, meta, live } = this.#queueOf(sessionId);
+    if (!Array.isArray(ids)) throw fail('ids must be a list of queued message ids');
+    const named = [...new Set(ids)]
+      .map((id) => meta.queue.find((entry) => entry.id === id))
+      .filter(Boolean) as QueuedMessage[];
+    meta.queue = [...named, ...meta.queue.filter((entry) => !named.includes(entry))];
+    this.#saveMeta(record, meta);
+    this.#publishQueueFor(record, meta, live?.steering ?? []);
+    return meta.queue;
+  }
+
+  /** Sends one queued message right away, ahead of the queue and of the turn. */
+  async sendQueuedNow(sessionId: string, itemId: string): Promise<void> {
+    const { record, meta, live } = this.#queueOf(sessionId);
+    const item = meta.queue.find((entry) => entry.id === itemId);
+    if (!item) throw fail('that message is not in the queue', 404);
+    meta.queue = meta.queue.filter((entry) => entry.id !== itemId);
+    this.#saveMeta(record, meta);
+    this.#publishQueueFor(record, meta, live?.steering ?? []);
+    // Hold the queue so a drain scheduled by the turn we are about to end
+    // cannot send a different item first.
+    if (live) live.holdQueue = true;
+    try {
+      await this.message(sessionId, item.text, item.attachments ?? [], {
+        mode: 'now',
+        from: item.from ?? undefined,
+        quotes: item.quotes,
+      });
+    } finally {
+      if (live) live.holdQueue = false;
+    }
+  }
+
+  #publishQueue(live: LiveSession): void {
+    this.#publishQueueFor(live.record, live.meta, live.steering);
+  }
+
+  #publishQueueFor(record: SessionRecord, meta: SessionMeta, steering: string[]): void {
+    this.#hub.publish({ type: 'queue', sessionId: record.id, steering, items: meta.queue });
+  }
+
+  /** Sends the next queued message once a turn has ended on its own. */
+  async #drainQueue(live: LiveSession): Promise<void> {
+    if (live.running || live.holdQueue) return;
+    const next = live.meta.queue.shift();
+    if (!next) return;
+    this.#saveMeta(live.record, live.meta);
+    this.#publishQueue(live);
+    this.#publishSummary(live.record);
+    try {
+      const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes);
+      started.settled.catch((error) => this.#failRun(live, error));
+    } catch (error) {
+      this.#failRun(live, error);
+    }
   }
 
   /** Re-send the last prompt after a failure or an interruption, keeping the same thread. */
@@ -646,6 +798,9 @@ export class SessionHost {
     live.settleResolve = null;
     live.settleReject = null;
     this.#onSettled?.(live.record.id);
+    // A turn that ended on its own releases the next queued message; a stopped
+    // turn leaves the queue for the user to decide.
+    if (!aborted) setTimeout(() => void this.#drainQueue(live), 0).unref?.();
   }
 
   #failRun(live: LiveSession, error: unknown): void {
@@ -877,7 +1032,8 @@ export class SessionHost {
         return;
       }
       case 'queue_update': {
-        this.#hub.publish({ type: 'queue', sessionId, steering: [...event.steering], followUp: [...event.followUp] });
+        live.steering = [...event.steering];
+        this.#publishQueue(live);
         return;
       }
       case 'auto_retry_start': {
