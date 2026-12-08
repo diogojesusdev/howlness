@@ -55,8 +55,9 @@ async function waitForAssistant(page: Page, text: string | RegExp): Promise<void
   await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
 }
 
-/** A valid 1x1 PNG: the engine normalises prompt images, so the bytes must decode. */
-const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+/** A 40x24 PNG: the engine normalises prompt images, so the bytes must decode, and a
+ *  thumbnail with something in it is also a target the overlay can be clicked on. */
+const PICTURE_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAWUlEQVR4nGO8ucSRYSAA04DYyjBqMR0BEz0tG9kWMyrISA6IxUwDYivDSLSYBZmTVedEqv5pTfsgjPoFm4hR35jgN1KDmmnUYnoBJrrZxDDSLWYcrSQY6AQAT+8ImFiVyKQAAAAASUVORK5CYII=';
 
 interface DroppedFile {
   name: string;
@@ -309,17 +310,71 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await waitForAssistant(page, 'mock provider');
 
   const composer = page.locator('.ws-composer');
-  await dropFiles(page, '.ws-composer textarea', [{ name: 'diagram.png', type: 'image/png', base64: PNG_BASE64 }]);
-  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PNG_BASE64 }]);
-  await expect(composer.locator('.hl-chip')).toHaveCount(2);
-  await expect(composer.locator('.hl-chip').nth(0)).toContainText('diagram.png');
-  await expect(composer.locator('.hl-chip').nth(1)).toContainText('shot.png');
+  await dropFiles(page, '.ws-composer textarea', [
+    { name: 'diagram.png', type: 'image/png', base64: PICTURE_BASE64 },
+    { name: 'notes.txt', type: 'text/plain', base64: Buffer.from('notes for the agent').toString('base64') },
+  ]);
+  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+
+  // A picture is its own miniature; anything else keeps a chip with its name.
+  await expect(composer.locator('.att-thumb')).toHaveCount(2);
+  await expect(composer.locator('.hl-chip')).toContainText('notes.txt');
+  await expect(composer.getByRole('button', { name: 'Enlarge diagram.png' })).toBeVisible();
+  await expect(composer.getByRole('button', { name: 'Enlarge shot.png' })).toBeVisible();
+  await expect(composer.locator('.att-thumb img').first()).toHaveJSProperty('naturalWidth', 40);
 
   await page.getByRole('textbox', { name: 'Message' }).fill('Look at these.');
   await page.getByRole('button', { name: 'Send' }).click();
   const bubble = page.locator('.ws-bubble').last();
   await expect(bubble).toContainText('Look at these.');
-  await expect(bubble.locator('.hl-chip')).toHaveCount(2);
+  await expect(bubble.locator('.att-thumb')).toHaveCount(2);
+  await expect(bubble.locator('.hl-chip')).toContainText('notes.txt');
+});
+
+test('shows an attached picture full screen and closes it on the way out', async ({ page }) => {
+  await openHarness(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  const composer = page.locator('.ws-composer');
+  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  const thumb = composer.getByRole('button', { name: 'Enlarge shot.png' });
+  await expect(thumb).toBeVisible();
+  const overlay = page.locator('.img-overlay');
+
+  await thumb.click();
+  await expect(overlay).toBeVisible();
+  await expect(overlay.locator('img')).toHaveJSProperty('naturalWidth', 40);
+  // The close button has the focus, so a keyboard user is one Escape away.
+  await expect(page.locator('.img-overlay-close')).toBeFocused();
+
+  // The picture itself is not a way out; the dimmed area around it is.
+  await overlay.locator('img').click();
+  await expect(overlay).toBeVisible();
+  await page.mouse.click(6, 6);
+  await expect(overlay).toHaveCount(0);
+
+  // Escape closes it too, and the focus goes back to the picture it came from.
+  await thumb.click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+  await expect(thumb).toBeFocused();
+
+  await thumb.click();
+  await expect(overlay).toBeVisible();
+  await page.locator('.img-overlay-close').click();
+  await expect(overlay).toHaveCount(0);
+
+  // The same picture in the sent message opens the same way.
+  await page.getByRole('textbox', { name: 'Message' }).fill('Look at this.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const sent = page.locator('.ws-bubble').last();
+  await expect(sent.locator('.att-thumb')).toHaveCount(1);
+  await sent.getByRole('button', { name: 'Enlarge shot.png' }).click();
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
 });
 
 test('drops and pastes attachments into a question answer', async ({ page }) => {
@@ -328,13 +383,15 @@ test('drops and pastes attachments into a question answer', async ({ page }) => 
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
 
-  await pasteFiles(page, '.hl-ask textarea', [{ name: 'sketch.png', type: 'image/png', base64: PNG_BASE64 }]);
+  await pasteFiles(page, '.hl-ask textarea', [{ name: 'sketch.png', type: 'image/png', base64: PICTURE_BASE64 }]);
   await dropFiles(page, '.hl-ask', [{ name: 'notes.txt', type: 'text/plain', base64: Buffer.from('notes for the agent').toString('base64') }]);
-  await expect(card.locator('.hl-chip')).toHaveCount(2);
-  await expect(card.locator('.hl-chip')).toContainText(['sketch.png', 'notes.txt']);
+  await expect(card.locator('.att-thumb')).toHaveCount(1);
+  await expect(card.locator('.hl-chip')).toContainText('notes.txt');
+  await expect(card.getByRole('button', { name: 'Enlarge sketch.png' })).toBeVisible();
 
   await card.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('Attachments only');
-  await expect(card.locator('.hl-chip')).toHaveCount(2);
+  await expect(card.locator('.att-thumb')).toHaveCount(1);
+  await expect(card.locator('.hl-chip')).toContainText('notes.txt');
   await waitForAssistant(page, 'mock provider');
 });

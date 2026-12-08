@@ -2,6 +2,7 @@
 import type { AttachmentRef, Question } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
 import { findSecret } from '../secretDetect';
+import AttachmentChips from './AttachmentChips.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import SecretsButton from './SecretsButton.svelte';
@@ -44,8 +45,6 @@ function stored(name: string) {
   free = free.split(secret.value).join(`$${name}`);
   notSecret = secret.value;
 }
-
-const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
 
 let uploads: Promise<void> = Promise.resolve();
 
@@ -134,11 +133,7 @@ async function dismiss() {
     <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>Answer:</strong> {question.answer || 'Attachments only'}</div>
     {#if question.answerAttachments?.length}
       <div class="hl-chips">
-        {#each question.answerAttachments as file (file.id)}
-          <span class="hl-chip" class:info={file.kind === 'image'} title={`${file.name} · ${file.mime}`}>
-            <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
-          </span>
-        {/each}
+        <AttachmentChips files={question.answerAttachments} />
       </div>
     {/if}
   {:else}
@@ -159,15 +154,7 @@ async function dismiss() {
 
     {#if attachments.length > 0 || uploading}
       <div class="hl-chips">
-        {#each attachments as file (file.id)}
-          <span class="hl-chip" class:info={file.kind === 'image'} title={`${file.name} · ${file.mime}`}>
-            <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
-            <button type="button" class="hl-chip-x" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`}
-              onclick={() => (attachments = attachments.filter((item) => item.id !== file.id))}>
-              <Icon name="x" size={12} />
-            </button>
-          </span>
-        {/each}
+        <AttachmentChips files={attachments} onRemove={(file) => (attachments = attachments.filter((item) => item.id !== file.id))} />
         {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
       </div>
     {/if}

@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
-import { fmtTokens } from '../format';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
+import AttachmentChips from './AttachmentChips.svelte';
 import Icon from './Icon.svelte';
 import SecretsButton from './SecretsButton.svelte';
 import SecretWarning from './SecretWarning.svelte';
@@ -123,8 +123,6 @@ function stored(name: string) {
   onDraftChange?.(text);
   if (area) area.focus();
 }
-
-const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
 </script>
 
 <div class="ws-composer" class:drag={dragOver}
@@ -152,14 +150,7 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
 
   {#if attachments.length > 0 || uploading}
     <div class="hl-chips">
-      {#each attachments as file (file.id)}
-        <span class="hl-chip {file.kind === 'image' ? 'info' : ''}" title={`${file.name} · ${fmtTokens(file.size)} bytes`}>
-          <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
-          <button type="button" class="hl-chip-x" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`} onclick={() => (attachments = attachments.filter((a) => a.id !== file.id))}>
-            <Icon name="x" size={12} />
-          </button>
-        </span>
-      {/each}
+      <AttachmentChips files={attachments} onRemove={(file) => (attachments = attachments.filter((a) => a.id !== file.id))} />
       {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
     </div>
   {/if}
@@ -217,8 +208,6 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
   .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .ws-composer.drag { border-color: var(--primary); }
-  .hl-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; opacity: .7; }
-  .hl-chip-x:hover { opacity: 1; color: var(--error); }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;

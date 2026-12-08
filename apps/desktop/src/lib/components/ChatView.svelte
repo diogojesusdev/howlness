@@ -5,6 +5,7 @@ import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
+import AttachmentChips from './AttachmentChips.svelte';
 import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
@@ -419,7 +420,7 @@ const kindLabel = $derived(session
                 {/if}
                 {#if item.attachments?.length}
                   <div class="hl-chips">
-                    {#each item.attachments as file (file.id)}<span class="hl-chip"><Icon name={file.kind === 'image' ? 'image' : 'file-text'} size={12} />{file.name}</span>{/each}
+                    <AttachmentChips files={item.attachments} />
                   </div>
                 {/if}
               </div>

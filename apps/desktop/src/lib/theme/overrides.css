@@ -202,7 +202,7 @@ body { overflow: hidden; }
 .hl-git-card.on { border-color: var(--primary); background: #2a2413; }
 .hl-git-name { font: 600 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-git-path { font: 10.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hl-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.hl-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .hl-chip { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); line-height: 20px; border: 1px solid var(--border-strong); color: var(--muted); padding: 1px 7px; white-space: nowrap; }
 button.hl-chip { cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
 button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
@@ -210,6 +210,8 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .hl-chip.warn { color: var(--warn); border-color: var(--warn); }
 .hl-chip.err { color: var(--error); border-color: var(--error); }
 .hl-chip.info { color: var(--info); border-color: var(--info); }
+.hl-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; background: none; border: 0; color: inherit; cursor: pointer; padding: 0; opacity: .7; }
+.hl-chip-x:hover { opacity: 1; color: var(--error); }
 .hl-file-row { display: flex; align-items: center; gap: 7px; font: 12.5px var(--mono); padding: 5px 8px; cursor: pointer; border: 1px solid transparent; transition: background .14s, border-color .14s; }
 .hl-file-row:hover { background: var(--surface-hover); }
 .hl-file-row.on { border-color: var(--primary); background: #2a2413; }
