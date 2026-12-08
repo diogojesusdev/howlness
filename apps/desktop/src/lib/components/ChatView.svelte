@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { TimelineItem } from '@howlness/protocol';
+import type { AttachmentRef, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
@@ -99,8 +99,8 @@ function onScroll() {
   follow = distance < 60;
 }
 
-async function answer(questionId: string, text: string) {
-  await store.answer(questionId, text);
+async function answer(questionId: string, text: string, attachments: AttachmentRef[] = []) {
+  await store.answer(questionId, text, attachments);
 }
 
 async function decide(approvalId: string, decision: 'allow_once' | 'allow_session' | 'allow_always' | 'deny') {
@@ -435,7 +435,7 @@ const kindLabel = $derived(session
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
           {:else if item.kind === 'question'}
-            <AskCard question={item.question} onAnswer={(text) => answer(item.question.id, text)}
+            <AskCard question={item.question} onAnswer={(text, attachments) => answer(item.question.id, text, attachments)}
               onDecide={async () => answer(item.question.id, 'You decide: pick the most sensible option and continue.')}
               onDismiss={async () => { await store.abort(); }} />
           {:else if item.kind === 'approval'}

@@ -37,7 +37,7 @@ import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { createCustomTools, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
@@ -102,7 +102,7 @@ interface LiveSession {
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
   sessionAllowed: Set<string>;
-  questions: Map<string, { question: Question; resolve: (answer: string) => void; reject: (reason: string) => void; timer: NodeJS.Timeout }>;
+  questions: Map<string, { question: Question; resolve: (reply: AskUserReply) => void; timer: NodeJS.Timeout }>;
   approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
   unsubscribe: () => void;
   meta: SessionMeta;
@@ -925,7 +925,7 @@ export class SessionHost {
     if (!live) return;
     for (const [, pending] of live.questions) {
       clearTimeout(pending.timer);
-      pending.resolve('The user dismissed the question and stopped the turn.');
+      pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });
     }
     live.questions.clear();
     for (const [, pending] of live.approvals) {
@@ -975,16 +975,20 @@ export class SessionHost {
     }
     if (note) parts.push(note);
     parts.push(text);
+    const files = await this.#attachmentsText(attachments);
+    if (files) parts.push(`\n\n<attached_files>\n${files}\n</attached_files>`);
+    return parts.filter(Boolean).join('\n\n');
+  }
+
+  /** The text of every non-image attachment, formatted for the model. */
+  async #attachmentsText(attachments: AttachmentRef[]): Promise<string> {
     const files: string[] = [];
     for (const attachment of attachments) {
       if (attachment.kind === 'image') continue;
       const content = await this.#attachments.textOf(attachment.id);
-      if (content) {
-        files.push(`## Attached file: ${attachment.name}\n\n${content}`);
-      }
+      if (content) files.push(`## Attached file: ${attachment.name}\n\n${content}`);
     }
-    if (files.length) parts.push(`\n\n<attached_files>\n${files.join('\n\n')}\n</attached_files>`);
-    return parts.filter(Boolean).join('\n\n');
+    return files.join('\n\n');
   }
 
   async #imagesOf(attachments: AttachmentRef[]): Promise<Array<{ data: string; mimeType: string }>> {
@@ -1213,7 +1217,7 @@ export class SessionHost {
 
   // ---------- questions ----------
 
-  async askUser(live: LiveSession, input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }): Promise<string> {
+  async askUser(live: LiveSession, input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }): Promise<AskUserReply> {
     const question: Question = {
       id: shortId('q'),
       sessionId: live.record.id,
@@ -1226,22 +1230,17 @@ export class SessionHost {
       answeredAt: null,
       answer: null,
     };
-    return new Promise<string>((resolve) => {
+    return new Promise<AskUserReply>((resolve) => {
       const timer = setTimeout(() => {
         live.questions.delete(question.id);
-        resolve('No answer arrived in time. Continue with the most sensible option and say what you assumed.');
+        resolve({ text: 'No answer arrived in time. Continue with the most sensible option and say what you assumed.', images: [] });
       }, QUESTION_TIMEOUT_MS);
       live.questions.set(question.id, {
         question,
-        resolve: (answer: string) => {
+        resolve: (reply: AskUserReply) => {
           clearTimeout(timer);
           live.questions.delete(question.id);
-          resolve(answer);
-        },
-        reject: () => {
-          clearTimeout(timer);
-          live.questions.delete(question.id);
-          resolve('The user dismissed the question and stopped the turn.');
+          resolve(reply);
         },
         timer,
       });
@@ -1256,21 +1255,34 @@ export class SessionHost {
     });
   }
 
-  answer(sessionId: string, questionId: string, answer: string): void {
+  async answer(sessionId: string, questionId: string, answer: string, attachments: AttachmentRef[] = []): Promise<void> {
     const live = this.#live.get(sessionId);
     if (!live) throw fail('session is not open', 409);
     const pending = live.questions.get(questionId);
     if (!pending) throw fail('that question is not waiting for an answer', 409);
-    pending.question.answer = answer;
+    const text = answer.trim();
+    if (!text && attachments.length === 0) throw fail('the answer is empty', 400);
+    const reply = await this.#answerReply(text, attachments);
+    pending.question.answer = text;
     pending.question.answeredAt = nowIso();
+    if (attachments.length) pending.question.answerAttachments = attachments;
     live.meta.questions = live.meta.questions.map((question) => (question.id === questionId ? pending.question : question));
     this.#saveMeta(live.record, live.meta);
     this.#timeline.replace(sessionId, { kind: 'question', id: `q_${questionId}`, at: pending.question.createdAt, question: pending.question });
     live.record.state = 'running';
     this.#save();
     this.#publishSummary(live.record);
-    this.#hub.publish({ type: 'question.answered', sessionId, questionId, answer });
-    pending.resolve(answer);
+    this.#hub.publish({ type: 'question.answered', sessionId, questionId, answer: text, attachments: attachments.length ? attachments : undefined });
+    pending.resolve(reply);
+  }
+
+  /** The tool result the agent gets: the answer, attached file contents and attached images. */
+  async #answerReply(answer: string, attachments: AttachmentRef[]): Promise<AskUserReply> {
+    const images = await this.#imagesOf(attachments);
+    const files = await this.#attachmentsText(attachments);
+    const parts = [answer ? `The user answered: ${answer}` : 'The user answered with attachments and no text.'];
+    if (files) parts.push(`<attached_files>\n${files}\n</attached_files>`);
+    return { text: parts.join('\n\n'), images };
   }
 
   // ---------- approvals ----------
@@ -1541,12 +1553,12 @@ export class SessionHost {
     return {
       askUser: (input, signal) => {
         const live = getLive();
-        return new Promise<string>((resolve) => {
-          const onAbort = () => resolve('The user stopped the turn.');
+        return new Promise<AskUserReply>((resolve) => {
+          const onAbort = () => resolve({ text: 'The user stopped the turn.', images: [] });
           signal?.addEventListener('abort', onAbort, { once: true });
-          void this.askUser(live, input).then((answer) => {
+          void this.askUser(live, input).then((reply) => {
             signal?.removeEventListener('abort', onAbort);
-            resolve(answer);
+            resolve(reply);
           });
         });
       },

@@ -23,7 +23,7 @@ async function createSession(prompt: string, extra: Record<string, unknown> = {}
 async function chat(id: string): Promise<{
   items: TimelineLike[];
   metrics: { costUsd: number; contextTokens: number };
-  questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string }>;
+  questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string; answerAttachments?: Array<{ name: string; kind: string }> }>;
   queue: Array<{ id: string; text: string }>;
   plan: {
     goal: { objective: string; status: string; doneWhen?: string | null } | null;
@@ -113,6 +113,36 @@ describe('engine and chat flows (mock provider)', () => {
       return data.questions.find((item) => item.id === question.id && item.answeredAt) ?? null;
     });
     expect(answered.answer).toBe('The focused change');
+  }, 60_000);
+
+  it('delivers files attached to a question answer', async () => {
+    const session = await createSession('[ask] Which screenshot should I use?');
+    const question = await waitForQuestion(session.id);
+
+    // A real 1x1 PNG: PI normalises prompt images, so the bytes have to decode.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const upload = await fetch(`${harness.base}/api/attachments`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent('shot.png') },
+      body: png,
+    });
+    expect(upload.ok).toBe(true);
+    const attachment = await upload.json() as { id: string; name: string; kind: string };
+    expect(attachment.kind).toBe('image');
+
+    // Attachments-only answers are allowed: the agent gets the image and a note.
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: '', attachments: [attachment] });
+    const answered = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.questions.find((item) => item.id === question.id && item.answeredAt) ?? null;
+    });
+    expect(answered.answer).toBe('');
+    expect(answered.answerAttachments?.[0]?.name).toBe('shot.png');
+    // The turn continues after the tool result instead of failing on the image.
+    await waitForAssistant(session.id);
   }, 60_000);
 
   it('queues messages while a turn runs, and edits, reorders, removes and sends them', async () => {
@@ -249,6 +279,19 @@ describe('engine and chat flows (mock provider)', () => {
     expect(steered.text).toContain('also mention the tests');
     await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
   }, 60_000);
+
+  it('lets a browser preflight an attachment upload', async () => {
+    const preflight = await fetch(`${harness.base}/api/attachments`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'http://127.0.0.1:1420',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization,content-type,x-filename',
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-headers')).toContain('x-filename');
+  });
 
   it('accepts an attachment and serves session files', async () => {
     const upload = await fetch(`${harness.base}/api/attachments`, {

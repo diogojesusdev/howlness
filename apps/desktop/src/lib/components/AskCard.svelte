@@ -1,5 +1,6 @@
 <script lang="ts">
-import type { Question } from '@howlness/protocol';
+import type { AttachmentRef, Question } from '@howlness/protocol';
+import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import Spinner from './Spinner.svelte';
@@ -11,24 +12,53 @@ let {
   onDismiss,
 }: {
   question: Question;
-  onAnswer: (answer: string) => Promise<void> | void;
+  onAnswer: (answer: string, attachments: AttachmentRef[]) => Promise<void> | void;
   onDecide: () => Promise<void> | void;
   onDismiss: () => Promise<void> | void;
 } = $props();
 
 let choice = $state<number | null>(null);
 let free = $state('');
+let attachments = $state<AttachmentRef[]>([]);
+let uploading = $state(false);
+let uploadNote = $state('');
+let dragOver = $state(false);
+let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
-let answered = $derived(!!question.answer);
+// An answer can be attachments with no text, so the timestamp is the reliable flag.
+let answered = $derived(!!question.answeredAt);
 
 const chosen = $derived(choice !== null ? question.choices[choice] : null);
 
+const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind === 'document' ? 'file-text' : 'file');
+
+let uploads: Promise<void> = Promise.resolve();
+
+function addFiles(list: FileList | File[] | null): Promise<void> {
+  if (!list || answered) return uploads;
+  const files = [...list];
+  // Queue the uploads: a second drop while the first is in flight must not
+  // overwrite the attachments the first one is about to add.
+  uploads = uploads.then(async () => {
+    uploading = true;
+    uploadNote = '';
+    try {
+      const result = await uploadAttachments(files, attachments);
+      attachments = result.attachments;
+      uploadNote = result.rejected.join(' · ');
+    } finally {
+      uploading = false;
+    }
+  }).catch(() => undefined);
+  return uploads;
+}
+
 async function submit() {
   const text = free.trim() || chosen?.label || '';
-  if (!text) return;
+  if (!text && attachments.length === 0) return;
   busy = 'answer';
   try {
-    await onAnswer(text);
+    await onAnswer(text, attachments);
   } finally {
     busy = null;
   }
@@ -53,7 +83,28 @@ async function dismiss() {
 }
 </script>
 
-<div class="hl-ask" role="group" aria-label="Question from the agent">
+<div class="hl-ask" class:drag={dragOver}
+  role="group" aria-label="Question from the agent"
+  ondragover={(event) => {
+    if (answered) return;
+    event.preventDefault();
+    dragOver = true;
+  }}
+  ondragleave={() => (dragOver = false)}
+  ondrop={(event) => {
+    if (answered) return;
+    event.preventDefault();
+    dragOver = false;
+    void addFiles(event.dataTransfer?.files ?? null);
+  }}
+  onpaste={(event) => {
+    if (answered) return;
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length) {
+      event.preventDefault();
+      void addFiles(files);
+    }
+  }}>
   <div class="hl-ask-tag">
     <Icon name={answered ? 'circle-check' : 'message-circle-question'} size={13} />
     {#if answered}Answered{:else}Question for you{/if}
@@ -65,7 +116,16 @@ async function dismiss() {
   {/if}
 
   {#if answered}
-    <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>Answer:</strong> {question.answer}</div>
+    <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>Answer:</strong> {question.answer || 'Attachments only'}</div>
+    {#if question.answerAttachments?.length}
+      <div class="hl-chips">
+        {#each question.answerAttachments as file (file.id)}
+          <span class="hl-chip" class:info={file.kind === 'image'} title={`${file.name} · ${file.mime}`}>
+            <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
+          </span>
+        {/each}
+      </div>
+    {/if}
   {:else}
     {#if question.choices.length > 0}
       <div class="hl-ask-choices" role="radiogroup" aria-label="Choices">
@@ -81,15 +141,39 @@ async function dismiss() {
         {/each}
       </div>
     {/if}
-    {#if question.allowFreeform}
-      <div class="hl-ask-row">
+
+    {#if attachments.length > 0 || uploading}
+      <div class="hl-chips">
+        {#each attachments as file (file.id)}
+          <span class="hl-chip" class:info={file.kind === 'image'} title={`${file.name} · ${file.mime}`}>
+            <Icon name={attachmentIcon(file.kind)} size={12} />{file.name}
+            <button type="button" class="hl-chip-x" aria-label={`Remove ${file.name}`} title={`Remove ${file.name}`}
+              onclick={() => (attachments = attachments.filter((item) => item.id !== file.id))}>
+              <Icon name="x" size={12} />
+            </button>
+          </span>
+        {/each}
+        {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
+      </div>
+    {/if}
+    {#if uploadNote}<div class="hl-ask-note">{uploadNote}</div>{/if}
+
+    <div class="hl-ask-row">
+      {#if question.allowFreeform}
         <textarea class="ws-setup-input" placeholder="Type an answer…" bind:value={free}
           oninput={() => { if (free.trim()) choice = null; }}
           onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
-      </div>
-    {/if}
+      {/if}
+      <input bind:this={fileInput} type="file" hidden multiple
+        onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
+      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
+        disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
+        {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
+      </button>
+    </div>
+
     <div class="hl-ask-actions">
-      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && !chosen)} onclick={submit}>
+      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && !chosen && attachments.length === 0)} onclick={submit}>
         {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'answer' ? 'Sending…' : 'Send answer'}
       </button>
@@ -112,4 +196,6 @@ async function dismiss() {
   .hl-ask-choice-mark { color: var(--faint); }
   .hl-ask-choice.on .hl-ask-choice-mark { color: var(--warn); }
   .hl-ask-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .hl-ask.drag { border-color: var(--primary); }
+  .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
 </style>

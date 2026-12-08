@@ -342,12 +342,14 @@ class Store {
         const question = this.questions.find((q) => q.id === event.questionId);
         if (question) {
           question.answer = event.answer;
+          question.answerAttachments = event.attachments;
           question.answeredAt = event.at;
         }
         this.questions = this.questions.filter((q) => q.id !== event.questionId);
         const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === event.questionId);
         if (item && item.kind === 'question') {
           item.question.answer = event.answer;
+          item.question.answerAttachments = event.attachments;
           item.question.answeredAt = event.at;
         }
         return;
@@ -861,9 +863,9 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/abort`, {});
   }
 
-  async answer(questionId: string, answer: string): Promise<void> {
+  async answer(questionId: string, answer: string, attachments: AttachmentRef[] = []): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/answer`, { questionId, answer });
+    await api.post(`/api/sessions/${this.sessionId}/answer`, { questionId, answer, attachments });
     this.questions = this.questions.filter((q) => q.id !== questionId);
   }
 

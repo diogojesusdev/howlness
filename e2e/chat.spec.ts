@@ -55,6 +55,40 @@ async function waitForAssistant(page: Page, text: string | RegExp): Promise<void
   await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
 }
 
+/** A valid 1x1 PNG: the engine normalises prompt images, so the bytes must decode. */
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+interface DroppedFile {
+  name: string;
+  type: string;
+  base64: string;
+}
+
+/** Builds a real DataTransfer in the page and fires the drag events Chrome fires. */
+async function dropFiles(page: Page, selector: string, files: DroppedFile[]): Promise<void> {
+  await page.locator(selector).evaluate((element, list) => {
+    const data = new DataTransfer();
+    for (const file of list) {
+      const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
+      data.items.add(new File([bytes], file.name, { type: file.type }));
+    }
+    element.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, files);
+}
+
+/** Fires what Ctrl+V on an image produces: a paste whose clipboardData carries the file. */
+async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): Promise<void> {
+  await page.locator(selector).evaluate((element, list) => {
+    const data = new DataTransfer();
+    for (const file of list) {
+      const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
+      data.items.add(new File([bytes], file.name, { type: file.type }));
+    }
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, files);
+}
+
 test('streams an answer with markdown and a cost line', async ({ page }) => {
   await openHarness(page);
   await startSession(page, 'Summarise this project.');
@@ -257,4 +291,40 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
 
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(cancelled).toHaveCount(0);
+});
+
+test('drops and pastes attachments into the composer', async ({ page }) => {
+  await openHarness(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  const composer = page.locator('.ws-composer');
+  await dropFiles(page, '.ws-composer textarea', [{ name: 'diagram.png', type: 'image/png', base64: PNG_BASE64 }]);
+  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PNG_BASE64 }]);
+  await expect(composer.locator('.hl-chip')).toHaveCount(2);
+  await expect(composer.locator('.hl-chip').nth(0)).toContainText('diagram.png');
+  await expect(composer.locator('.hl-chip').nth(1)).toContainText('shot.png');
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('Look at these.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const bubble = page.locator('.ws-bubble').last();
+  await expect(bubble).toContainText('Look at these.');
+  await expect(bubble.locator('.hl-chip')).toHaveCount(2);
+});
+
+test('drops and pastes attachments into a question answer', async ({ page }) => {
+  await openHarness(page);
+  await startSession(page, '[ask] Which approach should I take?');
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+
+  await pasteFiles(page, '.hl-ask textarea', [{ name: 'sketch.png', type: 'image/png', base64: PNG_BASE64 }]);
+  await dropFiles(page, '.hl-ask', [{ name: 'notes.txt', type: 'text/plain', base64: Buffer.from('notes for the agent').toString('base64') }]);
+  await expect(card.locator('.hl-chip')).toHaveCount(2);
+  await expect(card.locator('.hl-chip')).toContainText(['sketch.png', 'notes.txt']);
+
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('Attachments only');
+  await expect(card.locator('.hl-chip')).toHaveCount(2);
+  await waitForAssistant(page, 'mock provider');
 });

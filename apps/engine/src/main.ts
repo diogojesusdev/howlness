@@ -426,9 +426,9 @@ async function main(): Promise<void> {
       await sessions.abort(params.id);
       return { ok: true };
     })
-    .post('/api/sessions/:id/answer', ({ params, body }) => {
-      const input = jsonBody<{ questionId: string; answer: string }>(body);
-      sessions.answer(params.id, input.questionId, input.answer);
+    .post('/api/sessions/:id/answer', async ({ params, body }) => {
+      const input = jsonBody<{ questionId: string; answer?: string; attachments?: AttachmentRef[] }>(body);
+      await sessions.answer(params.id, input.questionId, input.answer ?? '', input.attachments ?? []);
       return { ok: true };
     })
     .post('/api/sessions/:id/approval', ({ params, body }) => {

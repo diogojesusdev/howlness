@@ -10,6 +10,9 @@ running at the same time.
 2. **`npm run verify` before you say it works.**
 3. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
 4. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
+5. **The Tauri desktop window is the product.** The browser dev server is for parallel sessions and tests; a
+   feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
+   clipboard, drag-and-drop, file pickers, notifications or other native integration.
 
 ## 1. Start a session
 
@@ -75,6 +78,12 @@ npm run dev:fake
 
 `HOWLNESS_PORT` is the engine (default 8787), `HOWLNESS_UI_PORT` is Vite (default 1420), `HOWLNESS_DATA_DIR`
 is where sessions, attachments and logs are written.
+
+**The Tauri window is the main use-case.** `npm run app` is how people use howlness; `dev` / `dev:fake` in a
+browser exists so parallel sessions and Playwright can run without the Rust shell. A change that renders,
+handles files or uses browser APIs must be checked in the desktop window as well — the browser does not prove
+WebView2 behaviour, and `tauri.conf.json` decides what the window passes through (for example, file drops need
+`dragDropEnabled: false`).
 
 **Only one Tauri window at a time.** The Rust shell sets the engine's data directory itself
 (`app_data_dir()`, `%APPDATA%\com.howlness.app`) and starts the engine on a random port, so `HOWLNESS_DATA_DIR`

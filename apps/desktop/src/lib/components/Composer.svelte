@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { AttachmentRef } from '@howlness/protocol';
-import { api } from '../api';
+import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
 import { fmtTokens } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -48,23 +48,24 @@ $effect(() => {
   }
 });
 
-async function upload(list: FileList | File[] | null) {
-  if (!list) return;
-  const files = [...list].slice(0, 10 - attachments.length);
-  if (files.length === 0) return;
-  uploading = true;
-  try {
-    for (const file of files) {
-      if (file.size > 25 * 1024 * 1024) {
-        continue;
-      }
-      attachments = [...attachments, await api.upload(file)];
+let uploads: Promise<void> = Promise.resolve();
+
+function upload(list: FileList | File[] | null): Promise<void> {
+  if (!list) return uploads;
+  const files = [...list];
+  // Queue the uploads: a second drop while the first is in flight must not
+  // overwrite the attachments the first one is about to add.
+  uploads = uploads.then(async () => {
+    uploading = true;
+    try {
+      const result = await uploadAttachments(files, attachments);
+      attachments = result.attachments;
+      if (result.rejected.length) store.toast('error', result.rejected.join(' · '));
+    } finally {
+      uploading = false;
     }
-  } catch {
-    // the engine reports the reason through the api error; the toast is added by the caller
-  } finally {
-    uploading = false;
-  }
+  }).catch(() => undefined);
+  return uploads;
 }
 
 async function submit() {
@@ -152,7 +153,7 @@ const attachmentIcon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'ima
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
-        disabled={uploading || attachments.length >= 10} onclick={() => fileInput?.click()}>
+        disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
         {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
       {#if busy && onStop}

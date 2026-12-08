@@ -64,8 +64,16 @@ export interface NotesBridge {
   read(): Promise<string>;
 }
 
+/** What the user sent back from a question card: an answer, plus files attached to it. */
+export interface AskUserReply {
+  /** Ready to hand back as the tool result text (the answer and any attached file contents). */
+  text: string;
+  /** Images travel as content blocks, the same way the prompt composer sends them. */
+  images: Array<{ data: string; mimeType: string }>;
+}
+
 export interface ToolHost {
-  askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<string>;
+  askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<AskUserReply>;
   suggestNextSteps(steps: NextStep[]): void;
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
@@ -110,13 +118,19 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
       }, ['question']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
-        const answer = await host.askUser({
+        const reply = await host.askUser({
           question: String(params.question ?? ''),
           context: typeof params.context === 'string' ? params.context : undefined,
           choices: Array.isArray(params.choices) ? params.choices.map(String) : [],
           allowFreeform: params.allow_freeform !== false,
         }, signal);
-        return text(`The user answered: ${answer}`);
+        return {
+          content: [
+            { type: 'text' as const, text: reply.text },
+            ...reply.images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })),
+          ],
+          details: {},
+        };
       },
     },
     {

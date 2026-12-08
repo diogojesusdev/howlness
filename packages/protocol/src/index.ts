@@ -358,6 +358,8 @@ export interface Question {
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;
+  /** Files (images included) the user attached to the answer. */
+  answerAttachments?: AttachmentRef[];
 }
 
 export type ApprovalDecision = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
@@ -512,7 +514,7 @@ export type EngineEvent =
   | { type: 'usage'; sessionId: string; seq: number; at: string; runId: string; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; }
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
   | { type: 'question.asked'; sessionId: string; seq: number; at: string; question: Question; }
-  | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; }
+  | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; }
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
   | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }

@@ -12,6 +12,14 @@ const syncVisibility = () => document.documentElement.classList.toggle('hl-windo
 document.addEventListener('visibilitychange', syncVisibility);
 syncVisibility();
 
+// The Tauri window disables its native drag-drop handler (`dragDropEnabled: false`)
+// so HTML5 drops reach the composer and question cards. The flip side is that a
+// file dropped anywhere else would navigate this single-page app to the file, so
+// swallow file drops at the window unless a drop target already handled them.
+const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+window.addEventListener('dragover', (event) => { if (carriesFiles(event)) event.preventDefault(); });
+window.addEventListener('drop', (event) => { if (carriesFiles(event)) event.preventDefault(); });
+
 const app = mount(App, { target });
 void store.boot();
 
