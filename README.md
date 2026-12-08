@@ -50,9 +50,9 @@ Working first implementation (0.1):
   click, and a selection mode deletes several of a scope's sessions at once; top-level sessions from
   **+ New** in the app's Scratch folder; drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard.
-- **My Notes** — every repo/folder has a private notebook that only you write, in its own tab. Sessions can read it with
-  the `read_my_notes` tool (a preset with an explicit tool list needs `read_my_notes` added), are told it is background
-  rather than instructions or a todo list, and no agent tool can edit it.
+- **My Notes** — every repo/folder has a private notebook that only you write, in its own tab: a rich-text editor
+  that saves Markdown. Sessions can read it with the `read_my_notes` tool (a preset with an explicit tool list needs
+  `read_my_notes` added), are told it is background rather than instructions or a todo list, and no agent tool can edit it.
 - **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
   and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
 - **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every

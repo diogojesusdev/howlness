@@ -1,19 +1,28 @@
 <script lang="ts">
 import type { ScopeNotes } from '@howlness/protocol';
-import { onDestroy } from 'svelte';
+import { Editor } from '@tiptap/core';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
+import { Placeholder } from '@tiptap/extension-placeholder';
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import { Markdown } from '@tiptap/markdown';
+import StarterKit from '@tiptap/starter-kit';
+import { onDestroy, untrack } from 'svelte';
 import { api } from '../api';
 import { fmtTime } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import Markdown from './Markdown.svelte';
 import Spinner from './Spinner.svelte';
 
 let { scopeId }: { scopeId: string } = $props();
 
-/** The user's own notebook: this tab is the only writer of these notes. */
+/**
+ * The user's own notebook: this tab is the only writer of these notes.
+ *
+ * The editor is a rich-text surface that speaks Markdown in both directions, so
+ * what is stored (and what a session reads) stays plain Markdown while the user
+ * types into the rendered note itself.
+ */
 let content = $state('');
-/** What the rendered column shows: the editor's text, a beat behind the caret. */
-let preview = $state('');
 let original = $state('');
 let updatedAt = $state<string | null>(null);
 let loaded = $state(false);
@@ -24,6 +33,11 @@ let limitHit = $state(false);
 let tooLongAt = $state(0);
 /** Only the newest load may write the state: switching scopes quickly must not show the old note. */
 let loadSeq = 0;
+/** The scope whose note is on screen: a save that outlives a scope switch must not touch the new note. */
+let docScope = $state('');
+/** The Markdown the current editor was created from; null while there is no editor. */
+let seed = $state<string | null>(null);
+let host = $state<HTMLDivElement | undefined>();
 
 const scope = $derived(store.scope(scopeId));
 const dirty = $derived(loaded && content !== original);
@@ -37,38 +51,96 @@ const status = $derived.by(() => {
   return when === 'now' ? 'Saved just now' : `Saved ${when} ago`;
 });
 
+// The editor lives only while a note is loaded. Rebuilding it from `seed` (and
+// never from `content`) keeps typing from destroying the surface under the caret.
+$effect(() => {
+  const markdown = seed;
+  const element = host;
+  if (markdown === null || !element || scopeId === '') return;
+  const instance = new Editor({
+    element,
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3, 4] },
+        link: { openOnClick: false, autolink: true },
+      }),
+      Markdown.configure({ indentation: { style: 'space', size: 2 } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Table.configure({ resizable: false }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Placeholder.configure({
+        placeholder: 'Start writing. Markdown shortcuts work: # heading, - list, > quote, **bold**, `code`.',
+      }),
+    ],
+    content: markdown,
+    contentType: 'markdown',
+    editorProps: {
+      attributes: {
+        class: 'hl-prose notes-prose',
+        role: 'textbox',
+        'aria-label': 'My Notes',
+        'aria-multiline': 'true',
+        spellcheck: 'true',
+      },
+      // Ctrl/Cmd+S saves from inside the editor, where the caret lives.
+      handleKeyDown: (_view, event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          save();
+          return true;
+        }
+        return false;
+      },
+    },
+    onUpdate: ({ editor: instance }) => {
+      // What the engine stores is the Markdown, never the editor's JSON.
+      content = instance.getMarkdown();
+    },
+  });
+  return () => instance.destroy();
+});
+
 async function load(): Promise<void> {
   if (!scopeId) return;
+  const id = scopeId;
   const seq = ++loadSeq;
   loading = true;
   loaded = false;
   limitHit = false;
   try {
-    const data = await api.get<ScopeNotes>(`/api/scopes/${scopeId}/notes`);
+    const data = await api.get<ScopeNotes>(`/api/scopes/${id}/notes`);
     if (seq !== loadSeq) return;
+    docScope = id;
     content = data.content;
-    preview = data.content;
     original = data.content;
     updatedAt = data.updatedAt;
+    loading = false;
+    seed = data.content;
   } catch (error) {
-    if (seq === loadSeq) store.toast('error', error instanceof Error ? error.message : String(error));
+    if (seq !== loadSeq) return;
+    loading = false;
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
-    if (seq === loadSeq) {
-      loading = false;
-      loaded = true;
-    }
+    if (seq === loadSeq) loaded = true;
   }
 }
 
 /** A newer save that arrived while one was running: the loop picks it up next. */
 let pendingSave: { text: string; id: string } | null = null;
 
-async function save(): Promise<void> {
-  if (!loaded || content === original) return;
-  pendingSave = { text: content, id: scopeId };
+/** Saves whatever is dirty, for the scope it actually belongs to. */
+function save(): void {
+  if (!loaded || !docScope || content === original) return;
+  pendingSave = { text: content, id: docScope };
   // A save in flight drains the newer text itself, so two saves can never race
   // and an older write can never land after a newer one.
-  if (saving) return;
+  if (!saving) void drainSaves();
+}
+
+async function drainSaves(): Promise<void> {
   saving = true;
   let inFlight: { text: string; id: string } | null = null;
   try {
@@ -77,8 +149,8 @@ async function save(): Promise<void> {
       pendingSave = null;
       const data = await api.put<ScopeNotes>(`/api/scopes/${inFlight.id}/notes`, { content: inFlight.text });
       // A save that finishes after the user switched scope must not overwrite
-      // the note now on screen: only this scope's state follows the response.
-      if (inFlight.id !== scopeId) continue;
+      // the note now on screen: only the scope that is displayed follows it.
+      if (inFlight.id !== docScope) continue;
       original = inFlight.text;
       updatedAt = data.updatedAt;
       limitHit = false;
@@ -94,14 +166,6 @@ async function save(): Promise<void> {
   }
 }
 
-// The rendered column follows the editor while typing, with a short debounce so
-// a long note does not re-render (and re-highlight) on every keystroke.
-$effect(() => {
-  const value = content;
-  const timer = setTimeout(() => (preview = value), 150);
-  return () => clearTimeout(timer);
-});
-
 // Autosave a moment after typing stops: notes are a scratchpad, so losing an
 // unsent line by clicking another tab would be the wrong default.
 $effect(() => {
@@ -110,14 +174,18 @@ $effect(() => {
   // A note that is too long fails every time: retry only once it got shorter,
   // otherwise autosave would toast the same error every second.
   if (tooLongAt && value.length >= tooLongAt) return;
-  const timer = setTimeout(() => void save(), 900);
+  const timer = setTimeout(save, 900);
   return () => clearTimeout(timer);
 });
 
 $effect(() => {
   void scopeId;
+  // The note on screen belongs to the scope being left: save it before
+  // resetting. untrack keeps this effect tied to the scope, not to the text.
+  untrack(() => save());
+  seed = null;
+  docScope = '';
   content = '';
-  preview = '';
   original = '';
   updatedAt = null;
   limitHit = false;
@@ -127,15 +195,8 @@ $effect(() => {
 
 // Leaving the tab must not drop the last line: flush whatever is still dirty.
 onDestroy(() => {
-  if (loaded && content !== original) void save();
+  if (loaded && content !== original) save();
 });
-
-function onKeydown(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-    event.preventDefault();
-    void save();
-  }
-}
 </script>
 
 <div class="notes">
@@ -161,37 +222,24 @@ function onKeydown(event: KeyboardEvent): void {
   <div class="notes-body">
     {#if loading}
       <p class="ws-faint small notes-loading"><Spinner size={12} /> opening your notes…</p>
-    {:else}
-      <div class="notes-column">
-        <textarea
-          class="notes-editor"
-          bind:value={content}
-          onkeydown={onKeydown}
-          onblur={() => void save()}
-          spellcheck="true"
-          aria-label="My Notes"
-          placeholder={'Ideas, future features, todos you are keeping for yourself…\n\nThese notes are yours: sessions read them with read_my_notes, never edit them, and are told not to treat them as instructions.'}
-        ></textarea>
-        <div class="notes-foot">
-          <span class="ws-faint small">{words.toLocaleString()} word{words === 1 ? '' : 's'}</span>
-          {#if limitHit}<span class="ws-err small">These notes are too long to save. Shorten them and it saves again.</span>{/if}
-        </div>
-      </div>
-      <div class="notes-split" aria-hidden="true"></div>
-      <div class="notes-render" role="region" aria-label="Rendered notes">
-        {#if preview.trim()}
-          <Markdown text={preview} />
+    {:else if seed !== null}
+      <div class="notes-surface" bind:this={host}></div>
+      <div class="notes-foot">
+        <span class="ws-faint small">{words.toLocaleString()} word{words === 1 ? '' : 's'}</span>
+        {#if limitHit}
+          <span class="ws-err small">These notes are too long to save. Shorten them and it saves again.</span>
         {:else}
-          <p class="ws-faint small">The note renders here as you type. Markdown headings, lists, code and tables all work.</p>
+          <span class="ws-faint small">Stored as Markdown, so a session reads the same note.</span>
         {/if}
       </div>
+    {:else}
+      <p class="ws-faint small notes-loading">These notes could not be opened. Try another tab and come back.</p>
     {/if}
   </div>
 </div>
 
 <style>
-  .notes { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0;
-    container-type: inline-size; }
+  .notes { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
   .notes-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
   .notes-intro { min-width: 0; max-width: 76ch; }
@@ -202,23 +250,28 @@ function onKeydown(event: KeyboardEvent): void {
   .notes-status { color: var(--muted); }
   .notes-status.is-dirty { color: var(--warn); }
   .notes-status.is-error { color: var(--error); }
-  .notes-body { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); min-height: 0;
-    padding: 12px 16px 14px; }
+  .notes-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-height: 0; padding: 12px 16px 14px; }
   .notes-loading { display: flex; align-items: center; gap: 8px; }
-  .notes-column { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; padding-right: 14px; }
-  .notes-split { background: var(--border); }
-  .notes-editor { width: 100%; min-height: 0; resize: none; padding: 10px 12px; background: #17140f;
-    color: var(--text); border: 1px solid var(--border); font: 12.5px/1.6 var(--mono); outline: none; }
-  .notes-editor:focus { border-color: var(--border-strong); }
-  .notes-editor::placeholder { color: var(--faint); }
-  .notes-render { min-height: 0; min-width: 0; overflow: auto; padding: 2px 2px 8px 14px; }
-  .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
+  .notes-surface { min-height: 0; overflow: auto; border: 1px solid var(--border); background: #17140f; cursor: text; }
+  .notes-surface:focus-within { border-color: var(--border-strong); }
+  .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
-  /* A narrow pane puts the rendered note under the editor instead of beside it. */
-  @container (max-width: 760px) {
-    .notes-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
-    .notes-column { padding-right: 0; padding-bottom: 12px; }
-    .notes-split { margin: 0; }
-    .notes-render { padding: 12px 2px 0; }
+  /* The editor content is created by ProseMirror, so these rules are global. */
+  :global(.notes-prose) { min-height: 100%; padding: 10px 12px; outline: none; }
+  :global(.notes-prose:focus) { outline: none; }
+  :global(.notes-prose p.is-editor-empty:first-child::before) {
+    content: attr(data-placeholder);
+    color: var(--faint);
+    float: left;
+    height: 0;
+    pointer-events: none;
   }
+  :global(.notes-prose ul[data-type='taskList']) { list-style: none; padding-left: 2px; }
+  :global(.notes-prose ul[data-type='taskList'] > li) { display: flex; align-items: flex-start; gap: 8px; }
+  :global(.notes-prose ul[data-type='taskList'] > li > label) { flex: 0 0 auto; margin-top: 3px; user-select: none; }
+  :global(.notes-prose ul[data-type='taskList'] > li > div) { flex: 1 1 auto; min-width: 0; }
+  :global(.notes-prose ul[data-type='taskList'] p) { margin: 0; }
+  :global(.notes-prose ul[data-type='taskList'] input[type='checkbox']) { accent-color: var(--primary); }
+  :global(.notes-prose .tableWrapper) { overflow-x: auto; }
+  :global(.notes-prose a) { color: var(--info); text-decoration: underline; }
 </style>
