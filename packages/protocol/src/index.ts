@@ -69,6 +69,236 @@ export interface Scope {
    * running them. Always listed, never removable, and never isolated in a worktree.
    */
   self?: boolean;
+  /**
+   * Set when the scope's folder is an OpenSpec root (it has `openspec/`).
+   * Computed on every read by the OpenSpec feature; never stored.
+   */
+  openspec?: OpenSpecInfo | null;
+}
+
+// ---------- OpenSpec (features/openspec) ----------
+
+/** The OpenSpec CLI as found on this machine. */
+export interface OpenSpecCliInfo {
+  found: boolean;
+  version: string | null;
+  /** The binary that is run, when found. */
+  path: string | null;
+  /** Why it could not be found or run. */
+  error: string | null;
+}
+
+export interface OpenSpecInfo {
+  /** Absolute path of the folder that holds `openspec/`. */
+  root: string;
+  /** `id` of `.openspec-store/store.yaml`: the folder is a planning store. */
+  storeId: string | null;
+  /** `schema` of `openspec/config.yaml`. */
+  schema: string | null;
+  activeChanges: number;
+  /** Null until the CLI has been probed once. */
+  cli: OpenSpecCliInfo | null;
+}
+
+/** One artifact the change's schema declares, in schema order. */
+export interface OpenSpecArtifact {
+  id: string;
+  /** File or glob relative to the change folder (`proposal.md`, `specs/**\/*.md`). */
+  generates: string;
+}
+
+export interface OpenSpecSchemaInfo {
+  name: string;
+  artifacts: OpenSpecArtifact[];
+  /** `custom`: read from `openspec/schemas/<name>/schema.yaml`; `builtin`: the default OpenSpec schema. */
+  source: 'custom' | 'builtin';
+  /** Why the custom schema could not be read (the builtin one is used instead). */
+  error: string | null;
+}
+
+export type OpenSpecStep = 'Propose' | 'Apply' | 'Archive';
+
+export interface ArtifactInfo {
+  id: string;
+  generates: string;
+  present: boolean;
+  /** Paths (relative to the scope root) of the files that exist for it. */
+  paths: string[];
+  /** Task progress, on the tasks artifact. */
+  done?: number;
+  total?: number;
+}
+
+export interface TaskItem {
+  /** 1-based line in tasks.md. */
+  line: number;
+  text: string;
+  done: boolean;
+  /** Indentation level of a sub-task (0..3). */
+  depth: number;
+  /** The nearest heading above the item. */
+  section: string;
+}
+
+export interface TaskList {
+  path: string;
+  items: TaskItem[];
+  done: number;
+  total: number;
+}
+
+export interface ReviewVerdict {
+  verdict: 'APPROVE' | 'APPROVE_WITH_CHANGES' | 'REVISE' | null;
+  changesApplied: 'yes' | 'no' | 'n/a' | null;
+  /** APPROVE, or APPROVE_WITH_CHANGES once the changes are applied. */
+  passed: boolean;
+}
+
+export interface ChangeSummary {
+  /** Folder name: `<id>` for active changes, `YYYY-MM-DD-<id>` for archived ones. */
+  id: string;
+  /** The change name without the archive date. */
+  name: string;
+  title: string;
+  archived: boolean;
+  /** `YYYY-MM-DD` of an archived change. */
+  archivedOn: string | null;
+  /** Folder relative to the scope root, forward slashes. */
+  path: string;
+  step: OpenSpecStep;
+  /** Index of `step` in Propose, Apply, Archive. */
+  stepIndex: number;
+  label: string;
+  tasks: { done: number; total: number } | null;
+  /** Only when the schema has a review artifact and review.md exists. */
+  review: ReviewVerdict | null;
+  modifiedAt: string | null;
+}
+
+/** A text file of a change, with the etag a save must quote. */
+export interface OpenSpecDocument {
+  path: string;
+  /** Path inside the change folder. */
+  name: string;
+  text: string;
+  etag: string;
+  editable: boolean;
+}
+
+export type DeltaKind = 'added' | 'modified' | 'removed' | 'renamed';
+
+export interface DeltaChange {
+  kind: DeltaKind;
+  name: string;
+  before: string | null;
+  after: string | null;
+  /** RENAMED: the old name. */
+  from?: string;
+  /** REMOVED: the `**Reason**:` line. */
+  reason?: string | null;
+  /** MODIFIED/REMOVED/RENAMED of a requirement the main spec does not have. */
+  missing?: boolean;
+  /** ADDED of a requirement the main spec already has. */
+  exists?: boolean;
+}
+
+export interface DeltaFile {
+  /** Delta spec path relative to the scope root. */
+  path: string;
+  capability: string;
+  hasMain: boolean;
+  counts: Record<DeltaKind, number>;
+}
+
+export interface DeltaSpec {
+  path: string;
+  capability: string;
+  mainPath: string;
+  hasMain: boolean;
+  etag: string;
+  changes: DeltaChange[];
+  /** Main-spec requirements the delta leaves alone. */
+  unchanged: number;
+  /** False when no ADDED/MODIFIED/REMOVED/RENAMED section was found. */
+  parsed: boolean;
+}
+
+export interface ChangeDetail extends ChangeSummary {
+  artifacts: ArtifactInfo[];
+  documents: OpenSpecDocument[];
+  taskList: TaskList | null;
+  deltas: DeltaFile[];
+}
+
+export interface SpecRequirement {
+  name: string;
+  text: string;
+}
+
+export interface SpecSummary {
+  id: string;
+  path: string;
+  requirements: number;
+}
+
+export interface SpecDetail extends SpecSummary {
+  text: string;
+  etag: string;
+  items: SpecRequirement[];
+}
+
+export interface OpenSpecOverview {
+  info: OpenSpecInfo;
+  schema: OpenSpecSchemaInfo;
+  changes: ChangeSummary[];
+  archived: ChangeSummary[];
+  specs: SpecSummary[];
+}
+
+export interface ValidationIssue {
+  level: 'ERROR' | 'WARNING' | 'INFO' | string;
+  path: string;
+  message: string;
+}
+
+export interface ValidationItem {
+  id: string;
+  type: 'change' | 'spec' | string;
+  valid: boolean;
+  issues: ValidationIssue[];
+}
+
+export interface ValidationReport {
+  /** True when the CLI ran and every item is valid. */
+  ok: boolean;
+  cli: OpenSpecCliInfo;
+  /** The change that was validated, or null for `--all`. */
+  change: string | null;
+  items: ValidationItem[];
+  totals: { items: number; passed: number; failed: number };
+  /** The CLI is missing or its output could not be read. */
+  error: string | null;
+  /** How to install the CLI, when it is missing. */
+  install: string | null;
+}
+
+export interface OpenSpecSaveResult {
+  path: string;
+  etag: string;
+}
+
+/** `openspec doctor --json`, reduced to what the UI shows. */
+export interface OpenSpecDoctorReport {
+  ok: boolean;
+  cli: OpenSpecCliInfo;
+  healthy: boolean | null;
+  /** The root the CLI resolved and how (`nearest`, `store`, …). */
+  root: string | null;
+  source: string | null;
+  storeId: string | null;
+  issues: string[];
+  error: string | null;
+  install: string | null;
 }
 
 /**
@@ -606,7 +836,8 @@ export type EngineEvent =
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
-  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; };
+  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; }
+  | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; };
 
 export interface RunState {
   scopeId: string;
@@ -657,6 +888,8 @@ export interface Settings {
   backend: BackendId;
   /** GitHub Copilot CLI options. */
   copilot?: CopilotSettings;
+  /** OpenSpec feature options. */
+  openspec?: { cliPath?: string | null };
 }
 
 export interface ApprovalPolicy {

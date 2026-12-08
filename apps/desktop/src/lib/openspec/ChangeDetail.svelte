@@ -1,0 +1,123 @@
+<script lang="ts">
+import type { ArtifactInfo, ChangeDetail, OpenSpecDocument } from '@howlness/protocol';
+import Icon from '../components/Icon.svelte';
+import ArtifactDoc from './ArtifactDoc.svelte';
+import DeltaDiff from './DeltaDiff.svelte';
+import StageBar from './StageBar.svelte';
+import TaskChecklist from './TaskChecklist.svelte';
+
+/** One change: where it stands, then its artifacts as tabs in schema order. */
+let { detail, scopeId, onValidate }: { detail: ChangeDetail; scopeId: string; onValidate: (change: string) => void } = $props();
+
+let tab = $state('');
+let specPath = $state('');
+let shownFor = '';
+
+const covered = $derived(new Set(detail.artifacts.flatMap((artifact) => artifact.paths)));
+const extras = $derived(detail.documents.filter((doc) => !covered.has(doc.path)));
+const docByPath = $derived(new Map(detail.documents.map((doc) => [doc.path, doc])));
+
+function defaultTab(change: ChangeDetail): string {
+  const present = change.artifacts.filter((artifact) => artifact.present);
+  if (change.stepIndex >= 1 && present.some((artifact) => artifact.id === 'tasks')) return 'tasks';
+  return present.find((artifact) => artifact.id === 'proposal')?.id ?? present[0]?.id ?? change.artifacts[0]?.id ?? '';
+}
+
+// A different change opens on its most useful tab; a refresh of the same change keeps the tab.
+$effect(() => {
+  const id = detail.id;
+  if (id === shownFor) return;
+  shownFor = id;
+  tab = defaultTab(detail);
+  specPath = detail.deltas[0]?.path ?? '';
+});
+
+const current = $derived(detail.artifacts.find((artifact) => artifact.id === tab) ?? null);
+const extra = $derived(tab.startsWith('doc:') ? extras.find((doc) => `doc:${doc.path}` === tab) ?? null : null);
+const deltaFor = (path: string) => detail.deltas.find((delta) => delta.path === path) ?? null;
+
+function badge(artifact: ArtifactInfo): string | null {
+  if (artifact.id === 'tasks' && artifact.total) return `${artifact.done ?? 0}/${artifact.total}`;
+  if (artifact.id === 'specs' && artifact.paths.length) return String(artifact.paths.length);
+  return null;
+}
+
+const specDoc = $derived<OpenSpecDocument | null>(current?.id === 'specs' ? (docByPath.get(specPath) ?? docByPath.get(current.paths[0] ?? '') ?? null) : null);
+</script>
+
+<div class="os-change">
+  <header class="os-detail-head">
+    <div class="os-detail-title">
+      <span class="ws-key">{detail.archived ? `Archived ${detail.archivedOn ?? ''}` : 'Change'}</span>
+      <h3 title={detail.path}>{detail.title}</h3>
+      <code class="os-id">{detail.name}</code>
+      {#if detail.review}
+        <span class={`hl-chip ${detail.review.passed ? 'ok' : 'warn'}`} title={`CHANGES_APPLIED: ${detail.review.changesApplied ?? '—'}`}>
+          <Icon name={detail.review.passed ? 'shield-check' : 'shield-alert'} size={12} />
+          review {detail.review.verdict ?? 'pending'}{detail.review.passed ? '' : ' · gate closed'}
+        </span>
+      {/if}
+    </div>
+    <span class="os-head-actions">
+      <button type="button" class="ws-btn-small" onclick={() => onValidate(detail.id)} title="openspec validate this change">
+        <Icon name="list-checks" size={12} />Validate
+      </button>
+    </span>
+  </header>
+  <StageBar stepIndex={detail.stepIndex} label={detail.label} />
+
+  <div class="os-arttabs" role="tablist" aria-label="Artifacts">
+    {#each detail.artifacts as artifact (artifact.id)}
+      <button type="button" role="tab" class="os-arttab" class:missing={!artifact.present} aria-selected={tab === artifact.id}
+        title={artifact.present ? artifact.paths.join('\n') : `Not written yet (${artifact.generates})`}
+        onclick={() => (tab = artifact.id)}>
+        {artifact.id}
+        {#if badge(artifact)}<span class="os-arttab-badge">{badge(artifact)}</span>{/if}
+      </button>
+    {/each}
+    {#each extras as doc (doc.path)}
+      <button type="button" role="tab" class="os-arttab extra" aria-selected={tab === `doc:${doc.path}`} title={doc.path} onclick={() => (tab = `doc:${doc.path}`)}>
+        {doc.name}
+      </button>
+    {/each}
+  </div>
+
+  <div class="os-artbody" role="tabpanel">
+    {#if extra}
+      <ArtifactDoc doc={extra} />
+    {:else if !current}
+      <p class="ws-faint small">Pick an artifact.</p>
+    {:else if !current.present}
+      <p class="ws-faint small os-missing">Not written yet. The schema expects <code>{current.generates}</code> in this change folder.</p>
+    {:else if current.id === 'tasks' && detail.taskList && docByPath.get(detail.taskList.path)}
+      <ArtifactDoc doc={docByPath.get(detail.taskList.path)!}>
+        <TaskChecklist list={detail.taskList} />
+      </ArtifactDoc>
+    {:else if current.id === 'specs'}
+      {#if current.paths.length > 1}
+        <div class="os-subtabs" role="group" aria-label="Delta specs">
+          {#each current.paths as path (path)}
+            {@const delta = deltaFor(path)}
+            <button type="button" class="ws-btn-small" aria-pressed={specDoc?.path === path} onclick={() => (specPath = path)}>
+              {delta?.capability ?? path.split('/').slice(-2).join('/')}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if specDoc}
+        {#if deltaFor(specDoc.path)}
+          <ArtifactDoc doc={specDoc}>
+            <DeltaDiff {scopeId} change={detail.id} path={specDoc.path} />
+          </ArtifactDoc>
+        {:else}
+          <ArtifactDoc doc={specDoc} />
+        {/if}
+      {/if}
+    {:else}
+      {#each current.paths as path (path)}
+        {@const doc = docByPath.get(path)}
+        {#if doc}<ArtifactDoc {doc} />{/if}
+      {/each}
+    {/if}
+  </div>
+</div>

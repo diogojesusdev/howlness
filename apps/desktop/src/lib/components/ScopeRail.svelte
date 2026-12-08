@@ -575,6 +575,7 @@ async function drop(targetId: string) {
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.self ? 'wrench' : scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-name">{scope.label}</span>
+              {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
               {#if scope.self && store.harness?.requiresRestart}
                 <span class="ws-status needs" title="Code changed: restart the harness to apply it"></span>
               {:else if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
@@ -674,6 +675,8 @@ async function drop(targetId: string) {
 
 <style>
   .hz-self .hz-scope-icon { color: var(--primary); }
+  /* An OpenSpec planning store (the folder has .openspec-store/store.yaml). */
+  .hz-os-badge { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); }
   .ws-menu-note { padding: 4px 10px 6px; max-width: 230px; font-size: 11px; line-height: 1.4; color: var(--muted); }
 
   /* The caret that opens a scope's sessions. It keeps its slot when the scope is

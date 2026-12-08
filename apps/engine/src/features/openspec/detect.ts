@@ -1,0 +1,224 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { OpenSpecCliInfo, OpenSpecInfo } from '@howlness/protocol';
+import { countActiveChanges } from './changes.js';
+import { configSchemaName, storeIdOf } from './schema.js';
+
+/**
+ * Whether a scope folder is an OpenSpec root, cached per scope, plus one
+ * recursive watcher per detected root that reports (debounced) changes under
+ * `openspec/`. Only the scope root is checked (no monorepo sub-folders).
+ */
+
+export interface RootInfo {
+  root: string;
+  storeId: string | null;
+  schema: string | null;
+}
+
+const isDir = (full: string) => {
+  try {
+    return fs.statSync(full).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** `<dir>/openspec/` with a config.yaml, changes/ or specs/ makes `dir` an OpenSpec root. */
+export function findRoot(dir: string): RootInfo | null {
+  if (!dir) return null;
+  const openspec = path.join(dir, 'openspec');
+  if (!isDir(openspec)) return null;
+  if (!['config.yaml', 'changes', 'specs'].some((name) => fs.existsSync(path.join(openspec, name)))) return null;
+  const root = path.resolve(dir);
+  return { root, storeId: storeIdOf(root), schema: configSchemaName(root) };
+}
+
+/** The change a path under `openspec/` belongs to (`changes/<id>/…` or `changes/archive/<id>/…`). */
+export function changeOfPath(rel: string | null): string | null {
+  if (!rel) return null;
+  const parts = rel.split(/[\\/]/).filter(Boolean);
+  if (parts[0] !== 'changes') return null;
+  const id = parts[1] === 'archive' ? parts[2] : parts[1];
+  return id && id !== 'archive' ? id : null;
+}
+
+/** A fingerprint of every file under a folder (names, sizes, mtimes), for the polling fallback. */
+export function treeSignature(dir: string, limit = 5000): string {
+  const hash = crypto.createHash('sha1');
+  let left = limit;
+  const walk = (current: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      hash.update(`!${current}`);
+      return;
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (left-- <= 0) return;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        hash.update(`d:${full}\n`);
+        if (depth < 8) walk(full, depth + 1);
+      } else {
+        const stat = fs.statSync(full, { throwIfNoEntry: false });
+        hash.update(`f:${full}:${stat?.size ?? 0}:${stat?.mtimeMs ?? 0}\n`);
+      }
+    }
+  };
+  walk(dir, 0);
+  return hash.digest('hex');
+}
+
+interface Watch {
+  root: string;
+  close: () => void;
+  mode: 'watch' | 'poll';
+}
+
+interface CacheEntry {
+  path: string;
+  info: Omit<OpenSpecInfo, 'cli'> | null;
+  at: number;
+}
+
+export interface DetectorOptions {
+  /** Called once per burst of file events under a root's `openspec/`. */
+  onChange: (scopeId: string, change: string | null) => void;
+  cli?: () => OpenSpecCliInfo | null;
+  /** How long "not an OpenSpec root" is believed before the folder is checked again. */
+  missTtlMs?: number;
+  debounceMs?: number;
+  pollMs?: number;
+  /** Tests force the polling fallback with `false`. */
+  useWatch?: boolean;
+}
+
+export class OpenSpecDetector {
+  #cache = new Map<string, CacheEntry>();
+  #watches = new Map<string, Watch>();
+  #options: Required<Omit<DetectorOptions, 'cli'>> & { cli: () => OpenSpecCliInfo | null };
+
+  constructor(options: DetectorOptions) {
+    this.#options = {
+      cli: options.cli ?? (() => null),
+      onChange: options.onChange,
+      missTtlMs: options.missTtlMs ?? 10_000,
+      debounceMs: options.debounceMs ?? 300,
+      pollMs: options.pollMs ?? 10_000,
+      useWatch: options.useWatch ?? true,
+    };
+  }
+
+  /** The OpenSpec facts of a scope, or null when its folder is not an OpenSpec root. */
+  info(scope: { id: string; path: string }): OpenSpecInfo | null {
+    const now = Date.now();
+    let entry = this.#cache.get(scope.id);
+    const stale = !entry || entry.path !== scope.path || (!entry.info && now - entry.at > this.#options.missTtlMs);
+    if (stale) {
+      const found = findRoot(scope.path);
+      entry = { path: scope.path, at: now, info: found ? { ...found, activeChanges: countActiveChanges(found.root) } : null };
+      this.#cache.set(scope.id, entry);
+      if (entry.info) this.#ensureWatch(scope.id, entry.info.root);
+      else this.#dropWatch(scope.id);
+    }
+    return entry!.info ? { ...entry!.info, cli: this.#options.cli() } : null;
+  }
+
+  /** The root of a scope known to be an OpenSpec root, without re-detecting. */
+  rootOf(scope: { id: string; path: string }): string | null {
+    return this.info(scope)?.root ?? null;
+  }
+
+  invalidate(scopeId: string): void {
+    this.#cache.delete(scopeId);
+  }
+
+  remove(scopeId: string): void {
+    this.#cache.delete(scopeId);
+    this.#dropWatch(scopeId);
+  }
+
+  watching(scopeId: string): 'watch' | 'poll' | null {
+    return this.#watches.get(scopeId)?.mode ?? null;
+  }
+
+  dispose(): void {
+    for (const id of [...this.#watches.keys()]) this.#dropWatch(id);
+    this.#cache.clear();
+  }
+
+  #dropWatch(scopeId: string): void {
+    const watch = this.#watches.get(scopeId);
+    if (!watch) return;
+    watch.close();
+    this.#watches.delete(scopeId);
+  }
+
+  #ensureWatch(scopeId: string, root: string): void {
+    const existing = this.#watches.get(scopeId);
+    if (existing?.root === root) return;
+    if (existing) this.#dropWatch(scopeId);
+    const dir = path.join(root, 'openspec');
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const pending = new Set<string>();
+    let closed = false;
+    const fire = (rel: string | null) => {
+      if (closed) return;
+      pending.add(changeOfPath(rel) ?? '');
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        const changes = [...pending];
+        pending.clear();
+        this.#cache.delete(scopeId);
+        this.#options.onChange(scopeId, changes.length === 1 && changes[0] ? changes[0] : null);
+      }, this.#options.debounceMs);
+      timer.unref?.();
+    };
+    const watch: Watch = { root, mode: 'watch', close: () => undefined };
+    const poll = () => {
+      let last = treeSignature(dir);
+      const interval = setInterval(() => {
+        const next = treeSignature(dir);
+        if (next !== last) {
+          last = next;
+          fire(null);
+        }
+      }, this.#options.pollMs);
+      interval.unref?.();
+      watch.mode = 'poll';
+      watch.close = () => {
+        closed = true;
+        clearInterval(interval);
+        if (timer) clearTimeout(timer);
+      };
+    };
+    if (this.#options.useWatch) {
+      try {
+        const watcher = fs.watch(dir, { recursive: true }, (_event, filename) => fire(filename ? String(filename) : null));
+        watcher.unref?.();
+        watch.close = () => {
+          closed = true;
+          watcher.close();
+          if (timer) clearTimeout(timer);
+        };
+        // A watch that dies (network drive, folder removed) falls back to polling.
+        watcher.on('error', () => {
+          watcher.close();
+          if (!closed && this.#watches.get(scopeId) === watch) {
+            poll();
+            fire(null);
+          }
+        });
+      } catch {
+        poll();
+      }
+    } else {
+      poll();
+    }
+    this.#watches.set(scopeId, watch);
+  }
+}

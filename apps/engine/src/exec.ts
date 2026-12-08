@@ -12,6 +12,8 @@ export interface ExecOptions {
   env?: Record<string, string | undefined>;
   timeoutMs?: number;
   input?: string;
+  /** Windows only: pass `args` to the process unquoted (needed to run `cmd.exe /s /c "<line>"`). */
+  windowsVerbatimArguments?: boolean;
 }
 
 /** Run a process without a shell; never throws on a non-zero exit. */
@@ -21,6 +23,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
       cwd: options.cwd,
       env: options.env ? { ...process.env, ...options.env } : process.env,
       windowsHide: true,
+      windowsVerbatimArguments: options.windowsVerbatimArguments,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '';

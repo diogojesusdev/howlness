@@ -195,8 +195,17 @@ clone; worktree sessions see the same files on their branch.
 
 **Live updates:** one recursive `fs.watch` per detected root on `openspec/`, debounced (~300 ms), publishes
 `{ type: 'openspec.changed', scopeId }`. The UI refetches the list and the open change. Watchers are dropped when a
-scope is removed or no longer an OpenSpec root. If `fs.watch` fails (network drives), fall back to 10 s polling
-while the tab is visible, the same way `ScopePage` polls git.
+scope is removed or no longer an OpenSpec root. If `fs.watch` fails (network drives), fall back to 10 s polling.
+*As built (Phase 1):* the fallback polls in the engine (a fingerprint of names, sizes and mtimes under `openspec/`),
+not only while the tab is visible: the engine does not know what the UI shows, and the rail badge needs the count.
+
+*As built (Phase 1), core hooks:* `ScopeStore.use({ decorate(scope), removed(id) })` — `list()`/`get()`/`add()`/
+`rename()` return decorated copies (never persisted; internal mutation uses the raw record); the feature fills
+`scope.openspec` and drops watchers on removal. `registerOpenSpec(server, { scopes, hub, settings })` is the one call
+in `main.ts`. `ExecOptions.windowsVerbatimArguments` was added to `exec.ts` so `cli.ts` can run a `.cmd` shim as
+`cmd.exe /d /s /c "<line>"` (Node would otherwise re-quote the line). The UI gets a generic `store.onEvent(listener)`
+and `store.apply` copies `event.openspec` onto the scope. The CLI path setting is `settings.openspec.cliPath`;
+`HOWLNESS_OPENSPEC_CLI` (a path, or `none`) overrides it for tests.
 
 *Phase 0 spike (Windows 11, Node 22):* recursive `fs.watch` on `openspec/` reported create, modify, the archive
 rename (old and new paths) and delete. Each operation arrived as a burst of 3–6 events within ~15 ms, so a 300 ms
@@ -325,11 +334,16 @@ registered by `features/openspec/index.ts`.
 | POST | `/changes/:change/stages/:stage` | Start a stage session (`{ notes?, presetId?, model?, followUp? }`) |
 | POST | `/changes` | New change: starts Propose with `{ description, id? }` |
 | POST | `/validate` | `{ change? }` → `ValidationReport` |
+| POST | `/doctor` | `openspec doctor --json` → `OpenSpecDoctorReport` (added in Phase 1 for the Health button) |
 | POST | `/changes/:change/archive` | Quick CLI archive |
 | GET/PUT | `/settings` | Per-scope stage skills, templates, overrides |
 | GET | `/specs/:capability` | A main spec with parsed requirements |
 
-WS event: `{ type: 'openspec.changed', scopeId, change?: string }`.
+WS event: `{ type: 'openspec.changed', scopeId, change?: string | null, openspec: OpenSpecInfo | null }` (the info
+lets the rail badge and tab count update without a state refetch).
+
+*As built (Phase 1):* `ChangeDetail` carries the change's text files (`documents`, each with its etag) so the
+artifact tabs need no extra request; an archived change is addressed by its folder name (`2026-11-30-<id>`).
 
 ### 4.9 UI
 

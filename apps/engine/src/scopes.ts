@@ -34,9 +34,17 @@ export function branchNameFor(title: string, key = 'TASK'): string {
   return `howl/${String(key).toUpperCase()}-${slugify(title)}`;
 }
 
+export interface ScopeHooks {
+  /** Adds computed, feature-owned fields to a scope on its way out (never persisted). Return the scope itself to add nothing. */
+  decorate?: (scope: Scope) => Scope;
+  /** A scope was removed from the list. */
+  removed?: (id: string) => void;
+}
+
 export class ScopeStore {
   #scopes: Scope[] = [];
   #ordered = false;
+  #hooks: ScopeHooks[] = [];
 
   constructor() {
     const data = readJson<{ scopes?: Scope[]; ordered?: boolean }>(paths.scopes(), {});
@@ -44,18 +52,45 @@ export class ScopeStore {
     this.#ordered = data.ordered === true;
   }
 
+  /** Lets a feature module decorate scopes and hear about removals without the store knowing it. */
+  use(hooks: ScopeHooks): void {
+    this.#hooks.push(hooks);
+  }
+
+  #decorate(scope: Scope): Scope {
+    let out = scope;
+    for (const hook of this.#hooks) {
+      if (!hook.decorate) continue;
+      try {
+        out = hook.decorate(out);
+      } catch (error) {
+        console.error('[scopes] decorate failed', error);
+      }
+    }
+    return out;
+  }
+
   #save(): void {
     writeJson(paths.scopes(), { scopes: this.#scopes, ordered: this.#ordered });
   }
 
-  list(): Scope[] {
+  #sorted(): Scope[] {
     const sorted = this.#ordered ? [...this.#scopes] : [...this.#scopes].sort((a, b) => a.label.localeCompare(b.label));
     // The harness's own checkout is always the first row: it is the app itself.
     return [...sorted.filter((scope) => scope.self), ...sorted.filter((scope) => !scope.self)];
   }
 
-  get(id: string): Scope | null {
+  list(): Scope[] {
+    return this.#sorted().map((scope) => this.#decorate(scope));
+  }
+
+  #find(id: string): Scope | null {
     return this.#scopes.find((scope) => scope.id === id) ?? null;
+  }
+
+  get(id: string): Scope | null {
+    const scope = this.#find(id);
+    return scope ? this.#decorate(scope) : null;
   }
 
   clonePath(host: string, repo: string): string {
@@ -73,8 +108,8 @@ export class ScopeStore {
       if (!/^[\w.-]+(:\d+)?$/.test(host)) throw fail('Invalid host');
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw fail('repo must look like owner/name');
       const id = scopeIdOf({ kind: 'repo', host, repo });
-      const existing = this.get(id);
-      if (existing) return existing;
+      const existing = this.#find(id);
+      if (existing) return this.#decorate(existing);
       const scope: Scope = {
         id,
         kind: 'repo',
@@ -85,7 +120,7 @@ export class ScopeStore {
         addedAt: new Date().toISOString(),
       };
       this.#push(scope);
-      return scope;
+      return this.#decorate(scope);
     }
     const raw = String(input.path ?? '').trim();
     if (!raw || !path.isAbsolute(raw)) throw fail('Give the full path of the folder');
@@ -98,8 +133,8 @@ export class ScopeStore {
     }
     if (!stat.isDirectory()) throw fail(`Not a folder: ${dir}`);
     const id = scopeIdOf({ kind: 'folder', path: dir });
-    const existing = this.get(id);
-    if (existing) return existing;
+    const existing = this.#find(id);
+    if (existing) return this.#decorate(existing);
     const scope: Scope = {
       id,
       kind: 'folder',
@@ -108,7 +143,7 @@ export class ScopeStore {
       addedAt: new Date().toISOString(),
     };
     this.#push(scope);
-    return scope;
+    return this.#decorate(scope);
   }
 
   #push(scope: Scope): void {
@@ -129,7 +164,7 @@ export class ScopeStore {
     for (const other of this.#scopes) {
       if (other.id !== id) other.self = false;
     }
-    const existing = this.get(id);
+    const existing = this.#find(id);
     if (existing) {
       const rename = !existing.label || existing.label === path.basename(resolved);
       existing.self = true;
@@ -160,8 +195,8 @@ export class ScopeStore {
     const dir = paths.scratch();
     fs.mkdirSync(dir, { recursive: true });
     const id = scopeIdOf({ kind: 'folder', path: dir });
-    const existing = this.get(id);
-    if (existing) return existing;
+    const existing = this.#find(id);
+    if (existing) return this.#decorate(existing);
     const scope: Scope = {
       id,
       kind: 'folder',
@@ -170,24 +205,24 @@ export class ScopeStore {
       addedAt: new Date().toISOString(),
     };
     this.#push(scope);
-    return scope;
+    return this.#decorate(scope);
   }
 
   rename(id: string, label: string): Scope | null {
-    const scope = this.get(id);
+    const scope = this.#find(id);
     if (!scope) return null;
     if (scope.self) throw fail('The harness source keeps its name: it is this app.', 409);
     const name = String(label ?? '').replace(/\s+/g, ' ').trim();
     if (name.length > MAX_LABEL) throw fail(`The name can have at most ${MAX_LABEL} characters`);
     scope.label = name || (scope.kind === 'repo' ? (scope.repo?.split('/').pop() ?? scope.repo ?? 'repo') : path.basename(scope.path));
     this.#save();
-    return scope;
+    return this.#decorate(scope);
   }
 
   reorder(ids: string[]): Scope[] {
     if (!Array.isArray(ids)) throw fail('ids must be a list of scope ids');
     const pinned = this.#scopes.filter((scope) => scope.self);
-    const current = this.list().filter((scope) => !scope.self);
+    const current = this.#sorted().filter((scope) => !scope.self);
     const named = [...new Set(ids)].map((id) => current.find((scope) => scope.id === id)).filter(Boolean) as Scope[];
     this.#scopes = [...pinned, ...named, ...current.filter((scope) => !named.includes(scope))];
     this.#ordered = true;
@@ -196,12 +231,13 @@ export class ScopeStore {
   }
 
   remove(id: string): boolean {
-    const target = this.get(id);
+    const target = this.#find(id);
     if (target?.self) throw fail('The harness source is always listed: sessions there change the app you are using.', 409);
     const before = this.#scopes.length;
     this.#scopes = this.#scopes.filter((scope) => scope.id !== id);
     if (this.#scopes.length === before) return false;
     this.#save();
+    for (const hook of this.#hooks) hook.removed?.(id);
     return true;
   }
 

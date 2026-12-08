@@ -9,6 +9,7 @@ export default defineConfig({
       'test/chat-flows.integration.test.ts',
       'test/ui-browser.integration.test.ts',
       'test/ui-agent.integration.test.ts',
+      'test/openspec.integration.test.ts',
     ],
     environment: 'node',
     testTimeout: 90_000,

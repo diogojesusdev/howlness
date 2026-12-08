@@ -33,7 +33,7 @@ import { engineInfo, isTauri, nodeStatus, onEngineFailed, onEngineReady, type No
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews' | 'openspec';
 
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,
@@ -121,6 +121,13 @@ class Store {
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
   #trayTimer: ReturnType<typeof setTimeout> | null = null;
+  #eventListeners = new Set<(event: EngineEvent) => void>();
+
+  /** Lets a feature module hear every engine event without the store knowing it. Returns the unsubscribe. */
+  onEvent(listener: (event: EngineEvent) => void): () => void {
+    this.#eventListeners.add(listener);
+    return () => this.#eventListeners.delete(listener);
+  }
 
   // ---------- boot ----------
 
@@ -236,8 +243,21 @@ class Store {
   apply(event: EngineEvent): void {
     if (event.seq > this.lastSeq) this.lastSeq = event.seq;
     if (event.type === 'hello') return;
+    for (const listener of this.#eventListeners) {
+      try {
+        listener(event);
+      } catch {
+        // a listener's failure never stops the store
+      }
+    }
     const isSelected = event.sessionId === this.sessionId;
     switch (event.type) {
+      case 'openspec.changed': {
+        const scope = this.scope(event.scopeId);
+        if (scope) scope.openspec = event.openspec;
+        if (!event.openspec && this.scopeId === event.scopeId && this.scopeView === 'openspec') this.scopeView = 'sessions';
+        return;
+      }
       case 'session.updated': {
         this.upsertSession(event.session);
         this.applyTray();

@@ -27,6 +27,7 @@ import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, 
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
+import { registerOpenSpec } from './features/openspec/index.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -555,6 +556,8 @@ async function main(): Promise<void> {
       await reviews.reply(params.id, input.commentId, input.body);
       return { ok: true };
     });
+
+  registerOpenSpec(server, { scopes, hub, settings });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   stage('listen');

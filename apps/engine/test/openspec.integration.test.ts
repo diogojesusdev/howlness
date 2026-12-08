@@ -1,0 +1,139 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import WebSocket from 'ws';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ChangeDetail, EngineEvent, OpenSpecOverview, Scope, ValidationReport } from '@howlness/protocol';
+import { startEngine, type Harness } from './helpers/engine.js';
+import { copyFixture } from './openspec/fixtures.js';
+
+/**
+ * The OpenSpec feature on a booted engine: a folder scope on a temp copy of
+ * the tdd-store fixture is detected, listed and watched; a plain folder gets
+ * nothing. Validation is checked either way (with or without the CLI).
+ */
+let harness: Harness;
+let store = '';
+let storeScope: Scope;
+let plainScope: Scope;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function status(method: string, url: string, body?: unknown): Promise<number> {
+  const response = await fetch(`${harness.base}${url}`, {
+    method,
+    headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  await response.text();
+  return response.status;
+}
+
+/** Collects engine events from the moment it connects. */
+async function listen(): Promise<{ events: EngineEvent[]; close: () => void }> {
+  const socket = new WebSocket(`${harness.base.replace('http', 'ws')}/events?token=${harness.token}`);
+  const events: EngineEvent[] = [];
+  socket.on('message', (data) => events.push(JSON.parse(String(data)) as EngineEvent));
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', () => resolve());
+    socket.once('error', reject);
+  });
+  return { events, close: () => socket.close() };
+}
+
+describe('OpenSpec (engine)', () => {
+  beforeAll(async () => {
+    harness = await startEngine(await freePort());
+    store = copyFixture('tdd-store');
+    storeScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    plainScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
+  }, 90_000);
+
+  afterAll(() => {
+    harness?.stop();
+    if (store) fs.rmSync(store, { recursive: true, force: true });
+  });
+
+  it('decorates the store scope and leaves a plain folder alone', async () => {
+    expect(storeScope.openspec).toMatchObject({ root: path.resolve(store), storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2 });
+    expect('openspec' in plainScope).toBe(false);
+    const state = await harness.api<{ scopes: Scope[] }>('GET', '/api/state');
+    expect(state.scopes.find((scope) => scope.id === storeScope.id)?.openspec?.storeId).toBe('fixture-store');
+    expect('openspec' in state.scopes.find((scope) => scope.id === plainScope.id)!).toBe(false);
+    // Computed, never stored.
+    expect(fs.readFileSync(path.join(harness.dataDir, 'scopes.json'), 'utf8')).not.toContain('fixture-store');
+  });
+
+  it('lists two active changes, one archived and the specs', async () => {
+    const overview = await harness.api<OpenSpecOverview>('GET', `/api/scopes/${storeScope.id}/openspec`);
+    expect(overview.changes.map((change) => change.id).sort()).toEqual(['add-dark-mode', 'harden-auth']);
+    expect(overview.archived.map((change) => change.id)).toEqual(['2026-11-30-add-profile-photo']);
+    expect(overview.specs.map((spec) => spec.id)).toEqual(['auth', 'profile']);
+    expect(overview.schema).toMatchObject({ name: 'tdd-workflow', source: 'custom' });
+    expect(overview.info.storeId).toBe('fixture-store');
+  });
+
+  it('opens a change with its tasks and its delta', async () => {
+    const detail = await harness.api<ChangeDetail>('GET', `/api/scopes/${storeScope.id}/openspec/changes/harden-auth`);
+    expect(detail.taskList).toMatchObject({ done: 3, total: 7 });
+    expect(detail.deltas[0]!.counts).toEqual({ added: 1, modified: 1, removed: 1, renamed: 1 });
+    const delta = await harness.api<{ changes: Array<{ kind: string }> }>('GET',
+      `/api/scopes/${storeScope.id}/openspec/changes/harden-auth/delta?path=${encodeURIComponent('openspec/changes/harden-auth/specs/auth/spec.md')}`);
+    expect(delta.changes.map((change) => change.kind)).toEqual(['renamed', 'removed', 'modified', 'added']);
+    expect(await status('GET', `/api/scopes/${storeScope.id}/openspec/changes/..%2F..%2Fspecs`)).toBe(404);
+    expect(await status('GET', `/api/scopes/${storeScope.id}/openspec/specs/auth`)).toBe(200);
+  });
+
+  it('emits openspec.changed when tasks.md is touched', async () => {
+    const socket = await listen();
+    try {
+      fs.appendFileSync(path.join(store, 'openspec/changes/harden-auth/tasks.md'), '- [ ] 4.1 one more\n');
+      const event = await harness.waitFor(async () => socket.events.find((item) => item.type === 'openspec.changed'), 15_000);
+      expect(event).toMatchObject({ type: 'openspec.changed', scopeId: storeScope.id, change: 'harden-auth' });
+      expect(event.type === 'openspec.changed' && event.openspec?.activeChanges).toBe(2);
+      const detail = await harness.api<ChangeDetail>('GET', `/api/scopes/${storeScope.id}/openspec/changes/harden-auth`);
+      expect(detail.taskList).toMatchObject({ done: 3, total: 8 });
+    } finally {
+      socket.close();
+    }
+  }, 30_000);
+
+  it('saves an artifact with its etag and refuses a stale one', async () => {
+    const detail = await harness.api<ChangeDetail>('GET', `/api/scopes/${storeScope.id}/openspec/changes/add-dark-mode`);
+    const design = detail.documents.find((doc) => doc.name === 'design.md')!;
+    const url = `/api/scopes/${storeScope.id}/openspec/file`;
+    expect(await status('PUT', url, { path: design.path, text: 'mine', etag: 'stale' })).toBe(409);
+    const saved = await harness.api<{ etag: string }>('PUT', url, { path: design.path, text: `${design.text}\nMore.\n`, etag: design.etag });
+    expect(saved.etag).not.toBe(design.etag);
+    expect(fs.readFileSync(path.join(store, design.path), 'utf8')).toContain('More.');
+    expect(await status('PUT', url, { path: 'openspec/../README.md', text: 'x', etag: '' })).toBe(400);
+  });
+
+  it('validates through the CLI, or says how to install it', async () => {
+    const report = await harness.api<ValidationReport>('POST', `/api/scopes/${storeScope.id}/openspec/validate`, { change: 'harden-auth' });
+    if (report.cli.found) {
+      expect(report.error).toBeNull();
+      expect(report.ok).toBe(false);
+      expect(report.items.find((item) => item.id === 'harden-auth')?.valid).toBe(false);
+    } else {
+      expect(report.error).toBeTruthy();
+      expect(report.install).toMatch(/openspec/);
+    }
+  }, 60_000);
+
+  it('has no OpenSpec routes for a plain folder', async () => {
+    expect(await status('GET', `/api/scopes/${plainScope.id}/openspec`)).toBe(404);
+    expect(await status('POST', `/api/scopes/${plainScope.id}/openspec/validate`, {})).toBe(404);
+    expect(await status('GET', '/api/scopes/missing/openspec')).toBe(404);
+  });
+});
