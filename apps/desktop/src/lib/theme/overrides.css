@@ -235,7 +235,6 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .hz-main { padding: 8px 10px 10px; }
 .hz-head { padding-bottom: 4px; border-bottom: 1px solid var(--border); }
 .hz-bar { padding: 2px 0; }
-.hz-gitline { padding-top: 2px; }
 .hl-pathline { max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ws-tabs { margin-top: 2px; }

@@ -185,21 +185,16 @@ const tab = $derived(store.scopeView);
       {#if agentsWorking > 0}
         <span class="ws-tag ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</span>
       {/if}
-      <span class="grow"></span>
-      {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
-    </div>
-
-    <div class="hz-gitline" aria-label="Source control">
-      <span class="hz-gitline-label">Source control</span>
+      <span class="hz-gitsep" aria-hidden="true"></span>
       {#if scope?.kind === 'repo'}
         {#if overview && overview.totals.repos > 0}
-          {#if overview.totals.trees > 0}<span class="hl-chip"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</span>{/if}
-          {#if overview.totals.dirty > 0}<span class="hl-chip info"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</span>{/if}
-          {#if overview.totals.toPush > 0}<span class="hl-chip info"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</span>{/if}
-          {#if overview.totals.noPr > 0}<span class="hl-chip warn"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</span>{/if}
-          {#if overview.totals.failing > 0}<span class="hl-chip err"><Icon name="x" size={12} />{overview.totals.failing} failing</span>{/if}
+          {#if overview.totals.trees > 0}<span class="hl-chip" title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</span>{/if}
+          {#if overview.totals.dirty > 0}<span class="hl-chip info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</span>{/if}
+          {#if overview.totals.toPush > 0}<span class="hl-chip info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</span>{/if}
+          {#if overview.totals.noPr > 0}<span class="hl-chip warn" title="Branches without a pull request"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</span>{/if}
+          {#if overview.totals.failing > 0}<span class="hl-chip err" title="Pull requests with failing checks"><Icon name="x" size={12} />{overview.totals.failing} failing</span>{/if}
         {:else}
-          <span class="ws-faint small">{cloning ? 'Nothing checked out yet: new sessions run in the app\'s clone.' : 'Not a git repo'}</span>
+          <span class="ws-faint small" title="Source control">{cloning ? 'Nothing checked out yet: new sessions run in the app\'s clone.' : 'Not a git repo'}</span>
         {/if}
       {:else if overview?.first}
         {@const item = overview.first}
@@ -207,14 +202,14 @@ const tab = $derived(store.scopeView);
           {#if /not a git/i.test(item.error)}
             <span class="ws-faint small">Not a git repo</span>
           {:else}
-            <span class="hl-chip err"><Icon name="circle-alert" size={12} />git error</span>
+            <span class="hl-chip err" title="Source control"><Icon name="circle-alert" size={12} />git error</span>
           {/if}
         {:else}
-          <span class="hl-chip"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</span>
-          {#if item.unpublished}<span class="hl-chip warn">no remote branch</span>{/if}
-          {#if item.behind > 0}<span class="hl-chip warn"><Icon name="arrow-down" size={12} />{item.behind} behind</span>{/if}
-          {#if item.ahead > 0}<span class="hl-chip info"><Icon name="arrow-up" size={12} />{item.ahead} ahead</span>{/if}
-          {#if item.changed > 0}<span class="hl-chip info"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</span>{/if}
+          <span class="hl-chip" title="Current branch"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</span>
+          {#if item.unpublished}<span class="hl-chip warn" title="Source control">no remote branch</span>{/if}
+          {#if item.behind > 0}<span class="hl-chip warn" title="Commits to pull"><Icon name="arrow-down" size={12} />{item.behind} behind</span>{/if}
+          {#if item.ahead > 0}<span class="hl-chip info" title="Commits to push"><Icon name="arrow-up" size={12} />{item.ahead} ahead</span>{/if}
+          {#if item.changed > 0}<span class="hl-chip info" title="Uncommitted changes"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</span>{/if}
           {#if item.pr}
             <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
               <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
@@ -225,6 +220,8 @@ const tab = $derived(store.scopeView);
         <span class="ws-faint small">Not a git repo</span>
       {/if}
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
+      <span class="grow"></span>
+      {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
     </div>
   </div>
 

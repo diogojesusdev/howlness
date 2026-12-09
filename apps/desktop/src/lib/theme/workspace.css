@@ -1274,8 +1274,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-search-wrap > .hl-ico { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
 .hz-search-wrap > .hz-search { padding-left: 28px; }
 .hz-head { display: grid; gap: 6px; min-width: 0; }
-/* The header of a repo or folder in three bands: what it is (name, path, ways to open it), what you can do with it
-   (run, questions, sub-agents, credits), and its git state, which belongs to the Source control tab */
+/* The header of a repo or folder in two bands: what it is (name, path, ways to open it), then what you can do with it
+   and its git state (run, questions, sub-agents, branch, PR), which belongs to the Source control tab */
 .hz-id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .hz-id h2 { margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hz-id h2::before { display: none; }
@@ -1283,10 +1283,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .hz-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .hz-bar:empty { display: none; }
+.hz-gitsep { flex: none; width: 1px; height: 16px; background: var(--border-strong); }
 .hz-credits { color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
-.hz-gitline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; padding-top: 4px; border-top: 1px solid var(--border); }
-.hz-gitline:empty { display: none; }
-.hz-gitline-label { color: var(--faint); font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
 a.ws-chip { text-decoration: none; }
 a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-scope-icon { flex: none; color: var(--muted); }
