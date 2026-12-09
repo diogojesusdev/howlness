@@ -84,12 +84,16 @@ vite.on('exit', (code) => {
   if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
 });
 
-function portOpen(port) {
+// Vite listens on whatever 'localhost' resolves to, which is [::1] only on some machines, so try both loopbacks.
+function probe(port, host) {
   return new Promise((resolve) => {
-    const socket = net.connect({ port, host: '127.0.0.1' });
+    const socket = net.connect({ port, host });
     socket.once('connect', () => { socket.destroy(); resolve(true); });
     socket.once('error', () => resolve(false));
   });
+}
+async function portOpen(port) {
+  return (await probe(port, '127.0.0.1')) || (await probe(port, '::1'));
 }
 for (let waited = 0; !(await portOpen(uiPort)); waited += 200) {
   if (waited > 60_000) { console.error(`Vite did not start on port ${uiPort}.`); shutdown(1); }
