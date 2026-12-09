@@ -1,7 +1,7 @@
 # howlness
 
 A desktop harness for coding agents, built on [PI](https://github.com/earendil-works/pi). It runs long-lived agent
-sessions over OpenRouter in a Tauri window, with the chat, tools, questions, approvals, sub-agents, git worktrees,
+sessions over OpenRouter in an Electron window, with the chat, tools, questions, approvals, sub-agents, git worktrees,
 project runner and pull-request reviews you would expect from a coding agent GUI.
 
 A session can also run on the locally installed **GitHub Copilot CLI** instead of OpenRouter — selected in
@@ -84,15 +84,18 @@ Working first implementation (0.1):
   sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
   one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change
   with the sessions it launched under it, and each change's earlier sessions fold under its own **Archived** list.
-- **Desktop shell** — Tauri 2 window, tray, native notifications, Node preflight screen, OpenRouter key in the Windows
-  Credential Manager.
+- **Desktop shell** — Electron window (TypeScript), tray, native notifications, the engine supervised as a child
+  process on Electron's own Node, OpenRouter key encrypted with the OS (Electron `safeStorage`, DPAPI on Windows).
 
 ## Requirements
 
 - **Windows 10/11** (the shell is Windows-first; the engine and UI are portable).
-- **Node.js 22.19 or newer** on the machine. The app checks at launch and shows what to install.
-- **An OpenRouter API key.** Settings → OpenRouter. It is stored in Windows Credential Manager and passed to the engine
-  as an environment variable; it is never written to a config file.
+- **Node.js 22.19 or newer** to develop and test (it runs Vite, esbuild and the suites). The installed app needs no Node:
+  the engine runs on the Node that ships inside Electron.
+- **An OpenRouter API key.** Settings → OpenRouter. It is encrypted with the OS (`openrouter-key.bin` in the app data
+  folder, readable only by your Windows account) and passed to the engine as an environment variable; it is never
+  written to a config file. The earlier Tauri build kept it in Windows Credential Manager and that copy is not read:
+  enter the key once after upgrading.
 - Optional: **the GitHub Copilot CLI** (`copilot`), signed in with `copilot login`, for the Copilot backend. Settings →
   Agent backend finds it (including common WinGet/npm install locations), shows the version and account, and takes a
   manual path when a GUI launch cannot see it on `PATH`. howlness never stores the Copilot token: the CLI owns its own
@@ -115,11 +118,12 @@ set OPENROUTER_API_KEY=sk-or-...
 npm run dev
 
 # the desktop window (starts the engine itself)
-npm run tauri -w @howlness/desktop dev
+npm run app          # or: npm run app:mock
 ```
 
-`npm run dev` starts the engine on port 8787 and Vite on <http://localhost:1420> with a per-launch token. In the Tauri
-shell the Rust side starts the engine, reads the key from Credential Manager and hands the UI the port and token.
+`npm run dev` starts the engine on port 8787 and Vite on <http://localhost:1420> with a per-launch token. In the Electron
+shell the main process starts the engine, reads the key and hands the page the port and token through `window.howlness`
+(the preload bridge); there is no build step in development — `npm run app` bundles the shell in milliseconds.
 
 The mock provider (`--fake`, or `HOWLNESS_FAKE_MODEL=1`) speaks the OpenAI streaming protocol locally. Send a message
 containing `[tool]` to trigger a shell tool call (and the approval card), `[ask]` to trigger an `ask_user` question, or
@@ -151,7 +155,7 @@ idle time (`HOWLNESS_UI_IDLE_MS` to change). Iframes and canvases are counted bu
 them. `HOWLNESS_BROWSER_CHANNEL=msedge` forces Edge when both browsers are installed.
 
 Desktop windows work too, through CDP: start the app with remote debugging
-(`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` for Tauri), then call
+(`HOWLNESS_CDP_PORT=9333` for the Electron shell), then call
 `ui_open({ cdp: 'http://127.0.0.1:9333' })`. The agent drives the window that is open, and `ui_close` detaches without
 closing it.
 
@@ -161,11 +165,11 @@ closing it.
 
 | Shortcut | Starts |
 |---|---|
-| `howlness (dev)` | OpenRouter (key from Settings/Credential Manager or `OPENROUTER_API_KEY`) |
+| `howlness (dev)` | OpenRouter (key from Settings or `OPENROUTER_API_KEY`) |
 | `howlness (dev, mock)` | The deterministic mock provider — no key needed; send `[tool]` or `[ask]` to exercise approvals and questions |
 
 Both run `scripts/dev-app.ps1` through a hidden launcher (`%LOCALAPPDATA%\howlness\launch.vbs`), so no console window
-appears: it checks Node, starts Vite and the Tauri window, and lets the Rust shell start the engine. The output goes to
+appears: it checks Node, starts Vite and the Electron window, and lets the shell start the engine. The output goes to
 `%LOCALAPPDATA%\howlness\dev.log` (a start-up failure such as a missing Node shows as a dialog). A shortcut pinned to the
 taskbar or the Start menu is a separate copy, so `npm run shortcut` also rebuilds pinned copies that point at this
 checkout. To watch the logs live, run `npm run app` (or `npm run app:mock`) in a terminal instead. Recreate the
@@ -187,13 +191,15 @@ npm run shortcut
 Closing the window hides it to the tray instead of quitting; the tray tooltip shows how many sessions wait for you.
 
 **Iterating.** UI edits hot-reload through Vite. Engine edits are picked up by **tray → Restart harness** (no window
-relaunch). Rust edits make `tauri dev` rebuild and restart the app by itself. The console window must stay open: closing
+relaunch). Shell edits (`apps/desktop/electron`) are rebuilt by esbuild as you save but not applied on their own, since
+that would drop a running session: use the harness banner's **Relaunch & apply**, or start with
+`node scripts/dev-electron.mjs --auto-relaunch` while you work on the shell. The console window must stay open: closing
 it stops the dev app, so use the tray's Quit when you are done.
 
 For agent-driven UI checks, the window can be inspected over CDP:
 
 ```powershell
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333'
+$env:HOWLNESS_CDP_PORT='9333'
 # then either: agent-browser connect 9333
 # or, from a session: ui_open({ cdp: 'http://127.0.0.1:9333' })
 ```
@@ -211,9 +217,10 @@ the app that is running them: the `Harness engineer` preset is preselected, the 
 |---|---|
 | `apps/desktop/src` (Svelte UI) | Vite hot-reloads it |
 | `apps/engine/src`, `packages/protocol/src` | restarting the engine |
-| `apps/desktop/src-tauri` (Rust) | a full `npm run tauri dev` rebuild; it cannot be applied from inside the app |
+| `apps/desktop/electron` (the shell) | relaunching the window (banner: **Relaunch & apply**); sessions are interrupted like a restart |
 
-The engine fingerprints the checkout at boot and knows which of the three is pending. A slim banner above the workspace
+The engine fingerprints the checkout at boot and knows which of the three is pending; the shell's baseline is when the
+window started, so a shell change is pending until the window has been relaunched. A slim banner above the workspace
 says so, with **Restart & apply**, **Check**, **Later** and an auto-restart switch. *Check* boots the new code in a
 throwaway data folder first, so a change that cannot start is refused with the boot error while the running engine keeps
 going — the harness does not brick itself on a typo.
@@ -223,7 +230,8 @@ confirm, and `harness_apply` refuses while another session is busy unless it is 
 
 **How a session applies its own change.** It calls `harness_apply`. That boots the new engine in the sandbox, then the
 restart is scheduled for the end of the turn, so the agent's last message is not lost. In the desktop app the UI asks
-the Rust shell to restart the engine (the same path as *tray → Restart harness*); under `npm run dev` the engine exits
+the shell to restart the engine (the same path as *tray → Restart harness*), or to relaunch itself when the shell
+changed; under `npm run dev` the engine exits
 with code 75, the launcher starts it again on the same port and token, and the page reconnects by itself.
 
 **Auto-restart** is off by default. With the banner's *Auto* switch on, a pending change restarts the harness a few
@@ -253,6 +261,10 @@ The suite is built to stay quick and offline:
   deterministic mock provider: streaming and cost, `ask_user`, quotes, cancellation + delete, retry, steering,
   attachments and session files, sub-agents, the orchestrator and worktree creation. It uses a pre-bundled engine
   (`.test-tmp/engine-test.mjs`) because importing PI through tsx costs ~10s per boot; the bundle starts in under a second.
+- **Desktop shell** — `electron/*.test.ts` covers the pure shell logic (launch spec, READY handshake, URL policy, zoom)
+  and the engine supervisor against a fake engine process. `e2e/desktop.spec.ts` launches the real Electron window (the
+  suite builds it first) and checks the engine hand-off, close-to-tray, zoom hotkeys, one instance per data folder and
+  that quitting stops the engine. It needs a display; on Linux run it under `xvfb-run`.
 - **E2E** uses Playwright with `channel: 'chrome'` (nothing to download). It starts one engine and one Vite dev server,
   points the SPA at that engine via `window.__HOWLNESS_ENGINE__` (no rebuild needed), and covers streaming markdown,
   question cards, tool approvals, rich widgets, quoting and cancel/edit/delete. Ports are picked once in
@@ -268,7 +280,7 @@ fixture app; they are not part of `npm test` and skip themselves when no browser
 ## Architecture
 
 ```
-apps/desktop            Tauri 2 shell (Rust) + Svelte 5 SPA (Vite, TypeScript)
+apps/desktop            Electron shell (apps/desktop/electron, TypeScript) + Svelte 5 SPA (Vite, TypeScript)
 apps/engine             Node service: HTTP + WebSocket, PI SDK host, features
 packages/protocol       shared wire types (events, sessions, reviews)
 docs/                   plan, gap analysis, spike results
@@ -288,9 +300,12 @@ Nothing personal is committed: see `.gitignore`.
 ## Packaging
 
 ```bash
-node scripts/package-engine.mjs          # bundles the engine + production dependencies into src-tauri/resources/engine
-npm run tauri -w @howlness/desktop build # installer (NSIS/MSI) in src-tauri/target/release/bundle
+npm run package             # engine bundle -> page -> shell -> NSIS installer in apps/desktop/release
+npm run package -- --dir    # an unpacked app only (quick check, any OS)
 ```
+
+The engine is bundled by `scripts/package-engine.mjs` into `apps/desktop/build/engine` and shipped next to the app; the
+installed shell runs it on its own Node (`ELECTRON_RUN_AS_NODE`), so one runtime serves development and production.
 
 ## Known limits
 

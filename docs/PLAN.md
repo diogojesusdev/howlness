@@ -14,12 +14,12 @@ Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature b
 | D1 | Project home | `AI Research\howlness` (sibling of `mai-workstation`), own git repo |
 | D2 | Engine integration | PI **SDK in-process**, pinned npm version, behind a thin adapter; our behaviour lives in PI extensions + custom tools |
 | D3 | UI stack | **Vite + Svelte 5 + TypeScript** SPA |
-| D4 | Shell / distribution | **Tauri 2 desktop app** (Windows first), supervising the Node engine as a child process |
+| D4 | Shell / distribution | ~~Tauri 2~~ → **Electron desktop app** (Windows first, revised 2026-12-09: [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md)), supervising the Node engine as a child process |
 | D5 | Providers | **OpenRouter (PI) is the default; an optional GitHub Copilot CLI backend is selected in Settings** (revisited 2026-12-08, see [COPILOT-BACKEND.md](COPILOT-BACKEND.md)); the provider layer stays generic so another provider is a local change |
-| D6 | Credentials | OS secret store (Windows Credential Manager) |
+| D6 | Credentials | OS-encrypted key file via Electron `safeStorage` (was Windows Credential Manager under Tauri; revised 2026-12-09) |
 | D7 | Feature scope | Every Harness-tab capability **except Jira and Figma**; **PR Reviews included** |
 | D8 | Engine changes expected | prompts, tools, providers, agent loop/compaction/retries, session storage → adapter seams + a documented local-package path to a patched PI |
-| D9 | Node runtime | **Node ≥ 22.19 required on the machine** (not bundled); preflight check + setup screen; optional bundled runtime later |
+| D9 | Node runtime | ~~Node ≥ 22.19 required on the machine~~ → the engine runs on **Electron's own Node** (`ELECTRON_RUN_AS_NODE`), in development and installed; Node ≥ 22.19 is only needed to develop and test (revised 2026-12-09) |
 | D10 | Attachments | **Images + documents (PDF/Word/Excel/PowerPoint) + text files in 1.0** |
 
 Non-goals for 1.0: Jira, Figma, PBI workflows, multi-user/remote access, cloud sync, Linux/macOS installers (code stays portable, packaging comes later), Copilot login (delegated to the Copilot CLI itself; howlness never stores the token).
@@ -510,6 +510,16 @@ Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 | C5 | The rail | In an ungrouped scope, a session an orchestrator launched is nested right under it; the orchestrator's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its orchestrator cards already lead each change). |
 | C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 
+Shell rewrite (2026-12-09), decided while the user was away; the reasoning, parity map and risks are in [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md):
+
+| # | Question | Decision |
+|---|---|---|
+| E1 | Why leave Tauri? | The Rust shell was the only part that needed a compile step, a 3 GB `target` folder and a second toolchain, for a thin supervisor, a tray and a keyring wrapper. Shell and page now share one language and one fast loop (esbuild bundles the shell in milliseconds). |
+| E2 | Which runtime does the engine use? | Electron's Node, started with `ELECTRON_RUN_AS_NODE=1`, in development and installed, so the two cannot differ and nothing has to be installed. The engine clears that variable at start-up; code that spawns `process.execPath` re-adds it with `withNodeMode()`. |
+| E3 | How does the shell change itself? | New harness area `shell` (`apps/desktop/electron`): pending until the window is relaunched (baseline = shell start time), probed with an esbuild build during *Check*, applied by relaunching (exit code 75 under the dev launcher, `app.relaunch()` otherwise). |
+| E4 | The API key | Encrypted with `safeStorage` into `openrouter-key.bin`; the Credential Manager entry is not migrated, so the key is entered once after upgrading. |
+| E5 | Data folder | Unchanged (`%APPDATA%\com.howlness.app`), so sessions, logs and attachments carry over; Chromium's own files live in its `electron` subfolder. |
+
 ## 14. Implementation status (0.1)
 
 Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence):
@@ -530,10 +540,10 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Cost in USD, ledger per session/scope | shipped |
 | Chat parity: quotes, cancelled messages (edit/delete), retry, rich `mai-*` blocks | shipped |
 | Tests: unit (engine + SPA), one-engine integration flows, Playwright E2E (system Chrome, mock provider) | shipped |
-| Tauri shell: window, tray, notifications, Node preflight, keyring | shipped |
-| Packaging script | shipped (run before `tauri build`) |
+| Electron shell: window, tray, notifications, engine supervisor, OS-encrypted key (replaced the Tauri shell, 2026-12-09) | shipped |
+| Packaging (`npm run package`: engine bundle, page, shell, NSIS installer) | shipped; the Windows installer itself is unverified (built only as an unpacked Linux app) |
 
-Deliberate deviations: Node is a prerequisite (no bundled runtime), a deterministic mock provider exists for offline
+Deliberate deviations: Node is a prerequisite for development only (the installed app runs the engine on Electron's Node), a deterministic mock provider exists for offline
 development and tests, sessions use PI's own JSONL store plus an engine-written UI timeline, and fork is available in PI
 but not yet exposed in the session menu. Test runs pre-bundle the engine (`.test-tmp/engine-test.mjs`) because importing
 PI through tsx costs ~10s per boot; the bundle starts in under a second.

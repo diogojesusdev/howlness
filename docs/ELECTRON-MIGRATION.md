@@ -223,6 +223,40 @@ _Done differently in the first run: the work was done in a scratch clone of `mai
 - **Accept:** `git grep -i -E "tauri|cargo|webview2"` returns only historical docs (`SPIKE.md`, the PLAN entry).
   `npm run verify` is green. Land with `node scripts/worktree.mjs land electron-shell`.
 
+## Outcome
+
+Built on top of `main` at 6de322d (which already had the zoom hotkeys, ported to `before-input-event` plus Ctrl+wheel).
+
+**Differences from the plan above**
+
+- The work was done in a scratch clone and pushed as a branch: the machine that did it runs Linux against the Windows
+  checkout, and a Linux `git worktree add` into that folder would write Linux-style paths into `.git`.
+- `scripts/package-engine.mjs` no longer installs `@howlness/*` workspace packages (it already failed on them at
+  6de322d; they are bundled into `main.mjs` anyway) and `electron-builder.yml` has a second `extraResources` entry for
+  `engine/node_modules`, because electron-builder never copies a copied folder's root `node_modules`.
+- Playwright's `page.keyboard` talks to the renderer over CDP and never reaches `before-input-event`, so the zoom test
+  presses keys with `webContents.sendInputEvent`.
+- `apps/desktop/electron/logic.ts` holds every decision that can be tested without Electron (launch spec, READY line,
+  URL policy, zoom, tray label); `main.ts` only wires them.
+
+**Verified on Linux (Electron 45.7.0, Node 24.23.0 inside it)**
+
+- `npm run check` (0 errors, the same 4 warnings as before), `npm run test:unit` (555 engine + 88 UI and shell tests).
+- `npm run test:integration`: 79 of 80. The failing one, "masks a stored secret in terminal output", runs
+  `echo $env:TERM_TOKEN`, PowerShell syntax, so it cannot pass under bash; it is unrelated to this change.
+- `e2e/desktop.spec.ts`, 6 tests in a real headless Electron window: the shell starts the engine and the page reaches it
+  through `window.howlness`, a session round-trips an `[ask]` question, closing hides to the tray with the engine still
+  up, the zoom hotkeys, one instance per data folder, and quitting stops the engine.
+- `electron-builder --linux dir`: `app.asar` has only the page and the two bundles (6.8 MB), `resources/engine` has the
+  engine and its production `node_modules` (281 MB). That packaged app starts, serves the page from `app://howlness`
+  with the CSP header, has no Node integration in the page, and runs the engine from `resources` on Electron's Node.
+  The unpacked Linux app is 562 MB, of which the Electron binary is 235 MB.
+
+**Not verified (needs the Windows machine)**: the NSIS installer, the tray icon and its menu, native notifications,
+DPAPI encryption of the key, file drops and the folder picker in a real window, the dev launcher and shortcuts
+(`dev-app.ps1`, `create-shortcut.ps1`), and the Playwright suite in system Chrome (this machine has none). The checklist
+below is that list.
+
 ## Manual check before landing
 
 Run in the real window (`npm run app`), not the browser:

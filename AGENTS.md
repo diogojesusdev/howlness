@@ -10,7 +10,7 @@ running at the same time.
 2. **`npm run verify` before you say it works.**
 3. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
 4. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
-5. **The Tauri desktop window is the product.** The browser dev server is for parallel sessions and tests; a
+5. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
    feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
    clipboard, drag-and-drop, file pickers, notifications or other native integration.
 
@@ -67,7 +67,7 @@ Use `--install` if you touch `packages/protocol`, `package.json`, or anything un
 |---|---|
 | `npm run dev:fake` | Engine + Vite with the deterministic mock model (no API key) |
 | `npm run dev` | Same, against OpenRouter (`OPENROUTER_API_KEY`) |
-| `npm run app` | Tauri dev window; `npm run app:mock` uses the mock model |
+| `npm run app` | Electron dev window; `npm run app:mock` uses the mock model |
 
 Read the ports the worktree printed and set them before running, otherwise two sessions collide:
 
@@ -79,16 +79,26 @@ npm run dev:fake
 `HOWLNESS_PORT` is the engine (default 8787), `HOWLNESS_UI_PORT` is Vite (default 1420), `HOWLNESS_DATA_DIR`
 is where sessions, attachments and logs are written.
 
-**The Tauri window is the main use-case.** `npm run app` is how people use howlness; `dev` / `dev:fake` in a
-browser exists so parallel sessions and Playwright can run without the Rust shell. A change that renders,
+**The Electron window is the main use-case.** `npm run app` is how people use howlness; `dev` / `dev:fake` in a
+browser exists so parallel sessions and Playwright can run without the shell. A change that renders,
 handles files or uses browser APIs must be checked in the desktop window as well — the browser does not prove
-WebView2 behaviour, and `tauri.conf.json` decides what the window passes through (for example, file drops need
-`dragDropEnabled: false`).
+Electron behaviour, and `apps/desktop/electron/main.ts` decides what the window passes through (the page is served as
+`app://howlness` with a CSP header, new windows and navigation away from the app are refused, and only web and mail
+links open externally). The page never touches Node: everything native goes through `window.howlness`
+(`apps/desktop/electron/preload.ts`, typed as `DesktopBridge` in `packages/protocol`).
 
-**Only one Tauri window at a time.** The Rust shell sets the engine's data directory itself
-(`app_data_dir()`, `%APPDATA%\com.howlness.app`) and starts the engine on a random port, so `HOWLNESS_DATA_DIR`
-and `HOWLNESS_PORT` have no effect on it — two windows would share a single session store. Run `npm run app`
+**Only one Electron window at a time.** The shell sets the engine's data directory itself
+(`%APPDATA%\com.howlness.app`, or `HOWLNESS_USER_DATA` for a throwaway copy) and starts the engine on a random port,
+so `HOWLNESS_DATA_DIR` and `HOWLNESS_PORT` have no effect on it — two windows would share a single session store. The
+shell holds a single-instance lock on that folder, so a second launch just shows the first window. Run `npm run app`
 from one checkout at a time; use the dev servers for parallel sessions.
+
+**Shell code runs in Electron's Node, and so does the engine.** `npm run app` starts the engine with the Electron binary
+in `ELECTRON_RUN_AS_NODE` mode, the same way the installed app does; the engine removes that variable from its own
+environment at start-up (`apps/engine/src/runtime.ts`) so tools an agent runs do not inherit it. Code that spawns the
+engine's own runtime (`process.execPath`) must go through `withNodeMode()`. `HOWLNESS_NODE` pins a different Node for
+the dev engine only. Changing `apps/desktop/electron` is a *shell* change for the harness: it takes effect when the
+window is relaunched (banner → **Relaunch & apply**, or `node scripts/dev-electron.mjs --auto-relaunch`).
 
 ## 3. Verify
 
@@ -118,8 +128,8 @@ before claiming a UI change works. A passing unit test says nothing about a butt
 - **PI is pinned to an exact version** (`@earendil-works/pi-coding-agent@1.8.0`). All PI imports live in
   `apps/engine/src/pi/` so upgrading it stays a one-directory change. Do not import PI outside that folder.
 - **Wire types belong in `packages/protocol`**, not duplicated in the engine and the UI.
-- **Secrets never enter the repo.** The OpenRouter key lives in Windows Credential Manager or
-  `OPENROUTER_API_KEY`; `.env*` and `secrets.local.json` are ignored. Never commit a key, a token or a log.
+- **Secrets never enter the repo.** The OpenRouter key lives OS-encrypted in the app data folder (Electron
+  `safeStorage`) or in `OPENROUTER_API_KEY`; `.env*` and `secrets.local.json` are ignored. Never commit a key, a token or a log.
 - **Scratch files go in `.tmp-<name>/`**, never the repository root, and never into a commit. `.tmp-*` and
   `.dev-data/` are ignored.
 - **Commit messages:** imperative subject, then a body that says *why*. Keep each commit one coherent change —
