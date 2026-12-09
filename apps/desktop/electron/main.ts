@@ -1,0 +1,265 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { BrowserWindow, Menu, app, net, protocol, session, shell } from 'electron';
+import { EngineSupervisor } from './engine.js';
+import { registerIpc } from './ipc.js';
+import { KeyStore } from './keys.js';
+import {
+  APP_CSP,
+  APP_ORIGIN,
+  APP_SCHEME,
+  buildLaunch,
+  isAppUrl,
+  isSafeExternalUrl,
+  nextZoomLevel,
+  originOf,
+  zoomActionForKey,
+  type NodeStatus,
+} from './logic.js';
+import { bundledNodeStatus, inspectNode } from './runtime.js';
+import { createTray } from './tray.js';
+
+/**
+ * howlness desktop shell: one window, a tray, the engine as a supervised child
+ * process. Everything the page may ask of it goes through preload.ts / ipc.ts.
+ */
+
+// dist-electron/main.cjs sits next to dist/ (the built page) and build/ (icons).
+const appDir = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(appDir, '..', '..');
+const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
+// Set by scripts/dev-electron.mjs: exit code 75 asks it to start the shell again.
+const underLauncher = process.env.HOWLNESS_LAUNCHER === '1';
+const customNode = process.env.HOWLNESS_NODE?.trim() || null;
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
+// The engine's data directory keeps the name the Tauri shell used, so existing
+// sessions, logs and attachments carry over. Chromium's own files go in a subfolder.
+const userData = process.env.HOWLNESS_USER_DATA?.trim() || path.join(app.getPath('appData'), 'com.howlness.app');
+app.setPath('userData', userData);
+app.setPath('sessionData', path.join(userData, 'electron'));
+app.setName('howlness');
+app.setAppUserModelId('com.howlness.app');
+
+const cdpPort = process.env.HOWLNESS_CDP_PORT?.trim();
+if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort);
+
+let mainWindow: BrowserWindow | null = null;
+let quitting = false;
+let tray: ReturnType<typeof createTray> = null;
+let supervisor: EngineSupervisor;
+let zoomLevel = 0;
+// When this shell started: the engine compares shell files against it to tell a pending shell change from an applied one.
+const startedAt = Date.now();
+
+const origins = devUrl ? [originOf(devUrl) ?? devUrl] : [APP_ORIGIN];
+
+function iconPath(): string {
+  const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  return app.isPackaged ? path.join(process.resourcesPath, name) : path.join(appDir, 'build', name);
+}
+
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function applyZoom(action: 'in' | 'out' | 'reset'): void {
+  zoomLevel = nextZoomLevel(zoomLevel, action);
+  mainWindow?.webContents.setZoomLevel(zoomLevel);
+}
+
+function nodeStatus(): NodeStatus {
+  if (!app.isPackaged && customNode) return inspectNode(customNode);
+  return bundledNodeStatus();
+}
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    title: 'howlness',
+    width: 1320,
+    height: 840,
+    minWidth: 1000,
+    minHeight: 620,
+    show: false,
+    autoHideMenuBar: true,
+    icon: iconPath(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  win.once('ready-to-show', () => win.show());
+
+  // Closing the window keeps the harness alive in the tray.
+  win.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+  });
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  const devtools = !app.isPackaged || process.env.HOWLNESS_DEVTOOLS === '1';
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const zoom = zoomActionForKey(input);
+    if (zoom) {
+      applyZoom(zoom);
+      event.preventDefault();
+      return;
+    }
+    if (devtools && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) {
+      win.webContents.toggleDevTools();
+      event.preventDefault();
+    }
+  });
+
+  void win.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
+  return win;
+}
+
+/** Serves the built page from dist/ so `fetch`, ES modules and the CSP behave like a real origin. */
+function registerAppProtocol(): void {
+  const distDir = path.join(appDir, 'dist');
+  protocol.handle(APP_SCHEME, async (request) => {
+    const url = new URL(request.url);
+    const wanted = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    let file = path.normalize(path.join(distDir, wanted));
+    if (file !== distDir && !file.startsWith(distDir + path.sep)) return new Response('forbidden', { status: 403 });
+    // Routes without a file extension fall back to the single page; a missing asset stays a 404.
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      if (path.extname(wanted)) return new Response('not found', { status: 404 });
+      file = path.join(distDir, 'index.html');
+    }
+    const response = await net.fetch(pathToFileURL(file).toString());
+    const headers = new Headers(response.headers);
+    headers.set('Content-Security-Policy', APP_CSP);
+    return new Response(response.body, { status: response.status, headers });
+  });
+}
+
+function hardenWebContents(): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === 'clipboard-sanitized-write' || permission === 'clipboard-read');
+  });
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-navigate', (event, url) => {
+      if (isAppUrl(url, origins)) return;
+      event.preventDefault();
+      if (isSafeExternalUrl(url)) void shell.openExternal(url);
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isSafeExternalUrl(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+  });
+}
+
+function quit(): void {
+  quitting = true;
+  app.quit();
+}
+
+/** The app asks to start over (a harness change to the shell itself): the dev launcher or the OS starts it again. */
+function relaunch(): void {
+  quitting = true;
+  supervisor.stop();
+  if (underLauncher) {
+    app.exit(75);
+    return;
+  }
+  app.relaunch();
+  app.exit(0);
+}
+
+async function start(): Promise<void> {
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+  hardenWebContents();
+  if (!devUrl) registerAppProtocol();
+
+  const keys = new KeyStore(userData);
+  supervisor = new EngineSupervisor({
+    launch: () => {
+      if (!app.isPackaged && customNode) {
+        const status = inspectNode(customNode);
+        if (!status.found) throw new Error(`Node.js ${status.requirement} or newer is required. ${status.error ?? ''}`.trim());
+      }
+      return buildLaunch({
+        packaged: app.isPackaged,
+        root: repoRoot,
+        engineDir: path.join(process.resourcesPath, 'engine'),
+        dataDir: userData,
+        execPath: process.execPath,
+        customNode,
+        apiKey: keys.read(),
+        // Lets the engine's harness tell a shell change from one it has already applied.
+        env: { ...process.env, HOWLNESS_SHELL_STARTED_AT: String(startedAt) },
+      });
+    },
+  });
+  fs.mkdirSync(userData, { recursive: true });
+
+  supervisor.on('ready', (info) => mainWindow?.webContents.send('howlness:engine-ready', info));
+  supervisor.on('failed', (message: string) => mainWindow?.webContents.send('howlness:engine-failed', message));
+
+  registerIpc({
+    supervisor,
+    keys,
+    window: () => mainWindow,
+    origins,
+    nodeStatus,
+    setCounts: (waiting, running) => tray?.setCounts(waiting, running),
+    zoom: applyZoom,
+    showWindow,
+    relaunch,
+  });
+
+  mainWindow = createWindow();
+  tray = createTray({
+    iconPath: iconPath(),
+    show: showWindow,
+    restartHarness: () => {
+      showWindow();
+      supervisor.bootInBackground();
+    },
+    openDataFolder: () => {
+      fs.mkdirSync(userData, { recursive: true });
+      void shell.openPath(userData);
+    },
+    quit,
+  });
+  supervisor.bootInBackground();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  // Another howlness already owns this data folder: it shows its window, this one leaves.
+  app.quit();
+} else {
+  app.on('second-instance', showWindow);
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('will-quit', () => supervisor?.stop());
+  // The tray keeps the app alive with no window.
+  app.on('window-all-closed', () => undefined);
+  process.on('exit', () => supervisor?.stop());
+  // scripts/dev-electron.mjs asks for a page reload when the preload bundle was rebuilt.
+  process.on('message', (message) => {
+    if (message === 'howlness:reload-window') mainWindow?.webContents.reloadIgnoringCache();
+  });
+  void app.whenReady().then(start);
+}

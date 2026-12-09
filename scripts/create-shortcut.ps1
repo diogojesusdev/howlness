@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $desktop = [Environment]::GetFolderPath('Desktop')
-$sourceIcon = Join-Path $root 'apps\desktop\src-tauri\icons\icon.ico'
+$sourceIcon = Join-Path $root 'apps\desktop\build\icon.ico'
 $script = Join-Path $root 'scripts\dev-app.ps1'
 
 # Explorer will not draw an icon whose file carries the Low integrity label, and a

@@ -1,0 +1,76 @@
+import { BrowserWindow, Notification, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import type { EngineSupervisor } from './engine.js';
+import type { KeyStore } from './keys.js';
+import { isAppUrl, isSafeExternalUrl, type NodeStatus } from './logic.js';
+
+export interface IpcContext {
+  supervisor: EngineSupervisor;
+  keys: KeyStore;
+  window: () => BrowserWindow | null;
+  origins: string[];
+  nodeStatus: () => NodeStatus;
+  setCounts: (waiting: number, running: number) => void;
+  zoom: (action: 'in' | 'out' | 'reset') => void;
+  showWindow: () => void;
+  relaunch: () => void;
+}
+
+/**
+ * One handler per bridge method. A message from any page that is not the app's
+ * own (a navigated-away frame, an embedded iframe) is refused.
+ */
+export function registerIpc(context: IpcContext): void {
+  const trusted = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
+    const url = event.senderFrame?.url ?? '';
+    return isAppUrl(url, context.origins);
+  };
+  const handle = (channel: string, run: (...args: unknown[]) => unknown) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!trusted(event)) throw new Error('refused: the request does not come from the app');
+      return run(...args);
+    });
+  };
+  const listen = (channel: string, run: (...args: unknown[]) => void) => {
+    ipcMain.on(channel, (event, ...args) => {
+      if (trusted(event)) run(...args);
+    });
+  };
+
+  handle('howlness:engine-info', () => context.supervisor.engineInfo());
+  handle('howlness:node-status', () => context.nodeStatus());
+  handle('howlness:restart-engine', async () => {
+    await context.supervisor.boot();
+  });
+  handle('howlness:relaunch-app', () => context.relaunch());
+
+  listen('howlness:set-counts', (waiting, running) => {
+    if (typeof waiting === 'number' && typeof running === 'number') context.setCounts(Math.max(0, waiting | 0), Math.max(0, running | 0));
+  });
+  listen('howlness:zoom', (action) => {
+    if (action === 'in' || action === 'out' || action === 'reset') context.zoom(action);
+  });
+
+  handle('howlness:set-api-key', (key) => {
+    if (typeof key !== 'string') throw new Error('the key must be text');
+    context.keys.write(key);
+  });
+
+  handle('howlness:pick-folder', async () => {
+    const parent = context.window();
+    const options = { title: 'Choose a folder', properties: ['openDirectory' as const] };
+    const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
+
+  handle('howlness:open-external', async (url) => {
+    if (typeof url !== 'string' || !isSafeExternalUrl(url)) throw new Error('only http, https and mailto links can be opened');
+    await shell.openExternal(url);
+  });
+
+  handle('howlness:notify', (title, body) => {
+    if (typeof title !== 'string' || typeof body !== 'string' || !Notification.isSupported()) return;
+    const notification = new Notification({ title, body });
+    notification.on('click', () => context.showWindow());
+    notification.show();
+  });
+}

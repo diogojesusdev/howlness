@@ -1,6 +1,6 @@
-# Starts the howlness development harness: Vite + the Tauri window + the engine.
+# Starts the howlness development harness: Vite + the Electron window (which starts the engine).
 # Used by the desktop shortcuts:
-#   howlness (dev)        uses OpenRouter (key from Settings/Credential Manager or OPENROUTER_API_KEY)
+#   howlness (dev)        uses OpenRouter (key from Settings or OPENROUTER_API_KEY)
 #   howlness (dev, mock)  uses the deterministic mock provider, no key needed
 param([switch]$Fake, [switch]$Hidden)
 
@@ -22,7 +22,10 @@ function Show-Error($message) {
   exit 1
 }
 
-if (Get-Process howlness -ErrorAction SilentlyContinue) {
+# The window itself is single-instance, but a second launcher would still start a second Vite first.
+$running = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.CommandLine -like '*dev-electron.mjs*' })
+if ($running.Count -gt 0) {
   Write-Host 'howlness is already running — use its tray icon to show or restart it.' -ForegroundColor Yellow
   Start-Sleep -Seconds 2
   exit 0
@@ -45,7 +48,7 @@ if (-not $node) {
 
 $resolved = (Get-Command $node -ErrorAction SilentlyContinue).Source
 if (-not $resolved) { $resolved = $node }
-$env:HOWLNESS_NODE = $resolved
+# This node only runs Vite and the dev script. The engine runs on Electron's own Node unless HOWLNESS_NODE pins another.
 
 if ($Fake) {
   $env:HOWLNESS_FAKE_MODEL = '1'
@@ -53,7 +56,7 @@ if ($Fake) {
 
 Write-Host ''
 Write-Host '  howlness — development harness' -ForegroundColor Yellow
-Write-Host "  node    $(& $resolved --version)  ($resolved)"
+Write-Host "  node    $(& $resolved --version)  ($resolved) — launcher only; the engine uses Electron's Node"
 if ($Fake) {
   Write-Host '  model   mock provider (no API calls)' -ForegroundColor Cyan
   Write-Host '          try a message with [tool] or [ask] to exercise approvals and questions'
@@ -64,11 +67,11 @@ Write-Host '  close the window to keep it in the tray; the tray menu has Restart
 Write-Host ''
 
 try {
-  npm run tauri -w @howlness/desktop dev
+  & $resolved (Join-Path $root 'scripts\dev-electron.mjs')
 } catch {
   Show-Error $_.Exception.Message
 }
 
 if ($LASTEXITCODE -ne 0) {
-  Show-Error "tauri dev exited with $LASTEXITCODE."
+  Show-Error "the dev launcher exited with $LASTEXITCODE."
 }

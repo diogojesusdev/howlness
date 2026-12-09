@@ -1,0 +1,39 @@
+import { Menu, Tray, nativeImage } from 'electron';
+import { trayLabel } from './logic.js';
+
+export interface TrayActions {
+  iconPath: string;
+  show: () => void;
+  restartHarness: () => void;
+  openDataFolder: () => void;
+  quit: () => void;
+}
+
+/**
+ * Tray icon: left click shows the window, right click opens the menu (Electron
+ * does that itself once a context menu is set, so the Rust-era workaround for
+ * "a right click also focused the window" is not needed).
+ */
+export function createTray(actions: TrayActions): { setCounts: (waiting: number, running: number) => void; destroy: () => void } | null {
+  let tray: Tray;
+  try {
+    const icon = nativeImage.createFromPath(actions.iconPath);
+    tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  } catch (error) {
+    // No notification area (a bare Linux session, a test run): the app still works without it.
+    console.error(`[howlness] tray unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+  tray.setToolTip(trayLabel(0, 0));
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show howlness', click: actions.show },
+    { label: 'Restart harness', click: actions.restartHarness },
+    { label: 'Open data folder', click: actions.openDataFolder },
+    { label: 'Quit', click: actions.quit },
+  ]));
+  tray.on('click', actions.show);
+  return {
+    setCounts: (waiting, running) => tray.setToolTip(trayLabel(waiting, running)),
+    destroy: () => tray.destroy(),
+  };
+}

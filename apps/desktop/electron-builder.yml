@@ -1,0 +1,32 @@
+# Installer for the desktop shell. `npm run package` builds everything this file packages.
+appId: com.howlness.app
+productName: howlness
+directories:
+  output: release
+  buildResources: build
+# The page is bundled by Vite and the shell by esbuild, so no node_modules ship in the asar.
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - "!node_modules"
+# Outside the asar: the engine runs as a separate process and the tray reads the icon from disk.
+# electron-builder never copies a folder's root node_modules, whatever the filter says, and the engine needs its own:
+# hence the second entry, whose source is the node_modules folder itself.
+extraResources:
+  - from: build/engine
+    to: engine
+  - from: build/engine/node_modules
+    to: engine/node_modules
+  - from: build/icon.ico
+    to: icon.ico
+  - from: build/icon.png
+    to: icon.png
+asar: true
+win:
+  target: nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true

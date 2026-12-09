@@ -1,11 +1,9 @@
 node_modules/
 dist/
 apps/desktop/dist/
-apps/desktop/src-tauri/target/
-apps/desktop/src-tauri/gen/
-apps/desktop/src-tauri/resources/engine/main.mjs
-apps/desktop/src-tauri/resources/engine/node_modules/
-apps/desktop/src-tauri/resources/engine/package-lock.json
+apps/desktop/dist-electron/
+apps/desktop/release/
+apps/desktop/build/engine/
 *.log
 .env
 .env.*

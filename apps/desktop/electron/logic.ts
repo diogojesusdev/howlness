@@ -1,0 +1,180 @@
+import path from 'node:path';
+
+/**
+ * Pure helpers of the desktop shell: nothing here imports `electron`, so vitest
+ * can exercise them without launching a window.
+ */
+
+export const NODE_REQUIREMENT = '22.19.0';
+export const READY_PREFIX = 'HOWLNESS_READY ';
+export const APP_SCHEME = 'app';
+export const APP_ORIGIN = 'app://howlness';
+
+/** Same policy the Tauri shell shipped with (tauri.conf.json), now sent as a header by the app:// protocol. */
+export const APP_CSP = "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; "
+  + "script-src 'self'; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
+
+export interface EngineInfo {
+  port: number;
+  token: string;
+  dataDir: string;
+  version: string;
+  node: string;
+}
+
+export interface NodeStatus {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  requirement: string;
+  error: string | null;
+}
+
+export type Version = [number, number, number];
+
+export function parseVersion(text: string): Version | null {
+  const match = /v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text).trim());
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+}
+
+export function atLeast(version: Version, minimum: Version): boolean {
+  for (let index = 0; index < 3; index += 1) {
+    if (version[index]! > minimum[index]!) return true;
+    if (version[index]! < minimum[index]!) return false;
+  }
+  return true;
+}
+
+/**
+ * The engine prints `HOWLNESS_READY {json}` once it listens. Returns null for any
+ * other line, and throws for a READY line whose payload is not usable.
+ */
+export function parseReadyLine(line: string): EngineInfo | null {
+  if (!line.startsWith(READY_PREFIX)) return null;
+  let parsed: Partial<EngineInfo>;
+  try {
+    parsed = JSON.parse(line.slice(READY_PREFIX.length)) as Partial<EngineInfo>;
+  } catch (error) {
+    throw new Error(`bad READY line: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (typeof parsed.port !== 'number' || typeof parsed.token !== 'string') throw new Error('bad READY line: missing port or token');
+  return {
+    port: parsed.port,
+    token: parsed.token,
+    dataDir: String(parsed.dataDir ?? ''),
+    version: String(parsed.version ?? ''),
+    node: String(parsed.node ?? ''),
+  };
+}
+
+export function trayLabel(waiting: number, running: number): string {
+  if (waiting === 0 && running === 0) return 'howlness';
+  if (running === 0) return `howlness — ${waiting} waiting`;
+  if (waiting === 0) return `howlness — ${running} running`;
+  return `howlness — ${waiting} waiting, ${running} running`;
+}
+
+/** Only web links and mail leave the app; anything else (file:, javascript:, custom schemes) is refused. */
+export function isSafeExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `scheme://host[:port]` of a URL. Not `URL.origin`: Node reports "null" for a custom
+ * scheme such as app://, while Chromium (which produces the frame URLs we compare) does not.
+ */
+export function originOf(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.host ? `${parsed.protocol}//${parsed.host}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when `url` belongs to the page origin(s) this window is allowed to show. */
+export function isAppUrl(url: string, origins: string[]): boolean {
+  const origin = originOf(url);
+  return origin !== null && origins.includes(origin);
+}
+
+export const ZOOM_STEP = 0.5;
+export const ZOOM_MIN = -3;
+export const ZOOM_MAX = 5;
+
+/** The zoom level (Chromium's log scale) after a hotkey or Ctrl+wheel step. */
+export function nextZoomLevel(current: number, action: 'in' | 'out' | 'reset'): number {
+  if (action === 'reset') return 0;
+  const next = current + (action === 'in' ? ZOOM_STEP : -ZOOM_STEP);
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next * 100) / 100));
+}
+
+/** Maps a keydown to a zoom action, or null when it is not a zoom hotkey. */
+export function zoomActionForKey(input: { key: string; control: boolean; meta: boolean; alt: boolean }): 'in' | 'out' | 'reset' | null {
+  if (!(input.control || input.meta) || input.alt) return null;
+  if (input.key === '+' || input.key === '=') return 'in';
+  if (input.key === '-' || input.key === '_') return 'out';
+  if (input.key === '0') return 'reset';
+  return null;
+}
+
+export interface LaunchSpec {
+  command: string;
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export interface LaunchInput {
+  /** Packaged build: the bundled engine; otherwise the TypeScript sources in the checkout. */
+  packaged: boolean;
+  /** Repository root (dev). */
+  root: string;
+  /** `resources/engine` of the installed app (packaged). */
+  engineDir: string;
+  dataDir: string;
+  /** Path of the running Electron binary: it doubles as Node through ELECTRON_RUN_AS_NODE. */
+  execPath: string;
+  /** Developer override (HOWLNESS_NODE): run the engine on this Node instead of Electron's. */
+  customNode?: string | null;
+  apiKey: string | null;
+  env: NodeJS.ProcessEnv;
+}
+
+/**
+ * How the engine process is started. The engine always runs on a Node: Electron's
+ * own (the binary with ELECTRON_RUN_AS_NODE=1) unless a developer pins another.
+ */
+export function buildLaunch(input: LaunchInput): LaunchSpec {
+  const env: NodeJS.ProcessEnv = {
+    ...input.env,
+    HOWLNESS_PORT: '0',
+    HOWLNESS_DATA_DIR: input.dataDir,
+    HOWLNESS_HOST: '127.0.0.1',
+    // This shell owns the engine process: a self-update asks the UI to call
+    // restartEngine/relaunchApp instead of the engine exiting on its own.
+    HOWLNESS_SUPERVISED: '1',
+  };
+  if (input.apiKey) env.OPENROUTER_API_KEY = input.apiKey;
+
+  const useCustom = !input.packaged && !!input.customNode;
+  const command = useCustom ? input.customNode! : input.execPath;
+  if (useCustom) delete env.ELECTRON_RUN_AS_NODE;
+  else env.ELECTRON_RUN_AS_NODE = '1';
+
+  if (input.packaged) {
+    return { command, args: [path.join(input.engineDir, 'main.mjs')], cwd: input.engineDir, env };
+  }
+  return {
+    command,
+    args: [path.join(input.root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(input.root, 'apps', 'engine', 'src', 'main.ts')],
+    cwd: input.root,
+    env,
+  };
+}

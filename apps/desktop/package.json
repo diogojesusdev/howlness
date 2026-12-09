@@ -3,20 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "The howlness desktop shell (Electron) and its Svelte page",
+  "author": "howlness",
+  "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:electron": "node ../../scripts/build-electron.mjs",
     "preview": "vite preview",
     "test:unit": "vitest run --config vitest.config.ts",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "tauri": "tauri"
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p electron/tsconfig.json",
+    "package": "node ../../scripts/package-app.mjs"
   },
   "dependencies": {
     "@lucide/svelte": "^1.89.0",
-    "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.4.0",
-    "@tauri-apps/plugin-notification": "^2.3.0",
-    "@tauri-apps/plugin-opener": "^2.5.0",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-list": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
@@ -32,7 +32,10 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^22.19.0",
+    "electron": "45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "svelte-check": "^4.3.0",
     "typescript": "5.9.3",
     "vite": "^8.4.2"

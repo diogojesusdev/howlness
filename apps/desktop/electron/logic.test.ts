@@ -1,0 +1,172 @@
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  APP_CSP,
+  originOf,
+  atLeast,
+  buildLaunch,
+  isAppUrl,
+  isSafeExternalUrl,
+  nextZoomLevel,
+  parseReadyLine,
+  parseVersion,
+  trayLabel,
+  zoomActionForKey,
+} from './logic';
+
+describe('versions', () => {
+  it('reads node version strings', () => {
+    expect(parseVersion('v22.19.0')).toEqual([22, 19, 0]);
+    expect(parseVersion('24.11.1\n')).toEqual([24, 11, 1]);
+    expect(parseVersion('v22.19')).toEqual([22, 19, 0]);
+    expect(parseVersion('not a version')).toBeNull();
+  });
+
+  it('compares against the PI requirement', () => {
+    const minimum: [number, number, number] = [22, 19, 0];
+    expect(atLeast([22, 19, 0], minimum)).toBe(true);
+    expect(atLeast([22, 18, 9], minimum)).toBe(false);
+    expect(atLeast([24, 0, 0], minimum)).toBe(true);
+    expect(atLeast([21, 99, 99], minimum)).toBe(false);
+  });
+});
+
+describe('the engine READY line', () => {
+  it('ignores ordinary output', () => {
+    expect(parseReadyLine('listening soon')).toBeNull();
+    expect(parseReadyLine('')).toBeNull();
+  });
+
+  it('parses the handshake', () => {
+    const line = 'HOWLNESS_READY {"port":51234,"token":"abc","dataDir":"C:\\\\d","version":"0.1.0","node":"v24.23.0"}';
+    expect(parseReadyLine(line)).toEqual({ port: 51234, token: 'abc', dataDir: 'C:\\d', version: '0.1.0', node: 'v24.23.0' });
+  });
+
+  it('refuses a READY line that cannot be used', () => {
+    expect(() => parseReadyLine('HOWLNESS_READY {nope')).toThrow(/bad READY line/);
+    expect(() => parseReadyLine('HOWLNESS_READY {"dataDir":"x"}')).toThrow(/missing port or token/);
+  });
+});
+
+describe('the tray tooltip', () => {
+  it('says what waits and what runs', () => {
+    expect(trayLabel(0, 0)).toBe('howlness');
+    expect(trayLabel(2, 0)).toBe('howlness — 2 waiting');
+    expect(trayLabel(0, 3)).toBe('howlness — 3 running');
+    expect(trayLabel(1, 4)).toBe('howlness — 1 waiting, 4 running');
+  });
+});
+
+describe('what may leave the window', () => {
+  it('opens only web and mail links externally', () => {
+    expect(isSafeExternalUrl('https://example.com/a?b=1')).toBe(true);
+    expect(isSafeExternalUrl('http://localhost:3000')).toBe(true);
+    expect(isSafeExternalUrl('mailto:someone@example.com')).toBe(true);
+    expect(isSafeExternalUrl('file:///C:/Windows/System32/calc.exe')).toBe(false);
+    expect(isSafeExternalUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeExternalUrl('ms-msdt:/id')).toBe(false);
+    expect(isSafeExternalUrl('not a url')).toBe(false);
+  });
+
+  it('keeps navigation on the app origin', () => {
+    const origins = ['app://howlness'];
+    expect(isAppUrl('app://howlness/index.html', origins)).toBe(true);
+    expect(isAppUrl('app://howlness', origins)).toBe(true);
+    expect(isAppUrl('app://evil/index.html', origins)).toBe(false);
+    expect(isAppUrl('https://howlness.example.com', origins)).toBe(false);
+    expect(isAppUrl('', origins)).toBe(false);
+    expect(isAppUrl('http://localhost:1420/', ['http://localhost:1420'])).toBe(true);
+    expect(isAppUrl('http://localhost:1421/', ['http://localhost:1420'])).toBe(false);
+    expect(isAppUrl('data:text/html,hi', origins)).toBe(false);
+  });
+
+  it('carries the policy the Tauri shell shipped with', () => {
+    expect(APP_CSP).toContain("default-src 'self'");
+    expect(APP_CSP).toContain('connect-src');
+    expect(APP_CSP).toContain('ws://127.0.0.1:*');
+    expect(APP_CSP).not.toContain('unsafe-eval');
+  });
+});
+
+describe('origins of custom schemes', () => {
+  it('does not depend on URL.origin, which is "null" for app://', () => {
+    expect(new URL('app://howlness/x').origin).toBe('null');
+    expect(originOf('app://howlness/index.html')).toBe('app://howlness');
+    expect(originOf('http://localhost:1420/a?b#c')).toBe('http://localhost:1420');
+    expect(originOf('https://example.com:443/')).toBe('https://example.com');
+    expect(originOf('about:blank')).toBeNull();
+    expect(originOf('nonsense')).toBeNull();
+  });
+});
+
+describe('zoom', () => {
+  const key = (key: string, extra: Partial<{ control: boolean; meta: boolean; alt: boolean }> = {}) =>
+    zoomActionForKey({ key, control: true, meta: false, alt: false, ...extra });
+
+  it('maps the zoom hotkeys', () => {
+    expect(key('+')).toBe('in');
+    expect(key('=')).toBe('in');
+    expect(key('-')).toBe('out');
+    expect(key('_')).toBe('out');
+    expect(key('0')).toBe('reset');
+    expect(key('a')).toBeNull();
+  });
+
+  it('needs Ctrl (or Cmd) and no Alt', () => {
+    expect(key('+', { control: false })).toBeNull();
+    expect(key('+', { control: false, meta: true })).toBe('in');
+    expect(key('+', { alt: true })).toBeNull();
+  });
+
+  it('steps and clamps the level', () => {
+    expect(nextZoomLevel(0, 'in')).toBe(0.5);
+    expect(nextZoomLevel(0.5, 'out')).toBe(0);
+    expect(nextZoomLevel(3, 'reset')).toBe(0);
+    expect(nextZoomLevel(5, 'in')).toBe(5);
+    expect(nextZoomLevel(-3, 'out')).toBe(-3);
+  });
+});
+
+describe('how the engine is launched', () => {
+  const base = {
+    root: path.join('/repo'),
+    engineDir: path.join('/app/resources/engine'),
+    dataDir: '/data',
+    execPath: '/app/howlness.exe',
+    env: { PATH: '/bin', ELECTRON_RUN_AS_NODE: 'leaked' } as NodeJS.ProcessEnv,
+  };
+
+  it('runs the bundled engine on Electron\'s own Node when packaged', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: null });
+    expect(spec.command).toBe('/app/howlness.exe');
+    expect(spec.args).toEqual([path.join('/app/resources/engine', 'main.mjs')]);
+    expect(spec.cwd).toBe(base.engineDir);
+    expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
+    expect(spec.env).toMatchObject({ HOWLNESS_PORT: '0', HOWLNESS_DATA_DIR: '/data', HOWLNESS_HOST: '127.0.0.1', HOWLNESS_SUPERVISED: '1' });
+    expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
+  });
+
+  it('runs the TypeScript sources through tsx in a checkout', () => {
+    const spec = buildLaunch({ ...base, packaged: false, apiKey: 'sk-test' });
+    expect(spec.command).toBe('/app/howlness.exe');
+    expect(spec.args).toEqual([
+      path.join('/repo', 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+      path.join('/repo', 'apps', 'engine', 'src', 'main.ts'),
+    ]);
+    expect(spec.cwd).toBe('/repo');
+    expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
+    expect(spec.env.OPENROUTER_API_KEY).toBe('sk-test');
+  });
+
+  it('lets a developer pin another Node, which then must not run as Electron', () => {
+    const spec = buildLaunch({ ...base, packaged: false, apiKey: null, customNode: '/opt/node22/node' });
+    expect(spec.command).toBe('/opt/node22/node');
+    expect(spec.env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+  });
+
+  it('ignores the pinned Node in an installed build', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: null, customNode: '/opt/node22/node' });
+    expect(spec.command).toBe('/app/howlness.exe');
+    expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+});

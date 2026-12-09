@@ -1,0 +1,28 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { DesktopBridge } from '@howlness/protocol';
+
+/** The only door between the page and the shell. Every method maps to one ipcMain handler in ipc.ts. */
+const bridge: DesktopBridge = {
+  engineInfo: () => ipcRenderer.invoke('howlness:engine-info'),
+  nodeStatus: () => ipcRenderer.invoke('howlness:node-status'),
+  restartEngine: () => ipcRenderer.invoke('howlness:restart-engine'),
+  relaunchApp: () => ipcRenderer.invoke('howlness:relaunch-app'),
+  setCounts: (waiting, running) => ipcRenderer.send('howlness:set-counts', waiting, running),
+  setApiKey: (key) => ipcRenderer.invoke('howlness:set-api-key', key),
+  pickFolder: () => ipcRenderer.invoke('howlness:pick-folder'),
+  openExternal: (url) => ipcRenderer.invoke('howlness:open-external', url),
+  notify: (title, body) => ipcRenderer.invoke('howlness:notify', title, body),
+  zoom: (action) => ipcRenderer.send('howlness:zoom', action),
+  onEngineReady: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('howlness:engine-ready', listener);
+    return () => ipcRenderer.removeListener('howlness:engine-ready', listener);
+  },
+  onEngineFailed: (callback) => {
+    const listener = (_event: unknown, message: string) => callback(String(message));
+    ipcRenderer.on('howlness:engine-failed', listener);
+    return () => ipcRenderer.removeListener('howlness:engine-failed', listener);
+  },
+};
+
+contextBridge.exposeInMainWorld('howlness', bridge);

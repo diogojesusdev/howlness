@@ -26,7 +26,7 @@
     "typecheck": "npm run typecheck -w @howlness/engine",
     "check": "npm run typecheck -w @howlness/engine && npm run check -w @howlness/desktop",
     "verify": "npm run check && npm test",
-    "tauri": "npm run tauri -w @howlness/desktop"
+    "package": "node scripts/package-app.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2"
