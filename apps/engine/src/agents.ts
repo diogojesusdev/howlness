@@ -60,6 +60,10 @@ const CUSTOM_TOOLS = new Set([
   'openspec_run_stage',
   'record_decision',
   'record_correction',
+  'memory_save',
+  'memory_update',
+  'memory_delete',
+  'memory_list',
 ]);
 
 function mapTools(values: string[] | undefined): string[] | undefined {

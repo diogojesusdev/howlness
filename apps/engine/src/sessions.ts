@@ -215,6 +215,7 @@ export function collectToolHostExtensions(
     try {
       const extension = contributor(session);
       if (extension?.openspec) out.openspec = extension.openspec;
+      if (extension?.memory) out.memory = extension.memory;
     } catch (error) {
       console.error(`[session] tool host contributor failed: ${error instanceof Error ? error.message : String(error)}`);
     }

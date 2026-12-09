@@ -89,7 +89,7 @@ function unit() {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI unit tests');
   vitestProject('unit-ui', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts'],
+    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -100,7 +100,7 @@ async function integration() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
   vitestProject('integration', engineRoot, {
-    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts', 'test/source-control.integration.test.ts', 'test/openspec-extras.integration.test.ts', 'test/openspec-repos.integration.test.ts'],
+    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts', 'test/source-control.integration.test.ts', 'test/openspec-extras.integration.test.ts', 'test/openspec-repos.integration.test.ts', 'test/openspec-parity.integration.test.ts'],
     environment: 'node',
     testTimeout: 90_000,
     hookTimeout: 90_000,

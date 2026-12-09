@@ -104,9 +104,25 @@ export interface OpenSpecBridge {
   recordCorrection?(input: { change?: string; args: Record<string, unknown> }): Promise<string>;
 }
 
+/**
+ * A memory of compact notes that a feature keeps for a group of sessions (the
+ * OpenSpec sessions of a folder), shown to them when they open. Every method
+ * returns the tool result text, a refusal included.
+ */
+export interface MemoryBridge {
+  max: number;
+  maxText: number;
+  priorities: string[];
+  list(): string;
+  save(input: { text: string; priority?: string }): string;
+  update(input: { id: string; text?: string; priority?: string }): string;
+  remove(input: { id: string }): string;
+}
+
 /** Optional services a feature adds to a session's tools (see `SessionHost.addToolHostContributor`). */
 export interface ToolHostExtensions {
   openspec?: OpenSpecBridge;
+  memory?: MemoryBridge;
 }
 
 /** What the user sent back from a question card: an answer, plus files attached to it. */
@@ -526,6 +542,74 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       });
     }
+  }
+
+  if (host.memory) {
+    const memory = host.memory;
+    const optionalText = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
+    tools.push(
+      {
+        name: 'memory_save',
+        label: 'Save to memory',
+        description:
+          'Save a compact note to your memory, which the OpenSpec sessions of this folder are shown when they start, so you do not have to find it out again. '
+          + 'Save what you will need again: how to set up or run something (commands, ports, env, repo quirks), what the user prefers or insists on, conventions '
+          + 'they told you, and corrections they gave you. Do not save secrets, one-off task state, or what the repo\'s own files already say. One fact per memory, '
+          + `up to ${memory.maxText} characters, written so it makes sense without this session. The memory holds at most ${memory.max} notes like a cache: when it `
+          + 'is full, the oldest note of the lowest priority is removed to make room, and a note never removes one of a higher priority. If a memory about the '
+          + 'same thing exists, use memory_update to rewrite it instead of adding a second one. Saving the same text again only refreshes it. This does not pause the task.',
+        promptSnippet: 'memory_save: save a compact note (setup fact, preference, convention) for later OpenSpec sessions of this folder.',
+        parameters: schema({
+          text: { type: 'string', description: 'The note, short and standalone.' },
+          priority: {
+            type: 'string', enum: memory.priorities,
+            description: 'high: the user insists on it or things break without it (it cannot be deleted while lower priorities exist, so use it sparingly); normal (default); low: nice to know, the first to be removed.',
+          },
+        }, ['text']),
+        async execute(_callId: string, params: any) {
+          return text(memory.save({ text: typeof params.text === 'string' ? params.text : '', priority: optionalText(params.priority) }));
+        },
+      },
+      {
+        name: 'memory_update',
+        label: 'Update a memory',
+        description:
+          'Rewrite a memory (its text, its priority, or both). Prefer this to adding a new memory when a note is outdated, wrong, too long or about the same thing '
+          + 'as what you learned. Raise the priority of a note that proved important, lower the one that no longer matters. The ids are in the memory you were given and in memory_list.',
+        promptSnippet: 'memory_update: rewrite a memory note or change its priority.',
+        parameters: schema({
+          id: { type: 'string', description: 'The memory id, like M-1a2b3c.' },
+          text: { type: 'string', description: 'The new text. Leave it out to change only the priority.' },
+          priority: { type: 'string', enum: memory.priorities, description: 'The new priority. Leave it out to change only the text.' },
+        }, ['id']),
+        async execute(_callId: string, params: any) {
+          return text(memory.update({ id: String(params.id ?? ''), text: optionalText(params.text), priority: optionalText(params.priority) }));
+        },
+      },
+      {
+        name: 'memory_delete',
+        label: 'Delete a memory',
+        description:
+          'Delete a memory that is wrong or no longer useful. A memory cannot be deleted while a memory of a lower priority exists: delete those first, '
+          + 'or lower this one\'s priority and then delete it.',
+        promptSnippet: 'memory_delete: delete a memory note that is wrong or no longer useful.',
+        parameters: schema({ id: { type: 'string', description: 'The memory id, like M-1a2b3c.' } }, ['id']),
+        async execute(_callId: string, params: any) {
+          return text(memory.remove({ id: String(params.id ?? '') }));
+        },
+      },
+      {
+        name: 'memory_list',
+        label: 'List memories',
+        description:
+          'List the memories as they are now (another session may have changed them since this session started), highest priority first. Call it before a larger clean-up.',
+        promptSnippet: 'memory_list: the memory notes as they are now.',
+        parameters: schema({}),
+        async execute() {
+          return text(memory.list());
+        },
+      },
+    );
   }
 
   if (host.sessions) {

@@ -5,6 +5,7 @@ import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import CustomStages from './CustomStages.svelte';
+import ShippedStages from './ShippedStages.svelte';
 import { openspec } from './openspec.svelte';
 
 /**
@@ -125,6 +126,7 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
         {/each}
       </ul>
     </div>
+    {#if openspec.scopeId}<ShippedStages scopeId={openspec.scopeId} />{/if}
     {#if openspec.scopeId}<CustomStages scopeId={openspec.scopeId} />{/if}
   {/if}
 </section>

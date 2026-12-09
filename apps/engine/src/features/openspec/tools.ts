@@ -45,6 +45,11 @@ export class TurnTracker {
     this.#claimed.delete(sessionId);
   }
 
+  /** The run id of the session's current (or last) turn. */
+  current(sessionId: string): string | null {
+    return this.#turn.get(sessionId) ?? null;
+  }
+
   forget(sessionId: string): void {
     this.#turn.delete(sessionId);
     this.#claimed.delete(sessionId);

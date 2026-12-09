@@ -1,3 +1,5 @@
+import { JAVA_CONVENTIONS_SKILL } from './builtinJava.js';
+
 /**
  * Skills that ship with howlness. They are materialized into the data folder
  * so PI can load them like any other skill, but the app treats them as owned by
@@ -608,6 +610,7 @@ Rules:
       'Triage the review comments on your own pull request: explain each one, score its complexity (1-5), give a verdict and a recommendation, sort it into a bucket (quick fix, needs your call, push back, reply only, already addressed, no action) and draft a reply. Never writes to GitHub or to the code.',
     content: PR_COMMENT_TRIAGE,
   },
+  JAVA_CONVENTIONS_SKILL,
   {
     name: 'openspec-human-summary',
     description: OPENSPEC_HUMAN_SUMMARY_DESCRIPTION,

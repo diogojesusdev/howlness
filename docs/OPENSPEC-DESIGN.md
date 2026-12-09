@@ -698,6 +698,67 @@ target itself), one line per repo ("this folder" for the store) with its state (
 Verified with Playwright on `dev:fake` and the e2e suite; the Tauri window was not checked (other howlness
 processes were running).
 
+### 4.12 As built (Phase 5, items 5.1, 5.4, 5.6)
+
+Coordinated by the OpenSpec port session while the user was away; the decisions below were taken without asking.
+New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, `src/builtinJava.ts`; UI:
+`MemorySection`, `ShippedStages`, `needs.ts`, `parity.ts`, `parity.css`, `lib/notifyText.ts`); everything shows in the
+**Sessions-tab panel** first (user-directed), Settings in the OpenSpec tab gets the shipped-stage toggles too.
+
+**5.1 Memory** (port of MAI's `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`).
+- **Scope:** one memory per OpenSpec folder, `<dataDir>/openspec/memory/<scopeId>.json`, removed with the folder.
+  MAI had one memory for its whole workspace; two howlness OpenSpec folders are usually two products.
+- **Who sees it:** every session *tagged* with a change (stage sessions and change orchestrators) gets
+  `<openspec_memory>` (the rules and the notes, highest priority first) through `addPromptContributor` when it opens,
+  and the four tools through `addToolHostContributor`. Untagged sessions, even in an OpenSpec folder, and sessions
+  outside one get neither. MAI re-sent the list before every message; here it is the list when the session opened, and
+  the text says `memory_list` shows it now. Copilot CLI sessions (no howlness tools yet, §4.6) get the list read-only
+  with a pointer to the panel.
+- **Semantics kept from MAI:** `MEMORY_PRIORITIES` low/normal/high, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same
+  text refreshes instead of duplicating, a full memory evicts the oldest lowest-priority note and never a higher one
+  (409 otherwise), an agent cannot delete a note while a lower one exists (the user can), secrets are refused, at most
+  12 writes per turn (the turn comes from `run.start`, `TurnTracker.current`). Tool results are text, refusals
+  included ("Not saved: …"). MAI's `memory_update` is kept as well. `by: 'copilot'` became `agent` (old files read back).
+- **Tools:** `memory_save`, `memory_update`, `memory_delete`, `memory_list` are generic: `MemoryBridge` on
+  `ToolHostExtensions.memory` in `pi/tools.ts`, so another feature could give its sessions a memory the same way.
+- **Routes:** `GET/POST /memory`, `PUT/DELETE /memory/:memoryId` (`AgentMemoryState`); writes by the tools or the routes
+  publish `openspec.changed` (change null), which refreshes the panel.
+- **UI:** a collapsible **Memory** section at the bottom of the panel (count always visible, open/closed remembered per
+  folder): priority select, click-to-edit text, who wrote it, delete, sort (MAI's four), add.
+
+**5.4 SonarQube, Code quality, java-conventions.**
+- Code quality already was a built-in check stage (Phase 2), so only SonarQube is "shipped": `SHIPPED_STAGES`
+  (`shipped.ts`) reuses the generalised MAI template of `EXAMPLE_STAGES` (local `sonarqube-howlness` container on
+  127.0.0.1:9099, never a remote server, no tracked file changed, token never echoed, `git status` unchanged at the end).
+  It is **off by default** (it needs Docker) and turned on per folder: `OpenSpecScopeSettings.shippedStages`
+  (optional, only written once the user chooses, so older settings read back unchanged), `GET/PUT /shipped-stages`.
+  When on, `OpenSpecState.stages()` passes it to `mergeStages` as an extra after the Summary, so it gets a button, a row
+  in the Checks strip, an editable template and skill like any stage. A custom stage of the same name (for example the
+  imported example, edited) runs instead and the toggle says so. The UI toggle sits under the Checks strip in the panel
+  and in the OpenSpec tab's Settings.
+- `java-conventions` is a builtin skill (`src/builtinJava.ts`, registered in `builtin.ts`), ported from MAI's
+  `new-java-conventions` without its team-specific parts: platform names, the logging library (now "the repo's logging
+  library"), the claim that the build enforces every rule (now "blocking when the repo's build or architecture tests
+  enforce them"), the Java version, and the BCE structure rules now apply only when the repo uses that layout; the
+  repo's own conventions win. Apply (tell the developer), Code review (report by rule ID) and Code quality (fix) carry
+  one line pointing at it for .java files only (`JAVA_SKILL`); the Phase 2 test that kept "java" out of the built-in
+  templates now allows exactly that line.
+
+**5.6 Notifications and badges.** Checked: desktop notifications (`store.svelte.ts` → `notify`) already fired for
+tagged sessions on questions, approvals and finished turns, and the rail's change groups already showed a needs dot.
+Added: `notifyTitle` gives tagged sessions "howlness — harden-auth · Review needs you" / "… · Review finished"
+("Orchestrator" for a change's orchestrator; untagged sessions keep the generic titles), and the panel's change picker
+shows a **needs you** badge next to the picked change, marks the other changes' options, and lists the other changes
+that need you as buttons that pick them (`needsByChange`, the `liveState` rule).
+
+**Core edits (beyond §4.1's list):** `pi/tools.ts` (`MemoryBridge`, four tool definitions), `sessions.ts`
+(`collectToolHostExtensions` copies `memory` too), `policy.ts` and `agents.ts` (four names each), `builtin.ts` (one
+skill), `pi/mock.ts` (a `[system <text>]` trigger that quotes the system prompt's matching lines, for tests),
+`store.svelte.ts` (notification titles), `scripts/chat-suite.mjs` (the new test files).
+
+**Not verified:** the Tauri window and real OS notifications (browser only: Playwright on `dev:fake` and the e2e suite;
+the title text is unit-tested); a real model following the memory rules or the SonarQube template against a real
+Docker SonarQube; the java-conventions skill on a real Java repo.
 
 ---
 
@@ -724,9 +785,9 @@ processes were running).
 | Questions & decisions log, corrections/retro | 4 | Needs `ask_user` history per stage |
 | Cost per step | 4 | `costUsd` instead of credits |
 | Store/CLI version and skill update | 4 | Port of `openspecCli.js` |
-| SonarQube, Local env stages | 4 | As importable custom stages |
+| SonarQube, Local env stages | 4, 5.4 | Importable custom stages (4.4); SonarQube also ships as an optional check (5.4) |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |
-| Memory panel | — | Not OpenSpec-specific; separate decision |
+| Memory panel | 5.1 | One memory per OpenSpec folder, for tagged sessions |
 
 ---
 

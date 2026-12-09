@@ -87,7 +87,8 @@ describe('stage definitions', () => {
     expect(resolveStageSkill(stageByName('Open PR')!, [...bundled, skill('team-pr-description-writer', 'project')]).skill?.name).toBe('team-pr-description-writer');
     expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
-    for (const stage of STAGES) expect(stage.task).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|review folder|env folder)\}|PBI|Jira|Figma|java/i);
+    // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4).
+    for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|review folder|env folder)\}|PBI|Jira|Figma|java/i);
   });
 });
 

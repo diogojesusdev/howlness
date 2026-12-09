@@ -18,6 +18,8 @@ import { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { OpenSpecState } from './state.js';
 import { openspecBridge, reportContribution, TurnTracker } from './tools.js';
+import { memoryBridge, memoryInstruction, OpenSpecMemory } from './memory.js';
+import { registerParityRoutes } from './parityRoutes.js';
 
 const SESSION_EVENT_DEBOUNCE_MS = 250;
 /** The final assistant item lands right around `run.end`: look for the next check a moment later. */
@@ -45,7 +47,7 @@ export function registerOpenSpec(
     /** The pull request of a branch (`GitHubHosts.prFor`): PR chips of changes and their repos. */
     prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; memory: OpenSpecMemory } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
@@ -54,6 +56,7 @@ export function registerOpenSpec(
   const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached });
   const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
   const log = new OpenSpecLog();
+  const memory = new OpenSpecMemory();
   const versions = new OpenSpecVersionService(cli);
   // A change's code repos and its worktrees there (Phase 4.1), through the core's own scope machinery.
   const repos = new TargetRepos({
@@ -91,6 +94,7 @@ export function registerOpenSpec(
       detector.remove(id);
       state.remove(id);
       log.remove(id);
+      memory.remove(id);
     },
   });
 
@@ -123,6 +127,25 @@ export function registerOpenSpec(
           stage: record.openspec?.stage ?? null,
           notify: (change) => publish(record.scopeId, change),
         },
+      }),
+    };
+  });
+
+  // The folder's agent memory (5.1): shown to every tagged session when it
+  // opens, and kept with the memory_* tools. Never for untagged sessions, nor
+  // outside an OpenSpec root.
+  const dropMemoryPrompt = deps.sessions.addPromptContributor(({ record, scope }) => {
+    if (!scope?.openspec || !record.openspec) return null;
+    const store = memory.store(scope.id);
+    return memoryInstruction(store.list(), { tools: record.backend !== 'copilot', max: store.max });
+  });
+  const dropMemoryTools = deps.sessions.addToolHostContributor(({ record, scope }) => {
+    if (!scope?.openspec || !record.openspec) return null;
+    return {
+      memory: memoryBridge({
+        store: () => memory.store(record.scopeId),
+        turn: () => turns.current(record.id),
+        onWrite: () => publish(record.scopeId, null),
       }),
     };
   });
@@ -204,15 +227,18 @@ export function registerOpenSpec(
     changeLog,
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
+  registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory, notify: publish });
 
   const dispose = () => {
     if (timer) clearTimeout(timer);
     unsubscribe();
     dropContributor();
     dropTools();
+    dropMemoryPrompt();
+    dropMemoryTools();
     dropReports();
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state, log, repos };
+  return { dispose, runner, state, log, repos, memory };
 }

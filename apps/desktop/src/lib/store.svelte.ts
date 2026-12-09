@@ -34,6 +34,7 @@ import { api } from './api';
 import { engineInfo, isTauri, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
+import { notifyTitle } from './notifyText';
 
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews' | 'openspec';
 
@@ -365,7 +366,7 @@ class Store {
           session.hasQuestions = true;
         }
         this.applyTray();
-        this.#notify(event.sessionId, 'howlness — question for you', event.question.question.slice(0, 200));
+        this.#notify(event.sessionId, notifyTitle('question', session), event.question.question.slice(0, 200));
         return;
       }
       case 'question.answered': {
@@ -395,7 +396,7 @@ class Store {
           session.hasQuestions = true;
         }
         this.applyTray();
-        this.#notify(event.sessionId, 'howlness — approval needed', `${event.approval.toolName}: ${event.approval.title}`);
+        this.#notify(event.sessionId, notifyTitle('approval', session), `${event.approval.toolName}: ${event.approval.title}`);
         return;
       }
       case 'approval.resolved': {
@@ -482,7 +483,7 @@ class Store {
         }
         if (event.reason === 'done' && event.sessionId !== this.sessionId) {
           const name = session?.title ?? 'A session';
-          this.#notify(event.sessionId, 'howlness — turn finished', name);
+          this.#notify(event.sessionId, notifyTitle('finished', session), name);
         }
         this.applyTray();
         return;

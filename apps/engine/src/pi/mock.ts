@@ -143,6 +143,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const lastUserAt = messages.map((message) => message.role).lastIndexOf('user');
   const callsDone = messages.slice(lastUserAt + 1).filter((message) => message.role === 'tool').length;
   const scripted = scriptedCalls[callsDone] ?? null;
+  // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
+  const systemProbe = /\[system\s+([^\]]+)\]/i.exec(text)?.[1]?.trim() ?? '';
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
     res.write(`data: ${JSON.stringify({
@@ -295,8 +297,12 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
 
   const wantsRich = /\[rich\]/i.test(text);
   const wantsSlow = /\[slow\]/i.test(text);
+  const systemText = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer').map((message) => textOf(message.content)).join('\n');
+  const systemLines = systemProbe ? systemText.split('\n').filter((line) => line.toLowerCase().includes(systemProbe.toLowerCase())).slice(0, 10) : [];
 
-  const reply = hasToolResult
+  const reply = systemProbe && !hasToolResult
+    ? (systemLines.length ? `System prompt has "${systemProbe}":\n${systemLines.join('\n')}` : `System prompt has no "${systemProbe}".`)
+    : hasToolResult
     ? 'The tool call finished, so I can continue. Nothing else is needed here.\n\nThe mock provider is doing its job: tool calls, results and the follow-up turn all flow through the same session.'
     : wantsSlow
       ? SLOW_REPLY

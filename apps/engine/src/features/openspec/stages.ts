@@ -62,6 +62,8 @@ export interface StageDef {
 
 export const CODE_REVIEW_PRESET = 'code-reviewer';
 export const DEVELOPER_PRESET = 'developer';
+/** The builtin skill (builtinJava.ts) the code stages point at, for .java files only (Phase 5.4). */
+export const JAVA_SKILL = 'java-conventions';
 
 export const STAGES: StageDef[] = [
   {
@@ -96,7 +98,8 @@ export const STAGES: StageDef[] = [
       + `You are the orchestrator: you ask me questions, tick tasks.md, run git and verify. Do not write the code yourself. Delegate it to the \`${DEVELOPER_PRESET}\` agent with the task tool `
       + `(preset \`${DEVELOPER_PRESET}\`; when your task tool has no such agent, use its general coding agent), one task or one small group of related tasks per call. `
       + 'It does not see this conversation, so give it the task text, the folder to work in, the relevant specs and design, my answers so far, and what to run to test. '
-      + 'It cannot commit, push or open pull requests: never delegate those. Read its report, check the result against the specs, then tick the task.',
+      + 'It cannot commit, push or open pull requests: never delegate those. Read its report, check the result against the specs, then tick the task.\n'
+      + `For Java code (.java files), tell it to follow the ${JAVA_SKILL} skill; not for other languages.`,
     context: 'The tasks are in openspec/changes/{change}/tasks.md ({tasks left} left). The code is in {target repos}.',
   },
   {
@@ -109,7 +112,8 @@ export const STAGES: StageDef[] = [
     task: 'Review the code written for {change}. This session is a fresh context on purpose: judge the code only from what is on disk, not from the session that wrote it.\n'
       + 'The code is in {target repos}. Review its branch against the default branch, with commits and uncommitted changes. '
       + 'Also check the code against the proposal, design, delta specs and tasks of {change}.\n'
-      + 'Do not change any code. Report your findings, blocking ones first, each with its file and line, and say what you could not verify.',
+      + 'Do not change any code. Report your findings, blocking ones first, each with its file and line, and say what you could not verify.\n'
+      + `For Java code (.java files), also check the new code against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
     context: 'The code is in {target repos}.',
   },
   {
@@ -118,7 +122,8 @@ export const STAGES: StageDef[] = [
       + 'In each repo, look only at what the branch changes against the default branch, committed or not. Run the repo\'s own linters, formatters, '
       + 'static analysis and tests (as its README, build files or CI define them) and fix every problem the change introduced. Follow each repo\'s own conventions.\n'
       + 'Keep behaviour the same, keep fixes inside the changed code, and run the tests again. Leave the fixes uncommitted so I can review them: '
-      + 'do not commit, push or open a pull request. Finish with what you fixed per repo, and what you left and why.',
+      + 'do not commit, push or open a pull request. Finish with what you fixed per repo, and what you left and why.\n'
+      + `For Java code (.java files), use the ${JAVA_SKILL} skill and fix every violation in the new code. Do not apply it to UI code (TypeScript, HTML, CSS) or other languages: follow their repo's own conventions.`,
     context: 'The code is in {target repos}.',
   },
   {

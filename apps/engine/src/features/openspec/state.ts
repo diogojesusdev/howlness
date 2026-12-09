@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CustomStage, OpenSpecScopeSettings } from '@howlness/protocol';
+import type { CustomStage, OpenSpecScopeSettings, ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
+import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
 import { STAGES, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
 
@@ -36,8 +37,9 @@ const stringMap = (value: unknown, known: Set<string>): Record<string, string> =
 export function sanitizeScopeSettings(value: unknown, library: string[] = []): OpenSpecScopeSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenSpecScopeSettings, unknown>>;
   const customStages = sanitizeCustomStages(raw.customStages);
-  const known = new Set([...STAGES.map((stage) => stage.name), SUMMARY_STAGE.name, ...library, ...customStages.map((stage) => stage.name)]);
+  const known = new Set([...STAGES.map((stage) => stage.name), SUMMARY_STAGE.name, ...SHIPPED_STAGE_NAMES, ...library, ...customStages.map((stage) => stage.name)]);
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
+  const shipped = sanitizeShipped(raw.shippedStages);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
   return {
@@ -47,6 +49,8 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     checkOrder: [...new Set(order)].slice(0, 50),
     checkSequential: raw.checkSequential === true,
     customStages,
+    // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
+    ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
   };
 }
 
@@ -70,9 +74,26 @@ export class OpenSpecState {
     return sanitizeCustomStages(this.#library());
   }
 
-  /** Every stage this folder can run: built-ins, the Summary, the library's custom stages and its own. */
+  /** Every stage this folder can run: built-ins, the Summary, the shipped stages it turned on, the library's custom stages and its own. */
   stages(scopeId: string): StageDef[] {
-    return mergeStages(this.library(), this.get(scopeId).customStages, [SUMMARY_STAGE]);
+    const settings = this.get(scopeId);
+    const library = this.library();
+    const shipped = shippedStageDefs(settings, [...library, ...settings.customStages].map((stage) => stage.name));
+    return mergeStages(library, settings.customStages, [SUMMARY_STAGE, ...shipped]);
+  }
+
+  /** The shipped stages (SonarQube) with their state in this folder. */
+  shipped(scopeId: string): ShippedStageInfo[] {
+    const settings = this.get(scopeId);
+    return shippedInfos(settings, [...this.library(), ...settings.customStages].map((stage) => stage.name));
+  }
+
+  /** Turns a shipped stage on or off in this folder. */
+  setShipped(scopeId: string, name: unknown, enabled: unknown): OpenSpecScopeSettings {
+    if (typeof name !== 'string' || !SHIPPED_STAGE_NAMES.includes(name)) throw fail(`Unknown shipped stage: ${String(name)}`, 404);
+    if (typeof enabled !== 'boolean') throw fail('enabled must be true or false');
+    const current = this.get(scopeId);
+    return this.#save(scopeId, { ...current, shippedStages: { ...current.shippedStages, [name]: enabled } });
   }
 
   /** Replaces the folder's own custom stages (validated; throws 400 on the first invalid one). */

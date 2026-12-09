@@ -17,6 +17,9 @@ import { fmtUsd } from '../format';
 import NewChangeDialog from './NewChangeDialog.svelte';
 import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
+import MemorySection from './MemorySection.svelte';
+import ShippedStages from './ShippedStages.svelte';
+import { needsByChange } from './needs';
 import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
 
 /**
@@ -89,6 +92,10 @@ $effect(() => {
   return watch.attach(scopeId, change);
 });
 
+/** Sessions per change that wait for the user (a question or an approval), from the live session list. */
+const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
+const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
+
 const detail = $derived(watch.detail && watch.detail.id === selected ? watch.detail : null);
 const tasksDoc = $derived(detail?.taskList ? detail.documents.find((doc) => doc.path === detail.taskList!.path) ?? null : null);
 
@@ -134,6 +141,7 @@ const chipBadge = (id: string): string | null => {
     <ChangeRepos {scopeId} change={change.name} />
   {/if}
   <ChecksStrip {scopeId} detail={change} />
+  <ShippedStages {scopeId} compact />
   {#if extras}{@render extras(change)}{/if}
 {/snippet}
 
@@ -171,13 +179,28 @@ const chipBadge = (id: string): string | null => {
         <p class="ws-faint small">No active changes. Start one with <strong>New change</strong>.</p>
       {:else}
         <label class="os-field">
-          <span class="os-field-label">Change</span>
+          <span class="os-field-label">Change
+            {#if selected && needs.get(selected)}
+              <span class="os-needs-badge" title="A session of this change waits for your answer or approval">
+                <Icon name="message-circle-question" size={11} />needs you{needs.get(selected)! > 1 ? ` · ${needs.get(selected)}` : ''}
+              </span>
+            {/if}
+          </span>
           <select aria-label="Change" value={selected ?? ''} onchange={(event) => choose(event.currentTarget.value)}>
             {#each overview.changes as change (change.id)}
-              <option value={change.id}>{change.id} · {change.label}{change.tasks ? ` · ${change.tasks.done}/${change.tasks.total}` : ''}</option>
+              <option value={change.id}>{needs.get(change.id) ? '● ' : ''}{change.id} · {change.label}{change.tasks ? ` · ${change.tasks.done}/${change.tasks.total}` : ''}{needs.get(change.id) ? ' · needs you' : ''}</option>
             {/each}
           </select>
         </label>
+        {#if othersNeeding.length}
+          <div class="os-needs-row" role="group" aria-label="Other changes that need you">
+            {#each othersNeeding as change (change)}
+              <button type="button" class="os-needs-badge" title={`Show ${change}: a session waits for you`} onclick={() => choose(change)}>
+                <Icon name="message-circle-question" size={11} />{change} needs you
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if selected}
           {#if detail}
             <div class="os-panel-title-line" title={detail.path}>{detail.title}{#if detail.cost && detail.cost.total > 0}<span class="os-cost-total" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>{/if}</div>
@@ -213,6 +236,7 @@ const chipBadge = (id: string): string | null => {
           {/if}
         {/if}
       {/if}
+      {#if overview}<MemorySection {scopeId} />{/if}
     </div>
   </aside>
 {/if}

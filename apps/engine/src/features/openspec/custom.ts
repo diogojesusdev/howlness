@@ -12,6 +12,7 @@ import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
  *
  * MAI Workstation's SonarQube and Local env stages ship as importable
  * examples (`EXAMPLE_STAGES`), not built-ins: they encode one team's set-up.
+ * SonarQube also ships as an optional check a folder can turn on (shipped.ts).
  */
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });

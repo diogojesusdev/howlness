@@ -223,12 +223,12 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 
 | # | Item | Notes |
 |---|---|---|
-| 5.1 | Memory: a per-scope (or per-store) agent memory with `memory_*` tools and a panel to view/edit it | MAI: `src/memory.js`, `MemoryPanel.js`, memory MCP |
+| 5.1 | Memory: a per-scope (or per-store) agent memory with `memory_*` tools and a panel to view/edit it | Done: one memory per OpenSpec folder, `memory_save/update/delete/list` for tagged sessions, shown to every tagged session when it opens, Memory section in the Sessions-tab panel ([OPENSPEC-DESIGN.md](OPENSPEC-DESIGN.md) §4.12) |
 | 5.2 | Local env / Feature env: stage that starts the change's services locally, `env.json` with start/stop/link controls, remote feature-branch services and ConfigMap links | MAI: `LocalEnvSection.js`, `remoteEnv.js`, `src/localEnv.js`; needs 4.1 and 4.4 |
 | 5.3 | Kubernetes MCP for sessions that need it (opt-in per preset or stage, not injected everywhere) | MAI auto-installs it for every session |
-| 5.4 | SonarQube and Code quality stages as shipped custom stages, plus a `java-conventions` skill | Extends 4.4 |
+| 5.4 | SonarQube and Code quality stages as shipped custom stages, plus a `java-conventions` skill | Done: SonarQube ships as an optional check stage, off by default, turned on per folder in the panel or Settings; Code quality stays built-in; builtin `java-conventions` skill referenced by Apply, Code review and Code quality for .java files (§4.12) |
 | 5.5 | Code-review documents per change (one review file per repo, shown in the change) and review-comment triage of the change's PRs | MAI: `codeReviews.js`, `CodeReviewDoc.js`, `ReviewComments.js`, `pr-comment-triage` skill |
-| 5.6 | Notifications and rail badges for stage sessions that need the user | Generic notifications exist; check that they work for tagged sessions |
+| 5.6 | Notifications and rail badges for stage sessions that need the user | Done: notifications of tagged sessions name the change and stage (`harden-auth · Review needs you`); the panel's change picker marks changes that need you; rail group dots already covered tagged sessions (§4.12) |
 | — | Accepted as dropped: Jira auto-propose, Figma screenshots in summaries | Non-goals (PLAN.md §1) |
 
 **Harness — close the open items of [PLAN.md](PLAN.md) §11.2–11.7**
