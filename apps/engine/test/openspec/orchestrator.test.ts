@@ -1,0 +1,321 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Scope, SessionSummary } from '@howlness/protocol';
+import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src/pi/tools.js';
+import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
+import { APP_MESSAGE_PREFIX, orchestratorInstruction } from '../../src/features/openspec/prompt.js';
+import { StageRunner, type CodeReading, type RunnerDeps } from '../../src/features/openspec/runner.js';
+import { readSchema } from '../../src/features/openspec/schema.js';
+import { OpenSpecState } from '../../src/features/openspec/state.js';
+import { childReport, lastAskedByOrchestrator, lastAssistantText, openspecBridge, SECOND_STAGE, TurnTracker, turnItems } from '../../src/features/openspec/tools.js';
+import { listChanges } from '../../src/features/openspec/changes.js';
+import { tempDir } from '../helpers/tmp.js';
+import { copyFixture } from './fixtures.js';
+
+type CreateInput = Parameters<RunnerDeps['sessions']['create']>[0];
+
+let root = '';
+let stateDir = '';
+let scope: Scope;
+let sessions: SessionSummary[];
+let created: CreateInput[];
+let state: OpenSpecState;
+let runner: StageRunner;
+let code: CodeReading[];
+
+const NOW = '2026-12-08T12:00:00.000Z';
+
+const summary = (input: Partial<SessionSummary> & { id: string }): SessionSummary => ({
+  scopeId: scope.id, title: input.id, kind: 'work', state: 'idle', createdAt: '2026-12-08T09:00:00Z', updatedAt: '2026-12-08T10:00:00Z',
+  cwd: root, costUsd: 0, tokens: 0, ...input,
+});
+
+beforeEach(() => {
+  root = copyFixture('tdd-store');
+  stateDir = tempDir('openspec-orch-state-');
+  scope = {
+    id: 'scope_orch', kind: 'folder', label: 'store', path: root, addedAt: '2026-12-01T00:00:00Z',
+    openspec: { root, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null },
+  };
+  sessions = [];
+  created = [];
+  code = [];
+  state = new OpenSpecState({ dir: () => stateDir });
+  const fake = {
+    summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
+    create: async (input: CreateInput) => {
+      created.push(input);
+      const made = summary({
+        id: `s${created.length}`, title: input.title, kind: input.kind ?? 'work', state: input.prompt ? 'running' : 'idle',
+        presetId: input.presetId ?? null, launchedBy: input.launchedBy ?? null,
+        openspec: input.openspec ? { change: input.openspec.change, stage: input.openspec.stage ?? null } : null,
+      });
+      sessions.push(made);
+      return { record: {} as never, summary: made };
+    },
+  };
+  runner = new StageRunner({
+    sessions: fake as unknown as RunnerDeps['sessions'],
+    state,
+    settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
+    skills: () => [],
+    branch: async () => 'main',
+    codeChanges: async () => code,
+  });
+});
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+const schema = () => readSchema(root);
+
+/** harden-auth with a closed review gate: verdict REVISE and no task ticked yet. */
+function closeReviewGate(): void {
+  const dir = path.join(root, 'openspec/changes/harden-auth');
+  const tasks = path.join(dir, 'tasks.md');
+  fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[x\]/gi, '[ ]'));
+  fs.writeFileSync(path.join(dir, 'review.md'), '# Review\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
+}
+
+function bridge(sessionId = 'orch', change: string | null = 'harden-auth', turns = new TurnTracker()): { bridge: OpenSpecBridge; turns: TurnTracker } {
+  turns.started(sessionId, 'run-1');
+  return { bridge: openspecBridge({ runner, turns, scope: () => scope, sessionId, change }), turns };
+}
+
+describe('the openspec_status digest', () => {
+  it('describes one change: step, tasks, review, next, stages, checks, open tasks and sessions', async () => {
+    sessions.push(
+      summary({ id: 'orch', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }),
+      summary({ id: 'cr1', title: 'Code review · harden-auth', openspec: { change: 'harden-auth', stage: 'Code review' }, updatedAt: '2026-12-08T10:00:00Z', launchedBy: 'orch' }),
+      summary({ id: 'ap1', title: 'Apply · harden-auth', state: 'running', hasQuestions: true, openspec: { change: 'harden-auth', stage: 'Apply' } }),
+    );
+    code = [{ name: 'store', changedAt: '2026-12-08T11:00:00.000Z', what: 'src/app.ts', error: null, ms: Date.parse('2026-12-08T11:00:00Z') }];
+    const detail = await runner.detail(scope, root, schema(), 'harden-auth');
+    const checks = await runner.checks(scope, root, schema(), 'harden-auth');
+    const text = changeDigest({ detail, checks: checks.checks, code: checks.code, self: 'orch', now: new Date(NOW) });
+    expect(text).toContain('## OpenSpec change `harden-auth` · Harden authentication');
+    expect(text).toContain('Read 2026-12-08 12:00 UTC.');
+    expect(text).toContain('Step: Apply (');
+    expect(text).toContain('tasks 3/7');
+    expect(text).toMatch(/review\.md: APPROVE_WITH_CHANGES, changes applied: yes \(passes: Apply is allowed\)/);
+    expect(text).toContain('Stages running: Apply (waits for the user)');
+    expect(text).toMatch(/Stages that can start: .*Code review/);
+    expect(text).toContain('- Code review: OUT OF DATE (the code changed 2026-12-08 11:00, after the run at 2026-12-08 10:00)');
+    expect(text).toContain('- Code quality: never run');
+    expect(text).toMatch(/Open tasks \(4\): /);
+    expect(text).toContain('Sessions (3), 1 waiting for the user:');
+    expect(text).toContain('- `orch` · orchestrator · "orch" · idle · updated 2026-12-08 10:00 · this is you');
+    expect(text).toContain('- `cr1` · Code review · "Code review · harden-auth" · idle · updated 2026-12-08 10:00 · started by you');
+    expect(text).toContain('- `ap1` · Apply · "Apply · harden-auth" · waits for the user');
+  });
+
+  it('lists every change of the store in one line each', async () => {
+    sessions.push(summary({ id: 'ap1', state: 'running', openspec: { change: 'harden-auth', stage: 'Apply' } }));
+    const text = storeDigest({
+      label: 'store "fixture-store"', schema: 'tdd-workflow', changes: (await listChanges(root, schema())).changes,
+      sessionsOf: (name) => runner.changeSessions(scope.id, name),
+    });
+    expect(text).toMatch(/^OpenSpec store "fixture-store" \(schema tdd-workflow\): 2 active changes\./);
+    expect(text).toMatch(/- `harden-auth` · Apply \(.*\) · tasks 3\/7 · review APPROVE_WITH_CHANGES \(passes\) · running: Apply · 1 session/);
+    expect(text).toMatch(/- `add-dark-mode` · Propose .* · 0 sessions/);
+  });
+
+  it('answers through the bridge for the tagged change, "*" and an unknown change', async () => {
+    const { bridge: tools } = bridge();
+    expect(await tools.status({})).toContain('## OpenSpec change `harden-auth`');
+    expect(await tools.status({ change: '*' })).toContain('2 active changes');
+    expect(await tools.status({ change: 'nope' })).toBe('No change named "nope". Active changes: add-dark-mode, harden-auth.');
+    const untagged = openspecBridge({ runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'x', change: null });
+    expect(await untagged.status({})).toContain('2 active changes');
+  });
+});
+
+describe('openspec_run_stage', () => {
+  it('starts the stage tagged with the change, launched by the caller, named as asked, with the notes', async () => {
+    const { bridge: tools } = bridge();
+    const text = await tools.runStage({ stage: 'code review', name: 'Code review: after the fix', notes: 'Look at the reset flow.' });
+    expect(text).toMatch(/^Started Code review for harden-auth as session s1 \("Code review: after the fix"\)\..*End your turn now/s);
+    expect(created[0]).toMatchObject({
+      title: 'Code review: after the fix', launchedBy: 'orch', presetId: 'code-reviewer',
+      openspec: { change: 'harden-auth', stage: 'Code review' },
+    });
+    expect(created[0]!.prompt).toMatch(/Notes from the orchestrator:\nLook at the reset flow\.$/);
+  });
+
+  it('returns the gate text when the review does not pass, and the clash text when the stage runs', async () => {
+    closeReviewGate();
+    const { bridge: tools } = bridge();
+    expect(await tools.runStage({ stage: 'Apply', name: 'Apply it' }))
+      .toBe('Not started: Apply cannot start yet: the review verdict is REVISE: fix the findings and run Review again.');
+    sessions.push(summary({ id: 'busy', state: 'running', openspec: { change: 'harden-auth', stage: 'Review' } }));
+    expect(await tools.runStage({ stage: 'Review', name: 'Review again' })).toBe('Not started: Review is already running for this change. Wait for it, or open its session.');
+    expect(created).toHaveLength(0);
+  });
+
+  it('uses the coordination gate: Update change right after the design, which the button does not allow', async () => {
+    const status = await runner.start(scope, root, schema(), 'add-dark-mode', 'Update change').then(() => 200, (error: { status?: number }) => error.status);
+    expect(status).toBe(409);
+    const { bridge: tools } = bridge('orch', 'add-dark-mode');
+    expect(await tools.runStage({ stage: 'Update change', name: 'Fix the design' })).toMatch(/^Started Update change for add-dark-mode/);
+  });
+
+  it('starts one stage per turn, and asks for a name, a known stage and a known change', async () => {
+    const { bridge: tools, turns } = bridge();
+    expect(await tools.runStage({ stage: 'Code review', name: '' })).toMatch(/pass a short `name`/);
+    expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: Propose, Review, Apply/);
+    expect(await tools.runStage({ stage: 'Code review', name: 'x', change: 'nope' })).toMatch(/^Not started: No change named "nope"/);
+    expect(await tools.runStage({ stage: 'Code review', name: 'Review the code' })).toMatch(/^Started/);
+    expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toBe(SECOND_STAGE);
+    turns.started('orch', 'run-2');
+    expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toMatch(/^Started Code quality/);
+    const untagged = openspecBridge({ runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'y', change: null });
+    expect(await untagged.runStage({ stage: 'Review', name: 'x' })).toMatch(/say which change/);
+  });
+
+  it('starts only one of two calls made in parallel in the same turn, and a refused call frees the turn', async () => {
+    const { bridge: tools } = bridge();
+    const results = await Promise.all([
+      tools.runStage({ stage: 'Code review', name: 'Review A' }),
+      tools.runStage({ stage: 'Code quality', name: 'Quality B' }),
+    ]);
+    expect(results.filter((text) => text.startsWith('Started'))).toHaveLength(1);
+    expect(results).toContain(SECOND_STAGE);
+    expect(created).toHaveLength(1);
+
+    const { bridge: other } = bridge('orch2', 'add-dark-mode');
+    expect(await other.runStage({ stage: 'Apply', name: 'Too early' })).toMatch(/^Not started: Apply cannot start yet/);
+    expect(await other.runStage({ stage: 'Review', name: 'Review it' })).toMatch(/^Started Review for add-dark-mode/);
+  });
+
+  it('is offered as two PI tools that call the bridge', async () => {
+    const calls: unknown[] = [];
+    const host = {
+      askUser: async () => ({ text: '', images: [] }),
+      suggestNextSteps: () => undefined,
+      linkSessions: () => undefined,
+      spawnSubagent: async () => ({ childId: '', ok: true, text: '' }),
+      openspec: {
+        change: 'harden-auth',
+        stages: ['Review', 'Apply'],
+        status: async (input) => { calls.push(['status', input]); return 'digest'; },
+        runStage: async (input) => { calls.push(['run', input]); return 'started'; },
+      } satisfies OpenSpecBridge,
+    } satisfies ToolHost;
+    const tools = createCustomTools(host);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['openspec_status', 'openspec_run_stage']));
+    const run = tools.find((tool) => tool.name === 'openspec_run_stage')!;
+    expect(JSON.stringify(run.parameters)).toContain('"enum":["Review","Apply"]');
+    const result = await run.execute('c1', { stage: 'Apply', name: 'Apply: N1', notes: 'n' }, undefined, undefined, undefined as never);
+    expect(result.content[0]).toEqual({ type: 'text', text: 'started' });
+    await tools.find((tool) => tool.name === 'openspec_status')!.execute('c2', {}, undefined, undefined, undefined as never);
+    expect(calls).toEqual([['run', { stage: 'Apply', name: 'Apply: N1', notes: 'n', change: undefined }], ['status', { change: undefined }]]);
+    const plain = createCustomTools({ ...host, openspec: undefined });
+    expect(plain.map((tool) => tool.name)).not.toContain('openspec_status');
+  });
+});
+
+describe('the change orchestrator', () => {
+  it('starts one orchestrator per change, tagged without a stage, and reopens it afterwards', async () => {
+    const first = await runner.orchestrator(scope, root, schema(), 'harden-auth');
+    expect(first.created).toBe(true);
+    expect(created[0]).toMatchObject({ title: 'Orchestrator · harden-auth', kind: 'orchestrator', presetId: 'orchestrator', openspec: { change: 'harden-auth', stage: null } });
+    expect(created[0]!.prompt).toBeUndefined();
+    const again = await runner.orchestrator(scope, root, schema(), 'harden-auth', { prompt: 'Status?' });
+    expect(again).toEqual({ session: first.session, created: false });
+    expect(created).toHaveLength(1);
+    // It thinks about the change; it does not count as work on a step.
+    sessions[0]!.state = 'running';
+    expect((await runner.detail(scope, root, schema(), 'harden-auth')).activity).toEqual([]);
+    const archived = await runner.orchestrator(scope, root, schema(), '2026-11-30-add-profile-photo').then(() => 200, (error: { status?: number }) => error.status);
+    expect(archived).toBe(409);
+  });
+
+  it('gets the adapted MAI instruction, without the tools on the Copilot backend', () => {
+    const info = scope.openspec!;
+    const text = orchestratorInstruction(info, 'harden-auth');
+    expect(text).toMatch(/^You are the orchestrator of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
+    for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
+    expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
+    expect(text).toContain('Never edit files, commit, push');
+    const copilot = orchestratorInstruction(info, 'harden-auth', { tools: false });
+    expect(copilot).toContain('does not get howlness\'s session tools');
+    expect(copilot).not.toContain('- openspec_run_stage:');
+  });
+
+  it('hears what a child said when it finished, with the change state', () => {
+    const items = [
+      { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'orchestrator' },
+      { kind: 'assistant', id: 'a1', at: NOW, text: 'Found 2 issues.\nN1 and N2.' },
+      { kind: 'assistant', id: 'a2', at: NOW, text: '  ' },
+    ] as const;
+    expect(lastAssistantText([...items])).toBe('Found 2 issues.\nN1 and N2.');
+    expect(lastAskedByOrchestrator([...items])).toBe(true);
+    expect(lastAskedByOrchestrator([{ kind: 'user', id: 'u2', at: NOW, text: 'me' }])).toBe(false);
+    const child = summary({ id: 'cr1', title: 'Code review: pass 1', openspec: { change: 'harden-auth', stage: 'Code review' } });
+    const text = childReport({ child, change: 'harden-auth', reason: 'done', last: lastAssistantText([...items]), digest: 'DIGEST' });
+    expect(text).toBe('howlness: The Code review session "Code review: pass 1" (`cr1`) of change harden-auth finished its turn.\n\nIts last message:\n> Found 2 issues.\n> N1 and N2.\n\nDIGEST');
+    expect(childReport({ child, change: 'harden-auth', reason: 'error', error: 'boom', last: '', digest: '' })).toMatch(/failed: boom\.\n\nIts last message:\n> \(it wrote no final message\)/);
+  });
+
+  it('reads the ended turn only, even when a queued message already started the next one', () => {
+    const at = NOW;
+    const ended = [
+      { kind: 'user', id: 'u1', at, text: 'Review it', from: 'orchestrator' },
+      { kind: 'tool', id: 't1', at, callId: 'c', name: 'read', title: 'read' },
+    ] as const;
+    const fresh = [
+      ...ended,
+      { kind: 'assistant', id: 'a1', at, text: 'Review done: 2 findings.' },
+      { kind: 'user', id: 'u2', at, text: 'And now something else' },
+      { kind: 'assistant', id: 'a2', at, text: 'Next turn text' },
+    ] as const;
+    const items = turnItems([...fresh], ended.length);
+    expect(lastAssistantText(items)).toBe('Review done: 2 findings.');
+    expect(lastAskedByOrchestrator(items)).toBe(true);
+    expect(turnItems([...fresh], fresh.length)).toHaveLength(fresh.length);
+  });
+});
+
+describe('running checks', () => {
+  it('starts the picked checks side by side, refusing names that are not checks', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review', 'Apply'] });
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code review', 'Code quality']);
+    expect(result.refused).toEqual([{ name: 'Apply', reason: 'Apply is not a code check' }]);
+    expect(result.queued).toEqual([]);
+  });
+
+  it('runs them one after another in the saved order, and drops the rest when one fails', async () => {
+    state.update(scope.id, { checkOrder: ['Code quality'], checkSequential: true });
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'], sequential: true });
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
+    expect(result.queued).toEqual(['Code review']);
+    expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual(['Code review']);
+    const first = result.started[0]!;
+    first.state = 'idle';
+    const next = await runner.checkFinished(first.id, true);
+    expect(next).toMatchObject({ scopeId: scope.id, change: 'harden-auth', dropped: [] });
+    expect(next!.started?.openspec?.stage).toBe('Code review');
+    expect(await runner.checkFinished(first.id, true)).toBeNull();
+
+    const again = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'], sequential: true });
+    // Code review still runs, so when Code quality finishes it cannot follow: the run ends there.
+    expect(again.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
+    expect(again.queued).toEqual(['Code review']);
+    expect(await runner.checkFinished(again.started[0]!.id, true)).toMatchObject({ started: null, dropped: ['Code review'] });
+    sessions.forEach((session) => { session.state = 'idle'; });
+    const third = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'], sequential: true });
+    expect(await runner.checkFinished(third.started[0]!.id, false)).toMatchObject({ started: null, dropped: ['Code review'] });
+    expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual([]);
+  });
+
+  it('reports the saved order and mode with the checks', async () => {
+    state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'], checkSequential: true });
+    const report = await runner.checks(scope, root, schema(), 'harden-auth');
+    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'Code review'], sequential: true });
+    expect(report.checks.map((check) => check.run.kind)).toEqual(['never', 'never']);
+    expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
+  });
+});

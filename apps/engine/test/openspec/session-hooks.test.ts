@@ -91,4 +91,25 @@ describe('SessionHost hooks', () => {
     expect(seen).toHaveLength(1);
     await host.dispose();
   }, 60_000);
+
+  it('merges tool-host contributions per session: null adds nothing, later wins, a throwing one is skipped', async () => {
+    const { collectToolHostExtensions } = await import('../../src/sessions.js');
+    const scope: Scope = { id: 'scope_tools', kind: 'folder', label: 'tools', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
+    const bridge = (change: string) => ({ change, stages: ['Review'], status: async () => 'digest', runStage: async () => 'started' });
+    const first = bridge('one');
+    const second = bridge('two');
+    const record = { id: 'r1', scopeId: scope.id, openspec: { change: 'demo', stage: null } } as never;
+    const plain = { id: 'r2', scopeId: scope.id } as never;
+    const contributors = [
+      ({ record: item }: { record: { openspec?: unknown } }) => (item.openspec ? { openspec: first } : null),
+      () => {
+        throw new Error('broken');
+      },
+      ({ record: item, scope: found }: { record: { openspec?: unknown }; scope: Scope | null }) => (item.openspec && found ? { openspec: second } : undefined),
+    ];
+    expect(collectToolHostExtensions(contributors as never, { record, scope }).openspec).toBe(second);
+    expect(collectToolHostExtensions(contributors as never, { record, scope: null }).openspec).toBe(first);
+    expect(collectToolHostExtensions(contributors as never, { record: plain, scope })).toEqual({});
+    expect(collectToolHostExtensions([], { record, scope })).toEqual({});
+  });
 });

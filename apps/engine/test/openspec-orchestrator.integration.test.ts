@@ -1,0 +1,158 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ChecksReport, Scope, SessionSummary } from '@howlness/protocol';
+import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
+import { copyFixture } from './openspec/fixtures.js';
+
+/**
+ * Phase 3 on a booted engine with the mock model: the openspec_* tools reach
+ * PI sessions through the tool-host contributor, a change's orchestrator
+ * starts stages with openspec_run_stage (the mock scripts the call), a closed
+ * gate comes back as the tool result, the orchestrator hears when its child
+ * finishes, and a commit after a finished Code review makes it stale.
+ */
+let harness: Harness;
+let store = '';
+let storeScope: Scope;
+let plainScope: Scope;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const git = (args: string[], date: string) => execFileSync('git', args, {
+  cwd: store,
+  stdio: 'pipe',
+  env: {
+    ...process.env,
+    GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+    GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'test', GIT_COMMITTER_EMAIL: 'test@example.com',
+  },
+});
+
+const base = () => `/api/scopes/${storeScope.id}/openspec`;
+const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+
+async function sessionsOf(change: string): Promise<SessionSummary[]> {
+  const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+  return state.sessions.filter((session) => session.scopeId === storeScope.id && session.openspec?.change === change);
+}
+
+describe('OpenSpec orchestration (engine)', () => {
+  beforeAll(async () => {
+    harness = await startEngine(await freePort());
+    store = copyFixture('tdd-store');
+    // A change whose review asks for a revision, nothing applied yet: its Apply gate is closed.
+    const changes = path.join(store, 'openspec', 'changes');
+    fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, 'gated-change'), { recursive: true });
+    const tasks = path.join(changes, 'gated-change', 'tasks.md');
+    fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[x\]/gi, '[ ]'));
+    fs.writeFileSync(path.join(changes, 'gated-change', 'review.md'), '# Review\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
+    // Its own repo, with the code committed long ago.
+    fs.mkdirSync(path.join(store, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(store, 'src', 'auth.ts'), 'export const login = () => true;\n');
+    git(['init', '-q', '-b', 'main'], '2026-01-01T00:00:00Z');
+    git(['config', 'core.autocrlf', 'false'], '2026-01-01T00:00:00Z');
+    git(['add', '-A'], '2026-01-01T00:00:00Z');
+    git(['commit', '-q', '-m', 'start'], '2026-01-01T00:00:00Z');
+    storeScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    plainScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
+  }, 90_000);
+
+  afterAll(() => {
+    harness?.stop();
+    if (store) fs.rmSync(store, { recursive: true, force: true });
+  });
+
+  it('gives sessions in an OpenSpec root the openspec tools, and no one else', async () => {
+    const inStore = await harness.api<SessionSummary>('POST', `/api/scopes/${storeScope.id}/sessions`, { prompt: 'hello' });
+    const inPlain = await harness.api<SessionSummary>('POST', `/api/scopes/${plainScope.id}/sessions`, { prompt: 'hello' });
+    const tools = async (id: string) => (await harness.api<{ tools: string[] }>('GET', `/api/sessions/${id}/tools`)).tools;
+    const storeTools = await harness.waitFor(async () => {
+      const list = await tools(inStore.id);
+      return list.length ? list : null;
+    });
+    expect(storeTools).toEqual(expect.arrayContaining(['openspec_status', 'openspec_run_stage', 'start_session']));
+    const plainTools = await harness.waitFor(async () => {
+      const list = await tools(inPlain.id);
+      return list.length ? list : null;
+    });
+    expect(plainTools).toContain('start_session');
+    expect(plainTools).not.toContain('openspec_status');
+  }, 60_000);
+
+  it('opens one orchestrator per change, which starts a stage it is launched with and hears when it finishes', async () => {
+    const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/orchestrator`, {});
+    expect(opened.created).toBe(true);
+    expect(opened.session).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', title: 'Orchestrator · harden-auth', openspec: { change: 'harden-auth', stage: null } });
+    const again = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/orchestrator`, {});
+    expect(again).toMatchObject({ created: false, session: { id: opened.session.id } });
+    const orchestrator = opened.session.id;
+
+    await harness.api('POST', `/api/sessions/${orchestrator}/message`, {
+      text: `Run a code review. ${call('openspec_run_stage', { stage: 'Code review', name: 'Code review: first pass', notes: 'Focus on the reset flow.' })}`,
+    });
+    const result = await waitForItem(harness, orchestrator, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
+    expect(result.resultText).toMatch(/^Started Code review for harden-auth as session \S+ \("Code review: first pass"\)/);
+
+    const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Code review') ?? null);
+    expect(child).toMatchObject({ title: 'Code review: first pass', launchedBy: orchestrator, presetId: 'code-reviewer' });
+    const prompt = await waitForItem(harness, child.id, (item) => item.kind === 'user');
+    expect(prompt.text).toMatch(/Notes from the orchestrator:\nFocus on the reset flow\.$/);
+
+    // The child finishes its turn: the orchestrator gets its last message and the change's state.
+    const report = await waitForItem(harness, orchestrator, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
+    expect(report.text).toContain(`"Code review: first pass" (\`${child.id}\`) of change harden-auth finished its turn.`);
+    expect(report.text).toContain('## OpenSpec change `harden-auth`');
+    expect((report as TimelineLike & { from?: string }).from).toBe('app');
+  }, 120_000);
+
+  it('returns the gate text as the tool result when Apply cannot start', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/orchestrator`, {});
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('openspec_run_stage', { stage: 'Apply', name: 'Apply it' }) });
+    const result = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
+    expect(result.resultText).toBe('Not started: Apply cannot start yet: the review verdict is REVISE: fix the findings and run Review again.');
+    expect((await sessionsOf('gated-change')).filter((item) => item.openspec?.stage === 'Apply')).toEqual([]);
+
+    // The digest says the same.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('openspec_status', {}) });
+    const status = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'openspec_status' && item.resultText !== undefined);
+    expect(status.resultText).toContain('review.md: REVISE, changes applied: n/a (does not pass yet: the review verdict is REVISE');
+  }, 90_000);
+
+  it('reports a finished Code review as fresh, then stale once the code is committed again', async () => {
+    const fresh = await harness.waitFor(async () => {
+      const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
+      const review = report.checks.find((check) => check.name === 'Code review');
+      return review?.run.kind === 'fresh' && !review.running ? report : null;
+    }, 60_000);
+    expect(fresh.code[0]).toMatchObject({ changedAt: '2026-01-01T00:00:00.000Z', error: null });
+    expect(fresh.checks.find((check) => check.name === 'Code quality')?.run.kind).toBe('never');
+
+    // Ticking a task is not code: it stays fresh.
+    fs.appendFileSync(path.join(store, 'openspec/changes/harden-auth/tasks.md'), '- [ ] 9.9 later\n');
+    const ticked = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
+    expect(ticked.checks.find((check) => check.name === 'Code review')?.run.kind).toBe('fresh');
+
+    fs.writeFileSync(path.join(store, 'src', 'auth.ts'), 'export const login = () => false;\n');
+    const seconds = Math.floor(Date.now() / 1000) + 60;
+    git(['add', 'src'], `@${seconds} +0000`);
+    git(['commit', '-q', '-m', 'fix'], `@${seconds} +0000`);
+    const stale = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
+    const review = stale.checks.find((check) => check.name === 'Code review')!;
+    expect(review.run.kind).toBe('stale');
+    expect(review.run.kind === 'stale' && Date.parse(review.run.changedAt)).toBe(seconds * 1000);
+    expect(stale.code[0]!.what).toMatch(/^commit /);
+  }, 90_000);
+});

@@ -64,6 +64,27 @@ export interface NotesBridge {
   read(): Promise<string>;
 }
 
+/**
+ * OpenSpec in this session's folder (features/openspec): a read-only digest of
+ * its changes, and starting a stage of a change as its own tagged session. Set
+ * only when the scope is an OpenSpec root, through a tool-host contributor.
+ */
+export interface OpenSpecBridge {
+  /** The change this session is tagged with (the default for both tools), or null. */
+  change: string | null;
+  /** Stage names `runStage` accepts, for the tool's description. */
+  stages: string[];
+  /** One change in detail, or every active change in a line each. */
+  status(input: { change?: string }): Promise<string>;
+  /** Starts the stage, or says why not; the text is the tool result either way. */
+  runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
+}
+
+/** Optional services a feature adds to a session's tools (see `SessionHost.addToolHostContributor`). */
+export interface ToolHostExtensions {
+  openspec?: OpenSpecBridge;
+}
+
 /** What the user sent back from a question card: an answer, plus files attached to it. */
 export interface AskUserReply {
   /** Ready to hand back as the tool result text (the answer and any attached file contents). */
@@ -72,7 +93,7 @@ export interface AskUserReply {
   images: Array<{ data: string; mimeType: string }>;
 }
 
-export interface ToolHost {
+export interface ToolHost extends ToolHostExtensions {
   askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<AskUserReply>;
   suggestNextSteps(steps: NextStep[]): void;
   linkSessions(sessionIds: string[], note?: string): void;
@@ -359,6 +380,58 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             note: typeof params.note === 'string' ? params.note : undefined,
           });
           return text(result.text);
+        },
+      },
+    );
+  }
+
+  if (host.openspec) {
+    const openspec = host.openspec;
+    const own = openspec.change ? ` (default: ${openspec.change}, the change this session works on)` : '';
+    tools.push(
+      {
+        name: 'openspec_status',
+        label: 'OpenSpec status',
+        description:
+          'Read where the OpenSpec changes of this folder stand: step, tasks done, the review verdict and the Apply gate, '
+          + 'the code checks (fresh or out of date), every session of the change with its stage and state, and the next action. '
+          + 'Without `change` it lists every active change in one line each. Read-only; it reflects the files and sessions right now.',
+        promptSnippet: 'openspec_status: the state of an OpenSpec change (step, tasks, review, checks, sessions, next action).',
+        parameters: schema({
+          change: { type: 'string', description: `The change id${own}. Pass "*" for every active change.` },
+        }),
+        async execute(_callId: string, params: any) {
+          const change = typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined;
+          return text(await openspec.status({ change }));
+        },
+      },
+      {
+        name: 'openspec_run_stage',
+        label: 'Run an OpenSpec stage',
+        description:
+          'Start one stage of an OpenSpec change as its own session, with the stage\'s usual prompt, skill and agent. '
+          + `Stages: ${openspec.stages.join(', ')}. The engine refuses a stage whose gate is closed (for example Apply before the `
+          + 'review passes) or that is already running, and the result says why. One stage per turn: after a stage started, end your '
+          + 'turn; the session\'s result arrives as the next message. The new session does not see this conversation, so put '
+          + 'what it needs to know in `notes`.',
+        promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn).',
+        promptGuidelines: [
+          'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
+          'Always pass a short `name` that says what the session is for, e.g. "Apply: fix review findings N1-N3".',
+        ],
+        parameters: schema({
+          stage: { type: 'string', enum: openspec.stages, description: 'The stage to start.' },
+          change: { type: 'string', description: `The change id${own}.` },
+          name: { type: 'string', description: 'A short session name (up to 60 characters) that says what it is for.' },
+          notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
+        }, ['stage', 'name']),
+        async execute(_callId: string, params: any) {
+          return text(await openspec.runStage({
+            stage: String(params.stage ?? ''),
+            change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
+            name: typeof params.name === 'string' ? params.name : '',
+            notes: typeof params.notes === 'string' ? params.notes : undefined,
+          }));
         },
       },
     );

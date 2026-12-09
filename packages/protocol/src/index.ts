@@ -349,6 +349,57 @@ export interface OpenSpecScopeSettings {
   templates: Record<string, string>;
   /** Changes the user chose to "Apply anyway". */
   reviewOverrides: string[];
+  /** The order of the code checks in the Checks strip (names; unknown ones are ignored). */
+  checkOrder: string[];
+  /** Run the ticked checks one after another instead of side by side. */
+  checkSequential: boolean;
+}
+
+/**
+ * How a code check stands: never run, fresh (nothing changed since it last
+ * finished) or stale (the code changed after it, with `changedAt`).
+ */
+export type CheckRun =
+  | { kind: 'never' }
+  | { kind: 'fresh'; at: string; sessionId: string }
+  | { kind: 'stale'; at: string; sessionId: string; changedAt: string; sources: string[] };
+
+/** One check of the Checks strip: a stage that reviews the code (`StageDef.check`). */
+export interface CheckState {
+  name: string;
+  icon: string | null;
+  run: CheckRun;
+  enabled: boolean;
+  /** Why it cannot start now, or null. */
+  waitText: string | null;
+  running: { sessionId: string; state: 'running' | 'needs' } | null;
+}
+
+/** When the code (outside `openspec/`) last changed, and where that was read. */
+export interface CodeChange {
+  /** A label for the place (the scope's folder; target repos in Phase 4). */
+  name: string;
+  changedAt: string | null;
+  /** What changed last: `commit <sha>` or a file path. */
+  what: string | null;
+  error: string | null;
+}
+
+export interface ChecksReport {
+  change: string;
+  /** Empty until the change has code to check (tasks.md exists). */
+  checks: CheckState[];
+  order: string[];
+  sequential: boolean;
+  code: CodeChange[];
+  /** Checks of a sequential run that wait for the one before them. */
+  queued: string[];
+}
+
+export interface ChecksRunResult {
+  started: SessionSummary[];
+  queued: string[];
+  refused: Array<{ name: string; reason: string }>;
 }
 
 export interface OpenSpecSettingsPayload {
@@ -545,6 +596,8 @@ export interface SessionSummary {
   todosTotal?: number;
   /** Set on sessions started for an OpenSpec change (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
+  /** When the last turn ended (done, stopped or failed); `updatedAt` also moves on a rename or an archive. */
+  lastTurnEndedAt?: string | null;
 }
 
 export interface ModelInfo {

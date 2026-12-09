@@ -172,6 +172,11 @@ its orchestrator card, and starting the orchestrator from the panel selects it.
 store, and the orchestrator reports each child's result; and from the Sessions tab alone the user can see each
 change's step, what is running or waiting, and which checks are stale, and start the next stage or the stale checks.
 
+*Status (Phase 3 landed):* all of 3.1–3.9 built; deviations and the hooks are in the design §4.6 and §4.9 "As built
+(Phase 3)". With the mock model the orchestrator starts a stage via `openspec_run_stage`, gets the gate text back
+when it is closed, and is told when its child finishes; a real-model run of "review, then apply" was not done (no
+key in the build environment), and the Tauri window was not checked (another howlness window was running).
+
 ---
 
 ## Phase 4 — MAI extras (pick in order of value)

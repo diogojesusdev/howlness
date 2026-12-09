@@ -2,6 +2,10 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 import { store } from './lib/store.svelte';
+import { registerOpenSpecRail } from './lib/openspec/rail.svelte';
+
+// Features hook into generic extension points before the first render.
+registerOpenSpecRail();
 
 const target = document.getElementById('app');
 if (!target) throw new Error('missing #app');

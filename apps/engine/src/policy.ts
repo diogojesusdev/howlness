@@ -46,6 +46,9 @@ const INTERNAL_TOOLS = new Set([
   'read_my_notes',
   // Names the session with an emoji: a label, not a change to the machine.
   'set_session_emoji',
+  // OpenSpec (features/openspec): a read-only digest, and starting a stage session (gated by the engine, like start_session).
+  'openspec_status',
+  'openspec_run_stage',
 ]);
 
 /**

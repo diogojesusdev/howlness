@@ -1,5 +1,6 @@
 <script lang="ts">
-import type { AttachmentRef, TimelineItem } from '@howlness/protocol';
+import type { Snippet } from 'svelte';
+import type { AttachmentRef, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
@@ -15,7 +16,7 @@ import Spinner from './Spinner.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
 
-let { draft = false }: { draft?: boolean } = $props();
+let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]> } = $props();
 
 let scroller = $state<HTMLDivElement | undefined>();
 let follow = $state(true);
@@ -386,6 +387,7 @@ const kindLabel = $derived(session
         {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
       </div>
+      {#if head}{@render head(session)}{/if}
       <PlanPanel />
     {:else}
       <div class="hz-id"><h2>No session selected</h2></div>

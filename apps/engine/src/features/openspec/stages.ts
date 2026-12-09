@@ -45,6 +45,11 @@ export interface StageDef {
   branch?: boolean;
   /** Not offered yet (Open PR until Phase 4). */
   hidden?: boolean;
+  /**
+   * The stage checks the code: it goes out of date when the code changes after
+   * it ran, and it is offered in the Checks strip (custom check stages set it too).
+   */
+  check?: boolean;
   icon?: string;
   task: string;
   /** Where the stage's earlier work lives, for the follow-up prompt. */
@@ -95,7 +100,7 @@ export const STAGES: StageDef[] = [
     context: 'The proposal, design, specs and tasks are in openspec/changes/{change}.',
   },
   {
-    name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, icon: '🔍',
+    name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🔍',
     task: 'Review the code written for {change}. This session is a fresh context on purpose: judge the code only from what is on disk, not from the session that wrote it.\n'
       + 'The code is in {target repos}. Review its branch against the default branch, with commits and uncommitted changes. '
       + 'Also check the code against the proposal, design, delta specs and tasks of {change}.\n'
@@ -103,7 +108,7 @@ export const STAGES: StageDef[] = [
     context: 'The code is in {target repos}.',
   },
   {
-    name: 'Code quality', step: 'Apply', kind: 'run', words: ['code-quality'], tier: 'normal', branch: true, icon: '✨',
+    name: 'Code quality', step: 'Apply', kind: 'run', words: ['code-quality'], tier: 'normal', branch: true, check: true, icon: '✨',
     task: 'Check the code quality of the code written for {change} and fix what you find. The code is in {target repos}.\n'
       + 'In each repo, look only at what the branch changes against the default branch, committed or not. Run the repo\'s own linters, formatters, '
       + 'static analysis and tests (as its README, build files or CI define them) and fix every problem the change introduced. Follow each repo\'s own conventions.\n'
@@ -244,7 +249,7 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
     case 'Update change':
     case 'Sync': return change.step >= 4;
     case 'Archive': return archiveReady(change);
-    default: return false;
+    default: return !!stageByName(name)?.check && change.step >= 3;
   }
 }
 
@@ -274,7 +279,7 @@ export function actionWaitText(name: string, change: StageChange | null): string
     case 'Update change':
     case 'Sync': return 'waits until Apply has finished';
     case 'Archive': return change && !schemaHas(change, 'verify') ? 'waits until every task is done' : 'waits until Verify is complete';
-    default: return 'not available yet';
+    default: return stageByName(name)?.check ? 'needs code to check: run Apply first' : 'not available yet';
   }
 }
 
@@ -513,7 +518,7 @@ export function composeFollowUpPrompt(stage: StageDef, input: { skill?: { name: 
 // ---------- the engine's view of a change ----------
 
 /** A session waiting on a question is still mid-turn (`running`), but for the user it waits on them. */
-const stateKind = (session: SessionSummary): string => (session.hasQuestions && (session.state === 'running' || session.state === 'needs') ? 'needs' : session.state);
+export const stateKind = (session: SessionSummary): string => (session.hasQuestions && (session.state === 'running' || session.state === 'needs') ? 'needs' : session.state);
 
 /** Stage info for the settings panel. */
 export function stageInfos(): StageInfo[] {
@@ -531,7 +536,10 @@ export function stageView(change: StageChange, sessions: SessionSummary[]): {
   reviewGate: string | null;
 } {
   const live = sessions.filter((session) => !session.archivedAt);
-  const items = live.map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));
+  // A change's orchestrator thinks about the change; it does not work on a step.
+  const items = live
+    .filter((session) => !(session.kind === 'orchestrator' && !session.openspec?.stage))
+    .map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));
   const runs = stageRuns(items);
   const latest = latestStageSessions(sessions.map((session) => ({
     sessionId: session.id,

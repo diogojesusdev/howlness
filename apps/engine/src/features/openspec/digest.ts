@@ -1,0 +1,133 @@
+import type { ChangeDetail, ChangeSummary, CheckState, CodeChange, ReviewVerdict, SessionSummary } from '@howlness/protocol';
+import { stateKind } from './stages.js';
+
+/**
+ * The text `openspec_status` returns: where a change stands, for an agent that
+ * coordinates it (MAI Workstation's orchestrator state digest, adapted: the
+ * engine computes it on each call instead of writing state.md before a turn).
+ * Pure: the bridge in tools.ts gathers the facts.
+ */
+
+export const DIGEST_MAX = 6500;
+const SESSIONS_SHOWN = [25, 15, 8];
+
+export const oneLine = (value: unknown, max: number): string => {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+};
+
+const clock = (iso: string | null | undefined): string => (iso ? String(iso).slice(0, 16).replace('T', ' ') : '');
+
+export function reviewLine(review: ReviewVerdict | null, gate: string | null): string {
+  if (!review) return `review.md: none yet${gate ? ` (Apply waits: ${gate})` : ''}`;
+  const applied = review.changesApplied ? `, changes applied: ${review.changesApplied}` : '';
+  return `review.md: ${review.verdict ?? 'no verdict'}${applied} (${review.passed ? 'passes: Apply is allowed' : `does not pass yet: ${gate ?? 'Apply is not allowed'}`})`;
+}
+
+export function checkLine(check: CheckState): string {
+  const run = check.run;
+  const state = run.kind === 'never'
+    ? 'never run'
+    : run.kind === 'fresh'
+      ? `up to date (ran ${clock(run.at)})`
+      : `OUT OF DATE (the code changed ${clock(run.changedAt)}, after the run at ${clock(run.at)})`;
+  const now = check.running ? `, ${check.running.state === 'needs' ? 'running and waiting for the user' : 'running now'}` : '';
+  return `${check.name}: ${state}${now}`;
+}
+
+export function sessionState(session: SessionSummary): string {
+  const kind = stateKind(session);
+  if (session.archivedAt) return 'archived';
+  if (kind === 'needs') return 'waits for the user';
+  return kind;
+}
+
+export function sessionLine(session: SessionSummary, self: string | null): string {
+  const role = session.kind === 'orchestrator' && !session.openspec?.stage ? 'orchestrator' : session.openspec?.stage ?? 'no stage';
+  const bits = [
+    role,
+    `"${oneLine(session.title, 60)}"`,
+    sessionState(session),
+    `updated ${clock(session.updatedAt)}`,
+    session.id === self ? 'this is you' : session.launchedBy && session.launchedBy === self ? 'started by you' : null,
+  ].filter(Boolean);
+  return `- \`${session.id}\` · ${bits.join(' · ')}`;
+}
+
+/** The full state of one change. */
+export function changeDigest(input: {
+  detail: ChangeDetail;
+  checks: CheckState[];
+  code: CodeChange[];
+  /** The session asking (marked "this is you" / "started by you"). */
+  self?: string | null;
+  now?: Date;
+}): string {
+  const { detail, checks, code } = input;
+  const self = input.self ?? null;
+  const now = (input.now ?? new Date()).toISOString();
+  const header = [
+    `## OpenSpec change \`${detail.name}\`${detail.title && detail.title !== detail.name ? ` · ${oneLine(detail.title, 100)}` : ''}`,
+    `Read ${clock(now)} UTC. Sessions keep working, so this can be older by the time you answer.`,
+    `Folder: ${detail.path}/`,
+  ];
+  const tasks = detail.taskList ? ` · tasks ${detail.taskList.done}/${detail.taskList.total}` : detail.tasks ? ` · tasks ${detail.tasks.done}/${detail.tasks.total}` : '';
+  const facts: string[] = [`Step: ${detail.archived ? `archived ${detail.archivedOn ?? ''}`.trim() : `${detail.step} (${detail.label})`}${tasks}`];
+  if (detail.artifacts.some((artifact) => artifact.id === 'review')) facts.push(reviewLine(detail.review, detail.reviewGate));
+  if (detail.reviewOverride) facts.push('The user chose "Apply anyway": the review gate is open for this change.');
+  const written = detail.artifacts.map((artifact) => `${artifact.id}${artifact.present ? ' ✓' : ' –'}`).join(', ');
+  if (written) facts.push(`Artifacts: ${written}`);
+  if (detail.next) facts.push(`Next: ${detail.next.name} (${detail.next.text})${detail.next.enabled ? ', can start now' : `, waits: ${detail.next.waitText ?? 'not available yet'}`}`);
+
+  const startable = detail.actions.filter((action) => action.enabled).map((action) => action.name);
+  const running = detail.actions.filter((action) => action.running).map((action) => `${action.name}${action.running!.state === 'needs' ? ' (waits for the user)' : ''}`);
+  const waiting = detail.actions.filter((action) => !action.enabled && !action.running).map((action) => `${action.name} (${action.waitText ?? 'not available yet'})`);
+  if (!detail.archived) {
+    facts.push(`Stages running: ${running.join(', ') || 'none'}`);
+    facts.push(`Stages that can start: ${startable.join(', ') || 'none'}`);
+    if (waiting.length) facts.push(`Stages that wait: ${waiting.join('; ')}`);
+  }
+  if (checks.length) {
+    facts.push(`Code checks:\n${checks.map((check) => `- ${checkLine(check)}`).join('\n')}`);
+    const notes = code.filter((place) => place.error).map((place) => `${place.name}: ${place.error}`);
+    if (notes.length) facts.push(`(${notes.join('; ')})`);
+  }
+  const open = detail.taskList?.items.filter((item) => !item.done) ?? [];
+  if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
+
+  const sessions = detail.sessions;
+  const asking = sessions.filter((session) => !session.archivedAt && stateKind(session) === 'needs').length;
+  const listing = (count: number) => `Sessions (${sessions.length})${asking ? `, ${asking} waiting for the user` : ''}:\n`
+    + (sessions.slice(0, count).map((session) => sessionLine(session, self)).join('\n') || '- none yet')
+    + (sessions.length > count ? `\n- … ${sessions.length - count} more` : '');
+  const build = (count: number) => [...header, ...facts, listing(count)].join('\n');
+  return SESSIONS_SHOWN.map(build).find((text) => text.length <= DIGEST_MAX) ?? build(SESSIONS_SHOWN.at(-1)!).slice(0, DIGEST_MAX);
+}
+
+/** One line per active change, for an overview of the whole store. */
+export function storeDigest(input: {
+  label: string;
+  schema: string | null;
+  changes: ChangeSummary[];
+  sessionsOf: (change: string) => SessionSummary[];
+}): string {
+  const lines = [`OpenSpec ${input.label} (schema ${input.schema ?? 'spec-driven'}): ${input.changes.length} active change${input.changes.length === 1 ? '' : 's'}.`];
+  for (const change of input.changes) {
+    const sessions = input.sessionsOf(change.name).filter((session) => !session.archivedAt);
+    const busy = sessions
+      .filter((session) => ['running', 'needs'].includes(stateKind(session)) && session.openspec?.stage)
+      .map((session) => `${session.openspec!.stage}${stateKind(session) === 'needs' ? ' (waits for the user)' : ''}`);
+    const bits = [
+      `\`${change.id}\``,
+      `${change.step} (${change.label})`,
+      change.tasks ? `tasks ${change.tasks.done}/${change.tasks.total}` : null,
+      change.review ? `review ${change.review.verdict ?? 'without verdict'}${change.review.passed ? ' (passes)' : ''}` : null,
+      busy.length ? `running: ${busy.join(', ')}` : null,
+      `${sessions.length} session${sessions.length === 1 ? '' : 's'}`,
+    ].filter(Boolean);
+    lines.push(`- ${bits.join(' · ')}`);
+  }
+  if (!input.changes.length) lines.push('- none');
+  lines.push('Call openspec_status with a change id for its sessions, checks and next action.');
+  return lines.join('\n');
+}

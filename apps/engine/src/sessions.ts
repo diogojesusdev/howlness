@@ -43,7 +43,7 @@ import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult } from './pi/tools.js';
+import { createCustomTools, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
@@ -99,6 +99,8 @@ export interface SessionRecord {
   openspec?: OpenSpecSessionTag | null;
   /** Read-only sessions (PR reviews) may write only in these folders; see readOnlyDenial. */
   writableDirs?: string[] | null;
+  /** When the last turn ended (done, stopped or failed). */
+  lastTurnEndedAt?: string | null;
   depth: number;
   temporary?: boolean;
   createdAt: string;
@@ -179,6 +181,30 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 export type PromptContributor = (session: { record: SessionRecord; scope: Scope | null }) => string | null | undefined;
 
 /**
+ * Services a feature module adds to a session's tools (OpenSpec adds
+ * `openspec`, which brings the openspec_* tools). Runs when a session opens;
+ * return null to add nothing. Later contributors win on the same key.
+ */
+export type ToolHostContributor = (session: { record: SessionRecord; scope: Scope | null }) => ToolHostExtensions | null | undefined;
+
+/** What the contributors add for one session: later ones win on the same key; one that throws adds nothing. */
+export function collectToolHostExtensions(
+  contributors: ToolHostContributor[],
+  session: { record: SessionRecord; scope: Scope | null },
+): ToolHostExtensions {
+  const out: ToolHostExtensions = {};
+  for (const contributor of contributors) {
+    try {
+      const extension = contributor(session);
+      if (extension?.openspec) out.openspec = extension.openspec;
+    } catch (error) {
+      console.error(`[session] tool host contributor failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return out;
+}
+
+/**
  * The PI SDK entry point re-exports the whole CLI and TUI and costs seconds to
  * import. Keeping it out of the module graph lets the HTTP server listen first;
  * opening a session is the only thing that needs it.
@@ -224,6 +250,7 @@ export class SessionHost {
   #onSettled?: (sessionId: string) => void;
   #records = new Map<string, SessionRecord>();
   #promptContributors: PromptContributor[] = [];
+  #toolHostContributors: ToolHostContributor[] = [];
   #live = new Map<string, LiveSession>();
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
@@ -346,6 +373,23 @@ export class SessionHost {
     return out;
   }
 
+  /**
+   * Adds tool services for sessions that open from now on (see
+   * `ToolHostContributor`). PI sessions only: the Copilot CLI backend does not
+   * get howlness's custom tools.
+   */
+  addToolHostContributor(contributor: ToolHostContributor): () => void {
+    this.#toolHostContributors.push(contributor);
+    return () => {
+      this.#toolHostContributors = this.#toolHostContributors.filter((item) => item !== contributor);
+    };
+  }
+
+  #contributedTools(record: SessionRecord): ToolHostExtensions {
+    if (!this.#toolHostContributors.length) return {};
+    return collectToolHostExtensions(this.#toolHostContributors, { record, scope: this.#scopes.get(record.scopeId) });
+  }
+
   // ---------- queries ----------
 
   records(): SessionRecord[] {
@@ -402,6 +446,7 @@ export class SessionHost {
       launchedBy: record.launchedBy ?? null,
       reviewId: record.reviewId ?? null,
       ...(record.openspec ? { openspec: record.openspec } : {}),
+      ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       temporary: record.temporary === true,
       subagentsRunning,
@@ -1110,6 +1155,7 @@ export class SessionHost {
     live.runId = null;
     live.record.state = aborted ? 'interrupted' : 'idle';
     live.record.updatedAt = nowIso();
+    live.record.lastTurnEndedAt = live.record.updatedAt;
     this.#save();
     this.#hub.publish({
       type: 'run.end',
@@ -1135,6 +1181,7 @@ export class SessionHost {
     live.runId = null;
     live.record.state = 'error';
     live.record.updatedAt = nowIso();
+    live.record.lastTurnEndedAt = live.record.updatedAt;
     this.#save();
     this.#timeline.append(live.record.id, {
       kind: 'error',
@@ -2072,6 +2119,7 @@ export class SessionHost {
     };
     const scope = () => this.#scopes.get(record.scopeId);
     return {
+      ...this.#contributedTools(record),
       askUser: (input, signal) => {
         const live = getLive();
         return new Promise<AskUserReply>((resolve) => {

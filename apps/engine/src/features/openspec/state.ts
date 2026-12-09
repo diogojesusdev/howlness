@@ -16,7 +16,7 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 const MAX_TEMPLATE = 20_000;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
-export const emptyScopeSettings = (): OpenSpecScopeSettings => ({ skills: {}, templates: {}, reviewOverrides: [] });
+export const emptyScopeSettings = (): OpenSpecScopeSettings => ({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false });
 
 const stringMap = (value: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -31,7 +31,15 @@ const stringMap = (value: unknown): Record<string, string> => {
 export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenSpecScopeSettings, unknown>>;
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
-  return { skills: stringMap(raw.skills), templates: stringMap(raw.templates), reviewOverrides: [...new Set(overrides)] };
+  // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
+  const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
+  return {
+    skills: stringMap(raw.skills),
+    templates: stringMap(raw.templates),
+    reviewOverrides: [...new Set(overrides)],
+    checkOrder: [...new Set(order)].slice(0, 50),
+    checkSequential: raw.checkSequential === true,
+  };
 }
 
 const requireStage = (stage: string) => {
@@ -95,9 +103,23 @@ export class OpenSpecState {
   }
 
   /** Applies a settings patch from the UI (only the fields it names). */
-  update(scopeId: string, patch: { skills?: Record<string, string | null>; templates?: Record<string, string | null> }): OpenSpecScopeSettings {
+  update(scopeId: string, patch: {
+    skills?: Record<string, string | null>;
+    templates?: Record<string, string | null>;
+    checkOrder?: unknown;
+    checkSequential?: unknown;
+  }): OpenSpecScopeSettings {
     for (const [stage, skill] of Object.entries(patch.skills ?? {})) this.setSkill(scopeId, stage, typeof skill === 'string' ? skill : null);
     for (const [stage, template] of Object.entries(patch.templates ?? {})) this.setTemplate(scopeId, stage, typeof template === 'string' ? template : null);
+    if (patch.checkOrder !== undefined || patch.checkSequential !== undefined) {
+      const current = this.get(scopeId);
+      const next = sanitizeScopeSettings({
+        ...current,
+        ...(patch.checkOrder !== undefined ? { checkOrder: patch.checkOrder } : {}),
+        ...(patch.checkSequential !== undefined ? { checkSequential: patch.checkSequential } : {}),
+      });
+      this.#save(scopeId, next);
+    }
     return this.get(scopeId);
   }
 

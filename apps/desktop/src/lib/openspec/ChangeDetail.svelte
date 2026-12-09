@@ -5,7 +5,9 @@ import Icon from '../components/Icon.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
+import ChecksStrip from './ChecksStrip.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
+import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import { openspec, tickTask } from './openspec.svelte';
 
@@ -83,12 +85,15 @@ async function toggleTask(line: number, done: boolean) {
       {/if}
     </div>
     <span class="os-head-actions">
+      {#if !detail.archived}<OrchestratorButton {scopeId} change={detail.name} />{/if}
       <button type="button" class="ws-btn-small" onclick={() => onValidate(detail.id)} title="openspec validate this change">
         <Icon name="list-checks" size={12} />Validate
       </button>
     </span>
   </header>
-  <ChangeProgress {scopeId} change={detail.id} {detail} />
+  <ChangeProgress {scopeId} change={detail.id} {detail} after={checks} />
+
+  {#snippet checks(change: ChangeDetail)}<ChecksStrip {scopeId} detail={change} />{/snippet}
 
   <div class="os-arttabs" role="tablist" aria-label="Artifacts">
     {#each detail.artifacts as artifact (artifact.id)}

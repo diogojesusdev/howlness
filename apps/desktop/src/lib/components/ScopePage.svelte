@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ScopeGitRepo } from '@howlness/protocol';
+import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { fmtUsd } from '../format';
@@ -10,6 +10,7 @@ import Icon from './Icon.svelte';
 import Notes from './Notes.svelte';
 import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
 import OpenSpecTab from '../openspec/OpenSpecTab.svelte';
+import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
 import Spinner from './Spinner.svelte';
@@ -136,6 +137,7 @@ const tab = $derived(store.scopeView);
 </script>
 
 <div class="hz-main">
+  {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
   <div class="hz-head">
     <div class="hz-id">
       <span class="ws-key">
@@ -249,7 +251,7 @@ const tab = $derived(store.scopeView);
         {#if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
-          <ChatView />
+          {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}
         {:else}
           <div class="ws-chat ws-chat-empty">
             <div class="hl-empty" style="height:auto">

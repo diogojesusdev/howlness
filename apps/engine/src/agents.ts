@@ -56,6 +56,8 @@ const CUSTOM_TOOLS = new Set([
   'rename_session',
   'archive_sessions',
   'list_sessions',
+  'openspec_status',
+  'openspec_run_stage',
 ]);
 
 function mapTools(values: string[] | undefined): string[] | undefined {

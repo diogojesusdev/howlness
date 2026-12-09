@@ -100,7 +100,7 @@ async function integration() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
   vitestProject('integration', engineRoot, {
-    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts'],
+    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts'],
     environment: 'node',
     testTimeout: 90_000,
     hookTimeout: 90_000,

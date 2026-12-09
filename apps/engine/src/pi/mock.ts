@@ -131,6 +131,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   // [emoji]: name the session with an emoji, as every session is asked to.
   const wantsEmoji = /\[emoji\]/i.test(text) && !hasToolResult;
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
+  // [call <tool> <json args>]: call any tool once, then answer (scripted tool calls in tests).
+  const scripted = !hasToolResult ? /\[call\s+([a-z_][a-z0-9_]*)\s*(\{[\s\S]*?\})?\]/i.exec(text) : null;
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
     res.write(`data: ${JSON.stringify({
@@ -143,6 +145,19 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   };
 
   send({ role: 'assistant', content: '' });
+
+  if (scripted) {
+    let args: Record<string, unknown> = {};
+    try {
+      args = scripted[2] ? JSON.parse(scripted[2]) as Record<string, unknown> : {};
+    } catch {
+      args = {};
+    }
+    sendToolCall(send, scripted[1]!, args);
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
 
   // The UI-testing flow: open the URL in the prompt, then screenshot what is there.
   if (!hasToolResult && uiUrl) {

@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Scope, SessionSkills, SessionSummary, SkillInfo, SkillUse } from '@howlness/protocol';
 import { fmtClock, fmtTime } from '../format';
+import { railGroups } from '../railGroups';
 import { splitRepoInput, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -38,6 +39,8 @@ let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
 /** The scope a bulk delete is running on. */
 let bulkBusy = $state<string | null>(null);
+/** Session groups a feature supplies (OpenSpec: by change) that the user folded, by `scopeId\ngroupKey`. */
+let groupClosed = $state<Record<string, boolean>>({});
 
 /** The sessions under each scope: the orchestrator first, temporary runs last, newest first otherwise. */
 const sessionsByScope = $derived.by(() => {
@@ -544,6 +547,8 @@ async function drop(targetId: string) {
       {@const archivedAll = archivedByScope.get(scope.id) ?? []}
       {@const archived = query.trim() ? archivedAll.filter((session) => matches(session.title)) : archivedAll}
       {@const showSessions = isOpen(scope)}
+      {@const groups = railGroups(scope, sessions)}
+      {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId} class:hz-self={scope.self === true}
           role="group" aria-label={scope.label}
@@ -553,7 +558,7 @@ async function drop(targetId: string) {
           ondrop={(event) => { event.preventDefault(); void drop(scope.id); }}
           ondragend={() => (dragId = null)}>
           <button type="button" class="hz-scope-caret" aria-expanded={showSessions} aria-label={`${showSessions ? 'Hide' : 'Show'} sessions in ${scope.label}`}
-            disabled={sessions.length + archived.length === 0}
+            disabled={sessions.length + archived.length === 0 && !groupsKeepEmpty}
             onclick={() => toggleOpen(scope)}>
             <Icon name={showSessions ? 'chevron-down' : 'chevron-right'} size={12} />
           </button>
@@ -629,11 +634,39 @@ async function drop(targetId: string) {
           </span>
         </div>
 
-        {#if showSessions && sessions.length + archived.length > 0}
+        {#if showSessions && (sessions.length + archived.length > 0 || groupsKeepEmpty)}
           <ul class="hz-sess-list" aria-label={`Sessions in ${scope.label}`}>
-            {#each sessions as session (session.id)}
-              {@render sessionRow(scope.id, session, false)}
-            {/each}
+            {#if groups}
+              {#each groups as group (group.key)}
+                {#if group.sessions.length > 0 || (group.keepEmpty && !query.trim())}
+                  {@const groupKey = `${scope.id}\n${group.key}`}
+                  {@const groupOpen = !groupClosed[groupKey]}
+                  {@const Lead = group.lead}
+                  <li class="hz-group">
+                    <button type="button" class="hz-group-head" aria-expanded={groupOpen} title={group.title ?? group.label}
+                      onclick={() => (groupClosed = { ...groupClosed, [groupKey]: groupOpen })}>
+                      <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
+                      <span class="hz-group-label">{group.label}</span>
+                      {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
+                      {#if group.state}<span class={`ws-status ${group.state}`}></span>{/if}
+                      {#if !groupOpen && group.sessions.length > 0}<span class="hz-sess-count">{group.sessions.length}</span>{/if}
+                    </button>
+                    {#if groupOpen}
+                      <ul class="hz-group-list" aria-label={`Sessions of ${group.label}`}>
+                        {#if Lead}<li class="hz-group-lead"><Lead {scope} {group} /></li>{/if}
+                        {#each group.sessions as session (session.id)}
+                          {@render sessionRow(scope.id, session, false)}
+                        {/each}
+                      </ul>
+                    {/if}
+                  </li>
+                {/if}
+              {/each}
+            {:else}
+              {#each sessions as session (session.id)}
+                {@render sessionRow(scope.id, session, false)}
+              {/each}
+            {/if}
             {#if archived.length > 0}
               <li class="hz-sess-archived">
                 <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[scope.id]}
@@ -689,6 +722,15 @@ async function drop(targetId: string) {
   /* A scope with nothing under it keeps the slot (so the repo icons line up) but no chevron */
   .hz-scope-caret:disabled { visibility: hidden; }
   .hz-scope-node.dragging { opacity: .45; }
+
+  /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
+  .hz-group { list-style: none; margin-top: 3px; }
+  .hz-group-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 3px 4px 2px 2px; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group-head:hover { color: var(--text); }
+  .hz-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
+  .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+  .hz-group-lead { list-style: none; }
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
   .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 7px; display: grid; gap: 1px; border-left: 1px solid var(--border); margin-left: 15px; }

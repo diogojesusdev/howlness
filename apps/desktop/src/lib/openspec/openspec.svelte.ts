@@ -1,5 +1,7 @@
 import type {
   ChangeDetail,
+  ChecksReport,
+  ChecksRunResult,
   EngineEvent,
   OpenSpecDoctorReport,
   OpenSpecOverview,
@@ -124,6 +126,46 @@ export async function newChange(scopeId: string, description: string, id: string
   const created = await api.post<{ change: string; session: SessionSummary }>(`${base(scopeId)}/changes`, { ...input, description, id: id || undefined });
   await landOn(scopeId, created.session);
   return created;
+}
+
+/** The change's orchestrator, started when it has none, selected in the Sessions tab. */
+export async function openOrchestrator(scopeId: string, change: string): Promise<SessionSummary> {
+  const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/orchestrator`, {});
+  await landOn(scopeId, session);
+  return session;
+}
+
+/** The orchestrator of a change among the store's sessions (not archived), or null. */
+export function orchestratorOf(scopeId: string, change: string): SessionSummary | null {
+  return (store.app?.sessions ?? []).find((session) => session.scopeId === scopeId && session.kind === 'orchestrator' && !session.archivedAt
+    && session.openspec?.change === change && !session.openspec.stage) ?? null;
+}
+
+/** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */
+export const liveState = (session: SessionSummary): 'running' | 'needs' | null => {
+  if (session.archivedAt) return null;
+  if (session.state === 'needs' || (session.hasQuestions && session.state === 'running')) return 'needs';
+  return session.state === 'running' ? 'running' : null;
+};
+
+/** The sessions an orchestrator started that still work or wait for the user. */
+export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummary[] {
+  return (store.app?.sessions ?? []).filter((session) => session.launchedBy === orchestrator.id && liveState(session));
+}
+
+/** Which code checks of a change are fresh, out of date or never ran. */
+export async function fetchChecks(scopeId: string, change: string): Promise<ChecksReport> {
+  return api.get<ChecksReport>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`);
+}
+
+/** Starts the picked checks, side by side or one after another. */
+export async function runChecks(scopeId: string, change: string, names: string[], sequential: boolean): Promise<ChecksRunResult> {
+  return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names, sequential });
+}
+
+/** Saves the check order and run mode of a scope. */
+export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: string[]; checkSequential?: boolean }): Promise<OpenSpecScopeSettings> {
+  return (await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, prefs)).scope;
 }
 
 async function landOn(scopeId: string, session: SessionSummary): Promise<void> {

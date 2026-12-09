@@ -24,3 +24,41 @@ export function openspecStoreNote(info: OpenSpecInfo): string {
   return `This folder is an OpenSpec root${info.storeId ? ` (planning store "${info.storeId}")` : ''}: changes live in openspec/changes/<id>/ and specs in openspec/specs/. `
     + 'Use its openspec-* skills when you work on them.';
 }
+
+/** The first word of a message the app sends an orchestrator about a session it started or messaged. */
+export const APP_MESSAGE_PREFIX = 'howlness:';
+
+const ORCHESTRATOR_TOOLS = (change: string) => `Everything that changes something happens in the other sessions, through these tools:
+- openspec_status: the state of ${change} right now (step, tasks, review verdict and Apply gate, code checks, every session with its stage and state, next action). Pass change "*" for every change of the folder.
+- openspec_run_stage: start a stage of ${change} as a new session when the user asks for it (or their request clearly needs it). The engine refuses a stage whose gate is closed (Apply waits for the review to pass) or that already runs, and says why: tell the user instead of working around it. One stage per turn, then end your turn: when that session finishes, its last message arrives as the next message. Always pass a short \`name\` (up to 60 characters) that says what the session is for ("Apply: fix review findings N1-N3"), and put what it needs to know in \`notes\`: it does not see this conversation.
+- message_session: send a message to an existing session when the request belongs there ("tell the Apply session to fix N1"). Write the whole request: the session does not see this conversation. Then end your turn: its reply arrives as the next message. Never message a session that waits for the user's answer.
+- start_session: only for work that is not a stage of the change (a one-off investigation, say). Stages always go through openspec_run_stage, so they are tagged and gated.
+- rename_session: when a session's name no longer fits what you are about to ask it. Call it before message_session or openspec_run_stage.
+- archive_sessions: put finished sessions away (not deleted), only when the user asks. Never one that is running or waits for the user.
+- link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
+Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly, say what is left, and continue only if the user asked you to drive more.`;
+
+/**
+ * The instruction of a change's orchestrator (a session tagged
+ * `{ change, stage: null }`), adapted from MAI Workstation's
+ * `orchestratorInstruction` to howlness's tool names. `tools` is false on a
+ * backend that does not get howlness's custom tools (the Copilot CLI).
+ */
+export function orchestratorInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean } = { tools: true }): string {
+  const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
+  const lines = [
+    `You are the orchestrator of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
+      + 'Other sessions (Propose, Review, Apply, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work yourself.',
+    options.tools
+      ? `Start every turn by calling openspec_status: it is the state right now, so trust it over your memory of earlier turns. For more detail read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/. You may run read-only git commands to check a fact, such as whether work was committed. If something may have changed, check it instead of guessing, and say what you could not check.`
+      : `Read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/ to answer; you may run read-only git commands to check a fact.`,
+    'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, use ask_user.',
+    options.tools
+      ? 'When the user asks for something to be done or fixed (for example "address N4", "update the tasks", "rerun the code review"), always delegate it; never do it yourself and never only explain how. (1) Pick the existing session whose stage fits (a code fix goes to the Apply session, a spec change to Propose or Update change) and send it the whole request with message_session, unless it waits for the user\'s answer or is running. (2) If none fits, start the fitting stage with openspec_run_stage and put the full request in notes. (3) Ask the user only when it is unclear what they mean or which fits. Say in one line which session you delegated to and why.'
+      : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.',
+    'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
+    options.tools ? ORCHESTRATOR_TOOLS(change) : '',
+    'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
+  ];
+  return lines.filter(Boolean).join('\n\n');
+}

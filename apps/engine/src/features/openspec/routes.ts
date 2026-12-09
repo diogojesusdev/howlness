@@ -1,4 +1,4 @@
-import type { OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, Scope, StageStartInput } from '@howlness/protocol';
+import type { ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, Scope, StageStartInput } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
@@ -119,6 +119,23 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const session = await deps.runner.start(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
       return { session };
     })
+    .post(`${BASE}/changes/:change/orchestrator`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      const opened = await deps.runner.orchestrator(scope, root, readSchema(root), params.change, { prompt: objectBody(body).prompt });
+      if (opened.created) deps.notify(params.id!, opened.session.openspec?.change ?? null);
+      return opened;
+    })
+    .get(`${BASE}/changes/:change/checks`, async ({ params }): Promise<ChecksReport> => {
+      const { scope, root } = rootOf(params.id!);
+      return deps.runner.checks(scope, root, readSchema(root), params.change);
+    })
+    .post(`${BASE}/changes/:change/checks`, async ({ params, body }): Promise<ChecksRunResult> => {
+      const { scope, root } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names, sequential: raw.sequential });
+      if (result.started.length) deps.notify(params.id!, result.started[0]!.openspec?.change ?? null);
+      return result;
+    })
     .post(`${BASE}/changes/:change/tasks/:line`, async ({ params, body }) => {
       const { root } = rootOf(params.id!);
       const raw = objectBody(body);
@@ -139,7 +156,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const { scope } = rootOf(params.id!);
       const raw = objectBody(body);
       const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string | null> : undefined);
-      deps.state.update(scope.id, { skills: map(raw.skills), templates: map(raw.templates) });
+      deps.state.update(scope.id, { skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, checkSequential: raw.checkSequential });
       if (raw.stageDefaults && typeof raw.stageDefaults === 'object') {
         const current = deps.settings.get().openspec ?? {};
         deps.settings.save({ openspec: { ...current, stageDefaults: normalizeStageDefaults(raw.stageDefaults as never) } });

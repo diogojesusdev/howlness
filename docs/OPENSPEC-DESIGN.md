@@ -351,6 +351,51 @@ The tools are exposed through an optional `ToolHost.openspec` bridge. It is set 
 an OpenSpec root, the same pattern as `ToolHost.harness`. Presets can list the tools by name, so the names are
 added to `CUSTOM_TOOLS` in `agents.ts`.
 
+*As built (Phase 3):*
+- **Core hooks.** `SessionHost.addToolHostContributor(fn)` with
+  `ToolHostContributor = ({ record, scope }) => ToolHostExtensions | null` (`ToolHostExtensions = { openspec?:
+  OpenSpecBridge }`, in `pi/tools.ts`; `ToolHost extends ToolHostExtensions`). It runs when a session opens and is
+  spread into `#toolHost`; it returns an unregister function like `addPromptContributor`. `OpenSpecBridge` is
+  `{ change, stages, status({ change? }), runStage({ change?, stage, name, notes? }) }`: both methods return the
+  tool-result text, so a refusal reaches the agent as text, never as a thrown error. **Two core edits beyond the
+  plan's list:** both tool names joined `INTERNAL_TOOLS` in `policy.ts` (otherwise every call waits on an approval
+  card, like `start_session` would), and the mock provider (`pi/mock.ts`) learned a generic
+  `[call <tool> <json args>]` trigger so integration tests can script any tool call.
+- **Every session in an OpenSpec root gets the tools**, not only orchestrators: a stage session may read the state,
+  and the gates make starting a stage safe from anywhere. Without `change` they default to the session's tag;
+  `openspec_status` with `"*"` (or untagged) lists every active change.
+- **Gate.** `openspec_run_stage` calls `StageRunner.start(..., { coordinated: true, launchedBy, title })`, which uses
+  `coordinationGate` (Update change may follow the design, which the button does not allow) plus the same clash rule
+  as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
+  `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
+  one message in parallel (a refused call frees the turn again); MAI's "3 sessions per coordination" limit was not
+  ported: one per turn already makes the orchestrator report between stages. The session gets the agent's `name`
+  as its title (max 60).
+- **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
+  "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
+  fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
+  you"). Capped at 6.5 kB by listing fewer sessions, as MAI did. MAI's decisions/corrections lines wait for 4.5.
+- **Per-change orchestrator:** `POST /changes/:change/orchestrator` returns `{ session, created }`, reusing the
+  change's orchestrator that is not archived, else creating an idle `orchestrator`-preset session tagged
+  `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`orchestratorInstruction` in
+  `prompt.ts`) comes through the prompt contributor; the generic `<session_state>` digest of the Harness
+  orchestrator still precedes each of its turns. It is left out of step activity (it thinks about the change; it
+  does not work on a step).
+- **Child-finished messages (3.5).** howlness had none: the Harness orchestrator only saw the roster on its next
+  turn. The feature now listens to `run.end` and, when the session is tagged and was started by the change's
+  orchestrator (`launchedBy`) or its last turn was asked by an orchestrator (`from: 'orchestrator'`), sends the
+  orchestrator `howlness: The <stage> session "<name>" (<id>) of change <c> finished its turn | waits for the
+  user's answer | failed: …`, the child's last message quoted, and the change digest, as a message `from: 'app'`
+  (queued if the orchestrator is mid-turn). Who asked for a turn is read at `run.start` and the child's state at
+  `run.end`, both synchronously, because a queued message starts the next turn right after `run.end`; only the
+  final text is read 150 ms later, cut at the next user message. Untagged children of the Harness orchestrator are
+  unchanged.
+- **Copilot CLI backend gap.** howlness's custom tools (`start_session`, `ask_user`, `openspec_*`, …) are PI tools;
+  the Copilot CLI backend only gets MCP servers from `mcp.json` and no howlness tool server exists yet. So on that
+  backend the orchestrator cannot call the tools: the contributor still adds the instruction (before the first
+  turn), in a variant that says so and points the user at the panel. Exposing howlness's tools to Copilot sessions
+  as an MCP server is future work, not OpenSpec-specific.
+
 ### 4.7 Persistence
 
 | Data | Where |
@@ -435,6 +480,45 @@ it loads and refreshes its own data (`ChangeWatch`), and `after(detail)` renders
 `{ scopeId, extras? }` and passes `extras` to `after`, so the Checks strip goes there. The rail grouping by change
 with orchestrator cards, the Checks strip (stale/fresh) and the orchestrator header are Phase 3. One more core edit
 than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when `scope.openspec` is set.
+
+*As built (Phase 3), the Sessions tab in OpenSpec mode:*
+- **Rail grouping (3.6)** goes through a generic hook, `lib/railGroups.ts`: `addRailGrouper((scope, sessions) =>
+  RailGroup[] | null)`, where `RailGroup = { key, label, hint?, title?, state?, sessions, lead?, keepEmpty? }` and
+  `lead` is a Svelte component rendered first in the group. `ScopeRail.svelte` asks the groupers per scope (first
+  non-null wins), renders collapsible group headers, and falls back to the flat list; it imports nothing from the
+  feature. `main.ts` calls `registerOpenSpecRail()` once (`lib/openspec/rail.svelte.ts`). In an OpenSpec scope the
+  groups are the active changes (newest first; up to five without sessions still show, so their orchestrator card
+  can start one), then changes that only have sessions (archived, "not active"), then **Other** for untagged
+  sessions. Each header shows the change, its step label and task progress, and a running/needs dot; the
+  orchestrator card says "Start orchestrator" or "Orchestrator · waiting for Code review". The change list comes
+  from the overview route, refreshed on `openspec.changed`.
+- **Panel (3.7):** after `ChangeProgress` the panel shows the orchestrator button (open or start; selects it in
+  place) and the Checks strip; the OpenSpec tab's change detail gets both too.
+- **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (Code review, Code quality
+  today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
+  stage like the built-in ones. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
+  (with `changedAt` and the places that changed) with `CHANGE_SLACK_MS = 5000`. The "last run" is the newest
+  *finished* session of the stage (not running, not waiting on the user), archived ones included: archiving a
+  finished review does not undo it. It is timed by `SessionSummary.lastTurnEndedAt`, a generic field the core now
+  sets when a turn ends (done, stopped or failed), because `updatedAt` also moves on a rename, an emoji or an
+  archive, which would make an out-of-date check look fresh (older sessions fall back to `updatedAt`). "The code
+  changed" (`readCodeChange(dir)`) is the newest of `git log -1` over
+  `. :(exclude)openspec` (the last commit on the current branch that touched code) and the mtime of every file
+  `git status --porcelain -z --untracked-files=all` lists outside `openspec/` (a deleted file counts by its
+  folder's mtime). A folder that is not a git repo reports why and its checks never go stale. Routes:
+  `GET /changes/:change/checks` → `ChecksReport { checks, order, sequential, code, queued }`,
+  `POST /changes/:change/checks { names, sequential }` → `ChecksRunResult { started, queued, refused }`; the order
+  and mode are per-scope settings (`checkOrder`, `checkSequential`, through `PUT /settings`). Sequential runs start
+  the next check when the previous one's turn ends `done` (from `run.end`); a failed or stopped one drops the rest.
+  The queue is in memory: an engine restart drops it. The strip polls every 8 s while visible, because code can
+  change without anything under `openspec/` moving. Phase 4.1 adds target repos as more `CodeChange` sources
+  through `RunnerDeps.codeChanges`.
+- **Chat header (3.9):** `ChatView` got a generic `head` snippet prop (rendered under the chips; the second extra
+  core UI edit). In an OpenSpec scope `ScopePage` passes `SessionOpenSpec`: an orchestrator shows "Orchestrating
+  <change> · waiting for <stage sessions it started that run or wait for the user>" as links, plus other stages of
+  the change that run; a stage session shows its change, stage and "started by the orchestrator".
+- **Verified** with Playwright against `dev:fake` and the e2e suite (browser only). The Tauri window was not checked:
+  other howlness processes were running on this machine, and only one window may run at a time.
 
 ---
 

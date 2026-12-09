@@ -9,7 +9,9 @@ import Spinner from '../components/Spinner.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
+import ChecksStrip from './ChecksStrip.svelte';
 import NewChangeDialog from './NewChangeDialog.svelte';
+import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
 
@@ -20,7 +22,8 @@ import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } fro
  * tickable tasks, the artifacts (opened in an overlay, without leaving the tab)
  * and the change's sessions by stage. The selected change follows the active
  * session's tag, else the last pick for this folder, else the newest change.
- * `extras` renders right after the progress block (Phase 3: the Checks strip).
+ * Right after the progress block come the change's orchestrator and its code
+ * checks (Phase 3); `extras` renders after those.
  */
 let { scopeId, extras }: { scopeId: string; extras?: Snippet<[ChangeDetail]> } = $props();
 
@@ -119,6 +122,16 @@ const chipBadge = (id: string): string | null => {
 };
 </script>
 
+{#snippet panelExtras(change: ChangeDetail)}
+  {#if !change.archived}
+    <div class="os-orch-row">
+      <OrchestratorButton {scopeId} change={change.name} />
+    </div>
+  {/if}
+  <ChecksStrip {scopeId} detail={change} />
+  {#if extras}{@render extras(change)}{/if}
+{/snippet}
+
 {#if collapsed}
   <aside class="os-panel collapsed" aria-label="OpenSpec">
     <button type="button" class="os-panel-expand" title="Show the OpenSpec panel" aria-label="Show the OpenSpec panel" onclick={() => setCollapsed(false)}>
@@ -163,7 +176,7 @@ const chipBadge = (id: string): string | null => {
           {#if detail}
             <div class="os-panel-title-line" title={detail.path}>{detail.title}</div>
           {/if}
-          <ChangeProgress {scopeId} change={selected} detail={detail} compact after={extras} />
+          <ChangeProgress {scopeId} change={selected} detail={detail} compact after={panelExtras} />
           {#if detail}
             {#if detail.review}
               <div class={`os-verdict-line ${detail.review.passed ? 'ok' : 'warn'}`}>

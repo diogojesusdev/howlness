@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -162,4 +163,61 @@ test('the Sessions tab of a store has the OpenSpec panel: progress, tasks, Next 
   await expect(panel.locator('.os-sess.on')).toContainText('Apply · harden-auth');
   await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');
   await expect(panel.getByRole('group', { name: 'Apply actions' }).getByRole('button', { name: /Apply/ }).first()).toHaveAttribute('title', /Apply is (running|waiting for you)/);
+});
+
+test('the Sessions tab drives a change: rail groups with orchestrator cards, the orchestrator from the panel, and stale checks', async ({ page }) => {
+  test.setTimeout(240_000);
+  // A store in its own git repo, its code committed long ago.
+  const orchDir = path.join(path.dirname(workspace), 'openspec-orch-store');
+  const git = (args: string[], date: string) => execFileSync('git', ['-C', orchDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], {
+    stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  });
+  if (!fs.existsSync(orchDir)) {
+    fs.cpSync(fixture, orchDir, { recursive: true });
+    fs.mkdirSync(path.join(orchDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(orchDir, 'src', 'auth.ts'), 'export const login = () => true;\n');
+    git(['init', '-q', '-b', 'main'], '2026-01-01T00:00:00Z');
+    git(['add', '-A'], '2026-01-01T00:00:00Z');
+    git(['commit', '-q', '-m', 'start'], '2026-01-01T00:00:00Z');
+  }
+  await addScope(orchDir);
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, 'openspec-orch-store');
+
+  // The rail groups the folder by change, each with its orchestrator card first.
+  const group = page.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
+  await expect(group.locator('.hz-group-hint')).toContainText('3/7');
+  await expect(group.locator('.os-orch-card')).toHaveText(/Start orchestrator/);
+  await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
+
+  // Starting the orchestrator from the panel opens it right here, and the rail card follows.
+  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await panel.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
+  await expect(page.locator('.hl-session-title')).toHaveText('Orchestrator · harden-auth');
+  await expect(page.locator('.os-chat-line')).toContainText('Orchestrating harden-auth');
+  await expect(group.locator('.os-orch-card.on')).toHaveText(/Orchestrator/);
+  await expect(panel.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
+
+  // Both checks never ran: both are ticked. Run only the code review.
+  const checks = panel.getByRole('region', { name: 'Checks' });
+  const review = checks.getByRole('checkbox', { name: 'Run Code review' });
+  const quality = checks.getByRole('checkbox', { name: 'Run Code quality' });
+  await expect(review).toBeChecked();
+  await expect(quality).toBeChecked();
+  await quality.uncheck();
+  await checks.getByRole('button', { name: /Run 1 check/ }).click();
+  await expect(page.locator('.hl-session-title')).toHaveText('Code review · harden-auth', { timeout: 30_000 });
+  const reviewRow = checks.locator('.os-check', { hasText: 'Code review' });
+  await expect(reviewRow.locator('.os-check-mark.fresh')).toHaveText('✓', { timeout: 60_000 });
+  await expect(review).not.toBeChecked();
+
+  // A commit after the review makes it stale: ↻, and ticked again.
+  fs.writeFileSync(path.join(orchDir, 'src', 'auth.ts'), 'export const login = () => false;\n');
+  const later = `@${Math.floor(Date.now() / 1000) + 60} +0000`;
+  git(['commit', '-q', '-am', 'fix'], later);
+  await expect(reviewRow.locator('.os-check-mark.stale')).toHaveText('↻', { timeout: 30_000 });
+  await expect(reviewRow.locator('.os-check-name')).toHaveAttribute('title', /^Out of date: changed after the last run at/);
+  await expect(review).toBeChecked();
+  await expect(checks.locator('.os-checks-stale')).toHaveText('1 out of date');
 });

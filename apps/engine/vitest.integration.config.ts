@@ -10,6 +10,7 @@ export default defineConfig({
       'test/ui-browser.integration.test.ts',
       'test/ui-agent.integration.test.ts',
       'test/openspec.integration.test.ts',
+      'test/openspec-orchestrator.integration.test.ts',
     ],
     environment: 'node',
     testTimeout: 90_000,

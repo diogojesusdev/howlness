@@ -11,11 +11,11 @@ const groups = $derived.by(() => {
   const byStage = new Map<string, SessionSummary[]>();
   for (const session of detail.sessions) {
     const live = store.session(session.id) ?? session;
-    const key = live.openspec?.stage ?? '';
+    const key = live.openspec?.stage ?? (live.kind === 'orchestrator' ? 'Orchestrator' : '');
     byStage.set(key, [...(byStage.get(key) ?? []), live]);
   }
   return [...byStage.entries()]
-    .sort(([a], [b]) => (a ? order.indexOf(a) : 99) - (b ? order.indexOf(b) : 99))
+    .sort(([a], [b]) => (a === 'Orchestrator' ? -1 : a ? order.indexOf(a) : 99) - (b === 'Orchestrator' ? -1 : b ? order.indexOf(b) : 99))
     .map(([stage, sessions]) => ({ stage: stage || 'Change', sessions }));
 });
 </script>

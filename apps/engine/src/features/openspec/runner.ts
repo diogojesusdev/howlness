@@ -1,6 +1,9 @@
 import type {
   ChangeDetail,
   ChangeFiles,
+  ChecksReport,
+  ChecksRunResult,
+  CodeChange,
   OpenSpecSchemaInfo,
   Scope,
   SessionSummary,
@@ -12,6 +15,8 @@ import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
+import { CODE_CHECKS, checkStates, orderChecks, readCodeChange } from './checks.js';
+import { readSchema } from './schema.js';
 import {
   actionClashes,
   actionEnabled,
@@ -19,6 +24,7 @@ import {
   changeStep,
   composeFollowUpPrompt,
   composeStagePrompt,
+  coordinationGate,
   normalizeStageDefaults,
   resolveStageSkill,
   stageByName,
@@ -53,11 +59,25 @@ export interface RunnerDeps {
   skills?: (cwd: string) => SkillLike[];
   /** The branch a folder is on (default: git). */
   branch?: (cwd: string) => Promise<string | null>;
+  /** When the code of a change last changed, per place (default: git in the scope's folder). */
+  codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
+}
+
+/** A `CodeChange` with its time in ms, for the staleness rule. */
+export type CodeReading = CodeChange & { ms: number | null };
+
+interface QueuedChecks {
+  scope: Scope;
+  root: string;
+  change: string;
+  rest: string[];
 }
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
+const MAX_TITLE = 60;
+export const ORCHESTRATOR_PRESET = 'orchestrator';
 
 /** The change as the stage rules see it, from what its files say. */
 export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
@@ -82,6 +102,8 @@ const byNewest = (a: SessionSummary, b: SessionSummary) => Date.parse(b.updatedA
 
 export class StageRunner {
   #deps: RunnerDeps;
+  /** Sequential check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
+  #checkQueue = new Map<string, QueuedChecks>();
 
   constructor(deps: RunnerDeps) {
     this.#deps = deps;
@@ -119,8 +141,8 @@ export class StageRunner {
     return stage;
   }
 
-  /** Why the stage cannot start now (409 text), or null. */
-  refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[]): string | null {
+  /** Why the stage cannot start now (409 text), or null. `coordinated`: an agent asked, so `coordinationGate` applies. */
+  refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[], coordinated = false): string | null {
     if (change.allDone) return 'The change is archived.';
     const runs = stageRuns(sessions.filter((session) => !session.archivedAt).map((session) => ({
       sessionId: session.id,
@@ -131,6 +153,10 @@ export class StageRunner {
       return runs.has(stage.name)
         ? `${stage.name} is already running for this change. Wait for it, or open its session.`
         : `${stage.name} waits until the other sessions of this change finish: it moves the change folder away under them.`;
+    }
+    if (coordinated) {
+      const gate = coordinationGate(stage.name, change);
+      return gate ? `${stage.name} cannot start yet: ${gate}.` : null;
     }
     if (!actionEnabled(stage.name, change)) return `${stage.name} cannot start yet: ${actionWaitText(stage.name, change)}.`;
     return null;
@@ -190,19 +216,20 @@ export class StageRunner {
     schema: OpenSpecSchemaInfo,
     id: unknown,
     stageName: string,
-    input: StageStartInput & { launchedBy?: string | null } = {},
+    input: StageStartInput & { launchedBy?: string | null; title?: string | null; coordinated?: boolean } = {},
   ): Promise<SessionSummary> {
     const stage = this.#stage(stageName);
     const { change, sessions } = await this.#load(scope, root, schema, id);
-    const refusal = this.refusal(stage, change, sessions);
+    const refusal = this.refusal(stage, change, sessions, input.coordinated === true);
     if (refusal) throw fail(refusal, 409);
     const plan = await this.#compose(scope, stage, change, sessions, input);
     const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
     const base = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim() : plan.prompt;
     const prompt = notes ? `${base}\n\n${notes}` : base;
+    const title = typeof input.title === 'string' ? input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
     const created = await this.#deps.sessions.create({
       scope,
-      title: `${stage.name} · ${plan.change}`,
+      title: title || `${stage.name} · ${plan.change}`,
       kind: 'work',
       prompt,
       presetId: plan.presetId,
@@ -213,6 +240,127 @@ export class StageRunner {
       launchedBy: input.launchedBy ?? null,
     });
     return created.summary;
+  }
+
+  // ---------- the change's orchestrator ----------
+
+  /** The change's orchestrator that is not archived, newest first. */
+  orchestratorOf(scopeId: string, change: string): SessionSummary | null {
+    return this.changeSessions(scopeId, change).find((session) => session.kind === 'orchestrator' && !session.openspec?.stage && !session.archivedAt) ?? null;
+  }
+
+  /**
+   * Opens the change's orchestrator: the existing one, or a new session on the
+   * `orchestrator` preset tagged `{ change, stage: null }` (idle unless a
+   * prompt is given). Its instruction comes from the prompt contributor.
+   */
+  async orchestrator(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
+    const files = await changeDetail(root, schema, id);
+    const existing = this.orchestratorOf(scope.id, files.name);
+    if (existing) return { session: existing, created: false };
+    if (files.archived) throw fail('The change is archived.', 409);
+    const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
+    const created = await this.#deps.sessions.create({
+      scope,
+      title: `Orchestrator · ${files.name}`,
+      kind: 'orchestrator',
+      presetId: ORCHESTRATOR_PRESET,
+      prompt,
+      openspec: { change: files.name, stage: null },
+    });
+    return { session: created.summary, created: true };
+  }
+
+  // ---------- code checks ----------
+
+  async #codeChanges(scope: Scope, root: string): Promise<CodeReading[]> {
+    if (this.#deps.codeChanges) return this.#deps.codeChanges(scope, root);
+    return [await readCodeChange(root, scope.label || root)];
+  }
+
+  /** Which checks never ran, are fresh or are out of date, and the order and mode the user saved. */
+  async checks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChecksReport> {
+    const { files, change, sessions } = await this.#load(scope, root, schema, id);
+    const saved = this.#deps.state.get(scope.id);
+    const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root) : [];
+    const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
+    return {
+      change: files.name,
+      checks: checkStates(change, sessions, changes, saved.checkOrder),
+      order: orderChecks(saved.checkOrder),
+      sequential: saved.checkSequential,
+      code: code.map((place) => ({ name: place.name, changedAt: place.changedAt, what: place.what, error: place.error })),
+      queued: this.queuedChecks(scope.id, files.name),
+    };
+  }
+
+  /** Checks of a sequential run that wait for the one before them. */
+  queuedChecks(scopeId: string, change: string): string[] {
+    return [...this.#checkQueue.values()].filter((entry) => entry.scope.id === scopeId && entry.change === change).flatMap((entry) => entry.rest);
+  }
+
+  /** Starts the first of `names` that can start; the rest of them stay in `rest`. */
+  async #startFirst(scope: Scope, root: string, change: string, names: string[], result: ChecksRunResult): Promise<{ session: SessionSummary; rest: string[] } | null> {
+    for (let index = 0; index < names.length; index += 1) {
+      const name = names[index]!;
+      try {
+        const session = await this.start(scope, root, readSchema(root), change, name);
+        result.started.push(session);
+        return { session, rest: names.slice(index + 1) };
+      } catch (error) {
+        result.refused.push({ name, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Starts the chosen checks, side by side or one after another (each when the
+   * one before it finished; see `checkFinished`). Names are taken in the saved
+   * order; unknown ones are refused.
+   */
+  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown; sequential?: unknown }): Promise<ChecksRunResult> {
+    const files = await changeDetail(root, schema, id);
+    const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
+    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
+    for (const name of wanted) if (!CODE_CHECKS.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
+    const names = orderChecks(this.#deps.state.get(scope.id).checkOrder).filter((name) => wanted.includes(name));
+    if (!names.length) {
+      if (!result.refused.length) throw fail('Pick at least one check');
+      return result;
+    }
+    if (input.sequential !== true) {
+      for (const name of names) {
+        try {
+          result.started.push(await this.start(scope, root, schema, files.name, name));
+        } catch (error) {
+          result.refused.push({ name, reason: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return result;
+    }
+    const first = await this.#startFirst(scope, root, files.name, names, result);
+    if (first && first.rest.length) {
+      this.#checkQueue.set(first.session.id, { scope, root, change: files.name, rest: first.rest });
+      result.queued = first.rest;
+    }
+    return result;
+  }
+
+  /**
+   * A session ended its turn: when it heads a sequential check run, start the
+   * next check (`ok`), or drop the rest (it failed or was stopped). Returns
+   * the change when something changed, so the caller can tell the UI.
+   */
+  async checkFinished(sessionId: string, ok: boolean): Promise<{ scopeId: string; change: string; started: SessionSummary | null; dropped: string[] } | null> {
+    const entry = this.#checkQueue.get(sessionId);
+    if (!entry) return null;
+    this.#checkQueue.delete(sessionId);
+    if (!ok) return { scopeId: entry.scope.id, change: entry.change, started: null, dropped: entry.rest };
+    const result: ChecksRunResult = { started: [], queued: [], refused: [] };
+    const next = await this.#startFirst(entry.scope, entry.root, entry.change, entry.rest, result);
+    if (next && next.rest.length) this.#checkQueue.set(next.session.id, { ...entry, rest: next.rest });
+    return { scopeId: entry.scope.id, change: entry.change, started: next?.session ?? null, dropped: next ? [] : result.refused.map((item) => item.name) };
   }
 
   /**
