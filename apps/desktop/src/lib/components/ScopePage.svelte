@@ -9,7 +9,6 @@ import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import Notes from './Notes.svelte';
 import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
-import OpenSpecTab from '../openspec/OpenSpecTab.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RunControl from './RunControl.svelte';
@@ -243,12 +242,6 @@ const tab = $derived(store.scopeView);
     <button type="button" class="ws-tab" class:active={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
     </button>
-    {#if scope?.openspec}
-      <button type="button" class="ws-tab" class:active={tab === 'openspec'} onclick={() => (store.scopeView = 'openspec')}>
-        <Icon name="layers" size={14} />OpenSpec
-        {#if scope.openspec.activeChanges > 0}<span class="ws-tab-badge info" title="Active changes">{scope.openspec.activeChanges}</span>{/if}
-      </button>
-    {/if}
   </nav>
 
   <div class="ws-panes">
@@ -284,8 +277,6 @@ const tab = $derived(store.scopeView);
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
     {:else if tab === 'notes'}
       <Notes scopeId={scope?.id ?? ''} />
-    {:else if tab === 'openspec' && scope?.openspec}
-      <OpenSpecTab scopeId={scope.id} />
     {:else}
       <Artifacts scopeId={scope?.id ?? ''} />
     {/if}

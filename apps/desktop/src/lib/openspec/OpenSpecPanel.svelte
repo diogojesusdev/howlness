@@ -10,6 +10,7 @@ import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
+import type { StoreSection } from './OpenSpecStore.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import ChangeReviewsSection from './ChangeReviewsSection.svelte';
 import LocalEnvSection from './LocalEnvSection.svelte';
@@ -17,31 +18,45 @@ import ChangeLogView from './ChangeLogView.svelte';
 import StoreVersion from './StoreVersion.svelte';
 import { fmtUsd } from '../format';
 import NewChangeDialog from './NewChangeDialog.svelte';
+import OpenSpecStore from './OpenSpecStore.svelte';
+import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
-import MemorySection from './MemorySection.svelte';
 import ShippedStages from './ShippedStages.svelte';
 import { needsByChange } from './needs';
-import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
+import { ChangeWatch, fetchOverview, onOpenSpecChanged, tickTask } from './openspec.svelte';
+import './openspec.css';
+
+type PanelTab = 'change' | 'code' | 'sessions' | 'store';
+const TABS: Array<{ id: PanelTab; label: string; title: string }> = [
+  { id: 'change', label: 'Change', title: 'Where the change stands, what runs next, its artifacts and missing tasks' },
+  { id: 'code', label: 'Code', title: 'Repos, checks, code reviews and the local and feature environments' },
+  { id: 'sessions', label: 'Sessions', title: 'The sessions of the change and its log' },
+  { id: 'store', label: 'Store', title: 'Specs, validation, settings and memory of the whole openspec/ folder' },
+];
 
 /**
  * The OpenSpec side panel of the Sessions tab, so the change is right there
- * while the user works with its sessions: a change picker, where the change
- * stands and what can run next (ChangeProgress), the review verdict, the
- * tickable tasks, the artifacts (opened in an overlay, without leaving the tab)
- * and the change's sessions by stage. The selected change follows the active
- * session's tag, else the last pick for this folder, else the newest change.
- * Right after the progress block come the change's orchestrator and its code
- * checks (Phase 3); `extras` renders after those.
+ * while the user works with its sessions. A change picker, then tabs that group
+ * what belongs together: Change (where it stands and what can run next, the
+ * review verdict, the artifacts, and a "Tasks: x/y" card that lists only the
+ * missing tasks when clicked), Code (repos, checks, reviews, environments),
+ * Sessions (by stage, and the log) and Store (specs, validate, settings,
+ * memory: not tied to one change). The selected change follows the active
+ * session's tag, else the last pick for this folder, else the newest change;
+ * `extras` renders at the end of the Code tab.
  */
 let { scopeId, extras }: { scopeId: string; extras?: Snippet<[ChangeDetail]> } = $props();
 
 const pickKey = (id: string) => `howlness.openspec.panel.change.${id}`;
+const tabKey = (id: string) => `howlness.openspec.panel.tab.${id}`;
 const collapsedKey = (id: string) => `howlness.openspec.panel.collapsed.${id}`;
 const sizeKey = (id: string) => `openspec-panel.${id}`;
 
 let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
 let pick = $state<string | null>(null);
+let tab = $state<PanelTab>('change');
+let storeSection = $state<StoreSection>('specs');
 let collapsed = $state(false);
 let width = $state(360);
 let creating = $state(false);
@@ -64,6 +79,8 @@ $effect(() => {
   const id = scopeId;
   overview = null;
   pick = localStorage.getItem(pickKey(id));
+  const savedTab = localStorage.getItem(tabKey(id));
+  tab = TABS.some((item) => item.id === savedTab) ? (savedTab as PanelTab) : 'change';
   collapsed = localStorage.getItem(collapsedKey(id)) === '1';
   width = readSize(sizeKey(id), 360, 280, 720);
   void loadOverview(id);
@@ -83,7 +100,7 @@ $effect(() => {
 
 const selected = $derived.by(() => {
   const changes = overview?.changes ?? [];
-  if (pick && changes.some((change) => change.id === pick)) return pick;
+  if (pick && (changes.some((change) => change.id === pick) || overview?.archived.some((change) => change.id === pick))) return pick;
   return changes[0]?.id ?? null;
 });
 
@@ -110,9 +127,9 @@ function setCollapsed(value: boolean) {
   localStorage.setItem(collapsedKey(scopeId), value ? '1' : '0');
 }
 
-function openInTab() {
-  if (selected) void openspec.open({ kind: 'change', id: selected });
-  store.scopeView = 'openspec';
+function setTab(next: PanelTab) {
+  tab = next;
+  localStorage.setItem(tabKey(scopeId), next);
 }
 
 async function toggleTask(line: number, done: boolean) {
@@ -143,6 +160,37 @@ const chipBadge = (id: string): string | null => {
   {#if extras}{@render extras(change)}{/if}
 {/snippet}
 
+{#snippet picker(data: OpenSpecOverview)}
+  <label class="os-field">
+    <span class="os-field-label">Change
+      {#if selected && needs.get(selected)}
+        <span class="os-needs-badge" title="A session of this change waits for your answer or approval">
+          <Icon name="message-circle-question" size={11} />needs you{needs.get(selected)! > 1 ? ` · ${needs.get(selected)}` : ''}
+        </span>
+      {/if}
+    </span>
+    <select aria-label="Change" value={selected ?? ''} onchange={(event) => choose(event.currentTarget.value)}>
+      {#each data.changes as change (change.id)}
+        <option value={change.id}>{needs.get(change.id) ? '● ' : ''}{change.id} · {change.label}{change.tasks ? ` · ${change.tasks.done}/${change.tasks.total}` : ''}{needs.get(change.id) ? ' · needs you' : ''}</option>
+      {/each}
+      {#if data.archived.length > 0}
+        <optgroup label="Archived">
+          {#each data.archived as change (change.id)}<option value={change.id}>{change.name}{change.archivedOn ? ` · ${change.archivedOn}` : ''}</option>{/each}
+        </optgroup>
+      {/if}
+    </select>
+  </label>
+  {#if othersNeeding.length}
+    <div class="os-needs-row" role="group" aria-label="Other changes that need you">
+      {#each othersNeeding as change (change)}
+        <button type="button" class="os-needs-badge" title={`Show ${change}: a session waits for you`} onclick={() => choose(change)}>
+          <Icon name="message-circle-question" size={11} />{change} needs you
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#if collapsed}
   <aside class="os-panel collapsed" aria-label="OpenSpec">
     <button type="button" class="os-panel-expand" title="Show the OpenSpec panel" aria-label="Show the OpenSpec panel" onclick={() => setCollapsed(false)}>
@@ -161,80 +209,72 @@ const chipBadge = (id: string): string | null => {
       <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>
         <Icon name="plus" size={12} />New change
       </button>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Open in the OpenSpec tab" aria-label="Open in the OpenSpec tab" onclick={openInTab}>
-        <Icon name="maximize-2" size={12} />
-      </button>
       <button type="button" class="ws-btn-tiny ws-btn-icon" title="Hide the panel" aria-label="Hide the OpenSpec panel" onclick={() => setCollapsed(true)}>
         <Icon name="chevron-right" size={12} />
       </button>
     </header>
-    <div class="os-panel-body">
+    <div class="ws-tabs os-panel-tabs" role="tablist" aria-label="OpenSpec panel">
+      {#each TABS as item (item.id)}
+        <button type="button" role="tab" class="ws-tab" class:active={tab === item.id} aria-selected={tab === item.id} title={item.title} onclick={() => setTab(item.id)}>
+          {item.label}
+          {#if item.id === 'sessions' && detail && detail.sessions.length > 0}<span class="ws-tab-badge">{detail.sessions.length}</span>{/if}
+        </button>
+      {/each}
+    </div>
+    <div class="os-panel-body" role="tabpanel">
       {#if overviewError}
         <div class="os-banner err" role="alert">{overviewError}</div>
       {:else if !overview}
         <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
-      {:else if overview.changes.length === 0}
+      {:else if tab === 'store'}
+        <OpenSpecStore {scopeId} change={selected} bind:section={storeSection} onOpenChange={(id) => { choose(id); setTab('change'); }} />
+      {:else if overview.changes.length === 0 && overview.archived.length === 0}
         <p class="ws-faint small">No active changes. Start one with <strong>New change</strong>.</p>
       {:else}
-        <label class="os-field">
-          <span class="os-field-label">Change
-            {#if selected && needs.get(selected)}
-              <span class="os-needs-badge" title="A session of this change waits for your answer or approval">
-                <Icon name="message-circle-question" size={11} />needs you{needs.get(selected)! > 1 ? ` · ${needs.get(selected)}` : ''}
-              </span>
-            {/if}
-          </span>
-          <select aria-label="Change" value={selected ?? ''} onchange={(event) => choose(event.currentTarget.value)}>
-            {#each overview.changes as change (change.id)}
-              <option value={change.id}>{needs.get(change.id) ? '● ' : ''}{change.id} · {change.label}{change.tasks ? ` · ${change.tasks.done}/${change.tasks.total}` : ''}{needs.get(change.id) ? ' · needs you' : ''}</option>
-            {/each}
-          </select>
-        </label>
-        {#if othersNeeding.length}
-          <div class="os-needs-row" role="group" aria-label="Other changes that need you">
-            {#each othersNeeding as change (change)}
-              <button type="button" class="os-needs-badge" title={`Show ${change}: a session waits for you`} onclick={() => choose(change)}>
-                <Icon name="message-circle-question" size={11} />{change} needs you
-              </button>
-            {/each}
-          </div>
-        {/if}
+        {@render picker(overview)}
         {#if selected}
-          {#if detail}
-            <div class="os-panel-title-line" title={detail.path}>{detail.title}{#if detail.cost && detail.cost.total > 0}<span class="os-cost-total" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>{/if}</div>
-          {/if}
-          <ChangeProgress {scopeId} change={selected} detail={detail} compact after={panelExtras} />
-          {#if detail}
-            {#if detail.review}
-              <div class={`os-verdict-line ${detail.review.passed ? 'ok' : 'warn'}`}>
-                <Icon name={detail.review.passed ? 'shield-check' : 'shield-alert'} size={12} />
-                review {detail.review.verdict ?? 'has no verdict'} · CHANGES_APPLIED {detail.review.changesApplied ?? '—'}
-              </div>
+          {#if tab === 'change'}
+            {#if detail}
+              <div class="os-panel-title-line" title={detail.path}>{detail.title}{#if detail.cost && detail.cost.total > 0}<span class="os-cost-total" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>{/if}</div>
             {/if}
-            <div class="os-chips" role="group" aria-label="Artifacts">
-              {#each detail.artifacts as item (item.id)}
-                <button type="button" class="os-chip" class:missing={!item.present} disabled={!item.present}
-                  title={item.present ? `Open ${item.paths.join(', ')}` : `Not written yet (${item.generates})`} onclick={() => (artifact = item.id)}>
-                  {item.id}{#if chipBadge(item.id)}<span class="os-arttab-badge">{chipBadge(item.id)}</span>{/if}
-                </button>
-              {/each}
-              {#if detail.humanSummary?.exists}
-                <button type="button" class="os-chip" class:stale={detail.humanSummary.stale} onclick={() => (artifact = 'summary')}
-                  title={detail.humanSummary.stale ? `Open ${detail.humanSummary.path} (out of date: the artifacts changed after it was written; run Summary again)` : `Open ${detail.humanSummary.path}`}>
-                  summary{#if detail.humanSummary.stale}<span class="os-chip-note">out of date</span>{/if}
-                </button>
+            <ChangeProgress {scopeId} change={selected} detail={detail} compact />
+            {#if detail}
+              {#if detail.review}
+                <div class={`os-verdict-line ${detail.review.passed ? 'ok' : 'warn'}`}>
+                  <Icon name={detail.review.passed ? 'shield-check' : 'shield-alert'} size={12} />
+                  review {detail.review.verdict ?? 'has no verdict'} · CHANGES_APPLIED {detail.review.changesApplied ?? '—'}
+                </div>
               {/if}
-            </div>
-            {#if detail.taskList}
-              <TaskChecklist list={detail.taskList} onToggle={toggleTask} />
+              {#if detail.taskList}
+                <TaskChecklist list={detail.taskList} collapsible onToggle={detail.archived ? undefined : toggleTask} />
+              {/if}
+              <div class="os-panel-section">Artifacts</div>
+              <div class="os-chips" role="group" aria-label="Artifacts">
+                {#each detail.artifacts as item (item.id)}
+                  <button type="button" class="os-chip" class:missing={!item.present} disabled={!item.present}
+                    title={item.present ? `Open ${item.paths.join(', ')}` : `Not written yet (${item.generates})`} onclick={() => (artifact = item.id)}>
+                    {item.id}{#if chipBadge(item.id)}<span class="os-arttab-badge">{chipBadge(item.id)}</span>{/if}
+                  </button>
+                {/each}
+                {#if detail.humanSummary?.exists}
+                  <button type="button" class="os-chip" class:stale={detail.humanSummary.stale} onclick={() => (artifact = 'summary')}
+                    title={detail.humanSummary.stale ? `Open ${detail.humanSummary.path} (out of date: the artifacts changed after it was written; run Summary again)` : `Open ${detail.humanSummary.path}`}>
+                    summary{#if detail.humanSummary.stale}<span class="os-chip-note">out of date</span>{/if}
+                  </button>
+                {/if}
+              </div>
+              {#if !detail.archived}<OrchestratorButton {scopeId} change={detail.name} />{/if}
             {/if}
-            <div class="os-panel-section">Sessions · {detail.sessions.length}</div>
+          {:else if !detail}
+            <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+          {:else if tab === 'code'}
+            <div class="os-progress-block">{@render panelExtras(detail)}</div>
+          {:else}
             <ChangeSessions {detail} onOpen={(id) => void store.openSession(scopeId, id)} />
             <ChangeLogView {scopeId} {detail} />
           {/if}
         {/if}
       {/if}
-      {#if overview}<MemorySection {scopeId} />{/if}
     </div>
   </aside>
 {/if}

@@ -6,14 +6,20 @@ import Spinner from '../components/Spinner.svelte';
 /**
  * tasks.md as a checklist, grouped by heading. With `onToggle` each box ticks
  * or unticks its line (the engine refuses when tasks.md changed since: etag).
+ * `collapsible` makes it the "Tasks: x/y" card of the side panel: closed until
+ * clicked, and then only the tasks that are still missing.
  */
-let { list, onToggle }: { list: TaskList; onToggle?: (line: number, done: boolean) => Promise<void> } = $props();
+let { list, onToggle, collapsible = false }: { list: TaskList; onToggle?: (line: number, done: boolean) => Promise<void>; collapsible?: boolean } = $props();
 
 let busyLine = $state<number | null>(null);
+let open = $state(false);
+
+const missing = $derived(list.items.filter((item) => !item.done).length);
+const shown = $derived(collapsible ? list.items.filter((item) => !item.done) : list.items);
 
 const groups = $derived.by(() => {
   const out: Array<{ section: string; items: TaskList['items'] }> = [];
-  for (const item of list.items) {
+  for (const item of shown) {
     const last = out[out.length - 1];
     if (last && last.section === item.section) last.items.push(item);
     else out.push({ section: item.section, items: [item] });
@@ -33,15 +39,27 @@ async function toggle(line: number, done: boolean) {
 }
 </script>
 
-<div class="os-tasks">
-  <div class="os-tasks-head">
-    <span class="os-tasks-title">Tasks</span>
-    <span class="os-tasks-count" aria-label={`${list.done} of ${list.total} tasks done`}>{list.done}/{list.total}</span>
-    <span class="os-progress" aria-hidden="true"><i style={`width:${pct}%`}></i></span>
-  </div>
-  {#if list.items.length === 0}
+<div class="os-tasks" class:card={collapsible}>
+  {#if collapsible}
+    <button type="button" class="os-tasks-head os-tasks-toggle" aria-expanded={open && missing > 0} disabled={missing === 0}
+      title={missing === 0 ? 'All tasks are done' : open ? 'Hide the missing tasks' : `Show the ${missing} missing task${missing === 1 ? '' : 's'}`}
+      onclick={() => (open = !open)}>
+      <Icon name={open && missing > 0 ? 'chevron-down' : 'chevron-right'} size={12} />
+      <span class="os-tasks-title">Tasks:</span>
+      <span class="os-tasks-count" aria-label={`${list.done} of ${list.total} tasks done`}>{list.done}/{list.total}</span>
+      <span class="os-progress" aria-hidden="true"><i style={`width:${pct}%`}></i></span>
+    </button>
+  {:else}
+    <div class="os-tasks-head">
+      <span class="os-tasks-title">Tasks</span>
+      <span class="os-tasks-count" aria-label={`${list.done} of ${list.total} tasks done`}>{list.done}/{list.total}</span>
+      <span class="os-progress" aria-hidden="true"><i style={`width:${pct}%`}></i></span>
+    </div>
+  {/if}
+  {#if !collapsible && list.items.length === 0}
     <p class="ws-faint small">No checkboxes in tasks.md yet.</p>
   {/if}
+  {#if !collapsible || (open && missing > 0)}
   {#each groups as group, groupIndex (`${groupIndex}:${group.section}`)}
     {#if group.section}<div class="os-tasks-section">{group.section}</div>{/if}
     <ul class="os-task-list">
@@ -62,4 +80,5 @@ async function toggle(line: number, done: boolean) {
       {/each}
     </ul>
   {/each}
+  {/if}
 </div>

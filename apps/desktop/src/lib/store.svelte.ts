@@ -38,7 +38,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews' | 'openspec';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews';
 
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,
@@ -264,7 +264,6 @@ class Store {
       case 'openspec.changed': {
         const scope = this.scope(event.scopeId);
         if (scope) scope.openspec = event.openspec;
-        if (!event.openspec && this.scopeId === event.scopeId && this.scopeView === 'openspec') this.scopeView = 'sessions';
         return;
       }
       case 'session.updated': {

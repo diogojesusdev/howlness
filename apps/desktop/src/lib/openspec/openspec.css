@@ -76,6 +76,10 @@
 .os-tasks-count { font: 12px var(--mono); color: var(--muted); }
 .os-progress { flex: 1; max-width: 240px; height: 6px; border: 1px solid var(--border-strong); }
 .os-progress i { display: block; height: 100%; background: var(--ok); }
+.os-tasks.card { border: 1px solid var(--border-strong); padding: 6px 8px; }
+.os-tasks-toggle { width: 100%; background: transparent; border: 0; padding: 0; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.os-tasks-toggle:disabled { cursor: default; opacity: 0.8; }
+.os-tasks.card:has(.os-tasks-toggle:hover:not(:disabled)) { border-color: var(--primary); }
 .os-tasks-section { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .os-task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .os-task { display: flex; align-items: flex-start; gap: 8px; padding: 3px 4px 3px calc(4px + var(--depth, 0) * 18px); }
@@ -191,6 +195,11 @@
 .os-panel-expand:hover { color: var(--text); background: var(--surface-hover); }
 .os-panel-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .os-panel-title { font: 600 12.5px var(--mono); }
+.os-panel-tabs { flex: none; padding: 0 4px; overflow-x: auto; }
+.os-panel-tabs .ws-tab { padding-inline: 10px; }
+.os-store { display: flex; flex-direction: column; gap: 10px; }
+.os-store-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.os-store-back { align-self: flex-start; }
 .os-panel-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
 .os-panel-title-line { font-weight: 600; font-size: 13.5px; }
 .os-panel-section { font-size: 12px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--border); padding-top: 8px; }
