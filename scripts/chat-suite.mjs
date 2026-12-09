@@ -87,9 +87,9 @@ function unit() {
   });
 
   const uiRoot = path.join(root, 'apps', 'desktop');
-  console.log('\n▸ UI unit tests');
+  console.log('\n▸ UI + desktop shell unit tests');
   vitestProject('unit-ui', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts'],
+    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts', 'electron/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -122,6 +122,8 @@ async function freePort() {
 
 async function e2e() {
   await buildTestEngine();
+  // e2e/desktop.spec.ts launches the Electron shell from its built bundle.
+  run(node, [path.join(root, 'scripts', 'build-electron.mjs')]);
   console.log(`\n▸ browser E2E · ${node} + system Chrome`);
   // Playwright puts profiles and artifacts under the system temp dir, which the
   // sandbox does not allow here; keep everything inside the repository.

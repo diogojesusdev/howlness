@@ -1,0 +1,171 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+
+/**
+ * The desktop shell, in a real Electron window: it starts and supervises the engine, the
+ * page reaches it through window.howlness, and the native behaviours (close to tray, zoom
+ * hotkeys, one instance per data folder) work. The page itself comes from the Vite server
+ * the e2e config already started; the engine is the one the SHELL starts (mock model).
+ *
+ * Needs `npm run` to have built the shell first (scripts/chat-suite.mjs does) and a display
+ * (a desktop session, or xvfb on Linux).
+ */
+
+const desktopDir = path.join(process.cwd(), 'apps', 'desktop');
+const pageUrl = `http://127.0.0.1:${process.env.E2E_UI_PORT ?? '1421'}`;
+const workspace = process.env.E2E_WORKSPACE!;
+const scopeName = path.basename(workspace);
+
+type Bridge = {
+  engineInfo(): Promise<{ port: number; token: string; node?: string }>;
+  nodeStatus(): Promise<{ found: boolean; version: string | null }>;
+};
+const bridgeInfo = (page: Page) => page.evaluate(() => (window as unknown as { howlness: Bridge }).howlness.engineInfo());
+
+let app: ElectronApplication | null = null;
+let userData = '';
+
+function shellEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+  // A terminal that exports this would start Electron as plain Node.
+  delete env.ELECTRON_RUN_AS_NODE;
+  return {
+    ...env,
+    HOWLNESS_DEV_URL: pageUrl,
+    HOWLNESS_USER_DATA: userData,
+    HOWLNESS_FAKE_MODEL: '1',
+  };
+}
+
+const shellArgs = () => ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
+
+async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
+  const launched = await electron.launch({ cwd: desktopDir, args: shellArgs(), env: shellEnv() });
+  app = launched;
+  const page = await launched.firstWindow();
+  return { app: launched, page };
+}
+
+test.beforeEach(() => {
+  userData = fs.mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), 'howl-desktop-'));
+});
+
+test.afterEach(async () => {
+  await app?.close().catch(() => undefined);
+  app = null;
+  fs.rmSync(userData, { recursive: true, force: true });
+});
+
+test('starts the engine itself and the page reaches it through the bridge', async () => {
+  const { page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+
+  const info = await bridgeInfo(page);
+  expect(info.port).toBeGreaterThan(0);
+  expect(info.token.length).toBeGreaterThan(8);
+  // The engine runs on Electron's own Node: nothing has to be installed for it.
+  expect(info.node).toMatch(/^v2[2-9]\./);
+  const status = await page.evaluate(() => (window as unknown as { howlness: Bridge }).howlness.nodeStatus());
+  expect(status.found).toBe(true);
+
+  const health = await fetch(`http://127.0.0.1:${info.port}/api/health?token=${info.token}`);
+  expect(health.ok).toBe(true);
+  // Its data lives in the folder the shell was told to use.
+  expect(fs.readdirSync(userData).length).toBeGreaterThan(0);
+});
+
+test('a session on the shell-started engine round-trips a question', async () => {
+  const { page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+
+  const scope = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: workspace }),
+  });
+  expect(scope.ok).toBe(true);
+  await page.reload();
+
+  const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.locator('.hz-scope-new').click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which approach should I take?');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('radio', { name: /The focused change/ }).click();
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('The focused change');
+});
+
+test('closing the window hides it to the tray and keeps the engine running', async () => {
+  const { app: shell, page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+
+  const state = await shell.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    win.close();
+    return { destroyed: win.isDestroyed(), visible: win.isVisible() };
+  });
+  expect(state).toEqual({ destroyed: false, visible: false });
+  expect((await fetch(`http://127.0.0.1:${port}/api/health?token=${token}`)).ok).toBe(true);
+});
+
+test('Ctrl +, Ctrl - and Ctrl 0 zoom the page', async () => {
+  const { app: shell, page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  const zoom = () => shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel());
+  // Playwright's page.keyboard talks to the renderer over CDP and never reaches Electron's
+  // before-input-event; sendInputEvent goes through the same path as a real key press.
+  const press = (keyCode: string) => shell.evaluate(({ BrowserWindow }, code) => {
+    const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+    contents.sendInputEvent({ type: 'keyDown', keyCode: code, modifiers: ['control'] });
+    contents.sendInputEvent({ type: 'keyUp', keyCode: code, modifiers: ['control'] });
+  }, keyCode);
+
+  await press('=');
+  await expect.poll(zoom).toBeGreaterThan(0);
+  await press('-');
+  await press('-');
+  await expect.poll(zoom).toBeLessThan(0);
+  await press('0');
+  await expect.poll(zoom).toBe(0);
+});
+
+test('only one copy runs per data folder; a second launch leaves and the first stays', async () => {
+  const { app: shell, page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+
+  const electronBinary = createRequire(import.meta.url)('electron') as string;
+  const second = spawn(electronBinary, shellArgs(), { cwd: desktopDir, env: shellEnv(), stdio: 'ignore' });
+  const code = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { second.kill(); resolve(-1); }, 30_000);
+    second.on('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+  });
+  expect(code).toBe(0);
+  expect(await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+});
+
+test('quitting stops the engine it started', async () => {
+  const { app: shell, page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+
+  await shell.close();
+  app = null;
+  await expect.poll(async () => {
+    try {
+      return (await fetch(`http://127.0.0.1:${port}/api/health?token=${token}`)).ok;
+    } catch {
+      return false;
+    }
+  }, { timeout: 15_000 }).toBe(false);
+});
