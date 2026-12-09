@@ -56,7 +56,7 @@ if ($Fake) {
 
 Write-Host ''
 Write-Host '  howlness — development harness' -ForegroundColor Yellow
-Write-Host "  node    $(& $resolved --version)  ($resolved) — launcher only; the engine uses Electron's Node"
+Write-Host "  node    $(& $resolved --version)  ($resolved) - launcher only; the engine uses Electron's Node"
 if ($Fake) {
   Write-Host '  model   mock provider (no API calls)' -ForegroundColor Cyan
   Write-Host '          try a message with [tool] or [ask] to exercise approvals and questions'
