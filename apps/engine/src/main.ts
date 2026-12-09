@@ -1,3 +1,4 @@
+import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, McpServerConfig, Settings } from '@howlness/protocol';
@@ -113,7 +114,7 @@ async function main(): Promise<void> {
   const hosts = new GitHubHosts(settings);
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
-  const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'tauri://localhost', 'http://tauri.localhost']);
+  const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'app://howlness']);
   const startedAt = Date.now();
 
   const state = async (): Promise<AppState> => ({

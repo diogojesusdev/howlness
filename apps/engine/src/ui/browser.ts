@@ -180,8 +180,8 @@ export class BrowserHost {
   }
 
   /**
-   * Attach to a browser that is already running (Chrome/Edge over CDP, or a Tauri
-   * window started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…`).
+   * Attach to a browser that is already running (Chrome/Edge over CDP, or the desktop
+   * window started with `HOWLNESS_CDP_PORT=…`).
    * Reuses the first real page, so the agent drives what the user is looking at.
    */
   async attach(sessionId: string, scopeId: string, endpoint: string): Promise<{ info: UiPageInfo; reusedPage: boolean }> {
@@ -194,7 +194,7 @@ export class BrowserHost {
       throw new Error(
         `Could not attach to the browser at ${endpoint}: ${firstLine(error)}\n`
         + 'Start it with remote debugging enabled (Chrome: --remote-debugging-port=9222; '
-        + 'Tauri/WebView2: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333), then try again.',
+        + 'desktop window: HOWLNESS_CDP_PORT=9333 npm run app), then try again.',
       );
     }
     const context = connection.contexts()[0];

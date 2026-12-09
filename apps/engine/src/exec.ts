@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { withNodeMode } from './runtime.js';
 
 export interface ExecResult {
   code: number;
@@ -21,7 +22,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env ? { ...process.env, ...options.env } : process.env,
+      env: withNodeMode(command, options.env ? { ...process.env, ...options.env } : process.env),
       windowsHide: true,
       windowsVerbatimArguments: options.windowsVerbatimArguments,
       stdio: ['pipe', 'pipe', 'pipe'],

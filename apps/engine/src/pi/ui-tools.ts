@@ -64,7 +64,7 @@ export function createUiTools(ctx: UiToolContext): ToolDefinition<any>[] {
       parameters: schema({
         url: { type: 'string', description: 'Absolute http(s) URL. Omit to use the app recorded for this folder.' },
         path: { type: 'string', description: 'Path to open on that app, e.g. /invoices.' },
-        cdp: { type: 'string', description: 'Attach to a browser already running with remote debugging, e.g. http://127.0.0.1:9333 (Tauri/Electron/Chrome).' },
+        cdp: { type: 'string', description: 'Attach to a browser already running with remote debugging, e.g. http://127.0.0.1:9333 (the desktop window started with HOWLNESS_CDP_PORT=9333, or Chrome).' },
         headed: { type: 'boolean', description: 'Show the browser window (default false: headless).' },
         width: { type: 'number', description: 'Viewport width in CSS pixels (default 1280).' },
         height: { type: 'number', description: 'Viewport height in CSS pixels (default 800).' },

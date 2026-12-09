@@ -6,7 +6,7 @@ import net from 'node:net';
  *
  * Spawning Chrome directly is flaky inside this repo's sandbox, so Playwright starts
  * the process; the engine still only sees a CDP endpoint, exactly like a user's
- * browser or a Tauri window started with remote debugging.
+ * browser or the desktop window started with HOWLNESS_CDP_PORT.
  */
 export interface CdpBrowser {
   endpoint: string;

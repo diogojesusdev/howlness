@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { withNodeMode } from '../runtime.js';
 
 /**
  * A very small ACP (Agent Client Protocol) client: JSON-RPC 2.0 over
@@ -237,7 +238,7 @@ export class AcpClient {
  */
 export function spawnAcp(options: AcpClientOptions): ReturnType<typeof spawn> {
   const extraArgs = options.args ?? [];
-  const env = { ...process.env, ...options.env };
+  const env = withNodeMode(options.command, { ...process.env, ...options.env });
   const cwd = options.cwd;
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(options.command)) {
     const parts = [options.command, ...extraArgs, '--acp', '--stdio'];

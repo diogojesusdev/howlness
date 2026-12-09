@@ -567,14 +567,14 @@ Close with three lines: what changed, what you ran, and what you did not verify.
 
 The harness has a browser built in, one context per session. Do not write a throwaway Playwright script and do not ask the user to look.
 
-1. \`ui_open\` with no arguments opens the address of the running app; use \`ui_open({ cdp })\` to attach to the Tauri window.
+1. \`ui_open\` with no arguments opens the address of the running app; use \`ui_open({ cdp })\` to attach to the desktop window (start it with HOWLNESS_CDP_PORT=9333).
 2. \`ui_snapshot\` reads the page as compact text with refs. Prefer it to a screenshot for finding controls.
 3. \`ui_act\` performs one action by ref (click, fill, type, press, select, goto, reload, wait). Re-snapshot after each action.
 4. \`ui_assert\` waits for the text, role/name, element or URL that proves the change. This is the definition of "it works"; a timeout means it does not.
 5. \`ui_logs\` lists console errors, uncaught page errors, failed requests and 4xx/5xx responses. Read it before you report success.
 6. \`ui_screenshot\` attaches what you saw to the chat when it helps the user.
 
-If the change is engine or protocol code, remember the engine must restart before the UI can see it. Rust changes need a full \`npm run tauri dev\` rebuild and cannot be applied from inside the app.`,
+If the change is engine or protocol code, remember the engine must restart before the UI can see it. A change to the desktop shell (apps/desktop/electron) needs the app window to relaunch; \`harness_apply\` does both.`,
   },
   {
     name: 'howlness-land',
