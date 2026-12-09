@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
 const extra = process.argv.slice(2);
-const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+// Only npm/npx need a shell on Windows (they are .cmd shims); node.exe's path may contain spaces, which a shell would split.
+const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' && command !== process.execPath });
 
 console.log('1/4 engine bundle');
 run(process.execPath, [path.join(root, 'scripts', 'package-engine.mjs')]);

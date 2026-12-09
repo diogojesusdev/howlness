@@ -19,7 +19,8 @@ fs.mkdirSync(out, { recursive: true });
 const esbuild = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
 // esbuild is only used by the harness's build probe, which an installed build never reaches (it has no checkout).
 const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml', 'esbuild'];
-execFileSync(esbuild, [
+// Run the bin through node: on Windows it is an extensionless script, which cannot be spawned directly.
+execFileSync(process.execPath, [esbuild,
   path.join(root, 'apps', 'engine', 'src', 'main.ts'),
   '--bundle',
   '--platform=node',
