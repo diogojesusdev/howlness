@@ -17,6 +17,7 @@ data/
 .tools/
 .demo-workspace/
 .worktrees/
+HUMAN_TODO.md
 
 # Local scratch. Agents: put throwaway scripts and screenshots in a .tmp-<name>/
 # directory (ignored above) instead of the repository root.
