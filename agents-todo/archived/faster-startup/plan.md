@@ -36,3 +36,16 @@ usable then).
 - The first launch after an install or build (a cold Defender scan) is much slower than later ones; the loader
   covers it but this does not make it faster.
 - Native look of the loader on other DPI scales or a second monitor.
+
+## Result
+
+Measured from launching `npm run app:mock`, warm machine, three runs each:
+
+| | before | after |
+|---|---|---|
+| something on screen | window at ~6.0s | loader at ~3.4s |
+| app usable (engine ready) | ~7.4s | ~4.5s |
+
+The loader paints about 2s after Electron is ready (renderer start-up); that part is not reduced.
+Installed build, warm: loader reveals the connected app at 3.6-4.9s. First launch after a build: engine ready took
+21s (new files being scanned), later launches did not.
