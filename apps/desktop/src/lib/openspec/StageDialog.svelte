@@ -118,7 +118,7 @@ function resetPrompt() {
           <label class="os-field">
             <span class="os-field-label">Agent</span>
             <select aria-label="Agent" bind:value={presetId}>
-              {#each store.presets.filter((item) => !item.hidden || item.id === presetId) as item (item.id)}
+              {#each store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId) as item (item.id)}
                 <option value={item.id}>{item.name}</option>
               {/each}
               {#if !store.presets.some((item) => item.id === presetId)}<option value={presetId}>{presetId}</option>{/if}

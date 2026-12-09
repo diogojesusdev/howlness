@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConfigurePage from './lib/components/ConfigurePage.svelte';
   import WorkspacePage from './lib/components/WorkspacePage.svelte';
   import Icon from './lib/components/Icon.svelte';
   import ReviewsPage from './lib/components/ReviewsPage.svelte';
@@ -45,6 +46,8 @@
       </div>
     {:else if store.loading}
       <div class="hl-empty"><div class="hl-empty-card"><span class="ws-spinner"></span><p>Starting the engine…</p></div></div>
+    {:else if store.tab === 'configure'}
+      <ConfigurePage />
     {:else if store.tab === 'settings'}
       <SettingsPage />
     {:else if store.tab === 'reviews'}

@@ -4,8 +4,6 @@ import { desktop } from '../boot';
 import { fmtUsd, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import Library, { type LibraryItem } from './Library.svelte';
-import McpServers from './McpServers.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -27,24 +25,6 @@ const copilotSummary = $derived.by(() => {
   return [version, account].filter(Boolean).join(' · ');
 });
 const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
-const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !preset.hidden).map((preset) => ({
-  id: preset.id,
-  name: preset.name,
-  description: preset.description,
-  origin: preset.origin ?? 'builtin',
-  source: preset.origin === 'project' ? '.github/agents' : preset.origin === 'user' ? 'Your library' : 'Howlness',
-  path: preset.path ?? null,
-  overridesBuiltin: preset.overridesBuiltin,
-})));
-const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
-  id: skill.name,
-  name: skill.name,
-  description: skill.description,
-  origin: skill.origin,
-  source: skill.source,
-  path: skill.path,
-  overridesBuiltin: skill.overridesBuiltin,
-})));
 const modelOptions = $derived([
   { value: '', label: 'Automatic (best available)' },
   ...store.models.map((model) => ({
@@ -300,29 +280,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
   </section>
 
-  <Library
-    kind="agent"
-    title="Agents"
-    blurb="The specialist an agent session starts with. Howlness ships a few; install your own from GitHub or add .github/agents to a repo."
-    items={agentItems}
-    cwd={store.cwd}
-    projectCwd={store.cwd}
-    onChanged={() => store.refreshLibrary()} />
-
-  <Library
-    kind="skill"
-    title="Skills"
-    blurb="Instructions loaded only when a task needs them. Put a skill in .github/skills to share it with the repo."
-    items={skillItems}
-    cwd={store.cwd}
-    projectCwd={store.cwd}
-    onChanged={() => store.refreshLibrary()} />
-
-  <McpServers
-    servers={store.mcp}
-    errors={store.mcpErrors}
-    cwd={store.cwd}
-    onChanged={() => store.refreshLibrary()} />
+  <section class="ws-group" aria-label="Skills, agents and MCP servers">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="wrench" size={14} /> Skills, agents and MCP servers</span></header>
+    <p class="ws-faint small">These moved to the <button type="button" class="ws-btn-small" onclick={() => (store.tab = 'configure')}><Icon name="wrench" size={12} /> Configure</button> tab, next to this one.</p>
+  </section>
 
   <section class="ws-group" aria-label="About">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>

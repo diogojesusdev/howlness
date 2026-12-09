@@ -176,7 +176,8 @@ Editing Copilot's `settings.json`, plugin management, marketplace browsing, sync
 
 - [x] Step 1-3 (engine): protocol types, `resource-state.ts`, `copilot/resources.ts`, Copilot origin in skills/agents/MCP, disable enforcement, `GET /api/copilot/resources`, `POST /api/resources/toggle`. Tests in `apps/engine/test/configure.test.ts`.
 - [x] Step 4: bulk routes (`POST /api/skills/bulk`, `/api/agents/bulk`, `/api/mcp/import` with `jsons`); tests in `bulk-import.test.ts`. Not done: secret scan of uploads.
-- [ ] Steps 5-8: UI
+- [x] Steps 5-7: Configure tab, groups, toggles, remove, bulk upload, MCP multi-import (checked in browser dev server only).
+- [ ] Step 8: full `npm run verify` is NOT green yet (see below); Electron window check not done; e2e not written.
 
 ## Done when
 

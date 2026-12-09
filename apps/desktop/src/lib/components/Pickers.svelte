@@ -25,14 +25,15 @@ const models = $derived.by(() => {
 
 const skills = $derived.by(() => {
   const query = search.trim().toLowerCase();
-  const rank: Record<AssetOrigin, number> = { project: 0, user: 1, builtin: 2 };
+  const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, builtin: 3 };
   return store.skills
+    .filter((skill) => !skill.disabled)
     .filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query))
     .sort((a, b) => (rank[a.origin] - rank[b.origin]) || a.name.localeCompare(b.name));
 });
 
 function originLabel(origin?: AssetOrigin): string {
-  return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : 'howlness';
+  return origin === 'project' ? 'this folder' : origin === 'user' ? 'my library' : origin === 'copilot' ? 'copilot cli' : 'howlness';
 }
 
 const thinkingLevels = $derived.by(() => {
@@ -75,7 +76,7 @@ async function chooseModel(item: ModelInfo) {
       </button>
       {#if open === 'preset'}
         <div class="hl-picker-pop" role="menu">
-          {#each store.presets.filter((item) => !item.hidden) as item (item.id)}
+          {#each store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)) as item (item.id)}
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
               onclick={() => apply('preset', 'presetId', item.id)}>
               <span>{item.name}</span>

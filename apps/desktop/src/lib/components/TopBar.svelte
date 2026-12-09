@@ -15,7 +15,7 @@ const copilotWarning = $derived.by(() => {
   return '';
 });
 
-async function go(tab: 'workspace' | 'reviews' | 'settings') {
+async function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
   store.tab = tab;
   if (tab !== 'reviews') return;
   // The review list comes from `gh` over the network: show the wait on the tab itself.
@@ -71,6 +71,10 @@ async function go(tab: 'workspace' | 'reviews' | 'settings') {
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
+    <button type="button" class="ws-btn-small ws-btn-icon" class:on={store.tab === 'configure'} onclick={() => go('configure')}
+      title="Configure skills, agents and MCP servers" aria-label="Configure">
+      <Icon name="wrench" size={15} />
+    </button>
     <button type="button" class="ws-btn-small ws-btn-icon" class:on={store.tab === 'settings'} onclick={() => go('settings')}
       title="Settings" aria-label="Settings">
       <Icon name="settings" size={15} />

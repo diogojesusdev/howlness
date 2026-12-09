@@ -6,6 +6,7 @@ import type {
   AttachmentRef,
   BackendId,
   ChatPayload,
+  CopilotResourceStatus,
   CopilotStatus,
   EngineEvent,
   Finding,
@@ -23,6 +24,8 @@ import type {
   Scope,
   SessionMetrics,
   SessionPlan,
+  ResourceToggleRequest,
+  ResourceToggleResult,
   SessionSkills,
   SessionSummary,
   Settings,
@@ -63,7 +66,7 @@ class Store {
   connected = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
+  tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
   scopeView = $state<Tab>('sessions');
   scopeId = $state<string | null>(null);
   sessionId = $state<string | null>(null);
@@ -97,6 +100,8 @@ class Store {
   skills = $state<SkillInfo[]>([]);
   mcp = $state<McpServerInfo[]>([]);
   mcpErrors = $state<string[]>([]);
+  /** What the GitHub Copilot CLI keeps in its own folder on this machine (null until first loaded). */
+  copilotResources = $state<CopilotResourceStatus | null>(null);
   /** One-click MCP servers (`GET /api/mcp-presets`). */
   mcpPresets = $state<McpPresetInfo[]>([]);
   picks = $state<{ presetId: string | null; model: string | null; thinking: string; skills: string[] }>({
@@ -1075,8 +1080,28 @@ class Store {
     return result;
   }
 
+  async loadCopilotResources(): Promise<void> {
+    try {
+      this.copilotResources = await api.get<CopilotResourceStatus>('/api/copilot/resources');
+    } catch {
+      // Keep the last known status; the next refresh retries.
+    }
+  }
+
   async refreshLibrary(): Promise<void> {
-    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd), this.loadMcp(this.cwd)]);
+    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd), this.loadMcp(this.cwd), this.loadCopilotResources()]);
+  }
+
+  /** Switch resources on or off (single ids, or a whole origin) and reload the lists. */
+  async toggleResources(request: Omit<ResourceToggleRequest, 'cwd'>): Promise<ResourceToggleResult | null> {
+    try {
+      const result = await api.post<ResourceToggleResult>('/api/resources/toggle', { ...request, cwd: this.cwd });
+      await this.refreshLibrary();
+      return result;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
   }
 
   // ---------- runs ----------

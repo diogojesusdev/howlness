@@ -1,8 +1,10 @@
 <script lang="ts">
-import type { McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
+import type { BulkOutcome, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
+import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
+import ImportReview from './ImportReview.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
@@ -22,6 +24,7 @@ type ToolsMode = 'all' | 'only' | 'none';
 const groups = $derived([
   { origin: 'project' as const, label: 'This folder', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
   { origin: 'user' as const, label: 'Your library', note: 'Stored in your howlness data folder and shared by every folder.' },
+  { origin: 'copilot' as const, label: 'Copilot CLI', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
 ].map((group) => ({ ...group, items: servers.filter((server) => server.origin === group.origin) })).filter((group) => group.items.length > 0));
 
 let editing = $state<McpServerInfo | null>(null);
@@ -48,6 +51,11 @@ let importOpen = $state(false);
 let importJson = $state('');
 let importTarget = $state<'user' | 'project'>('user');
 let importing = $state(false);
+let importFiles = $state<Array<{ name: string; text: string }>>([]);
+let importOverwrite = $state(false);
+let importOutcomes = $state<BulkOutcome[]>([]);
+let importPreview = $state(true);
+let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
 
 async function installPreset(preset: McpPresetInfo): Promise<void> {
@@ -113,13 +121,18 @@ function startImport(): void {
   importOpen = true;
   importJson = '';
   importTarget = 'user';
+  importFiles = [];
+  importOutcomes = [];
+  importOverwrite = false;
+  importPreview = true;
 }
 
 function edit(server: McpServerInfo): void {
   editing = server;
   creating = false;
   name = server.name;
-  target = server.origin;
+  // A Copilot CLI entry is never edited in its own file: saving makes your own copy, which wins by name.
+  target = server.origin === 'copilot' ? 'user' : server.origin;
   transport = server.transport;
   command = server.config.command ?? '';
   workdir = server.config.cwd ?? '';
@@ -176,7 +189,7 @@ async function save(): Promise<void> {
   }
   busy = true;
   try {
-    const body = { config: formConfig(), target: editing?.origin ?? target, cwd };
+    const body = { config: formConfig(), target: editing ? (editing.origin === 'copilot' ? 'user' : editing.origin) : target, cwd };
     if (editing) await api.put(`/api/mcp/${encodeURIComponent(editing.name)}`, body);
     else await api.post('/api/mcp', { ...body, name: name.trim() });
     store.toast('info', `MCP server ${editing ? 'saved' : 'added'}`);
@@ -237,19 +250,74 @@ async function test(): Promise<void> {
   }
 }
 
+/** Everything to import: the pasted text and every loaded file. */
+function importDocuments(): string[] {
+  return [importJson, ...importFiles.map((file) => file.text)].filter((text) => text.trim().length > 0);
+}
+
+async function loadImportFiles(event: Event): Promise<void> {
+  const input = event.currentTarget as HTMLInputElement;
+  const picked = Array.from(input.files ?? []);
+  input.value = '';
+  const loaded = await Promise.all(picked.map(async (file) => ({ name: file.name, text: await file.text() })));
+  importFiles = [...importFiles.filter((old) => !loaded.some((file) => file.name === old.name)), ...loaded];
+  await checkImport();
+}
+
+async function checkImport(): Promise<void> {
+  const jsons = importDocuments();
+  if (jsons.length === 0) {
+    importOutcomes = [];
+    return;
+  }
+  try {
+    const result = await api.post<{ outcomes: BulkOutcome[] }>('/api/mcp/import', {
+      jsons, target: importTarget, cwd, overwrite: importOverwrite, dryRun: true,
+    });
+    importOutcomes = result.outcomes;
+    importPreview = true;
+  } catch (error) {
+    importOutcomes = [];
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
 async function runImport(): Promise<void> {
-  if (!importJson.trim()) return;
+  const jsons = importDocuments();
+  if (jsons.length === 0) return;
   importing = true;
   try {
-    const result = await api.post<{ servers: McpServerInfo[] }>('/api/mcp/import', { json: importJson, target: importTarget, cwd });
-    store.toast('info', `Imported ${result.servers.length} MCP server${result.servers.length === 1 ? '' : 's'}`);
-    importOpen = false;
-    importJson = '';
+    const result = await api.post<{ outcomes: BulkOutcome[] }>('/api/mcp/import', {
+      jsons, target: importTarget, cwd, overwrite: importOverwrite,
+    });
+    importOutcomes = result.outcomes;
+    importPreview = false;
+    const done = result.outcomes.filter((entry) => entry.status === 'added' || entry.status === 'replaced').length;
+    const failed = result.outcomes.length - done;
+    store.toast(failed ? 'error' : 'info', `Imported ${done} MCP server${done === 1 ? '' : 's'}${failed ? `, ${failed} not imported` : ''}`);
+    if (failed === 0) {
+      importOpen = false;
+      importJson = '';
+      importFiles = [];
+    }
     await onChanged();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     importing = false;
+  }
+}
+
+async function removeServer(server: McpServerInfo): Promise<void> {
+  const where = server.origin === 'copilot' ? 'the Copilot CLI file (the CLI loses it too)' : server.origin === 'project' ? 'this folder' : 'your library';
+  if (!window.confirm(`Delete the MCP server "${server.name}" from ${where}? This cannot be undone.`)) return;
+  try {
+    await api.del(`/api/mcp/${encodeURIComponent(server.name)}?cwd=${encodeURIComponent(cwd)}`);
+    store.toast('info', 'MCP server deleted');
+    if (editing?.name === server.name) reset();
+    await onChanged();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
 </script>
@@ -306,7 +374,14 @@ async function runImport(): Promise<void> {
 
   {#each groups as group (group.origin)}
     <div class="mcp-group">
-      <div class="mcp-group-head"><span class="mcp-group-name">{group.label}</span><span class="ws-faint small">{group.note}</span></div>
+      <GroupBar
+        kind="mcp"
+        origin={group.origin}
+        label={group.label}
+        note={group.note}
+        total={group.items.length}
+        off={group.items.filter((entry) => !entry.enabled).length}
+        confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot CLI MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in this folder? Each one starts the program its entry names, and counts as trusted.' : ''} />
       <div class="mcp-items">
         {#each group.items as server (server.name)}
           <div class="mcp-item" class:on={editing?.name === server.name}>
@@ -314,15 +389,16 @@ async function runImport(): Promise<void> {
               <span class="mcp-item-name">
                 {server.name}
                 <span class="origin-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
-                {#if server.origin === 'project' && !server.trusted}<span class="origin-badge warn">not trusted</span>{/if}
+                {#if server.origin !== 'user' && !server.trusted}<span class="origin-badge warn">not trusted</span>{/if}
+                {#if server.disabled}<span class="origin-badge warn">off</span>{/if}
                 {#if server.onRequest}<span class="origin-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
               </span>
               <span class="mcp-item-summary" title={server.summary}>{server.summary}</span>
               <span class="mcp-item-meta">{server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · {server.exposure}</span>
             </button>
             <div class="mcp-item-actions">
-              {#if server.origin === 'project' && !server.trusted}
-                <button type="button" class="ws-btn-tiny" title="Trust this configuration in this folder" onclick={() => trust(server)}>
+              {#if server.origin !== 'user' && !server.trusted}
+                <button type="button" class="ws-btn-tiny" title={server.origin === 'copilot' ? 'Trust this Copilot CLI configuration' : 'Trust this configuration in this folder'} onclick={() => trust(server)}>
                   <Icon name="shield-check" size={12} /> Trust
                 </button>
               {:else}
@@ -330,6 +406,9 @@ async function runImport(): Promise<void> {
                   <Icon name={server.enabled ? 'check' : 'circle-slash'} size={12} /> {server.enabled ? 'On' : 'Off'}
                 </button>
               {/if}
+              <button type="button" class="ws-btn-tiny ws-btn-danger" title="Delete" aria-label={`Delete ${server.name}`} onclick={() => removeServer(server)}>
+                <Icon name="trash" size={12} />
+              </button>
             </div>
           </div>
         {/each}
@@ -346,6 +425,7 @@ async function runImport(): Promise<void> {
       <header class="mcp-editor-head">
         <span><Icon name="plug" size={13} /> {editing ? editing.name : 'New MCP server'}</span>
         {#if editing}<span class="ws-faint small">{editing.source}</span>{/if}
+        {#if editing?.origin === 'copilot'}<span class="ws-faint small">Saving makes your own copy that overrides this entry. The Copilot CLI file is not changed.</span>{/if}
       </header>
 
       <div class="mcp-grid">
@@ -464,26 +544,40 @@ async function runImport(): Promise<void> {
   {#if importOpen}
     <div class="mcp-editor">
       <header class="mcp-editor-head"><span><Icon name="arrow-down" size={13} /> Import MCP JSON</span></header>
-      <label class="hl-field"><span>Paste a GitHub <code>mcpServers</code> block (or a bare server map)</span>
-        <textarea bind:value={importJson} rows="9" spellcheck="false" placeholder={`{
+      <label class="hl-field"><span>Paste one or more GitHub <code>mcpServers</code> blocks, a bare server map, or one server with a <code>name</code></span>
+        <textarea bind:value={importJson} rows="8" spellcheck="false" onchange={checkImport} placeholder={`{
   "mcpServers": {
-    "playwright": {
-      "type": "local",
-      "command": "npx",
-      "args": ["@playwright/mcp@latest"],
-      "tools": ["*"]
-    }
+    "playwright": { "type": "local", "command": "npx", "args": ["@playwright/mcp@latest"], "tools": ["*"] },
+    "docs": { "type": "http", "url": "https://example.com/mcp" }
   }
 }`}></textarea>
       </label>
       <div class="mcp-editor-actions">
+        <button type="button" class="ws-btn-small" disabled={importing} onclick={() => importFileInput?.click()}>
+          <Icon name="upload" size={12} /> Load .json files
+        </button>
+        <input bind:this={importFileInput} type="file" multiple hidden accept=".json,application/json" onchange={loadImportFiles} />
+        {#each importFiles as file (file.name)}
+          <span class="origin-badge">{file.name}
+            <button type="button" class="chip-x" aria-label={`Remove ${file.name}`} onclick={() => { importFiles = importFiles.filter((entry) => entry.name !== file.name); void checkImport(); }}>×</button>
+          </span>
+        {/each}
+      </div>
+      {#if importOutcomes.length > 0}
+        <ImportReview outcomes={importOutcomes} dryRun={importPreview} />
+      {/if}
+      <div class="mcp-editor-actions">
         <label class="hl-field" style="min-width:180px"><span>Where</span>
-          <select bind:value={importTarget}>
+          <select bind:value={importTarget} onchange={checkImport}>
             <option value="user">Your library</option>
             <option value="project">This folder</option>
           </select>
         </label>
-        <button type="button" class="ws-btn-send" class:is-busy={importing} disabled={importing || !importJson.trim()} onclick={runImport}>
+        <label class="import-check">
+          <input type="checkbox" bind:checked={importOverwrite} onchange={checkImport} /> Replace servers that already exist
+        </label>
+        <button type="button" class="ws-btn-small" disabled={importing || importDocuments().length === 0} onclick={checkImport}>Check</button>
+        <button type="button" class="ws-btn-send" class:is-busy={importing} disabled={importing || importDocuments().length === 0} onclick={runImport}>
           {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
           Import
         </button>
@@ -496,6 +590,9 @@ async function runImport(): Promise<void> {
 <style>
   .mcp { display: grid; gap: 8px; }
   .mcp-blurb { margin: 0; }
+  .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
+  .chip-x { all: unset; cursor: pointer; margin-left: 4px; color: var(--muted); }
+  .chip-x:hover { color: var(--text); }
   .mcp-group { margin-top: 6px; display: grid; gap: 4px; }
   .mcp-group-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .mcp-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }

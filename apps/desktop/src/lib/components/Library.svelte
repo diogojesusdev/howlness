@@ -2,6 +2,8 @@
 import type { AssetContent, AssetInstallResult, AssetOrigin } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
+import BulkUpload from './BulkUpload.svelte';
+import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -14,6 +16,8 @@ export interface LibraryItem {
   source: string;
   path: string | null;
   overridesBuiltin?: boolean;
+  /** Switched off in Configure: listed, but not offered to sessions. */
+  disabled?: boolean;
 }
 
 let {
@@ -39,9 +43,12 @@ let {
 const base = $derived(kind === 'skill' ? '/api/skills' : '/api/agents');
 const groups = $derived([
   { origin: 'project' as const, label: 'This folder', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
-  { origin: 'user' as const, label: 'Your library', note: 'Installed or written by you, plus the skills Copilot and PI already keep in ~/.agents/skills and ~/.copilot/skills.' },
-  { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness. Editing one keeps your copy; revert restores the embedded version.' },
+  { origin: 'user' as const, label: 'Your library', note: kind === 'skill' ? 'Installed or written by you, plus the skills already in ~/.agents/skills.' : 'Installed or written by you.' },
+  { origin: 'copilot' as const, label: 'Copilot CLI', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
+  { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on. Editing one keeps your copy; revert restores the embedded version.' },
 ].map((group) => ({ ...group, items: items.filter((item) => item.origin === group.origin) })).filter((group) => group.items.length > 0));
+
+const resourceKind = $derived(kind === 'skill' ? 'skill' as const : 'agent' as const);
 
 let editing = $state<LibraryItem | null>(null);
 let content = $state('');
@@ -50,10 +57,13 @@ let saving = $state(false);
 let url = $state('');
 let target = $state<'user' | 'project'>('user');
 let installing = $state(false);
+let uploading = $state(false);
+let working = $state<string | null>(null);
 
 function originLabel(origin: AssetOrigin, overridesBuiltin?: boolean): string {
   if (origin === 'builtin') return 'howlness';
   if (origin === 'project') return 'this folder';
+  if (origin === 'copilot') return 'copilot cli';
   return overridesBuiltin ? 'your copy of howlness' : 'your library';
 }
 
@@ -136,6 +146,31 @@ async function remove(): Promise<void> {
   }
 }
 
+async function toggleItem(item: LibraryItem): Promise<void> {
+  working = item.id;
+  try {
+    await store.toggleResources({ kind: resourceKind, ids: [item.id], origin: item.origin, disabled: !item.disabled });
+  } finally {
+    working = null;
+  }
+}
+
+async function removeItem(item: LibraryItem): Promise<void> {
+  const where = item.origin === 'project' ? 'this folder' : item.origin === 'copilot' ? 'the Copilot CLI folder (the CLI loses it too)' : 'your library';
+  if (!window.confirm(`Delete "${item.name}" from ${where}? This cannot be undone.`)) return;
+  working = item.id;
+  try {
+    await api.del(`${base}/${encodeURIComponent(item.id)}?cwd=${encodeURIComponent(cwd)}`);
+    store.toast('info', 'Deleted');
+    if (editing?.id === item.id) editing = null;
+    await onChanged();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    working = null;
+  }
+}
+
 async function install(overwrite = false): Promise<void> {
   const link = url.trim();
   if (!link) return;
@@ -175,11 +210,18 @@ async function install(overwrite = false): Promise<void> {
     <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
     </button>
+    <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => (uploading = !uploading)}>
+      <Icon name="upload" size={12} /> Upload
+    </button>
     <button type="button" class="ws-btn-new" disabled={installing || saving} onclick={startNew}>
       <Icon name="plus" size={13} /> New
     </button>
   </header>
   <p class="ws-faint small library-blurb">{blurb}</p>
+
+  {#if uploading}
+    <BulkUpload {kind} {cwd} {projectCwd} onDone={() => onChanged()} onCancel={() => (uploading = false)} />
+  {/if}
 
   <div class="library-install">
     <input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
@@ -196,23 +238,42 @@ async function install(overwrite = false): Promise<void> {
 
   {#each groups as group (group.origin)}
     <div class="library-group">
-      <div class="library-group-head">
-        <span class="library-group-name">{group.label}</span>
-        <span class="ws-faint small">{group.note}</span>
-      </div>
+      <GroupBar
+        kind={resourceKind}
+        origin={group.origin}
+        label={group.label}
+        note={group.note}
+        total={group.items.length}
+        off={group.items.filter((entry) => entry.disabled).length}
+        locked={group.origin === 'builtin'} />
       <div class="library-items">
         {#each group.items as item (item.id)}
-          <button type="button" class="library-item" class:on={editing?.id === item.id} onclick={() => open(item)}>
-            <span class="library-item-main">
+          <div class="library-item" class:on={editing?.id === item.id} class:off={item.disabled}>
+            <button type="button" class="library-item-main" onclick={() => open(item)}>
               <span class="library-item-name">
                 {item.name}
+                {#if item.disabled}<span class="origin-badge warn">off</span>{/if}
                 {#if item.overridesBuiltin}<span class="origin-badge edited">howlness · edited</span>{:else}<span class="origin-badge">{item.source || originLabel(item.origin)}</span>{/if}
               </span>
               <span class="library-item-desc">{item.description || 'No description'}</span>
               <span class="library-item-path" title={item.path ?? undefined}>{item.path ?? 'embedded'}</span>
+            </button>
+            <span class="library-item-actions">
+              {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
+              {#if item.origin !== 'builtin'}
+                <button type="button" class="ws-btn-tiny" disabled={working === item.id}
+                  title={item.disabled ? 'Switch on' : 'Switch off without deleting'} aria-pressed={!item.disabled}
+                  onclick={() => toggleItem(item)}>
+                  <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
+                </button>
+                <button type="button" class="ws-btn-tiny ws-btn-danger" disabled={working === item.id} title="Delete" aria-label={`Delete ${item.name}`} onclick={() => removeItem(item)}>
+                  <Icon name="trash" size={12} />
+                </button>
+              {:else}
+                <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
+              {/if}
             </span>
-            {#if loading === item.id}<Spinner size={12} />{:else}<Icon name="chevron-right" size={13} />{/if}
-          </button>
+          </div>
         {/each}
       </div>
     </div>
@@ -266,16 +327,17 @@ async function install(overwrite = false): Promise<void> {
   .library-install input { flex: 1; min-width: 260px; }
   .library-install select { width: auto; }
   .library-group { margin-top: 6px; display: grid; gap: 4px; }
-  .library-group-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  .library-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
   .library-items { display: grid; gap: 4px; }
-  .library-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 7px 9px; background: var(--panel); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
+  .library-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+  .library-item.off { opacity: .6; }
+  .library-item-main { all: unset; display: grid; gap: 2px; min-width: 0; flex: 1; cursor: pointer; }
+  .library-item-actions { display: inline-flex; gap: 6px; align-items: center; flex: none; }
   .library-item:hover, .library-item.on { border-color: var(--primary); background: #2a2413; }
-  .library-item-main { display: grid; gap: 2px; min-width: 0; }
   .library-item-name { display: flex; gap: 7px; align-items: baseline; font-weight: 600; }
   .library-item-desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
   .library-item-path { color: var(--muted); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
   .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
+  .origin-badge.warn { color: var(--warn); border-color: var(--warn); }
   .origin-badge.edited { color: #edd9b7; border-color: rgba(217, 164, 65, 0.7); }
   .library-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
   .library-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
