@@ -226,12 +226,11 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .hl-sev.nit, .hl-sev.info { color: var(--muted); }
 .hl-scroll { overflow: auto; min-height: 0; }
 
-@media (max-width: 1100px) {
-  .hz-layout { grid-template-columns: minmax(160px, 210px) 1px minmax(0, 1fr); }
+/* howlness layout tuning. Above 1100px the rail, its divider and the main column sit side by side; narrow windows are
+   stacked by workspace.css (the divider is hidden there), so the three-column template must not reach them. */
+@media (min-width: 1101px) {
+  .hz-layout { grid-template-columns: clamp(200px, var(--rail-width, 300px), 46vw) 1px minmax(0, 1fr); }
 }
-
-/* howlness layout tuning */
-.hz-layout { grid-template-columns: clamp(200px, var(--rail-width, 300px), 46vw) 1px minmax(0, 1fr); }
 .hz-scopes { padding: 6px; }
 .hz-main { padding: 8px 10px 10px; }
 .hz-head { padding-bottom: 4px; border-bottom: 1px solid var(--border); }

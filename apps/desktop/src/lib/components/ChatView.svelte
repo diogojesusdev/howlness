@@ -3,6 +3,7 @@ import type { Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
+import { openOrchestrator } from '../openspec/openspec.svelte';
 import { store } from '../store.svelte';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
@@ -43,6 +44,22 @@ const session = $derived(store.activeSession);
 const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
 const streaming = $derived(store.streaming);
+
+// "Clear visually" (MAI's Clear): the chat hides everything up to the moment of the click and the session's history
+// stays untouched. Kept per session in this browser; a question or approval that still waits is never hidden.
+const clearKey = (id: string) => `howlness.cleared.${id}`;
+let clearedAt = $state<string | null>(null);
+$effect(() => {
+  const id = session?.id;
+  clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
+});
+const visibleTimeline = $derived.by(() => {
+  const cutoff = clearedAt;
+  if (!cutoff) return store.timeline;
+  return store.timeline.filter((item) => item.at > cutoff
+    || (item.kind === 'question' && !item.question.answeredAt)
+    || (item.kind === 'approval' && !item.approval.decision));
+});
 
 /**
  * The streaming bubble is re-rendered at most every 80ms, not on every token:
@@ -299,6 +316,48 @@ async function remove() {
   }
 }
 
+/** Hides what the chat shows now; the history stays and the agent still remembers it. */
+function clearVisually() {
+  menu = false;
+  if (!session) return;
+  const stamps = store.timeline.map((item) => item.at).filter((at) => typeof at === 'string');
+  const newest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : new Date().toISOString();
+  localStorage.setItem(clearKey(session.id), newest);
+  clearedAt = newest;
+}
+
+function showCleared() {
+  if (!session) return;
+  localStorage.removeItem(clearKey(session.id));
+  clearedAt = null;
+}
+
+/**
+ * Forgets the conversation (a running turn is stopped): the session is removed and a fresh one takes its place. A
+ * change's orchestrator starts again from the up-to-date state of the change; any other session reopens as a new draft
+ * in its folder. Its cost stays in its change's total.
+ */
+async function clearAndForget() {
+  menu = false;
+  if (!session) return;
+  const orchestratorOf = session.kind === 'orchestrator' && session.openspec && !session.openspec.stage ? session.openspec.change : null;
+  const text = orchestratorOf
+    ? `Forget this conversation? The session is removed and a new orchestrator for ${orchestratorOf} starts from the current state of the change.`
+    : `Forget this conversation? ${running ? 'The running turn is stopped. ' : ''}The session is removed and a new one opens in its place. This cannot be undone.`;
+  if (!window.confirm(text)) return;
+  actionBusy = 'delete';
+  const scopeId = session.scopeId;
+  try {
+    await store.deleteSession(session.id);
+    if (orchestratorOf) await openOrchestrator(scopeId, orchestratorOf);
+    else store.newSessionIn(scopeId, 'session');
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    actionBusy = null;
+  }
+}
+
 async function saveRename() {
   if (session && renameText.trim()) await store.renameSession(session.id, renameText.trim());
   renaming = false;
@@ -384,6 +443,12 @@ const kindLabel = $derived(session
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
                   <Icon name="archive" size={14} />Archive
                 </button>
+                <button type="button" class="ws-menu-item" role="menuitem" title="Hide what the chat shows now; the history stays and the agent still remembers it" onclick={clearVisually}>
+                  <Icon name="eye" size={14} />Clear view
+                </button>
+                <button type="button" class="ws-menu-item" role="menuitem" title="Forget this conversation: the session is removed and a new one takes its place" onclick={clearAndForget}>
+                  <Icon name="undo" size={14} />Clear and forget…
+                </button>
                 <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
                   <Icon name="trash" size={14} />Delete…
                 </button>
@@ -416,18 +481,26 @@ const kindLabel = $derived(session
           The first message starts the session{scope?.kind === 'repo' ? ' in the app\'s clone' : ' in the folder'}. Ask for anything: explore, change code, run tests, debug.
         </div>
       </div>
-    {:else if store.timeline.length === 0 && !liveText}
+    {:else if visibleTimeline.length === 0 && !liveText}
       <div class="hl-empty" style="height:auto;padding:30px 10px">
         <div class="hl-empty-card">
+          {#if clearedAt}
+            <h2>View cleared</h2>
+            <p>The conversation is still there; this view only hides it. <button type="button" class="ws-btn-small" onclick={showCleared}>Show it again</button></p>
+          {:else}
           <h2>Start the conversation</h2>
           <p>{session?.kind === 'orchestrator'
             ? 'Ask where the work stands, or have it start and message the other sessions of this scope.'
             : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
+          {/if}
         </div>
       </div>
     {:else}
       <div class="hl-thread">
-        {#each store.timeline as item (itemKey(item))}
+        {#if clearedAt}
+          <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <button type="button" class="ws-btn-tiny" onclick={showCleared}>Show them</button></div>
+        {/if}
+        {#each visibleTimeline as item (itemKey(item))}
           {#if item.kind === 'user'}
             <div class="ws-msg-user">
               <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">

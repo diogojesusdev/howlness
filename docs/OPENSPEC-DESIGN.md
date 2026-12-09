@@ -910,6 +910,29 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   stays visible when only the Feature env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
   / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
 
+### 4.15 Final check against MAI (as built)
+
+A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec workspace is retired.
+
+- **Screens:** `e2e/screens.spec.ts` opens every top-bar section, every scope view of a plain folder and of an OpenSpec
+  store, every change (active and archived), artifact tab, spec and the OpenSpec settings, then the Sessions panel, at
+  1440×900 and at the smallest window the shell allows (1000×700). After each screen it fails on a script error, a failed
+  request, a Vite overlay, sideways scrolling, "undefined" / "[object Object]" / "NaN" in the text, or an empty screen,
+  and keeps a screenshot. The full suite (`npm run test:e2e`) was green with it: 33 browser tests.
+- **Found and fixed:** (1) at 1100 px and below the main column collapsed to ~20 px, so the scope tabs could not be
+  clicked: `theme/overrides.css` re-applied the three-column template that `workspace.css` replaces with the stacked layout
+  of narrow windows, and the stacked page squeezed the tab row to 1 px (`ScopePage.svelte`). (2) An archived change asked
+  for its code reviews and PR comments, which only exist for active changes (404 twice per visit): the section is now
+  hidden for archived changes, like Local env. (3) The OpenSpec tab's toolbar clipped its reload button in the 270 px
+  list column: the row wraps. (4) A MAI feature that was missing: **Clear** in the chat menu. *Clear view* hides the
+  conversation up to now (kept per session in the browser; a waiting question or approval stays) and *Clear and forget*
+  removes the session and opens a new draft, or, for a change's orchestrator, a new orchestrator that starts from the
+  current state of the change; its cost stays in the change.
+- **Accepted differences from MAI** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
+  set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
+  screenshots (`ChipPreview`), showing or hiding a session in the Copilot desktop app, AI credits (USD from the model
+  catalog instead), and MAI's popover-style "Prepare repos" panel (a row with buttons).
+
 ---
 
 ## 5. Parity map (MAI feature → howlness phase)

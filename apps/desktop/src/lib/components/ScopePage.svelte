@@ -287,6 +287,11 @@ const tab = $derived(store.scopeView);
 
 <style>
   .hz-main { height: 100%; }
+  /* Narrow windows stack the rail above the page (theme/workspace.css) and the page scrolls: a fixed height would
+     squeeze the tabs row away instead. */
+  @media (max-width: 1100px) {
+    .hz-main { height: auto; min-height: min-content; grid-template-rows: auto max-content minmax(560px, auto); }
+  }
   .ws-panes { min-height: 0; }
   /* The chat, and beside it the OpenSpec panel in an OpenSpec folder. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }

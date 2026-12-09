@@ -112,6 +112,29 @@ test('streams an answer with markdown and a cost line', async ({ page }) => {
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this project');
 });
 
+test('Clear view hides the conversation without losing it, and Clear and forget starts over', async ({ page }) => {
+  await openHarness(page);
+  await startSession(page, 'Summarise this clear-view project.');
+  await waitForAssistant(page, 'the engine is wired correctly');
+  const menu = page.getByRole('button', { name: 'Session menu' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Clear view' }).click();
+  await expect(page.getByRole('heading', { name: 'View cleared' })).toBeVisible();
+  await expect(page.locator('.ws-bubble')).toHaveCount(0);
+  // The view stays cleared after a reload, and the history comes back on request.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' }).first().click();
+  await expect(page.getByRole('heading', { name: 'View cleared' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Show it again' }).click();
+  await expect(page.locator('.ws-bubble')).toContainText('Summarise this clear-view project');
+  // Clear and forget removes the session and opens a new draft in its place.
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Session menu' }).click();
+  await page.getByRole('menuitem', { name: /Clear and forget/ }).click();
+  await expect(page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText('The first message starts the session')).toBeVisible({ timeout: 30_000 });
+});
+
 test('asks a question and continues after the answer', async ({ page }) => {
   await openHarness(page);
   await startSession(page, '[ask] Which approach should I take?');

@@ -3,7 +3,7 @@
 .os-tab { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .os-tab .hl-split { height: 100%; }
 .os-rail { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); align-content: stretch; padding: 0; gap: 0; overflow: hidden; }
-.os-rail-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--border); font: 12px var(--mono); color: var(--text); }
+.os-rail-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--border); font: 12px var(--mono); color: var(--text); }
 .os-rail-id { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-rail-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--border); }
 .os-pad { padding: 6px 10px; }
