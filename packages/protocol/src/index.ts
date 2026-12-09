@@ -1271,7 +1271,7 @@ export interface McpTestResult {
 
 
 /** Which part of the app a changed file belongs to. */
-export type HarnessArea = 'engine' | 'types' | 'ui' | 'rust' | 'other';
+export type HarnessArea = 'engine' | 'types' | 'ui' | 'shell' | 'other';
 
 export interface HarnessChange {
   /** Path relative to the harness root. */
@@ -1309,8 +1309,8 @@ export interface HarnessStatus {
   changed: HarnessChange[];
   /** Engine or wire-type files changed: only a restart applies them. */
   requiresRestart: boolean;
-  /** src-tauri changed: only a full `tauri dev` rebuild applies it. */
-  requiresRebuild: boolean;
+  /** The desktop shell (apps/desktop/electron) changed: only relaunching the app window applies it. */
+  requiresRelaunch: boolean;
   /** UI-only changes: Vite has already picked them up. */
   uiChanged: boolean;
   pending: HarnessPendingSession[];
@@ -1533,7 +1533,8 @@ export type EngineEvent =
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
-  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; }
+  /** `relaunch` asks the desktop shell to start the whole app again (a shell change), not only the engine. */
+  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; relaunch?: boolean; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; };
 
 export interface RunState {
@@ -1755,4 +1756,46 @@ export interface ReviewCommentDraft {
   /** The head commit the draft was written on: a newer head asks before it is posted. */
   sha?: string | null;
   createdAt?: string;
+}
+
+// ---------- desktop shell bridge ----------
+
+/** What the shell tells the page about the engine it started. */
+export interface DesktopEngineInfo {
+  port: number;
+  token: string;
+  dataDir?: string;
+  version?: string;
+  node?: string;
+}
+
+/** The Node the engine runs on (Electron's own unless HOWLNESS_NODE pins another). */
+export interface DesktopNodeStatus {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  requirement: string;
+  error: string | null;
+}
+
+/**
+ * `window.howlness`, exposed by the Electron preload script. It is absent in a
+ * plain browser, so every caller must treat a missing bridge as "no desktop shell".
+ */
+export interface DesktopBridge {
+  engineInfo(): Promise<DesktopEngineInfo>;
+  nodeStatus(): Promise<DesktopNodeStatus>;
+  /** Replaces the engine process; the page reloads onto the new one when `onEngineReady` fires. */
+  restartEngine(): Promise<void>;
+  /** Starts the whole app again (picks up a changed shell). */
+  relaunchApp(): Promise<void>;
+  setCounts(waiting: number, running: number): void;
+  /** Stores the OpenRouter key encrypted by the OS; an empty key removes it. */
+  setApiKey(key: string): Promise<void>;
+  pickFolder(): Promise<string | null>;
+  openExternal(url: string): Promise<void>;
+  notify(title: string, body: string): Promise<void>;
+  zoom(action: 'in' | 'out' | 'reset'): void;
+  onEngineReady(callback: () => void): () => void;
+  onEngineFailed(callback: (message: string) => void): () => void;
 }

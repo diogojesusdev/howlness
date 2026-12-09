@@ -1,16 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HarnessCheck, HarnessPendingSession } from '@howlness/protocol';
+import type { EngineEvent, HarnessCheck, HarnessPendingSession } from '@howlness/protocol';
 import { SettingsStore } from '../src/config.js';
 import {
   HarnessHost,
+  buildShellProbe,
   detectSourceRoot,
   diffHarnessTree,
   looksLikeCheckout,
   planApply,
   relaunchCommand,
   scanHarnessTree,
+  withShellBaseline,
 } from '../src/harness.js';
 import { ScopeStore } from '../src/scopes.js';
 import { EventHub } from '../src/ws.js';
@@ -27,7 +29,7 @@ function makeCheckout(dir: string): string {
     'apps/engine/package.json': JSON.stringify({ name: '@howlness/engine' }),
     'packages/protocol/src/index.ts': 'export type Wire = string;\n',
     'apps/desktop/src/App.svelte': '<div>harness</div>\n',
-    'apps/desktop/src-tauri/src/lib.rs': 'fn main() {}\n',
+    'apps/desktop/electron/main.ts': 'export const shell = 1;\n',
   };
   for (const [file, content] of Object.entries(files)) {
     const full = path.join(dir, file);
@@ -85,14 +87,14 @@ describe('what differs from the running code', () => {
     const before = scanHarnessTree(root);
     touch(root, 'apps/engine/src/main.ts', 'export const ready = false;\n');
     touch(root, 'apps/desktop/src/App.svelte', '<div>changed</div>\n');
-    touch(root, 'apps/desktop/src-tauri/src/lib.rs', 'fn main() { let _ = 1; }\n');
+    touch(root, 'apps/desktop/electron/main.ts', 'export const shell = 2;\n');
     touch(root, 'apps/engine/src/extra.ts', 'export const extra = 1;\n');
     const changed = diffHarnessTree(before, scanHarnessTree(root));
     expect(changed).toEqual(expect.arrayContaining([
       { path: 'apps/engine/src/main.ts', area: 'engine' },
       { path: 'apps/engine/src/extra.ts', area: 'engine' },
       { path: 'apps/desktop/src/App.svelte', area: 'ui' },
-      { path: 'apps/desktop/src-tauri/src/lib.rs', area: 'rust' },
+      { path: 'apps/desktop/electron/main.ts', area: 'shell' },
     ]));
   });
 
@@ -312,5 +314,147 @@ describe('the harness host', () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(restart).not.toHaveBeenCalled();
     expect(harness.snapshot().snoozedUntil).toBeTruthy();
+  });
+});
+
+describe('the desktop shell is judged against when the shell started', () => {
+  const longAgo = (dir: string, file: string) => {
+    const old = new Date(Date.now() - 120_000);
+    fs.utimesSync(path.join(dir, file), old, old);
+  };
+
+  it('ignores shell files when there is no shell (a browser dev run)', () => {
+    const root = makeCheckout(tempDir('harness-noshell-'));
+    const before = scanHarnessTree(root);
+    touch(root, 'apps/desktop/electron/main.ts', 'export const shell = 2;\n');
+    const current = scanHarnessTree(root);
+    expect(withShellBaseline(diffHarnessTree(before, current), current, null, false)).toEqual([]);
+  });
+
+  it('keeps the engine-boot comparison for a shell that did not say when it started', () => {
+    const root = makeCheckout(tempDir('harness-noclock-'));
+    const before = scanHarnessTree(root);
+    touch(root, 'apps/desktop/electron/main.ts', 'export const shell = 2;\n');
+    const current = scanHarnessTree(root);
+    expect(withShellBaseline(diffHarnessTree(before, current), current, null, true)).toEqual([
+      { path: 'apps/desktop/electron/main.ts', area: 'shell' },
+    ]);
+  });
+
+  it('marks only files written after the shell started, whatever the engine booted with', () => {
+    const root = makeCheckout(tempDir('harness-clock-'));
+    longAgo(root, 'apps/desktop/electron/main.ts');
+    const startedAt = Date.now() - 30_000;
+    // The engine restarted after the edit, so its own snapshot already contains it: no diff.
+    const engineSnapshot = scanHarnessTree(root);
+    touch(root, 'apps/desktop/electron/main.ts', 'export const shell = 2;\n');
+    const afterEdit = scanHarnessTree(root);
+    const rebooted = scanHarnessTree(root);
+    expect(diffHarnessTree(rebooted, afterEdit)).toEqual([]);
+    expect(withShellBaseline(diffHarnessTree(rebooted, afterEdit), afterEdit, startedAt, true)).toEqual([
+      { path: 'apps/desktop/electron/main.ts', area: 'shell' },
+    ]);
+    // Untouched since the shell started: clean.
+    expect(withShellBaseline([], engineSnapshot, startedAt, true)).toEqual([]);
+  });
+
+  describe('through the host', () => {
+    let root: string;
+    let previousDataDir: string | undefined;
+    let hub: EventHub;
+    let events: EngineEvent[];
+
+    beforeEach(() => {
+      previousDataDir = process.env.HOWLNESS_DATA_DIR;
+      process.env.HOWLNESS_DATA_DIR = tempDir('harness-shell-data-');
+      root = makeCheckout(tempDir('harness-shell-src-'));
+      longAgo(root, 'apps/desktop/electron/main.ts');
+      hub = new EventHub();
+      events = [];
+      hub.subscribe((event) => events.push(event));
+    });
+
+    afterEach(() => {
+      if (previousDataDir === undefined) delete process.env.HOWLNESS_DATA_DIR;
+      else process.env.HOWLNESS_DATA_DIR = previousDataDir;
+    });
+
+    const host = (extra: { supervised?: boolean; shellStartedAt?: number | null } = {}) => new HarnessHost({
+      scopes: new ScopeStore(),
+      settings: new SettingsStore(),
+      hub,
+      pendingSessions: () => [],
+      root,
+      autoDelayMs: 0,
+      testHooks: { probe: async () => CHECK, restart: () => undefined },
+      ...extra,
+    });
+
+    it('asks for a relaunch, not an engine restart, when only the shell changed', async () => {
+      const harness = host({ supervised: true, shellStartedAt: Date.now() - 30_000 });
+      expect((await harness.status()).requiresRelaunch).toBe(false);
+      touch(root, 'apps/desktop/electron/tray.ts', 'export const tooltip = "x";\n');
+      const status = await harness.status();
+      expect(status.requiresRelaunch).toBe(true);
+      expect(status.requiresRestart).toBe(false);
+      expect(await harness.describe()).toContain('relaunches the app window');
+
+      const result = await harness.apply({ when: 'now' });
+      expect(result.ok).toBe(true);
+      const restart = events.find((event) => event.type === 'harness.restart');
+      expect(restart).toMatchObject({ type: 'harness.restart', relaunch: true });
+    });
+
+    it('does not mark a plain engine change as a relaunch', async () => {
+      const harness = host({ supervised: true, shellStartedAt: Date.now() - 30_000 });
+      touch(root, 'apps/engine/src/main.ts', 'export const hot = 1;\n');
+      await harness.apply({ when: 'now' });
+      const restart = events.find((event) => event.type === 'harness.restart');
+      expect(restart).toBeTruthy();
+      expect((restart as { relaunch?: boolean }).relaunch).toBeUndefined();
+    });
+
+    it('still reports the shell change after the engine restarted (a second boot)', async () => {
+      const startedAt = Date.now() - 30_000;
+      touch(root, 'apps/desktop/electron/tray.ts', 'export const tooltip = "x";\n');
+      expect((await host({ supervised: true, shellStartedAt: startedAt }).status()).requiresRelaunch).toBe(true);
+      // A fresh HarnessHost is what an engine restart creates: its boot snapshot already holds the edit.
+      expect((await host({ supervised: true, shellStartedAt: startedAt }).status()).requiresRelaunch).toBe(true);
+      // The shell relaunched later than the edit: nothing is pending any more.
+      expect((await host({ supervised: true, shellStartedAt: Date.now() + 60_000 }).status()).requiresRelaunch).toBe(false);
+    });
+
+    it('has nothing to relaunch without a shell', async () => {
+      const harness = host({ supervised: false });
+      touch(root, 'apps/desktop/electron/tray.ts', 'export const tooltip = "x";\n');
+      expect((await harness.status()).requiresRelaunch).toBe(false);
+      await expect(harness.apply({ when: 'now' })).rejects.toThrow(/Nothing to apply/);
+    });
+  });
+
+  describe('the build check', () => {
+    const write = (dir: string, file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    };
+
+    it('accepts a shell that bundles', async () => {
+      const root = tempDir('shell-build-ok-');
+      write(root, 'apps/desktop/electron/main.ts', "import { app } from 'electron';\nexport const name: string = String(app);\n");
+      write(root, 'apps/desktop/electron/preload.ts', "import { contextBridge } from 'electron';\nvoid contextBridge;\n");
+      const result = await buildShellProbe(root, path.join(root, 'out'));
+      expect(result).toEqual({ ok: true, output: '' });
+      expect(fs.existsSync(path.join(root, 'out', 'main.js'))).toBe(true);
+    });
+
+    it('refuses a shell that does not build, and says where', async () => {
+      const root = tempDir('shell-build-bad-');
+      write(root, 'apps/desktop/electron/main.ts', 'export const broken = ;\n');
+      write(root, 'apps/desktop/electron/preload.ts', 'export {};\n');
+      const result = await buildShellProbe(root, path.join(root, 'out'));
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('The desktop shell does not build');
+      expect(result.output).toContain('main.ts');
+    });
   });
 });

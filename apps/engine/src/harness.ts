@@ -16,6 +16,7 @@ import { paths, randomToken } from './paths.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import type { EventHub } from './ws.js';
+import { underElectron } from './runtime.js';
 
 /** Exit code the dev launcher understands as "start me again". */
 export const RESTART_EXIT_CODE = 75;
@@ -36,19 +37,20 @@ export const WATCHED: Array<{ rel: string; area: HarnessArea }> = [
   { rel: 'apps/engine/tsconfig.json', area: 'engine' },
   { rel: 'packages/protocol/src', area: 'types' },
   { rel: 'apps/desktop/src', area: 'ui' },
-  { rel: 'apps/desktop/src-tauri/src', area: 'rust' },
-  { rel: 'apps/desktop/src-tauri/Cargo.toml', area: 'rust' },
+  { rel: 'apps/desktop/electron', area: 'shell' },
   { rel: 'package.json', area: 'engine' },
 ];
 
 const WATCHED_EXTENSIONS = new Set([
-  '.ts', '.tsx', '.js', '.mjs', '.cjs', '.svelte', '.css', '.json', '.rs', '.toml', '.html', '.md', '.yml', '.yaml',
+  '.ts', '.tsx', '.js', '.mjs', '.cjs', '.svelte', '.css', '.json', '.html', '.md', '.yml', '.yaml',
 ]);
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'target', '.git', '.svelte-kit', 'gen']);
 
 export interface HarnessFile extends HarnessChange {
   stamp: string;
+  /** Last write time: the shell's baseline is when it started, not when the engine booted. */
+  mtimeMs: number;
 }
 
 export interface ApplyPlan {
@@ -149,15 +151,17 @@ export function scanHarnessTree(root: string, watched = WATCHED): Map<string, Ha
     const candidates: Iterable<string> = stat.isDirectory() ? walk(full) : [full];
     for (const file of candidates) {
       let stamp: string;
+      let mtimeMs: number;
       try {
         const bytes = fs.readFileSync(file);
         stamp = `${bytes.length}:${crypto.createHash('sha1').update(bytes).digest('base64url').slice(0, 16)}`;
+        mtimeMs = fs.statSync(file).mtimeMs;
       } catch (error) {
         if (process.env.HOWLNESS_DEBUG) console.error(`[harness] cannot read ${file}:`, error);
         continue;
       }
       const relative = path.relative(root, file).split(path.sep).join('/');
-      files.set(relative, { path: relative, area: item.area, stamp });
+      files.set(relative, { path: relative, area: item.area, stamp, mtimeMs });
     }
   }
   return files;
@@ -176,6 +180,51 @@ export function diffHarnessTree(before: Map<string, HarnessFile>, after: Map<str
   return changed.sort((a, b) => a.path.localeCompare(b.path)).slice(0, MAX_CHANGED);
 }
 
+/**
+ * The shell is a separate process that outlives engine restarts, so "what is pending"
+ * for it is judged against when the shell started, not against the engine's boot
+ * snapshot (which a restart re-takes and would hide a change the shell has not loaded).
+ */
+export function withShellBaseline(
+  changed: HarnessChange[],
+  current: Map<string, HarnessFile>,
+  shellStartedAt: number | null,
+  hasShell: boolean,
+): HarnessChange[] {
+  if (!hasShell) return changed.filter((file) => file.area !== 'shell');
+  if (shellStartedAt === null) return changed;
+  const kept = changed.filter((file) => file.area !== 'shell');
+  for (const file of current.values()) {
+    if (file.area === 'shell' && file.mtimeMs > shellStartedAt) kept.push({ path: file.path, area: 'shell' });
+  }
+  return kept.sort((a, b) => a.path.localeCompare(b.path)).slice(0, MAX_CHANGED);
+}
+
+/** Bundles the shell sources the way dev-electron.mjs does, so a syntax error is caught before the app relaunches. */
+export async function buildShellProbe(root: string, outDir: string): Promise<{ ok: boolean; output: string }> {
+  const esbuild = await import('esbuild');
+  try {
+    await esbuild.build({
+      absWorkingDir: root,
+      entryPoints: ['apps/desktop/electron/main.ts', 'apps/desktop/electron/preload.ts'],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node24',
+      external: ['electron'],
+      outdir: outDir,
+      logLevel: 'silent',
+    });
+    return { ok: true, output: '' };
+  } catch (error) {
+    const errors = (error as { errors?: import('esbuild').Message[] }).errors;
+    const text = errors?.length
+      ? (await esbuild.formatMessages(errors, { kind: 'error', color: false })).join('\n')
+      : error instanceof Error ? error.message : String(error);
+    return { ok: false, output: `The desktop shell does not build:\n${text.trim()}` };
+  }
+}
+
 export interface HarnessHostOptions {
   scopes: ScopeStore;
   settings: SettingsStore;
@@ -185,6 +234,8 @@ export interface HarnessHostOptions {
   /** Overrides for tests; production resolves the checkout itself. */
   root?: string | null;
   supervised?: boolean;
+  /** When the desktop shell started (ms since the epoch); the shell's own files are compared against it. */
+  shellStartedAt?: number | null;
   bootedAt?: string;
   /** Idle time before an automatic restart; tests shrink it to zero. */
   autoDelayMs?: number;
@@ -206,6 +257,7 @@ export class HarnessHost {
   #hub: EventHub;
   #pendingSessions: () => HarnessPendingSession[];
   #supervised: boolean;
+  #shellStartedAt: number | null;
   #root: string | null;
   #scope: Scope | null = null;
   #reason: string | null = null;
@@ -214,7 +266,7 @@ export class HarnessHost {
   #changed: HarnessChange[] = [];
   #branch: string | null = null;
   #check: HarnessCheck | null = null;
-  #pendingApply: { by: string; sessionId: string | null; at: string } | null = null;
+  #pendingApply: { by: string; sessionId: string | null; at: string; relaunch: boolean } | null = null;
   #autoApplyAt: number | null = null;
   #snoozedUntil = 0;
   #restarting = false;
@@ -235,6 +287,8 @@ export class HarnessHost {
     this.#hub = options.hub;
     this.#pendingSessions = options.pendingSessions;
     this.#supervised = options.supervised === true;
+    const startedAt = options.shellStartedAt !== undefined ? options.shellStartedAt : Number(process.env.HOWLNESS_SHELL_STARTED_AT);
+    this.#shellStartedAt = typeof startedAt === 'number' && Number.isFinite(startedAt) ? startedAt : null;
     this.#bootedAt = options.bootedAt ?? nowIso();
     this.#root = options.root === undefined ? detectSourceRoot() : options.root;
     this.#applied = readJson<{ appliedAt?: string | null }>(paths.harness(), {});
@@ -302,7 +356,7 @@ export class HarnessHost {
       branch: this.#branch,
       changed,
       requiresRestart: changed.some((file) => file.area === 'engine' || file.area === 'types'),
-      requiresRebuild: changed.some((file) => file.area === 'rust'),
+      requiresRelaunch: changed.some((file) => file.area === 'shell'),
       uiChanged: changed.some((file) => file.area === 'ui'),
       pending,
       autoApply: this.#settings.get().harness?.autoApply === true,
@@ -338,7 +392,7 @@ export class HarnessHost {
   #scan(): void {
     if (!this.#root) return;
     const current = scanHarnessTree(this.#root);
-    this.#changed = diffHarnessTree(this.#boot, current);
+    this.#changed = withShellBaseline(diffHarnessTree(this.#boot, current), current, this.#shellStartedAt, this.#supervised);
   }
 
   /** One polling step: rescan, release a waiting apply, maybe auto-apply. */
@@ -362,10 +416,10 @@ export class HarnessHost {
       lines.push(`${status.changed.length} file(s) differ from the running code:`);
       for (const file of status.changed.slice(0, 20)) lines.push(`- [${file.area}] ${file.path}`);
       if (status.changed.length > 20) lines.push(`- … and ${status.changed.length - 20} more`);
-      lines.push(status.requiresRestart
-        ? 'A restart applies them.'
+      lines.push(status.requiresRestart || status.requiresRelaunch
+        ? 'Applying restarts the harness' + (status.requiresRelaunch ? ' and relaunches the app window.' : '.')
         : 'A restart does not apply these: only UI files changed (Vite reloads them).');
-      if (status.requiresRebuild) lines.push('The Rust shell changed too: that needs `npm run tauri dev` (a full rebuild), which cannot be done from inside the app.');
+      if (status.requiresRelaunch) lines.push('The desktop shell (apps/desktop/electron) changed too: applying it relaunches the app window.');
     }
     lines.push(status.pending.length > 0
       ? `A restart would interrupt: ${status.pending.map((session) => `"${session.title}" (${session.state})`).join(', ')}.`
@@ -412,6 +466,8 @@ export class HarnessHost {
           HOWLNESS_TOKEN: randomToken(),
           HOWLNESS_PROBE: '1',
           HOWLNESS_SUPERVISED: '0',
+          // Under the desktop shell this process is the Electron binary: the probe is another Node-mode copy of it.
+          ...(underElectron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -441,6 +497,14 @@ export class HarnessHost {
           finish(false);
         });
       });
+      // A shell change must also build: a syntax error there would otherwise only show once the window relaunches.
+      if (ok && this.#changed.some((file) => file.area === 'shell')) {
+        const built = await buildShellProbe(this.#root, path.join(dataDir, 'shell-build'));
+        if (!built.ok) {
+          ok = false;
+          append(`\n${built.output}`);
+        }
+      }
     } catch (error) {
       append(`\n${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -487,10 +551,8 @@ export class HarnessHost {
     const status = await this.status();
     if (!status.available) throw fail(status.reason ?? 'The harness source is not available.', 409);
     if (this.#restarting) throw fail('A restart is already on its way.', 409);
-    if (!status.requiresRestart) {
-      throw fail(status.requiresRebuild
-        ? 'Only the Rust shell changed: that needs `npm run tauri dev` (a full rebuild), not a restart.'
-        : 'Nothing to apply: the engine already runs the code on disk.', 409);
+    if (!status.requiresRestart && !status.requiresRelaunch) {
+      throw fail('Nothing to apply: the engine already runs the code on disk.', 409);
     }
     const plan = planApply({ pending: status.pending, force: input.force, when: input.when, by: input.by });
     if (!plan.allowed) throw fail(plan.reason ?? 'A restart would interrupt another session.', 409);
@@ -501,23 +563,22 @@ export class HarnessHost {
       throw fail(`The new code did not start, so the harness was not touched:\n${tail}`, 400);
     }
     const when = input.when ?? 'now';
-    const rebuildNote = status.requiresRebuild
-      ? ' Note: the Rust shell changed too; that part needs `npm run tauri dev`.'
-      : '';
+    const relaunch = status.requiresRelaunch;
+    const relaunchNote = relaunch ? ' The app window relaunches too, because the desktop shell changed.' : '';
     if (when === 'turn' && input.by) {
-      this.#pendingApply = { by: input.by, sessionId: input.by, at: nowIso() };
+      this.#pendingApply = { by: input.by, sessionId: input.by, at: nowIso(), relaunch };
       await this.#publishIfChanged();
       return {
         ok: true,
         text: `The new engine booted in a sandbox (${check.durationMs}ms), so the change is safe to apply. `
-          + `The restart happens when this turn ends.${rebuildNote}`,
+          + `The restart happens when this turn ends.${relaunchNote}`,
         status: this.snapshot(),
       };
     }
-    this.#requestRestart(input.by ?? 'ui');
+    this.#requestRestart(input.by ?? 'ui', relaunch);
     return {
       ok: true,
-      text: `The new engine booted in a sandbox (${check.durationMs}ms). Restarting the harness now to apply the change.${rebuildNote}`,
+      text: `The new engine booted in a sandbox (${check.durationMs}ms). Restarting the harness now to apply the change.${relaunchNote}`,
       status: this.snapshot(),
     };
   }
@@ -538,10 +599,10 @@ export class HarnessHost {
       void this.#publishIfChanged();
       return;
     }
-    this.#requestRestart(pending.by);
+    this.#requestRestart(pending.by, pending.relaunch);
   }
 
-  #requestRestart(by: string): void {
+  #requestRestart(by: string, relaunch = false): void {
     if (this.#restarting) return;
     this.#restarting = true;
     this.#pendingApply = null;
@@ -553,7 +614,7 @@ export class HarnessHost {
     });
     this.#applied = { appliedAt: nowIso() };
     void this.#publishIfChanged();
-    this.#hub.publish({ type: 'harness.restart', sessionId: '', reason: by });
+    this.#hub.publish({ type: 'harness.restart', sessionId: '', reason: by, ...(relaunch ? { relaunch: true } : {}) });
     if (this.#testRestart) {
       this.#testRestart(by);
       return;
@@ -577,7 +638,7 @@ export class HarnessHost {
   #maybeAuto(): void {
     const status = this.snapshot();
     const eligible = status.autoApply
-      && status.requiresRestart
+      && (status.requiresRestart || status.requiresRelaunch)
       && status.pending.length === 0
       && !this.#pendingApply
       && !this.#restarting
@@ -613,7 +674,7 @@ export class HarnessHost {
       });
       return;
     }
-    this.#requestRestart('auto');
+    this.#requestRestart('auto', this.snapshot().requiresRelaunch);
   }
 
   /** Changes whenever the tree changed, so a failed auto-apply is not retried blindly. */
