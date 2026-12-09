@@ -207,6 +207,9 @@ export type PromptContributor = (session: { record: SessionRecord; scope: Scope 
  */
 export type ToolHostContributor = (session: { record: SessionRecord; scope: Scope | null }) => ToolHostExtensions | null | undefined;
 
+/** Called with a session just before it is deleted and the scope's sessions at that moment (see `addRemoveListener`). */
+export type RemoveListener = (removed: SessionSummary, all: SessionSummary[]) => void;
+
 /** What the contributors add for one session: later ones win on the same key; one that throws adds nothing. */
 export function collectToolHostExtensions(
   contributors: ToolHostContributor[],
@@ -272,6 +275,7 @@ export class SessionHost {
   #records = new Map<string, SessionRecord>();
   #promptContributors: PromptContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
+  #removeListeners: RemoveListener[] = [];
   #live = new Map<string, LiveSession>();
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
@@ -397,6 +401,32 @@ export class SessionHost {
     return () => {
       this.#promptContributors = this.#promptContributors.filter((item) => item !== contributor);
     };
+  }
+
+  /**
+   * Tells `listener` about every session just before it is deleted, with the
+   * scope's sessions at that moment (the session itself and its parent chain
+   * included, a deleted session's sub-agents already gone). Feature modules
+   * use it to keep what the session leaves behind, such as its cost.
+   */
+  addRemoveListener(listener: RemoveListener): () => void {
+    this.#removeListeners.push(listener);
+    return () => {
+      this.#removeListeners = this.#removeListeners.filter((item) => item !== listener);
+    };
+  }
+
+  #notifyRemoved(record: SessionRecord): void {
+    if (!this.#removeListeners.length) return;
+    const removed = this.summary(record);
+    const all = this.summaries(record.scopeId);
+    for (const listener of this.#removeListeners) {
+      try {
+        listener(removed, all);
+      } catch (error) {
+        console.error(`[session] remove listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 
   #contributedPrompt(record: SessionRecord): string[] {
@@ -2065,6 +2095,7 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId)) {
       await this.remove(child.id);
     }
+    this.#notifyRemoved(record);
     const live = this.#live.get(sessionId);
     if (live) {
       live.unsubscribe();

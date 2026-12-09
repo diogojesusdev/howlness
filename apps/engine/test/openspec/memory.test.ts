@@ -190,6 +190,7 @@ describe('memory in sessions (registerOpenSpec)', () => {
         addPromptContributor: (fn: Contributor) => { prompts.push(fn); return () => undefined; },
         addToolHostContributor: (fn: Contributor) => { toolHosts.push(fn); return () => undefined; },
         addReportContributor: () => () => undefined,
+        addRemoveListener: () => () => undefined,
       } as never,
     });
     try {

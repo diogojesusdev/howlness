@@ -22,7 +22,7 @@ import TaskChecklist from './TaskChecklist.svelte';
 import MemorySection from './MemorySection.svelte';
 import ShippedStages from './ShippedStages.svelte';
 import { needsByChange } from './needs';
-import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
+import { archiveEarlier, ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
 
 /**
  * The OpenSpec side panel of the Sessions tab, so the change is right there
@@ -92,6 +92,11 @@ $effect(() => {
   const change = selected;
   if (!change) return;
   return watch.attach(scopeId, change);
+});
+
+// Finished sessions that are no longer part of the conversation are put away (Archived), as MAI's Sessions tab did.
+$effect(() => {
+  void archiveEarlier(scopeId);
 });
 
 /** Sessions per change that wait for the user (a question or an approval), from the live session list. */

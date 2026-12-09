@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ChangeCost, SessionSummary } from '@howlness/protocol';
+import { paths } from '../../paths.js';
+import { readJson, writeJson } from '../../store.js';
 import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
 
 /**
@@ -9,6 +13,7 @@ import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
  */
 
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
+const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
 /** `stageOf(session)` is the stage a session runs, when known. */
 export function creditsByStep<T extends { costUsd: number }>(
@@ -40,18 +45,94 @@ export function creditsByStep<T extends { costUsd: number }>(
  */
 export function changeCostSessions(all: SessionSummary[], change: string): Array<{ costUsd: number; stage: string | null }> {
   const byId = new Map(all.map((session) => [session.id, session]));
-  const tagOf = (session: SessionSummary): SessionSummary['openspec'] | null => {
-    let current: SessionSummary | undefined = session;
-    for (let depth = 0; current && depth < 10; depth += 1) {
-      if (current.openspec) return current.openspec;
-      current = current.parentId ? byId.get(current.parentId) : undefined;
-    }
-    return null;
-  };
   const out: Array<{ costUsd: number; stage: string | null }> = [];
   for (const session of all) {
-    const tag = tagOf(session);
+    const tag = tagOf(session, byId);
     if (tag?.change === change) out.push({ costUsd: session.costUsd, stage: tag.stage });
   }
   return out;
+}
+
+/** The OpenSpec tag of a session, or of its nearest tagged parent (a sub-agent counts for its parent's stage). */
+function tagOf(session: SessionSummary, byId: Map<string, SessionSummary>): SessionSummary['openspec'] | null {
+  let current: SessionSummary | undefined = session;
+  for (let depth = 0; current && depth < 10; depth += 1) {
+    if (current.openspec) return current.openspec;
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return null;
+}
+
+/** What a deleted session cost, for the change and stage it worked for; null when it belongs to no change or cost nothing. */
+export function removedCostOf(removed: SessionSummary, all: SessionSummary[]): { change: string; stage: string | null; costUsd: number } | null {
+  const costUsd = Number(removed.costUsd) || 0;
+  if (!(costUsd > 0)) return null;
+  const tag = tagOf(removed, new Map(all.map((session) => [session.id, session])));
+  return tag ? { change: tag.change, stage: tag.stage, costUsd } : null;
+}
+
+/** Cost per scope, change and stage ('' = no stage). */
+type RemovedCostFile = Record<string, Record<string, number>>;
+
+/**
+ * The cost of the sessions the user deleted, kept per change and stage so a
+ * change's total does not drop when its sessions are cleaned up (MAI kept the
+ * credits of removed sessions on the same note). Stored apart from the
+ * sessions, in `<dataDir>/openspec/removed-cost/<scopeId>.json`.
+ */
+export class RemovedCosts {
+  #dir: () => string;
+  #cache = new Map<string, RemovedCostFile>();
+
+  constructor(options: { dir?: () => string } = {}) {
+    this.#dir = options.dir ?? (() => path.join(paths.root(), 'openspec', 'removed-cost'));
+  }
+
+  #file(scopeId: string): string | null {
+    return SCOPE_ID.test(scopeId) ? path.join(this.#dir(), `${scopeId}.json`) : null;
+  }
+
+  #read(scopeId: string): RemovedCostFile {
+    const cached = this.#cache.get(scopeId);
+    if (cached) return cached;
+    const file = this.#file(scopeId);
+    const raw = file ? readJson<unknown>(file, null) : null;
+    const value: RemovedCostFile = {};
+    if (raw && typeof raw === 'object') {
+      for (const [change, stages] of Object.entries(raw as Record<string, unknown>)) {
+        if (!stages || typeof stages !== 'object') continue;
+        const clean: Record<string, number> = {};
+        for (const [stage, usd] of Object.entries(stages as Record<string, unknown>)) {
+          if (Number(usd) > 0) clean[stage] = Number(usd);
+        }
+        if (Object.keys(clean).length) value[change] = clean;
+      }
+    }
+    this.#cache.set(scopeId, value);
+    return value;
+  }
+
+  /** Adds the cost of a session that is about to be deleted; the change it counts for, or null when it counts for none. */
+  add(scopeId: string, removed: SessionSummary, all: SessionSummary[]): string | null {
+    const file = this.#file(scopeId);
+    const item = removedCostOf(removed, all);
+    if (!file || !item) return null;
+    const value = this.#read(scopeId);
+    const stages = (value[item.change] ??= {});
+    const key = item.stage ?? '';
+    stages[key] = round((stages[key] ?? 0) + item.costUsd);
+    writeJson(file, value);
+    return item.change;
+  }
+
+  /** The deleted sessions' cost of a change, in the shape `creditsByStep` takes. */
+  items(scopeId: string, change: string): Array<{ costUsd: number; stage: string | null }> {
+    return Object.entries(this.#read(scopeId)[change] ?? {}).map(([stage, costUsd]) => ({ costUsd, stage: stage || null }));
+  }
+
+  remove(scopeId: string): void {
+    this.#cache.delete(scopeId);
+    const file = this.#file(scopeId);
+    if (file) fs.rmSync(file, { force: true });
+  }
 }

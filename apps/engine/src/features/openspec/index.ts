@@ -10,6 +10,7 @@ import { OpenSpecDetector } from './detect.js';
 import { changeDetail } from './changes.js';
 import { registerEnvRoutes } from './env-routes.js';
 import { LocalEnvs } from './localenv.js';
+import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
@@ -30,7 +31,7 @@ const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
 >;
 
 /**
@@ -70,7 +71,8 @@ export function registerOpenSpec(
     ensureCwd: (scope) => deps.scopes.ensureCwd(scope),
     prFor: deps.prFor,
   });
-  const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings, repos });
+  const removedCosts = new RemovedCosts();
+  const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings, repos, removedCosts });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
     const files = await changeDetail(root, readSchema(root), change);
@@ -100,7 +102,14 @@ export function registerOpenSpec(
       state.remove(id);
       log.remove(id);
       memory.remove(id);
+      removedCosts.remove(id);
     },
+  });
+
+  // A deleted session's cost stays in its change's total (MAI kept the credits of removed sessions).
+  const dropRemoveListener = deps.sessions.addRemoveListener((removed, all) => {
+    const change = removedCosts.add(removed.scopeId, removed, all);
+    if (change) publish(removed.scopeId, change);
   });
 
   // A change's orchestrator gets its instruction; tagged sessions hear about
@@ -245,6 +254,7 @@ export function registerOpenSpec(
     dropMemoryPrompt();
     dropMemoryTools();
     dropReports();
+    dropRemoveListener();
     detector.dispose();
   };
   process.once('exit', dispose);

@@ -28,6 +28,7 @@ import type {
 import { api } from '../api';
 import { waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
+import { earlierSessions } from './earlier';
 
 const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -149,6 +150,27 @@ export async function openOrchestrator(scopeId: string, change: string): Promise
 export function orchestratorOf(scopeId: string, change: string): SessionSummary | null {
   return (store.app?.sessions ?? []).find((session) => session.scopeId === scopeId && session.kind === 'orchestrator' && !session.archivedAt
     && session.openspec?.change === change && !session.openspec.stage) ?? null;
+}
+
+const archiving = new Set<string>();
+
+/**
+ * Puts the earlier sessions of an OpenSpec folder away (see arlierSessions), as MAI's Sessions tab did: they stay readable
+ * under Archived and can be restored. A session is asked once until it shows as archived; one that works, waits for
+ * the user or is open is never picked. Reads the store synchronously, so an $effect that calls it re-runs on changes.
+ */
+export async function archiveEarlier(scopeId: string): Promise<void> {
+  const sessions = store.app?.sessions ?? [];
+  for (const session of sessions) if (session.archivedAt) archiving.delete(session.id);
+  const fresh = earlierSessions(sessions, { scopeId, selectedId: store.sessionId }).filter((session) => !archiving.has(session.id));
+  if (fresh.length === 0) return;
+  for (const session of fresh) archiving.add(session.id);
+  try {
+    await Promise.all(fresh.map((session) => api.post(`/api/sessions/${session.id}/archive`, { archived: true })));
+    await store.refreshState();
+  } catch (error) {
+    store.toast('warn', `Could not put the earlier sessions away: ${message(error)}`);
+  }
 }
 
 /** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */

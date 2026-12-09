@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { changeCostSessions, creditsByStep } from '../../src/features/openspec/cost.js';
+import { changeCostSessions, creditsByStep, RemovedCosts, removedCostOf } from '../../src/features/openspec/cost.js';
 import { mergeStages, parseCustomStages } from '../../src/features/openspec/custom.js';
+import { tempDir } from '../helpers/tmp.js';
 
 const session = (id: string, costUsd: number, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id, scopeId: 's', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
@@ -70,5 +73,51 @@ describe('changeCostSessions', () => {
   it('stops at a parent loop instead of hanging', () => {
     const all = [session('a', 1, { parentId: 'b' }), session('b', 1, { parentId: 'a' })];
     expect(changeCostSessions(all, 'c1')).toEqual([]);
+  });
+});
+
+describe('the cost of deleted sessions', () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
+  const all = [
+    session('apply', 1, tagged('c1', 'Apply')),
+    session('dev', 2, { parentId: 'apply' }),
+    session('lone', 7),
+  ];
+
+  it('belongs to the change and stage of the session, or of its tagged parent', () => {
+    expect(removedCostOf(all[0]!, all)).toEqual({ change: 'c1', stage: 'Apply', costUsd: 1 });
+    expect(removedCostOf(all[1]!, all)).toEqual({ change: 'c1', stage: 'Apply', costUsd: 2 });
+    expect(removedCostOf(all[2]!, all)).toBeNull();
+    expect(removedCostOf(session('free', 0, tagged('c1', 'Apply')), all)).toBeNull();
+  });
+
+  it('is kept per change and stage across restarts, so the change total does not drop', () => {
+    const dir = tempDir('removed-cost-');
+    dirs.push(dir);
+    const store = new RemovedCosts({ dir: () => dir });
+    expect(store.add('scope_a', all[1]!, all)).toBe('c1');
+    expect(store.add('scope_a', all[0]!, all)).toBe('c1');
+    expect(store.add('scope_a', all[2]!, all)).toBeNull();
+    expect(store.add('scope_a', session('orch', 0.5, tagged('c1', null)), [])).toBe('c1');
+
+    const again = new RemovedCosts({ dir: () => dir });
+    expect(again.items('scope_a', 'c1')).toEqual([{ costUsd: 3, stage: 'Apply' }, { costUsd: 0.5, stage: null }]);
+    expect(again.items('scope_a', 'c2')).toEqual([]);
+    expect(again.items('scope_b', 'c1')).toEqual([]);
+    expect(creditsByStep([...changeCostSessions([session('rest', 4, tagged('c1', 'Review'))], 'c1'), ...again.items('scope_a', 'c1')], (item) => item.stage).total).toBe(7.5);
+
+    again.remove('scope_a');
+    expect(new RemovedCosts({ dir: () => dir }).items('scope_a', 'c1')).toEqual([]);
+    expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);
+  });
+
+  it('ignores a scope id that is not a plain id', () => {
+    const dir = tempDir('removed-cost-');
+    dirs.push(dir);
+    const store = new RemovedCosts({ dir: () => dir });
+    expect(store.add('../evil', all[0]!, all)).toBeNull();
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
 });

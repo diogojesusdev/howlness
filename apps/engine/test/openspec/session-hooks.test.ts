@@ -46,7 +46,7 @@ describe('SessionHost hooks', () => {
     const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
     const host = new SessionHost({
       hub: new EventHub(),
-      timeline: { append: () => undefined, read: () => [] } as never,
+      timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
       scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
       settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }) } as never,
       models: {} as never,
@@ -57,6 +57,7 @@ describe('SessionHost hooks', () => {
         defaultModelReference: () => 'copilot/fake-model',
         reopenSession: async () => fakeSession,
         closeSession: async () => undefined,
+        deleteSession: async () => undefined,
       } as never,
       attachments: { textOf: async () => null } as never,
       secrets: { names: () => [] } as never,
@@ -89,6 +90,15 @@ describe('SessionHost hooks', () => {
     await plain.settled;
     expect('openspec' in plain.summary).toBe(false);
     expect(seen).toHaveLength(1);
+
+    // A remove listener hears about a session while it is still in the scope's list.
+    const removedSeen: string[] = [];
+    const dropRemove = host.addRemoveListener((removed, all) => removedSeen.push(`${removed.id}:${all.some((item) => item.id === removed.id)}`));
+    await host.remove(created.record.id);
+    expect(removedSeen).toEqual([`${created.record.id}:true`]);
+    dropRemove();
+    await host.remove(plain.record.id);
+    expect(removedSeen).toHaveLength(1);
     await host.dispose();
   }, 60_000);
 

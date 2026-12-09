@@ -20,7 +20,7 @@ import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
 import { checkNames, checkStates, orderChecks, readCodeChange } from './checks.js';
-import { changeCostSessions, creditsByStep } from './cost.js';
+import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
 import {
@@ -77,6 +77,8 @@ export interface RunnerDeps {
    * the folder's own branch and the code checks read the scope's folder only.
    */
   repos?: Pick<TargetRepos, 'resolve' | 'prepare' | 'storeRemote'>;
+  /** What the deleted sessions of a change cost, so its total does not drop when they are deleted. */
+  removedCosts?: Pick<RemovedCosts, 'items'>;
 }
 
 /** The stages that read and write the code: they get the target repos' worktrees, and Apply prepares missing ones. */
@@ -171,7 +173,7 @@ export class StageRunner {
       ...view,
       sessions,
       reviewOverride: override,
-      cost: creditsByStep(changeCostSessions(all, files.name), (item) => item.stage, stages),
+      cost: creditsByStep([...changeCostSessions(all, files.name), ...(this.#deps.removedCosts?.items(scope.id, files.name) ?? [])], (item) => item.stage, stages),
       humanSummary: summaryState(root, files),
     };
   }

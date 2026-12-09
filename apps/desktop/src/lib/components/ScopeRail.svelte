@@ -155,7 +155,7 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
-  if (!window.confirm(`Delete ${count} from ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.`)) return;
+  if (!window.confirm(`Delete ${count} from ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`)) return;
   bulkBusy = scope.id;
   try {
     await store.deleteSessions(ids);
@@ -170,7 +170,7 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
 async function deleteArchived(scope: Scope, sessions: SessionSummary[]) {
   if (sessions.length === 0) return;
   const count = `${sessions.length} archived session${sessions.length === 1 ? '' : 's'}`;
-  if (!window.confirm(`Delete all ${count} in ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.`)) return;
+  if (!window.confirm(`Delete all ${count} in ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`)) return;
   bulkBusy = scope.id;
   try {
     await store.deleteSessions(sessions.map((session) => session.id));
@@ -299,7 +299,11 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
   busyId = session.id;
   try {
     if (kind === 'archive') await store.archiveSession(session.id, true);
-    if (kind === 'restore') await store.archiveSession(session.id, false);
+    if (kind === 'restore') {
+      await store.archiveSession(session.id, false);
+      // Open, so an OpenSpec folder does not put it straight back as an earlier session.
+      await store.openSession(session.scopeId, session.id);
+    }
     if (kind === 'delete') await store.deleteSession(session.id);
   } finally {
     busyId = null;

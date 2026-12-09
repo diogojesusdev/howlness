@@ -71,7 +71,9 @@ Working first implementation (0.1):
   show replies and whether later commits made them outdated. Review sessions are **read-only by policy**: they cannot
   edit the repository, run git commands that change it, push, or post to GitHub, whatever the approval mode. They follow
   the builtin `pr-review` skill; `pr-comment-triage` ships next to it for your own pull requests.
-- **Cost** — USD per session and per scope from the model catalog (not credits).
+- **Cost** — USD per session and per scope from the model catalog (not credits). In an OpenSpec folder a change keeps
+  the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
+  by the Sessions-tab panel (restore one from the rail's Archived fold).
 - **Desktop shell** — Tauri 2 window, tray, native notifications, Node preflight screen, OpenRouter key in the Windows
   Credential Manager.
 

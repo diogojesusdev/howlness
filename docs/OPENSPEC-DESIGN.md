@@ -858,6 +858,30 @@ allowlist and disabled tools, generic), new `mcp-kubernetes.ts` and its routes i
 Kubernetes server and a real cluster (runners are injected); a real model following the Local env, Feature env or new
 Code review templates; Linux/macOS process handling (`lsof`, detached shells).
 
+### 4.14 MAI catch-up (as built, MAI `a5c73e1`–`53ca32d`)
+
+The OpenSpec port was read from a MAI checkout that predated its last commits. MAI's `localEnv.js`, `remoteEnv.js`
+and `LocalEnvSection.js` did not change after `dca8149` apart from line endings, so what those commits changed was two
+behaviours of the Sessions tab (the Local env / Feature env gaps that remain are the deliberate ones of 4.13):
+
+- **A deleted session keeps its cost in its change's total** (MAI kept the credits on the removed session's note).
+  The core gets one generic hook, `SessionHost.addRemoveListener(listener)`, called with the session and the scope's
+  sessions just before it is deleted (sub-agents first, while their parent is still there). OpenSpec's `RemovedCosts`
+  (`cost.ts`, `<dataDir>/openspec/removed-cost/<scopeId>.json`) adds the session's `costUsd` per change and stage,
+  resolving the tag through the parent chain like `changeCostSessions`; `StageRunner.detail` adds those items to the
+  per-step `cost`, and the change refreshes through `openspec.changed`. Removing a folder forgets its file. The delete
+  confirmations of the rail say so in an OpenSpec folder.
+- **Earlier sessions are archived by the panel** (MAI replaced its Earlier view with auto-archive plus an Archived
+  view). `earlierSessions` (`lib/openspec/earlier.ts`, MAI's `splitSessions`) picks the finished sessions of a change
+  that no longer belong to the conversation: with the change's orchestrator, everything it did not start or message
+  since the user's last request; without one, sessions older than a day or superseded by a newer session of the same
+  stage. Never picked: sessions that work, wait for the user, failed or were interrupted, the open one, ones that never
+  ran a turn, orchestrators, sub-agents, temporary and untagged sessions. `archiveEarlier` runs from an `$effect` of
+  `OpenSpecPanel` (so only while an OpenSpec folder's Sessions tab is mounted, as in MAI), asks once per session and
+  never removes a worktree. They are listed under the rail's Archived fold; **Restore now also opens the session**,
+  otherwise the next pass would put it straight back.
+- **Not ported:** MAI's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
+
 ---
 
 ## 5. Parity map (MAI feature → howlness phase)
@@ -889,6 +913,7 @@ Code review templates; Linux/macOS process handling (`lsof`, detached shells).
 | Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |
 | Memory panel | 5.1 | One memory per OpenSpec folder, for tagged sessions |
+| Credits of deleted sessions, Earlier → auto-archive | 4.14 | Deleted sessions keep their cost in the change; finished sessions outside the conversation are archived |
 
 ---
 
