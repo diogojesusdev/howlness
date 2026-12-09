@@ -4,6 +4,7 @@ import { shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
+import CustomStages from './CustomStages.svelte';
 import { openspec } from './openspec.svelte';
 
 /**
@@ -87,7 +88,7 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
           <li class="os-set-stage">
             <div class="os-set-row">
               <span class="os-set-name">{stage.name}</span>
-              <span class="ws-faint small">{stage.step} · {stage.tier}{stage.presetId ? ` · ${stage.presetId}` : ''}</span>
+              <span class="ws-faint small">{stage.step} · {stage.tier}{stage.presetId ? ` · ${stage.presetId}` : ''}{stage.check ? ' · check' : ''}{stage.custom ? ` · ${stage.custom === 'global' ? 'library' : 'custom'}` : ''}</span>
               <span class="grow"></span>
               <select aria-label={`Skill for ${stage.name}`} value={skillValue(stage.name)}
                 onchange={(event) => {
@@ -124,5 +125,6 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
         {/each}
       </ul>
     </div>
+    {#if openspec.scopeId}<CustomStages scopeId={openspec.scopeId} />{/if}
   {/if}
 </section>

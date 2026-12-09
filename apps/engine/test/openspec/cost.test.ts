@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionSummary } from '@howlness/protocol';
+import { changeCostSessions, creditsByStep } from '../../src/features/openspec/cost.js';
+import { mergeStages, parseCustomStages } from '../../src/features/openspec/custom.js';
+
+const session = (id: string, costUsd: number, extra: Partial<SessionSummary> = {}): SessionSummary => ({
+  id, scopeId: 's', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z',
+  cwd: '.', costUsd, tokens: 0, ...extra,
+});
+
+const tagged = (change: string, stage: string | null) => ({ openspec: { change, stage } });
+
+describe('creditsByStep', () => {
+  const byStage = (items: Array<[number, string | null]>) => items.map(([costUsd, stage]) => ({ costUsd, stage }));
+
+  it('adds up each step, rounded, with sessions of no known stage as other', () => {
+    const cost = creditsByStep(byStage([
+      [1.23456, 'Propose'], [0.5, 'Review'], [2, 'Apply'], [0.25, 'Code review'], [1, 'Sync'], [0.3, null], [0.2, 'Mystery'],
+    ]), (item) => item.stage);
+    expect(cost).toEqual({
+      steps: [{ step: 'Propose', usd: 1.7346 }, { step: 'Apply', usd: 2.25 }, { step: 'Archive', usd: 1 }],
+      other: 0.5,
+      total: 5.4846,
+    });
+  });
+
+  it('ignores sessions that cost nothing, less than nothing or not a number', () => {
+    const cost = creditsByStep(byStage([[0, 'Apply'], [-5, 'Apply'], [Number.NaN, 'Apply'], [0.1, 'Apply']]), (item) => item.stage);
+    expect(cost.steps[1]).toEqual({ step: 'Apply', usd: 0.1 });
+    expect(cost.total).toBe(0.1);
+    expect(creditsByStep([], () => null)).toEqual({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 0 }, { step: 'Archive', usd: 0 }], other: 0, total: 0 });
+  });
+
+  it('counts a custom stage on its step when the folder\'s stages are given', () => {
+    const items = byStage([[1, 'SonarQube'], [2, 'Market fit']]);
+    const stages = mergeStages([], parseCustomStages([{ name: 'SonarQube', task: 'x', check: true }, { name: 'Market fit', step: 'Propose', task: 'y' }]));
+    expect(creditsByStep(items, (item) => item.stage)).toMatchObject({ other: 3, total: 3 });
+    expect(creditsByStep(items, (item) => item.stage, stages)).toEqual({
+      steps: [{ step: 'Propose', usd: 2 }, { step: 'Apply', usd: 1 }, { step: 'Archive', usd: 0 }], other: 0, total: 3,
+    });
+  });
+});
+
+describe('changeCostSessions', () => {
+  it('takes the change\'s tagged sessions, archived ones too, and the subagents under them', () => {
+    const all = [
+      session('apply', 1, tagged('c1', 'Apply')),
+      session('dev', 2, { parentId: 'apply' }),
+      session('dev-helper', 0.5, { parentId: 'dev' }),
+      session('review', 3, { ...tagged('c1', 'Review'), archivedAt: '2026-12-02T00:00:00Z' }),
+      session('orch', 0.1, tagged('c1', null)),
+      session('own-tag', 0.7, { ...tagged('c1', 'Code review'), parentId: 'apply' }),
+      session('other', 9, tagged('c2', 'Apply')),
+      session('other-dev', 4, { parentId: 'other' }),
+      session('lone', 7),
+      session('orphan', 6, { parentId: 'missing' }),
+    ];
+    expect(changeCostSessions(all, 'c1')).toEqual([
+      { costUsd: 1, stage: 'Apply' },
+      { costUsd: 2, stage: 'Apply' },
+      { costUsd: 0.5, stage: 'Apply' },
+      { costUsd: 3, stage: 'Review' },
+      { costUsd: 0.1, stage: null },
+      { costUsd: 0.7, stage: 'Code review' },
+    ]);
+    expect(changeCostSessions(all, 'c2')).toEqual([{ costUsd: 9, stage: 'Apply' }, { costUsd: 4, stage: 'Apply' }]);
+    expect(changeCostSessions(all, 'c3')).toEqual([]);
+  });
+
+  it('stops at a parent loop instead of hanging', () => {
+    const all = [session('a', 1, { parentId: 'b' }), session('b', 1, { parentId: 'a' })];
+    expect(changeCostSessions(all, 'c1')).toEqual([]);
+  });
+});

@@ -10,12 +10,16 @@ import type {
   StagePreview,
   StageStartInput,
 } from '@howlness/protocol';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
+import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
-import { CODE_CHECKS, checkStates, orderChecks, readCodeChange } from './checks.js';
+import { checkNames, checkStates, orderChecks, readCodeChange } from './checks.js';
+import { changeCostSessions, creditsByStep } from './cost.js';
 import { readSchema } from './schema.js';
 import {
   actionClashes,
@@ -39,6 +43,7 @@ import {
   type StageDef,
 } from './stages.js';
 import type { OpenSpecState } from './state.js';
+import { summaryState } from './summary.js';
 
 /**
  * Starts the sessions of a change's stages: composes the prompt (full or
@@ -59,6 +64,8 @@ export interface RunnerDeps {
   skills?: (cwd: string) => SkillLike[];
   /** The branch a folder is on (default: git). */
   branch?: (cwd: string) => Promise<string | null>;
+  /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
+  envFolder?: (scopeId: string, change: string) => string;
   /** When the code of a change last changed, per place (default: git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
 }
@@ -132,11 +139,25 @@ export class StageRunner {
   /** The change detail with its stage buttons, Next action, activity and sessions. */
   async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
-    return { ...files, ...stageView(change, sessions), sessions, reviewOverride: override };
+    const stages = this.#deps.state.stages(scope.id);
+    const all = this.#deps.sessions.summaries(scope.id);
+    return {
+      ...files,
+      ...stageView(change, sessions, stages),
+      sessions,
+      reviewOverride: override,
+      cost: creditsByStep(changeCostSessions(all, files.name), (item) => item.stage, stages),
+      humanSummary: summaryState(root, files),
+    };
   }
 
-  #stage(name: string): StageDef {
-    const stage = stageByName(name);
+  /** The folder `{env folder}` stands for. */
+  envFolder(scopeId: string, change: string): string {
+    return this.#deps.envFolder ? this.#deps.envFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'env', scopeId, change);
+  }
+
+  #stage(scope: Scope, name: string): StageDef {
+    const stage = stageByName(name, this.#deps.state.stages(scope.id));
     if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
     return stage;
   }
@@ -155,14 +176,14 @@ export class StageRunner {
         : `${stage.name} waits until the other sessions of this change finish: it moves the change folder away under them.`;
     }
     if (coordinated) {
-      const gate = coordinationGate(stage.name, change);
+      const gate = coordinationGate(stage.name, change, [stage]);
       return gate ? `${stage.name} cannot start yet: ${gate}.` : null;
     }
-    if (!actionEnabled(stage.name, change)) return `${stage.name} cannot start yet: ${actionWaitText(stage.name, change)}.`;
+    if (!actionEnabled(stage.name, change, false, [stage])) return `${stage.name} cannot start yet: ${actionWaitText(stage.name, change, [stage])}.`;
     return null;
   }
 
-  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput): Promise<StagePreview> {
+  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles): Promise<StagePreview> {
     const saved = this.#deps.state.get(scope.id);
     const skills = this.#skills(scope.path);
     const choice = typeof input.skill === 'string' ? input.skill : saved.skills[stage.name];
@@ -174,7 +195,9 @@ export class StageRunner {
       skill: resolved.skill,
       branch: stage.branch ? await this.#branch(scope.path) : null,
       store: scope.openspec?.storeId ?? scope.label,
+      envFolder: this.envFolder(scope.id, change.name ?? ''),
     });
+    vars['summary sources'] = summaryState(scope.openspec?.root ?? scope.path, files).sourceHash;
     const template = saved.templates[stage.name] ?? null;
     const picked = !!resolved.skill;
     const earlier = sessions.filter((session) => !session.archivedAt && session.openspec?.stage === stage.name).length;
@@ -182,7 +205,7 @@ export class StageRunner {
     const fullPrompt = composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked });
     const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
     const settings = this.#deps.settings.get();
-    const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults));
+    const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
     const refusal = this.refusal(stage, change, sessions);
     return {
       change: change.name ?? '',
@@ -204,9 +227,9 @@ export class StageRunner {
 
   /** What starting the stage would send, for the start dialog. */
   async preview(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, stageName: string, input: StageStartInput = {}): Promise<StagePreview> {
-    const stage = this.#stage(stageName);
-    const { change, sessions } = await this.#load(scope, root, schema, id);
-    return this.#compose(scope, stage, change, sessions, input);
+    const stage = this.#stage(scope, stageName);
+    const { files, change, sessions } = await this.#load(scope, root, schema, id);
+    return this.#compose(scope, stage, change, sessions, input, files);
   }
 
   /** Starts a stage session, or throws 409 with the reason it cannot start. */
@@ -218,14 +241,16 @@ export class StageRunner {
     stageName: string,
     input: StageStartInput & { launchedBy?: string | null; title?: string | null; coordinated?: boolean } = {},
   ): Promise<SessionSummary> {
-    const stage = this.#stage(stageName);
-    const { change, sessions } = await this.#load(scope, root, schema, id);
+    const stage = this.#stage(scope, stageName);
+    const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const refusal = this.refusal(stage, change, sessions, input.coordinated === true);
     if (refusal) throw fail(refusal, 409);
-    const plan = await this.#compose(scope, stage, change, sessions, input);
+    const plan = await this.#compose(scope, stage, change, sessions, input, files);
     const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
     const base = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim() : plan.prompt;
     const prompt = notes ? `${base}\n\n${notes}` : base;
+    const env = this.envFolder(scope.id, plan.change);
+    if (prompt.includes(env)) fs.mkdirSync(env, { recursive: true });
     const title = typeof input.title === 'string' ? input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
     const created = await this.#deps.sessions.create({
       scope,
@@ -282,12 +307,14 @@ export class StageRunner {
   async checks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChecksReport> {
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const saved = this.#deps.state.get(scope.id);
+    const stages = this.#deps.state.stages(scope.id);
+    const names = checkNames(stages);
     const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root) : [];
     const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
     return {
       change: files.name,
-      checks: checkStates(change, sessions, changes, saved.checkOrder),
-      order: orderChecks(saved.checkOrder),
+      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages),
+      order: orderChecks(saved.checkOrder, names),
       sequential: saved.checkSequential,
       code: code.map((place) => ({ name: place.name, changedAt: place.changedAt, what: place.what, error: place.error })),
       queued: this.queuedChecks(scope.id, files.name),
@@ -323,8 +350,9 @@ export class StageRunner {
     const files = await changeDetail(root, schema, id);
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
-    for (const name of wanted) if (!CODE_CHECKS.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
-    const names = orderChecks(this.#deps.state.get(scope.id).checkOrder).filter((name) => wanted.includes(name));
+    const checks = checkNames(this.#deps.state.stages(scope.id));
+    for (const name of wanted) if (!checks.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
+    const names = orderChecks(this.#deps.state.get(scope.id).checkOrder, checks).filter((name) => wanted.includes(name));
     if (!names.length) {
       if (!result.refused.length) throw fail('Pick at least one check');
       return result;

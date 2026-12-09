@@ -1,11 +1,12 @@
-import type { Scope, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { ChangeLog, Question, Scope, SessionSummary, TimelineItem } from '@howlness/protocol';
 import type { OpenSpecBridge } from '../../pi/tools.js';
-import { listChanges } from './changes.js';
+import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
 import { APP_MESSAGE_PREFIX } from './prompt.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
-import { visibleStages } from './stages.js';
+import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
+import { visibleStages, type StageDef } from './stages.js';
 
 /**
  * What a session in an OpenSpec root can do through `openspec_status` and
@@ -62,7 +63,22 @@ export function openspecBridge(deps: {
   sessionId: string;
   /** Its tag: the default change of both tools. */
   change: string | null;
+  /** Every stage the folder can run, custom ones included (default: the built-ins). */
+  stages?: () => StageDef[];
+  /** The questions, decisions and corrections of a change, for the digest. */
+  changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
+  /** The change log: `record_decision` and `record_correction` write it. */
+  log?: {
+    log: OpenSpecLog;
+    /** This session's `ask_user` questions. */
+    questions: () => Question[];
+    /** The stage this session runs (its tag), or null. */
+    stage: string | null;
+    /** Something was recorded for the change: tell the UI. */
+    notify: (change: string) => void;
+  };
 }): OpenSpecBridge {
+  const stageList = () => visibleStages(deps.stages?.() ?? undefined);
   const where = () => {
     const scope = deps.scope();
     const root = scope?.openspec?.root;
@@ -77,7 +93,7 @@ export function openspecBridge(deps: {
 
   return {
     change: deps.change,
-    stages: visibleStages().map((stage) => stage.name),
+    stages: stageList().map((stage) => stage.name),
 
     async status({ change }) {
       try {
@@ -99,15 +115,17 @@ export function openspecBridge(deps: {
           throw error;
         }
         const checks = await deps.runner.checks(scope, root, schema, wanted);
-        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId });
+        const log = deps.changeLog ? await deps.changeLog(scope, root, detail.name).catch(() => null) : null;
+        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;
       }
     },
 
     async runStage(input) {
-      const stage = visibleStages().find((item) => item.name.toLowerCase() === input.stage.trim().toLowerCase());
-      if (!stage) return `Not started: "${input.stage}" is not a stage. Stages: ${visibleStages().map((item) => item.name).join(', ')}.`;
+      const stages = stageList();
+      const stage = stages.find((item) => item.name.toLowerCase() === input.stage.trim().toLowerCase());
+      if (!stage) return `Not started: "${input.stage}" is not a stage. Stages: ${stages.map((item) => item.name).join(', ')}.`;
       const name = oneLine(input.name, NAME_MAX);
       if (!name) return 'Not started: pass a short `name` (up to 60 characters) that says what the session is for, then call openspec_run_stage again.';
       const change = input.change ?? deps.change;
@@ -136,6 +154,66 @@ export function openspecBridge(deps: {
         return `Not started: ${error instanceof Error ? error.message : String(error)}`;
       } finally {
         if (!started) deps.turns.release(deps.sessionId);
+      }
+    },
+
+    ...(deps.log ? logTools(deps.log, { where, change: deps.change, sessionId: deps.sessionId, unknownChange }) : {}),
+  };
+}
+
+/** `record_decision` and `record_correction`: both write howlness's log of the change, never the store. */
+function logTools(
+  log: NonNullable<Parameters<typeof openspecBridge>[0]['log']>,
+  context: {
+    where: () => { scope: Scope; root: string };
+    change: string | null;
+    sessionId: string;
+    unknownChange: (root: string, change: string) => Promise<string>;
+  },
+): Pick<OpenSpecBridge, 'recordDecision' | 'recordCorrection'> {
+  /** The change a call is about, or the text to return instead. */
+  const target = async (wanted: string | undefined): Promise<{ scope: Scope; change: string } | string> => {
+    const { scope, root } = context.where();
+    const change = wanted ?? context.change;
+    if (!change) return 'Not recorded: say which change with `change` (openspec_status with change "*" lists them).';
+    const entry = findChange(root, change);
+    if (!entry) return `Not recorded: ${await context.unknownChange(root, change)}`;
+    return { scope, change: entry.name };
+  };
+  return {
+    async recordDecision(input) {
+      try {
+        const decision = input.decision.trim();
+        if (!decision) return 'Not recorded: the decision is empty. Call record_decision again with the decision.';
+        const found = await target(input.change);
+        if (typeof found === 'string') return found;
+        const question = matchQuestion(log.questions(), input.question);
+        log.log.recordDecision(found.scope.id, {
+          change: found.change,
+          stage: log.stage,
+          sessionId: context.sessionId,
+          questionId: question?.id ?? null,
+          question: question ? null : input.question ?? null,
+          text: decision,
+          reason: input.reason ?? null,
+        });
+        log.notify(found.change);
+        return DECISION_TOOL_RESULT;
+      } catch (error) {
+        return `Not recorded: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    },
+    async recordCorrection(input) {
+      try {
+        const correction = correctionOf(input.args);
+        if (!correction) return correctionError();
+        const found = await target(input.change);
+        if (typeof found === 'string') return found;
+        log.log.recordCorrection(found.scope.id, { ...correction, change: found.change, stage: log.stage, sessionId: context.sessionId });
+        log.notify(found.change);
+        return CORRECTION_TOOL_RESULT;
+      } catch (error) {
+        return `Not recorded: ${error instanceof Error ? error.message : String(error)}`;
       }
     },
   };

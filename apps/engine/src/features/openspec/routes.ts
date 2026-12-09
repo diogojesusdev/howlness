@@ -1,15 +1,18 @@
-import type { ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, Scope, StageStartInput } from '@howlness/protocol';
+import type { ChangeLog, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
 import { listSkills } from '../../skills.js';
 import { findChange, listChanges, listSpecs, readDelta, readSpec, tickTask, writeArtifact } from './changes.js';
+import { quickArchive } from './archive.js';
 import type { OpenSpecCli } from './cli.js';
+import { EXAMPLE_STAGES, importStages, mergeImported, parseCustomStages } from './custom.js';
 import type { OpenSpecDetector } from './detect.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { normalizeStageDefaults, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
 import type { OpenSpecState } from './state.js';
+import type { OpenSpecVersionService } from './versions.js';
 
 export interface RouteDeps {
   scopes: ScopeStore;
@@ -22,6 +25,9 @@ export interface RouteDeps {
   onWrite: (scopeId: string, change: string | null) => void;
   /** Something the tab shows changed without a file write (a review override). */
   notify: (scopeId: string, change: string | null) => void;
+  /** The questions, decisions and corrections of a change (log.ts). */
+  changeLog: (scope: Scope, root: string, change: unknown) => Promise<ChangeLog>;
+  versions: OpenSpecVersionService;
 }
 
 const BASE = '/api/scopes/:id/openspec';
@@ -70,10 +76,19 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
   const settingsPayload = (scope: Scope): OpenSpecSettingsPayload => ({
     scope: deps.state.get(scope.id),
     stageDefaults: normalizeStageDefaults(deps.settings.get().openspec?.stageDefaults),
-    stages: stageInfos(),
+    stages: stageInfos(deps.state.stages(scope.id)),
     variables: STAGE_VARIABLES,
     skillOptions: stageSkillCandidates(listSkills(scope.path)).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
+    library: deps.state.library(),
+    examples: EXAMPLE_STAGES,
   });
+
+  /** Saves the settings library of custom stages (every folder). */
+  const saveLibrary = (raw: unknown) => {
+    const customStages = parseCustomStages(raw);
+    const current = deps.settings.get().openspec ?? {};
+    deps.settings.save({ openspec: { ...current, customStages } });
+  };
 
   server
     .get(BASE, async ({ params }): Promise<OpenSpecOverview> => {
@@ -156,12 +171,56 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const { scope } = rootOf(params.id!);
       const raw = objectBody(body);
       const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string | null> : undefined);
-      deps.state.update(scope.id, { skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, checkSequential: raw.checkSequential });
+      // The library first: a template or skill in the same request may be for a stage it adds.
+      if (raw.library !== undefined) saveLibrary(raw.library);
+      deps.state.update(scope.id, {
+        customStages: raw.customStages, skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, checkSequential: raw.checkSequential,
+      });
+      if (raw.customStages !== undefined || raw.library !== undefined) deps.notify(scope.id, null);
       if (raw.stageDefaults && typeof raw.stageDefaults === 'object') {
         const current = deps.settings.get().openspec ?? {};
         deps.settings.save({ openspec: { ...current, stageDefaults: normalizeStageDefaults(raw.stageDefaults as never) } });
       }
       return settingsPayload(scope);
+    })
+    .post(`${BASE}/stages/import`, ({ params, body }) => {
+      const { scope } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const imported = importStages(raw.json ?? raw.stages);
+      if (raw.target === 'library') saveLibrary(mergeImported(deps.state.library(), imported));
+      else deps.state.setCustomStages(scope.id, mergeImported(deps.state.get(scope.id).customStages, imported));
+      deps.notify(scope.id, null);
+      return settingsPayload(scope);
+    })
+    .get(`${BASE}/changes/:change/log`, async ({ params }): Promise<ChangeLog> => {
+      const { scope, root } = rootOf(params.id!);
+      return deps.changeLog(scope, root, params.change);
+    })
+    .post(`${BASE}/changes/:change/archive`, async ({ params }): Promise<QuickArchiveResult> => {
+      const { scope, root } = rootOf(params.id!);
+      const result = await quickArchive({ runner: deps.runner, cli: deps.cli }, scope, root, readSchema(root), params.change);
+      if (result.ok) deps.onWrite(params.id!, null);
+      deps.notify(params.id!, result.change);
+      return result;
+    })
+    .get(`${BASE}/versions`, async ({ params }): Promise<OpenSpecVersions> => {
+      const { root } = rootOf(params.id!);
+      return deps.versions.versions(root);
+    })
+    .post(`${BASE}/versions/check`, async ({ params }): Promise<OpenSpecUpdateCheck> => {
+      rootOf(params.id!);
+      return deps.versions.check();
+    })
+    .post(`${BASE}/versions/update-store`, async ({ params, body }): Promise<OpenSpecUpdateResult> => {
+      const { root } = rootOf(params.id!);
+      const raw = objectBody(body);
+      const result = await deps.versions.updateStore(root, raw.version, raw.confirm === true);
+      deps.onWrite(params.id!, null);
+      return result;
+    })
+    .post(`${BASE}/versions/update-cli`, async ({ params, body }): Promise<OpenSpecUpdateResult> => {
+      const { root } = rootOf(params.id!);
+      return deps.versions.updateCli(root, objectBody(body).confirm === true);
     })
     .post(`${BASE}/validate`, async ({ params, body }) => {
       const { root } = rootOf(params.id!);

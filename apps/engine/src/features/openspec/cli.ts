@@ -212,4 +212,23 @@ export class OpenSpecCli {
     if (!parsed) return { ...base, error: (ran.stderr || ran.stdout).trim().slice(0, 1000) || `openspec doctor failed (exit ${ran.code})` };
     return { ...base, ...parsed, ok: parsed.healthy !== false };
   }
+
+  /** Runs the CLI with `args` (built by the feature, never user text); null when the CLI is not found. */
+  async exec(args: string[], options: ExecOptions = {}): Promise<ExecResult | null> {
+    const cli = await this.info();
+    if (!cli.found || !cli.path) return null;
+    return this.#run(cli.path, args, { timeoutMs: RUN_TIMEOUT, ...options });
+  }
+
+  /** How to start `bin args…` on this platform (npm and npx are `.cmd` shims on Windows). */
+  command(bin: string, args: string[]): { command: string; args: string[]; verbatim: boolean } {
+    const shim = this.#platform === 'win32' && !/\.(exe|cmd|bat)$/i.test(bin) ? `${bin}.cmd` : bin;
+    return buildCommand(shim, args, this.#platform);
+  }
+
+  /** Runs another tool (npm, npx) the way the CLI is run. */
+  async run(bin: string, args: string[], options: ExecOptions): Promise<ExecResult> {
+    const built = this.command(bin, args);
+    return this.#runner(built.command, built.args, { ...options, windowsVerbatimArguments: built.verbatim || undefined });
+  }
 }

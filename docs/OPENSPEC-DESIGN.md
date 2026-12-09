@@ -520,6 +520,102 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
 - **Verified** with Playwright against `dev:fake` and the e2e suite (browser only). The Tauri window was not checked:
   other howlness processes were running on this machine, and only one window may run at a time.
 
+### 4.10 As built (Phase 4, items 4.4–4.9)
+
+Coordinated by the OpenSpec port session while the user was away; the decisions below were taken without asking.
+New code lives in new feature files (`custom.ts`, `summary.ts`, `log.ts`, `cost.ts`, `versions.ts`, `archive.ts`;
+UI: `CustomStages`, `ChangeLogView`, `StoreVersion`, `QuickArchive`, `extras.css`); edits to shared files are
+additive. Everything new shows in the **Sessions-tab panel** first (user-directed); the OpenSpec tab gets the same
+pieces for deeper browsing (a `log` tab, the version tag, the custom-stage editor in Settings).
+
+**4.4 Custom stages — the API Phase 5.4 builds on.**
+- A custom stage is `CustomStage` (protocol): `{ name, step, words, own?, preset?, task, context?, check?, icon?, tier? }`.
+  `validateCustomStage` / `parseCustomStages` (`custom.ts`) reject an empty name or task, names over 40 characters or
+  outside `[A-Za-z0-9 ._+&-]`, built-in names (any case, hidden Open PR and `Summary` included), a step outside
+  Propose/Apply/Archive (default Apply), bad skill words (default: the name's slug), and repeated names; at most 50.
+- Two places: the **library** (`settings.openspec.customStages`, every folder) and the **folder**
+  (`OpenSpecScopeSettings.customStages`); a folder stage replaces a library stage of the same name.
+  `OpenSpecState.stages(scopeId)` = `mergeStages(library, folder, [SUMMARY_STAGE])`: built-ins, the Summary, library,
+  folder. `toStageDef` makes a custom stage a `StageDef` with `custom: 'global' | 'scope'`, `kind: run` for a check
+  else `extra`, `branch` for Propose/Apply stages and checks.
+- **Threading instead of a registry.** `stages.ts` functions that look a stage up (`stageByName`, `visibleStages`,
+  `stepOfAction`, `actionEnabled`, `actionWaitText`, `coordinationGate`, `stepOfStage`, `stepActivity`,
+  `stageDefaults`, `stageInfos`, `stageView`) and `checks.ts` `checkStates` take an optional trailing `stages` list
+  (default: the built-ins), so existing callers are unchanged. The runner, checks, routes and the openspec tools pass
+  the folder's list. A per-scope registry was rejected: two folders may define different stages with one name.
+- **Gates of a non-built-in stage** (`extraStageMinStep`): a check needs code (tasks.md, step ≥ 3); otherwise a
+  Propose stage needs the proposal (≥ 1), an Apply stage tasks.md (≥ 3), an Archive stage every task done (≥ 4).
+  Clashes are the built-in rule (one session per stage; Archive alone). Skills resolve as for built-ins (`words`,
+  then `own`); the start dialog, follow-up prompt, per-folder template/skill overrides, Checks strip ordering and
+  sequential runs all work on custom stages unchanged.
+- `{env folder}` is a new template variable: `<dataDir>/openspec/env/<scopeId>/<change>`, created when a prompt
+  mentions it (files that must stay out of the repos: Local env runbooks, SonarQube settings).
+- Routes: `PUT /settings` takes `customStages` (folder) and `library`; `POST /stages/import { json, target }`
+  (`target: 'scope' | 'library'`; an export `{ howlness: 'openspec-stages', version: 1, stages }`, a bare list or one
+  stage); the settings payload adds `library` and `examples`. Export is client-side (Copy as JSON) because a
+  download link is not reliable in WebView2.
+- **Examples:** `EXAMPLE_STAGES` = MAI's SonarQube (check, 📡) and Local env (🧪), generalised: `{code repos}`/
+  `{pr repos}` → `{target repos}`, `{pbi}` dropped, MAI's container/volume/token names → `sonarqube-howlness`,
+  `howlness-sonarqube-data`, `howlness-{change}-…`, INT/DEV/PROD → "shared test or development resources" /
+  "production", MAI's remote services and ConfigMap links dropped from env.json (Phase 5.2 decides those). They are
+  imported into the folder from Settings ("SonarQube example"), never active by default. **5.4** can ship them (and
+  Code quality variants) by adding entries to the library or by passing more `extras` to `mergeStages`.
+
+**4.5 Questions and decisions log, corrections (retro).**
+- Questions are not copied: `buildChangeLog` (`log.ts`) reads the `ask_user` questions the core keeps per session
+  (`SessionHost.chat(id).questions`, cached) of the change's tagged sessions. Unanswered questions are left out.
+- `record_decision { decision, question?, reason?, change? }` and `record_correction { summary, fix, cause?,
+  category?, noticed_by?, files?, change? }` are PI tools on the `OpenSpecBridge` (optional `recordDecision` /
+  `recordCorrection`), for every session in an OpenSpec root, `INTERNAL_TOOLS` in `policy.ts` and `CUSTOM_TOOLS` in
+  `agents.ts`. They write `<dataDir>/openspec/log/<scopeId>.json` (never the store) and publish `openspec.changed`.
+- **Deviation from MAI:** MAI's `record_decision` required the `Q-…` ref shown in the answer message; howlness's
+  answer text does not carry the ref and changing it would be a core edit. So `question` may be the ref, the
+  question's text (exact, then substring), or omitted (the session's newest answered question); with no match the
+  decision stands on its own (listed as its own row). MAI's `noticed_by: copilot` became `agent` (`copilot` is still
+  accepted). MAI's `delegated` ("Copilot decided") has no howlness equivalent and was not ported.
+- Grouping: by the step of the session's stage (custom stages included); a session of no stage (the orchestrator)
+  counts for the change's current step. `GET /changes/:change/log` → `ChangeLog` with per-step `markdown`
+  (`questionsMarkdown`) and `correctionsMarkdown` (`CORRECTION_CATEGORY_LABELS`). The `openspec_status` digest and
+  the orchestrator's child reports now carry "Questions and decisions" and "Corrections" lines (deferred in Phase 3).
+
+**4.6 Human summary.** A `Summary` stage (`summary.ts`, step Propose, extra, 📝, needs the proposal) runs the new
+builtin skill `openspec-human-summary` (MAI's, Figma removed; text in `builtin.ts`, since core cannot import the
+feature). **Deviation:** MAI wrote it with a one-shot model call into its own state folder; howlness starts a normal
+tagged session (so it is visible, steerable and costed) that writes `openspec/changes/<id>/summary.md`, next to the
+artifacts and in git (reviewers see it in the PR). Staleness is MAI's source hash: the prompt carries
+`{summary sources}` (sha1 of the change's .md/.yaml files except the summary, plus the main specs its deltas change,
+line endings ignored) and asks the agent to end the file with `<!-- sources: <hash> -->`; `ChangeDetail.humanSummary`
+says `exists`/`stale` (a missing marker counts as stale). The panel shows a `summary` chip (amber "out of date").
+
+**4.7 Cost per step.** `creditsByStep` on `costUsd` (`cost.ts`); a session counts for its stage's step, the
+orchestrator for `other`, and **subagents count for their tagged ancestor** (Apply's `developer` subagents are most of
+the spend; MAI's credits were per Copilot session). Archived sessions count. `ChangeDetail.cost`; the step bar shows
+each step's cost and the panel title the total.
+
+**4.8 Store/CLI versions** (`versions.ts`, port of `openspecCli.js`). `GET /versions` is local only: the CLI probe and
+the store's skill version (`generatedBy`, else the recorded version while the skill fingerprint holds, else the
+CLI's own `openspec init` reference hashes in a temp dir, else "2.2.0+" from the router skill), `behind` when older
+than the CLI. Recorded versions live in `<dataDir>/openspec/store-versions.json`. The network is only used on
+"Check for updates" (`POST /versions/check`: `openspec version --json --check` and `npm view … versions --json`).
+Updates need `confirm: true` (409 otherwise) and an inline confirmation in the UI: `POST /versions/update-store
+{ version }` runs `npx --yes @fission-ai/openspec@<v> update` in the folder; `POST /versions/update-cli` runs the
+command the CLI names when it is one of `npm install -g @fission-ai/openspec@latest` / `openspec install`.
+`OpenSpecCli` gained `exec(args)` and `run(bin, args)` (npm/npx through the same `.cmd`-safe command building). The
+UI is a version tag in the panel header and the OpenSpec tab rail (`StoreVersion`).
+
+**4.9 Quick archive** (`archive.ts`): `POST /changes/:change/archive` runs `openspec archive <id> --json -y` only when
+the engine's own Archive action is enabled, so it is refused (409) while another session of the change runs or
+waits for the user (`actionClashes`) **and** while the Archive gate is closed (verify.md / every task done) —
+stricter than "clashes only", chosen so the button never archives a change the Archive stage would not. A "Quick
+archive" button sits in the Archive step's actions with an inline confirmation and shows the CLI's error.
+
+**Core edits (beyond §4.1's list):** `pi/tools.ts` (two optional bridge methods and their tool definitions),
+`policy.ts` and `agents.ts` (two tool names each), `builtin.ts` (one builtin skill). No session/scope core change.
+
+**Not verified:** the Tauri window (only the browser, Playwright on `dev:fake` and the e2e suite); the npm/npx update
+paths against the real registry (unit tests use fakes); a real model following the Summary or the SonarQube/Local env
+templates; the custom-stage editor's "Open file" in WebView2.
+
 ---
 
 ## 5. Parity map (MAI feature → howlness phase)

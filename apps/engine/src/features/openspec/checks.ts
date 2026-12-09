@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, stageByName, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+import { actionClashes, actionEnabled, actionWaitText, STAGES, stageByName, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
 
 /**
  * The code checks of a change (the stages flagged `check`: Code review and
@@ -102,6 +102,7 @@ export function checkStates(
   codeChanges: CodeChangeAt[] = [],
   order: unknown = [],
   checks: string[] = CODE_CHECKS,
+  stages: StageDef[] = STAGES,
 ): CheckState[] {
   if (!change || change.allDone || change.step < 3) return [];
   const live = sessions.filter((session) => !session.archivedAt);
@@ -109,15 +110,15 @@ export function checkStates(
   const last = lastFinishedRuns(sessions);
   return orderChecks(order, checks).map((name) => {
     const busy = actionClashes(name, runs);
-    const enabled = actionEnabled(name, change, busy);
+    const enabled = actionEnabled(name, change, busy, stages);
     const running = runs.get(name);
     const run = actionRunState(name, last.get(name) ?? null, codeChanges, checks) as CheckRun;
     return {
       name,
-      icon: stageByName(name)?.icon ?? null,
+      icon: stageByName(name, stages)?.icon ?? null,
       run,
       enabled,
-      waitText: enabled ? null : running ? `${name} is already running` : busy ? 'waits until the other sessions of this change finish' : actionWaitText(name, change),
+      waitText: enabled ? null : running ? `${name} is already running` : busy ? 'waits until the other sessions of this change finish' : actionWaitText(name, change, stages),
       running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
     };
   });

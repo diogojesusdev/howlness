@@ -27,13 +27,13 @@ describe('OpenSpecState', () => {
     expect(() => state.setTemplate('scope_a', 'Nope', 'x')).toThrow(/Unknown stage/);
 
     const again = new OpenSpecState({ dir: () => dir });
-    expect(again.get('scope_a')).toEqual({ skills: { Apply: 'my-apply', Review: '' }, templates: { Apply: 'Do {change}' }, reviewOverrides: ['harden-auth'], checkOrder: [], checkSequential: false });
-    expect(again.get('scope_b')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false });
+    expect(again.get('scope_a')).toEqual({ skills: { Apply: 'my-apply', Review: '' }, templates: { Apply: 'Do {change}' }, reviewOverrides: ['harden-auth'], checkOrder: [], checkSequential: false, customStages: [] });
+    expect(again.get('scope_b')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [] });
 
     again.setSkill('scope_a', 'Apply', null);
     again.setTemplate('scope_a', 'Apply', '   ');
     again.setReviewOverride('scope_a', 'harden-auth', false);
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).toEqual({ skills: { Review: '' }, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false });
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).toEqual({ skills: { Review: '' }, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [] });
   });
 
   it('applies a UI patch and forgets a removed scope', () => {
@@ -52,13 +52,13 @@ describe('OpenSpecState', () => {
     state.update('scope_c', { checkOrder: ['Code quality', 'Code quality', 'SonarQube', 3], checkSequential: true });
     expect(new OpenSpecState({ dir: () => dir }).get('scope_c')).toMatchObject({ checkOrder: ['Code quality', 'SonarQube'], checkSequential: true });
     state.update('scope_c', { checkSequential: 'yes' });
-    expect(state.get('scope_c')).toMatchObject({ checkOrder: ['Code quality', 'SonarQube'], checkSequential: false });
+    expect(state.get('scope_c')).toMatchObject({ checkOrder: ['Code quality', 'SonarQube'], checkSequential: false, customStages: [] });
   });
 
   it('drops unknown stages and wrong types from a hand-edited file', () => {
     expect(sanitizeScopeSettings({ skills: { Apply: 'a', Nope: 'b', Sync: 3 }, templates: 'x', reviewOverrides: ['c', 'c', 4, ''] }))
-      .toEqual({ skills: { Apply: 'a' }, templates: {}, reviewOverrides: ['c'], checkOrder: [], checkSequential: false });
+      .toEqual({ skills: { Apply: 'a' }, templates: {}, reviewOverrides: ['c'], checkOrder: [], checkSequential: false, customStages: [] });
     fs.writeFileSync(path.join(dir, 'scope_x.json'), '{ not json');
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false });
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [] });
   });
 });

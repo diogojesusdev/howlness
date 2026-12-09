@@ -6,6 +6,7 @@ import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import StageBar from './StageBar.svelte';
 import StageDialog from './StageDialog.svelte';
+import QuickArchive from './QuickArchive.svelte';
 import { ChangeWatch, setReviewOverride, startStage } from './openspec.svelte';
 
 /**
@@ -101,7 +102,7 @@ async function setOverride(on: boolean) {
   {/if}
 {:else}
   <div class="os-progress-block" class:compact>
-    <StageBar stepIndex={detail.stepIndex} label={detail.label} activity={detail.activity} onOpenSession={openSession} />
+    <StageBar stepIndex={detail.stepIndex} label={detail.label} activity={detail.activity} cost={detail.cost ?? null} onOpenSession={openSession} />
     {#if !detail.archived}
       <section class="os-actions" aria-label="Stage actions">
         {#if detail.next}
@@ -136,6 +137,7 @@ async function setOverride(on: boolean) {
                   {#if action.followUp && !action.running}<Icon name="rotate-cw" size={10} />{/if}
                 </button>
               {/each}
+              {#if step === 'Archive'}<QuickArchive {scopeId} {detail} />{/if}
             </div>
           {/each}
         </div>

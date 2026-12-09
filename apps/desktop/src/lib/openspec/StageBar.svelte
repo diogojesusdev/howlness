@@ -1,5 +1,6 @@
 <script lang="ts">
-import type { OpenSpecStep, StepActivity } from '@howlness/protocol';
+import type { ChangeCost, OpenSpecStep, StepActivity } from '@howlness/protocol';
+import { fmtUsd } from '../format';
 import Icon from '../components/Icon.svelte';
 
 /** Propose → Apply → Archive, with a dot on each step a session works on (amber: waiting for you). */
@@ -7,13 +8,18 @@ let {
   stepIndex,
   label,
   activity = [],
+  cost = null,
   onOpenSession,
 }: {
   stepIndex: number;
   label: string;
   activity?: StepActivity[];
+  /** What the change's sessions cost per step (shown when above zero). */
+  cost?: ChangeCost | null;
   onOpenSession?: (sessionId: string) => void;
 } = $props();
+
+const costOf = (step: OpenSpecStep) => cost?.steps.find((item) => item.step === step)?.usd ?? 0;
 
 const steps: OpenSpecStep[] = ['Propose', 'Apply', 'Archive'];
 const activityOf = (step: OpenSpecStep) => activity.find((item) => item.step === step) ?? null;
@@ -28,6 +34,7 @@ const activityOf = (step: OpenSpecStep) => activity.find((item) => item.step ===
       </span>
       <span class="os-stage-name">{step}</span>
       {#if index === stepIndex}<span class="os-stage-sub">{label}</span>{/if}
+      {#if costOf(step) > 0}<span class="os-cost" title={`What the ${step} sessions of this change cost`}>{fmtUsd(costOf(step))}</span>{/if}
       {#if busy}
         <button type="button" class={`os-activity ${busy.state}`}
           title={`${busy.stage ?? 'A session'} ${busy.state === 'needs' ? 'is waiting for you' : 'is working'}: open it`}

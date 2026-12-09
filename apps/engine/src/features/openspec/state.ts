@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { OpenSpecScopeSettings } from '@howlness/protocol';
+import type { CustomStage, OpenSpecScopeSettings } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
-import { stageByName } from './stages.js';
+import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
+import { STAGES, stageByName, type StageDef } from './stages.js';
+import { SUMMARY_STAGE } from './summary.js';
 
 /**
  * Per-scope OpenSpec choices, in `<dataDir>/openspec/<scopeId>.json`: the
@@ -16,42 +18,67 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 const MAX_TEMPLATE = 20_000;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
-export const emptyScopeSettings = (): OpenSpecScopeSettings => ({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false });
-
-const stringMap = (value: unknown): Record<string, string> => {
+export const emptyScopeSettings = (): OpenSpecScopeSettings => ({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [] });
+const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
   if (!value || typeof value !== 'object') return out;
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof item === 'string' && stageByName(key)) out[key] = item;
+    if (typeof item === 'string' && known.has(key)) out[key] = item;
   }
   return out;
 };
 
-/** Drops unknown stages and anything that is not a string, so a hand-edited file cannot break the tab. */
-export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
+/**
+ * Drops unknown stages and anything that is not a string, so a hand-edited
+ * file cannot break the tab. Known stages: the built-ins, the Summary, the
+ * file's own custom stages and `library` (the names of the settings' custom stages).
+ */
+export function sanitizeScopeSettings(value: unknown, library: string[] = []): OpenSpecScopeSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenSpecScopeSettings, unknown>>;
+  const customStages = sanitizeCustomStages(raw.customStages);
+  const known = new Set([...STAGES.map((stage) => stage.name), SUMMARY_STAGE.name, ...library, ...customStages.map((stage) => stage.name)]);
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
   return {
-    skills: stringMap(raw.skills),
-    templates: stringMap(raw.templates),
+    skills: stringMap(raw.skills, known),
+    templates: stringMap(raw.templates, known),
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
     checkSequential: raw.checkSequential === true,
+    customStages,
   };
 }
 
-const requireStage = (stage: string) => {
-  if (!stageByName(stage)) throw fail(`Unknown stage: ${stage}`);
+const requireStage = (stage: string, stages: StageDef[]) => {
+  if (!stageByName(stage, stages)) throw fail(`Unknown stage: ${stage}`);
 };
 
 export class OpenSpecState {
   #dir: () => string;
+  #library: () => unknown;
   #cache = new Map<string, OpenSpecScopeSettings>();
 
-  constructor(options: { dir?: () => string } = {}) {
+  /** `library`: the custom stages of the settings (`settings.openspec.customStages`, unchecked). */
+  constructor(options: { dir?: () => string; library?: () => unknown } = {}) {
     this.#dir = options.dir ?? (() => path.join(paths.root(), 'openspec'));
+    this.#library = options.library ?? (() => []);
+  }
+
+  /** The custom stages of every folder, valid ones only. */
+  library(): CustomStage[] {
+    return sanitizeCustomStages(this.#library());
+  }
+
+  /** Every stage this folder can run: built-ins, the Summary, the library's custom stages and its own. */
+  stages(scopeId: string): StageDef[] {
+    return mergeStages(this.library(), this.get(scopeId).customStages, [SUMMARY_STAGE]);
+  }
+
+  /** Replaces the folder's own custom stages (validated; throws 400 on the first invalid one). */
+  setCustomStages(scopeId: string, stages: unknown): OpenSpecScopeSettings {
+    const customStages = parseCustomStages(stages);
+    return this.#save(scopeId, { ...this.get(scopeId), customStages });
   }
 
   #file(scopeId: string): string {
@@ -62,7 +89,7 @@ export class OpenSpecState {
   get(scopeId: string): OpenSpecScopeSettings {
     const cached = this.#cache.get(scopeId);
     if (cached) return cached;
-    const value = sanitizeScopeSettings(readJson<unknown>(this.#file(scopeId), null));
+    const value = sanitizeScopeSettings(readJson<unknown>(this.#file(scopeId), null), this.library().map((stage) => stage.name));
     this.#cache.set(scopeId, value);
     return value;
   }
@@ -75,7 +102,7 @@ export class OpenSpecState {
 
   /** The skill for a stage: a name, '' for a plain session, or null to go back to automatic. */
   setSkill(scopeId: string, stage: string, skill: string | null): OpenSpecScopeSettings {
-    requireStage(stage);
+    requireStage(stage, this.stages(scopeId));
     const current = this.get(scopeId);
     const skills = { ...current.skills };
     if (skill === null) delete skills[stage];
@@ -85,7 +112,7 @@ export class OpenSpecState {
 
   /** An edited prompt template, or null to reset to the default. */
   setTemplate(scopeId: string, stage: string, template: string | null): OpenSpecScopeSettings {
-    requireStage(stage);
+    requireStage(stage, this.stages(scopeId));
     if (template !== null && template.length > MAX_TEMPLATE) throw fail('The template is too long');
     const current = this.get(scopeId);
     const templates = { ...current.templates };
@@ -108,7 +135,10 @@ export class OpenSpecState {
     templates?: Record<string, string | null>;
     checkOrder?: unknown;
     checkSequential?: unknown;
+    customStages?: unknown;
   }): OpenSpecScopeSettings {
+    // Custom stages first: a template or skill in the same patch may be for a stage it adds.
+    if (patch.customStages !== undefined) this.setCustomStages(scopeId, patch.customStages);
     for (const [stage, skill] of Object.entries(patch.skills ?? {})) this.setSkill(scopeId, stage, typeof skill === 'string' ? skill : null);
     for (const [stage, template] of Object.entries(patch.templates ?? {})) this.setTemplate(scopeId, stage, typeof template === 'string' ? template : null);
     if (patch.checkOrder !== undefined || patch.checkSequential !== undefined) {
@@ -117,7 +147,7 @@ export class OpenSpecState {
         ...current,
         ...(patch.checkOrder !== undefined ? { checkOrder: patch.checkOrder } : {}),
         ...(patch.checkSequential !== undefined ? { checkSequential: patch.checkSequential } : {}),
-      });
+      }, this.library().map((stage) => stage.name));
       this.#save(scopeId, next);
     }
     return this.get(scopeId);

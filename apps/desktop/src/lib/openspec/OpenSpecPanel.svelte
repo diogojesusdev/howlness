@@ -10,6 +10,9 @@ import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
+import ChangeLogView from './ChangeLogView.svelte';
+import StoreVersion from './StoreVersion.svelte';
+import { fmtUsd } from '../format';
 import NewChangeDialog from './NewChangeDialog.svelte';
 import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
@@ -145,6 +148,7 @@ const chipBadge = (id: string): string | null => {
     <header class="os-panel-head">
       <Icon name="layers" size={13} />
       <span class="os-panel-title">OpenSpec</span>
+      <StoreVersion {scopeId} compact />
       <span class="grow"></span>
       <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>
         <Icon name="plus" size={12} />New change
@@ -174,7 +178,7 @@ const chipBadge = (id: string): string | null => {
         </label>
         {#if selected}
           {#if detail}
-            <div class="os-panel-title-line" title={detail.path}>{detail.title}</div>
+            <div class="os-panel-title-line" title={detail.path}>{detail.title}{#if detail.cost && detail.cost.total > 0}<span class="os-cost-total" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>{/if}</div>
           {/if}
           <ChangeProgress {scopeId} change={selected} detail={detail} compact after={panelExtras} />
           {#if detail}
@@ -191,12 +195,19 @@ const chipBadge = (id: string): string | null => {
                   {item.id}{#if chipBadge(item.id)}<span class="os-arttab-badge">{chipBadge(item.id)}</span>{/if}
                 </button>
               {/each}
+              {#if detail.humanSummary?.exists}
+                <button type="button" class="os-chip" class:stale={detail.humanSummary.stale} onclick={() => (artifact = 'summary')}
+                  title={detail.humanSummary.stale ? `Open ${detail.humanSummary.path} (out of date: the artifacts changed after it was written; run Summary again)` : `Open ${detail.humanSummary.path}`}>
+                  summary{#if detail.humanSummary.stale}<span class="os-chip-note">out of date</span>{/if}
+                </button>
+              {/if}
             </div>
             {#if detail.taskList}
               <TaskChecklist list={detail.taskList} onToggle={toggleTask} />
             {/if}
             <div class="os-panel-section">Sessions · {detail.sessions.length}</div>
             <ChangeSessions {detail} onOpen={(id) => void store.openSession(scopeId, id)} />
+            <ChangeLogView {scopeId} {detail} />
           {/if}
         {/if}
       {/if}

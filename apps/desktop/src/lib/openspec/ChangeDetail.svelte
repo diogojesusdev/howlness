@@ -5,6 +5,7 @@ import Icon from '../components/Icon.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
+import ChangeLogView from './ChangeLogView.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
 import OrchestratorButton from './OrchestratorButton.svelte';
@@ -18,6 +19,7 @@ import { openspec, tickTask } from './openspec.svelte';
 let { detail, scopeId, onValidate }: { detail: ChangeDetail; scopeId: string; onValidate: (change: string) => void } = $props();
 
 const SESSIONS_TAB = 'sessions';
+const LOG_TAB = 'log';
 
 let tab = $state('');
 let specPath = $state('');
@@ -112,11 +114,16 @@ async function toggleTask(line: number, done: boolean) {
     <button type="button" role="tab" class="os-arttab os-arttab-sessions" aria-selected={tab === SESSIONS_TAB} onclick={() => (tab = SESSIONS_TAB)}>
       sessions<span class="os-arttab-badge">{detail.sessions.length}</span>
     </button>
+    <button type="button" role="tab" class="os-arttab" aria-selected={tab === LOG_TAB} title="Questions, decisions and corrections of this change" onclick={() => (tab = LOG_TAB)}>
+      log
+    </button>
   </div>
 
   <div class="os-artbody" role="tabpanel">
     {#if tab === SESSIONS_TAB}
       <ChangeSessions {detail} onOpen={openSession} />
+    {:else if tab === LOG_TAB}
+      <ChangeLogView {scopeId} {detail} />
     {:else if extra}
       <ArtifactDoc doc={extra} />
     {:else if !current}

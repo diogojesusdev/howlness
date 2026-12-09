@@ -10,6 +10,7 @@ import OpenSpecSettings from './OpenSpecSettings.svelte';
 import CliHint from './CliHint.svelte';
 import SpecBrowser from './SpecBrowser.svelte';
 import ValidationPanel from './ValidationPanel.svelte';
+import StoreVersion from './StoreVersion.svelte';
 import { openspec } from './openspec.svelte';
 import './openspec.css';
 
@@ -39,6 +40,7 @@ async function validate(change: string | null) {
           {#if info?.storeId}<span title="Planning store id (.openspec-store/store.yaml)">store {info.storeId}</span>{:else}<span>OpenSpec</span>{/if}
           {#if overview}<span class="ws-faint" title={overview.schema.error ?? `Schema ${overview.schema.name} (${overview.schema.source})`}>· {overview.schema.name}</span>{/if}
         </span>
+        <StoreVersion {scopeId} compact align="left" />
         <span class="grow"></span>
         <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>
           <Icon name="plus" size={12} />New change

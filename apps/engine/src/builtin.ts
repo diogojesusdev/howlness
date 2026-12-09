@@ -271,6 +271,143 @@ Show the developer a short table first (number, bucket, complexity, one-line mea
 
 \`n\` numbers the comments in the order you triaged them; \`commentId\` is the GitHub id of the thread's root comment. Use exactly the bucket, agree and complexity values above. Posting the replies and making the changes are the developer's decisions: offer to hand the \`quick\` ones to a developer session, never do it unasked.`;
 
+/** Adapted from MAI Workstation's openspec-human-summary skill (Figma removed); the OpenSpec Summary action (features/openspec) uses it. */
+const OPENSPEC_HUMAN_SUMMARY = `# OpenSpec human summary
+
+Create a single concise Markdown document that gives a human the important
+feature information without requiring them to read every OpenSpec artifact.
+
+## Scope and discovery
+
+1. Locate the OpenSpec root from the current folder's \`openspec/\` folder.
+   If none exists, say so and do not create a summary.
+2. Identify the requested change: the one the prompt names. Without a name,
+   summarize the only active change when exactly one exists, and ask which one
+   when there are several. Do not select an archived change unless asked.
+3. Read only the relevant source artifacts:
+   - \`openspec/config.yaml\` and its referenced schema, to understand the
+     workflow and available artifacts.
+   - The change's populated artifacts: typically \`clarify.md\`, \`proposal.md\`,
+     delta specs, \`design.md\`, \`review.md\`, \`test-plan.md\`, \`tasks.md\` and
+     \`verify.md\`.
+   - The affected main specs when needed to tell existing behavior from planned
+     changes.
+4. Treat the change artifacts as authoritative for planned or in-progress
+   behavior, and the main specs for current behavior. Call out a meaningful
+   conflict rather than silently reconciling it.
+
+## Output
+
+- Write one Markdown file: \`openspec/changes/<change>/summary.md\` unless the
+  prompt names another path. howlness shows it next to the change's artifacts.
+- Replace only a summary previously written for the same change.
+- Do not modify OpenSpec artifacts, implementation code, or other files.
+- Every material statement must include one or more exact source links to the
+  artifact line or line range that supports it, inline at the end of the
+  sentence or bullet they support.
+- End with the \`<!-- sources: … -->\` line when the prompt gives one.
+
+Use this compact structure, omitting sections with no useful information:
+
+\`\`\`markdown
+# <change name or issue key>: <human-readable feature title>
+
+## At a glance
+One or two sentences describing the user-visible outcome and current status.
+
+## What changes
+- Concise, outcome-focused bullets.
+
+## User experience
+- Key entry points, states, success behavior, and failure behavior.
+
+## Rules and constraints
+- Validation, authorization, lifecycle, data, and concurrency rules that
+  materially affect use or implementation.
+
+## Technical implementation
+A short overview of how the change is built, in simple and clear words:
+- How it works, in a few steps or bullets (what calls what, what is stored,
+  what is new), without a list of every class or file.
+- **Impact on other systems:** other repositories, services, jobs, APIs, data
+  and teams that are touched or must change too, or "none".
+- **Notes:** anything else worth knowing before a review or a release (a release
+  blocker, a migration, a feature flag, a known risk, a follow-up task).
+- A diagram of the calls, layers or data model when there is one to draw.
+
+## Out of scope
+- Explicit exclusions that prevent incorrect assumptions.
+
+## Delivery status
+- Completed, pending, blocked, or unverified work inferred from tasks,
+  review, and verification artifacts.
+
+## Source artifacts
+- Source links grouped by artifact.
+\`\`\`
+
+## Diagrams
+
+A summary almost always has something worth drawing: a user or process flow, a
+lifecycle of statuses, calls between components, or a data model change. When
+the artifacts describe one of these, the summary **must** include a diagram of
+it. Leave diagrams out only when the change has no flow, no states, no
+component interaction and no data model to show.
+
+Draw each one as a **Mermaid** diagram in a fenced block with the language
+\`mermaid\` (GitHub, VS Code and howlness draw them). Never as images or ASCII art.
+
+| The artifacts describe | Use |
+|---|---|
+| A user or process flow, decision logic, or which layers/repositories the change touches | \`flowchart TD\` (or \`LR\` for short pipelines) |
+| Calls between UI, APIs, services, or jobs in time order | \`sequenceDiagram\` |
+| Statuses and the transitions between them (a lifecycle) | \`stateDiagram-v2\` |
+| Entities and how they relate (a data model change) | \`erDiagram\` |
+
+Rules:
+
+- Draw only what the artifacts state. Never add steps, states, or services to
+  make the picture look complete.
+- One to three diagrams, each with at most 12 nodes or participants.
+- Put each diagram in the section it explains, with one sentence before it and
+  its source link(s) right after the block.
+- Keep the syntax portable: in \`flowchart\`, plain ids and double-quoted labels
+  (\`A["Importer selects packages"]\`, \`A -->|"all valid"| B\`); in
+  \`sequenceDiagram\` and \`stateDiagram-v2\`, no quotes
+  (\`UI->>API: POST /packages/finalise\`, \`Draft --> Final: finalise\`), and no
+  transition from a state to itself; in \`erDiagram\`, uppercase entities and
+  quoted relationship labels. No \`end\` as a node id, no HTML, styling,
+  \`click\` actions or \`%%{init: …}\` directives.
+
+## VS Code source links
+
+Use VS Code's file URI scheme so a reader can open the artifact at the line:
+
+\`\`\`markdown
+[openspec/changes/add-rounding/proposal.md:L14-L22](vscode://file/C:/path/to/repo/openspec/changes/add-rounding/proposal.md:14:1)
+\`\`\`
+
+- The link text is the repository-relative path plus the line or inclusive
+  line range; the URI uses the absolute path, URL-encoded, with column \`1\`.
+- Link to the smallest range that establishes the statement; include every
+  source when a statement combines several.
+- Read the actual line numbers from the current files before writing. Never
+  estimate them or link a file you did not read.
+
+## Writing rules
+
+- Optimize for scanning: short sections, plain language, outcome-oriented
+  bullets. Prefer the final decision over the history of rejected options.
+- Keep exact identifiers, API routes, error statuses, role names and UI labels
+  when they matter.
+- Do not copy artifact prose, task-by-task checklists, template comments or
+  boilerplate. Do not invent implementation status.
+- Keep the document brief; a bullet normally needs one source link, or two.`;
+
+const OPENSPEC_HUMAN_SUMMARY_DESCRIPTION = 'Summarize an OpenSpec change into one concise, human-readable summary.md next to its artifacts, '
+  + 'with VS Code source links for each material statement and Mermaid diagrams for its flows, states and interactions. '
+  + 'Use when asked for an OpenSpec summary or to make a change easier to read.';
+
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'howlness-verify',
@@ -338,6 +475,11 @@ Rules:
     description:
       'Triage the review comments on your own pull request: explain each one, score its complexity (1-5), give a verdict and a recommendation, sort it into a bucket (quick fix, needs your call, push back, reply only, already addressed, no action) and draft a reply. Never writes to GitHub or to the code.',
     content: PR_COMMENT_TRIAGE,
+  },
+  {
+    name: 'openspec-human-summary',
+    description: OPENSPEC_HUMAN_SUMMARY_DESCRIPTION,
+    content: OPENSPEC_HUMAN_SUMMARY,
   },
 ];
 

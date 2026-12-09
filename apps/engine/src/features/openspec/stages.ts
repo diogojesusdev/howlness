@@ -51,6 +51,8 @@ export interface StageDef {
    */
   check?: boolean;
   icon?: string;
+  /** A user-defined stage (custom.ts): from the settings library or one folder. */
+  custom?: 'global' | 'scope';
   task: string;
   /** Where the stage's earlier work lives, for the follow-up prompt. */
   context: string;
@@ -136,17 +138,30 @@ export const STEPS: Array<{ name: OpenSpecStep; actions: string[]; extras: strin
 ];
 export const STEP_NAMES: OpenSpecStep[] = STEPS.map((step) => step.name);
 
-export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store'];
+export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store', 'env folder'];
 
 /** The task checklist matters while one of these runs. */
 export const TASK_STAGES = ['Apply', 'Update change'];
 
-export const stageByName = (name: string | null | undefined): StageDef | null => STAGES.find((stage) => stage.name === name) ?? null;
-/** Stages a user (or an orchestrator) can start now: hidden ones are left out. */
-export const visibleStages = (): StageDef[] => STAGES.filter((stage) => !stage.hidden);
+export const stageByName = (name: string | null | undefined, stages: StageDef[] = STAGES): StageDef | null => stages.find((stage) => stage.name === name) ?? null;
+/** Stages a user (or an orchestrator) can start now: hidden ones are left out. `stages` adds custom ones (custom.ts). */
+export const visibleStages = (stages: StageDef[] = STAGES): StageDef[] => stages.filter((stage) => !stage.hidden);
 
-export const stepOfAction = (name: string | null | undefined): number =>
-  STEPS.findIndex((step) => step.actions.includes(name ?? '') || step.extras.includes(name ?? ''));
+/** The step index of a stage: the bar's own lists first, else the step a custom stage names. */
+export const stepOfAction = (name: string | null | undefined, stages: StageDef[] = STAGES): number => {
+  const own = STEPS.findIndex((step) => step.actions.includes(name ?? '') || step.extras.includes(name ?? ''));
+  if (own >= 0) return own;
+  const def = name ? stageByName(name, stages) : null;
+  return def ? STEP_NAMES.indexOf(def.step) : -1;
+};
+
+/**
+ * The fine-grained step a stage that is not one of the built-ins needs (a
+ * custom stage, or the Summary): a check needs code (tasks.md), a Propose
+ * stage the proposal, an Apply stage the tasks, an Archive stage every task done.
+ */
+export const extraStageMinStep = (stage: StageDef): number =>
+  (stage.check ? 3 : stage.step === 'Propose' ? 1 : stage.step === 'Apply' ? 3 : 4);
 
 /**
  * A change as the stage rules see it. `step` follows MAI's fine-grained scale:
@@ -237,7 +252,7 @@ const archiveReady = (change: StageChange) => (schemaHas(change, 'verify') ? pre
  * Future actions wait for their prerequisites; done ones can be revisited.
  * `busy` is set when starting it now would clash (see actionClashes).
  */
-export function actionEnabled(name: string, change: StageChange | null, busy = false): boolean {
+export function actionEnabled(name: string, change: StageChange | null, busy = false, stages: StageDef[] = STAGES): boolean {
   if (!change || change.allDone || busy) return false;
   switch (name) {
     case 'Propose': return true;
@@ -249,7 +264,10 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
     case 'Update change':
     case 'Sync': return change.step >= 4;
     case 'Archive': return archiveReady(change);
-    default: return !!stageByName(name)?.check && change.step >= 3;
+    default: {
+      const def = stageByName(name, stages);
+      return !!def && change.step >= extraStageMinStep(def);
+    }
   }
 }
 
@@ -267,7 +285,7 @@ export function actionRevisitable(name: string, change: StageChange | null): boo
 }
 
 /** Why a disabled action waits, for its tooltip. */
-export function actionWaitText(name: string, change: StageChange | null): string {
+export function actionWaitText(name: string, change: StageChange | null, stages: StageDef[] = STAGES): string {
   switch (name) {
     case 'Review':
     case 'Open PR': return 'needs the design first (run Propose)';
@@ -279,7 +297,14 @@ export function actionWaitText(name: string, change: StageChange | null): string
     case 'Update change':
     case 'Sync': return 'waits until Apply has finished';
     case 'Archive': return change && !schemaHas(change, 'verify') ? 'waits until every task is done' : 'waits until Verify is complete';
-    default: return stageByName(name)?.check ? 'needs code to check: run Apply first' : 'not available yet';
+    default: {
+      const def = stageByName(name, stages);
+      if (!def) return 'not available yet';
+      const min = extraStageMinStep(def);
+      return def.check ? 'needs code to check: run Apply first'
+        : min <= 1 ? 'needs the proposal first (run Propose)'
+          : min === 3 ? 'needs tasks.md (run Propose, then Review)' : 'waits until Apply has finished';
+    }
   }
 }
 
@@ -288,11 +313,11 @@ export function actionWaitText(name: string, change: StageChange | null): string
  * rules, except that Update change also fits right after the review, where a
  * review that does not pass is fixed.
  */
-export function coordinationGate(name: string, change: StageChange): string | null {
+export function coordinationGate(name: string, change: StageChange, stages: StageDef[] = STAGES): string | null {
   if (change.allDone) return 'the change is already archived';
   if (name === 'Update change') return change.step >= 2 ? null : actionWaitText(name, change);
   if (name === 'Apply' && change.step >= 3) return reviewGate(change);
-  return actionEnabled(name, change) ? null : actionWaitText(name, change);
+  return actionEnabled(name, change, false, stages) ? null : actionWaitText(name, change, stages);
 }
 
 /** One line saying what a stage does next. */
@@ -335,8 +360,8 @@ export function stepSubLabel(change: StageChange & { label?: string }, index: nu
 }
 
 /** The step a stage works on; sessions without a stage work on the current step. */
-export function stepOfStage(name: string | null | undefined, change: StageChange): number {
-  const own = stepOfAction(name);
+export function stepOfStage(name: string | null | undefined, change: StageChange, stages: StageDef[] = STAGES): number {
+  const own = stepOfAction(name, stages);
   return own >= 0 ? own : Math.min(Math.max(0, barStep(change)), STEP_NAMES.length - 1);
 }
 
@@ -347,11 +372,11 @@ export interface StageItem {
 }
 
 /** What works on each step, by step index. Only running and waiting sessions count; a question wins. */
-export function stepActivity<T extends StageItem>(items: T[], change: StageChange): Map<number, T> {
+export function stepActivity<T extends StageItem>(items: T[], change: StageChange, stages: StageDef[] = STAGES): Map<number, T> {
   const result = new Map<number, T>();
   for (const item of items) {
     if (item.kind !== 'needs' && item.kind !== 'running') continue;
-    const step = stepOfStage(item.stage, change);
+    const step = stepOfStage(item.stage, change, stages);
     const prev = result.get(step);
     if (!prev || (item.kind === 'needs' && prev.kind !== 'needs')) result.set(step, item);
   }
@@ -404,8 +429,8 @@ export function normalizeStageDefaults(saved: Partial<Record<'strong' | 'normal'
  * Review and Code review read everything critically and get the strong tier;
  * the rest the normal one. Model ids are settings, never hard-coded here.
  */
-export function stageDefaults(name: string, defaults: OpenSpecStageDefaults = DEFAULT_STAGE_DEFAULTS): { presetId: string | null; model: string | null; thinking: string; tier: 'strong' | 'normal' } {
-  const stage = stageByName(name);
+export function stageDefaults(name: string, defaults: OpenSpecStageDefaults = DEFAULT_STAGE_DEFAULTS, stages: StageDef[] = STAGES): { presetId: string | null; model: string | null; thinking: string; tier: 'strong' | 'normal' } {
+  const stage = stageByName(name, stages);
   const tier = stage?.tier ?? 'normal';
   return { presetId: stage?.preset ?? null, model: defaults[tier].model, thinking: defaults[tier].thinking, tier };
 }
@@ -456,6 +481,8 @@ export function stageVariables(input: {
   branch?: string | null;
   targetRepos?: string | null;
   store?: string | null;
+  /** A per-change folder under the data dir for files that must stay out of the repos (Local env, SonarQube). */
+  envFolder?: string | null;
 }): StageVars {
   const tasks = input.change?.tasks;
   const left = tasks ? tasks.total - tasks.done : 0;
@@ -467,6 +494,7 @@ export function stageVariables(input: {
     branch: input.branch ?? '',
     'target repos': input.targetRepos?.trim() || DEFAULT_TARGET_REPOS,
     store: input.store ?? '',
+    'env folder': input.envFolder ?? '',
   };
 }
 
@@ -521,15 +549,18 @@ export function composeFollowUpPrompt(stage: StageDef, input: { skill?: { name: 
 export const stateKind = (session: SessionSummary): string => (session.hasQuestions && (session.state === 'running' || session.state === 'needs') ? 'needs' : session.state);
 
 /** Stage info for the settings panel. */
-export function stageInfos(): StageInfo[] {
-  return visibleStages().map((stage) => ({ name: stage.name, step: stage.step, kind: stage.kind, tier: stage.tier, presetId: stage.preset ?? null, template: stage.task }));
+export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
+  return visibleStages(stages).map((stage) => ({
+    name: stage.name, step: stage.step, kind: stage.kind, tier: stage.tier, presetId: stage.preset ?? null, template: stage.task,
+    custom: stage.custom ?? null, check: !!stage.check, icon: stage.icon ?? null,
+  }));
 }
 
 /**
  * Everything the change detail needs about its stages, computed from the
  * change and its tagged sessions: buttons, the Next action, step activity.
  */
-export function stageView(change: StageChange, sessions: SessionSummary[]): {
+export function stageView(change: StageChange, sessions: SessionSummary[], stages: StageDef[] = STAGES): {
   actions: StageAction[];
   next: StageNext | null;
   activity: StepActivity[];
@@ -552,9 +583,9 @@ export function stageView(change: StageChange, sessions: SessionSummary[]): {
     const stage = session.openspec?.stage;
     if (stage) counts.set(stage, (counts.get(stage) ?? 0) + 1);
   }
-  const actions: StageAction[] = visibleStages().map((stage) => {
+  const actions: StageAction[] = visibleStages(stages).map((stage) => {
     const busy = actionClashes(stage.name, runs);
-    const enabled = actionEnabled(stage.name, change, busy);
+    const enabled = actionEnabled(stage.name, change, busy, stages);
     const running = runs.get(stage.name);
     const last = latest.get(stage.name);
     let waitText: string | null = null;
@@ -562,7 +593,7 @@ export function stageView(change: StageChange, sessions: SessionSummary[]): {
       if (change.allDone) waitText = 'the change is archived';
       else if (running) waitText = `${stage.name} is already running`;
       else if (busy) waitText = 'waits until the other sessions of this change finish (it moves the change folder)';
-      else waitText = actionWaitText(stage.name, change);
+      else waitText = actionWaitText(stage.name, change, stages);
     }
     return {
       name: stage.name,
@@ -581,7 +612,7 @@ export function stageView(change: StageChange, sessions: SessionSummary[]): {
   const next: StageNext | null = nextRaw
     ? { name: nextRaw.name, text: nextRaw.text, enabled: nextButton?.enabled ?? false, waitText: nextButton?.waitText ?? null }
     : null;
-  const activity: StepActivity[] = [...stepActivity(items, change)].map(([index, item]) => ({
+  const activity: StepActivity[] = [...stepActivity(items, change, stages)].map(([index, item]) => ({
     step: STEP_NAMES[index]!,
     state: item.kind === 'needs' ? 'needs' : 'running',
     sessionId: item.sessionId,

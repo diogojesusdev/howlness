@@ -49,6 +49,9 @@ const INTERNAL_TOOLS = new Set([
   // OpenSpec (features/openspec): a read-only digest, and starting a stage session (gated by the engine, like start_session).
   'openspec_status',
   'openspec_run_stage',
+  // OpenSpec log entries (features/openspec): they only write howlness's own record of the change.
+  'record_decision',
+  'record_correction',
 ]);
 
 /**

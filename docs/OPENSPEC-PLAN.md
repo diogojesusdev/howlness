@@ -195,6 +195,11 @@ Each item is its own small branch (`openspec-<item>`), so the user can stop at a
 | 4.8 | **Store/CLI versions**: CLI update check, store skill version vs CLI (`openspec init` reference hashes), `npx … update` with confirmation | 1 | Port `openspecCli.js` |
 | 4.9 | **Quick archive** via CLI next to the Archive stage | 1 | |
 
+*Status (4.4–4.9 landed):* custom stages (library + per folder, import/export, SonarQube and Local env examples),
+the questions/decisions log and retro with `record_decision`/`record_correction`, the Summary stage
+(`summary.md` + `openspec-human-summary` skill), cost per step, store/CLI versions with confirmed updates, and quick
+archive are built; deviations in the design §4.10. Not checked in the Tauri window.
+
 ---
 
 ## Cross-cutting rules for every phase

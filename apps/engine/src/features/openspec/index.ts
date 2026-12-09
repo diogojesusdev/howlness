@@ -1,4 +1,4 @@
-import type { SessionSummary } from '@howlness/protocol';
+import type { ChangeLog, Scope, SessionSummary } from '@howlness/protocol';
 import type { ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
@@ -6,6 +6,9 @@ import type { SessionHost, SessionRecord } from '../../sessions.js';
 import type { EventHub } from '../../ws.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
+import { changeDetail } from './changes.js';
+import { buildChangeLog, OpenSpecLog } from './log.js';
+import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
 import { openspecGuidance, openspecStoreNote, orchestratorInstruction } from './prompt.js';
 import { registerRoutes } from './routes.js';
@@ -50,15 +53,31 @@ export function registerOpenSpec(
     settings: SettingsStore;
     sessions: FeatureSessions;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
     deps.hub.publish({ type: 'openspec.changed', sessionId: '', scopeId, change, openspec: scope?.openspec ?? null });
   };
   const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached });
-  const state = new OpenSpecState();
+  const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
+  const log = new OpenSpecLog();
+  const versions = new OpenSpecVersionService(cli);
   const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings });
+  /** The questions, decisions and corrections of a change. */
+  const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
+    const files = await changeDetail(root, readSchema(root), change);
+    const entries = log.entries(scope.id, files.name);
+    return buildChangeLog({
+      change: files.name,
+      sessions: runner.changeSessions(scope.id, files.name),
+      questionsOf: (id) => deps.sessions.chat(id).questions,
+      decisions: entries.decisions,
+      corrections: entries.corrections,
+      stages: state.stages(scope.id),
+      currentStep: files.stepIndex,
+    });
+  };
   const turns = new TurnTracker();
 
   deps.scopes.use({
@@ -72,6 +91,7 @@ export function registerOpenSpec(
     removed: (id) => {
       detector.remove(id);
       state.remove(id);
+      log.remove(id);
     },
   });
 
@@ -96,6 +116,14 @@ export function registerOpenSpec(
         scope: () => deps.scopes.get(record.scopeId),
         sessionId: record.id,
         change: record.openspec?.change ?? null,
+        stages: () => state.stages(record.scopeId),
+        changeLog,
+        log: {
+          log,
+          questions: () => deps.sessions.chat(record.id).questions,
+          stage: record.openspec?.stage ?? null,
+          notify: (change) => publish(record.scopeId, change),
+        },
       }),
     };
   });
@@ -127,7 +155,8 @@ export function registerOpenSpec(
         const schema = readSchema(root);
         const detail = await runner.detail(scope, root, schema, tag.change);
         const checks = await runner.checks(scope, root, schema, tag.change);
-        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: target.id });
+        const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
+        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: target.id, log: changeLogged });
       } catch {
         // The change was archived or removed meanwhile: the report still goes out.
       }
@@ -201,6 +230,8 @@ export function registerOpenSpec(
     settings: deps.settings,
     onWrite: (scopeId) => detector.invalidate(scopeId),
     notify: publish,
+    versions,
+    changeLog,
   });
 
   const dispose = () => {
@@ -211,5 +242,5 @@ export function registerOpenSpec(
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state };
+  return { dispose, runner, state, log };
 }

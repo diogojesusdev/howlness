@@ -1,6 +1,8 @@
 import type {
   ChangeDetail,
+  ChangeLog,
   ChecksReport,
+  CustomStage,
   ChecksRunResult,
   EngineEvent,
   OpenSpecDoctorReport,
@@ -9,6 +11,10 @@ import type {
   OpenSpecScopeSettings,
   OpenSpecSettingsPayload,
   OpenSpecStageDefaults,
+  OpenSpecUpdateCheck,
+  OpenSpecUpdateResult,
+  OpenSpecVersions,
+  QuickArchiveResult,
   SessionSummary,
   SpecDetail,
   StagePreview,
@@ -168,6 +174,44 @@ export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: stri
   return (await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, prefs)).scope;
 }
 
+/** The questions, decisions and corrections of a change. */
+export async function fetchChangeLog(scopeId: string, change: string): Promise<ChangeLog> {
+  return api.get<ChangeLog>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/log`);
+}
+
+/** `openspec archive <change> --json -y`; a 409 says why it cannot run now. */
+export async function quickArchive(scopeId: string, change: string): Promise<QuickArchiveResult> {
+  return api.post<QuickArchiveResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/archive`, {});
+}
+
+/** The CLI and the store's skill version (local only). */
+export async function fetchVersions(scopeId: string): Promise<OpenSpecVersions> {
+  return api.get<OpenSpecVersions>(`${base(scopeId)}/versions`);
+}
+
+/** The CLI's update check and the versions on npm (uses the network). */
+export async function checkUpdates(scopeId: string): Promise<OpenSpecUpdateCheck> {
+  return api.post<OpenSpecUpdateCheck>(`${base(scopeId)}/versions/check`, {});
+}
+
+/** Rewrites the store's OpenSpec skills with that version's `openspec update`. */
+export async function updateStoreSkills(scopeId: string, version: string): Promise<OpenSpecUpdateResult> {
+  return api.post<OpenSpecUpdateResult>(`${base(scopeId)}/versions/update-store`, { version, confirm: true });
+}
+
+/** Runs the CLI's own update command. */
+export async function updateCli(scopeId: string): Promise<OpenSpecUpdateResult> {
+  return api.post<OpenSpecUpdateResult>(`${base(scopeId)}/versions/update-cli`, { confirm: true });
+}
+
+/** Imports custom stages (an export file's text) into this folder or the library of every folder. */
+export async function importStages(scopeId: string, json: string, target: 'scope' | 'library'): Promise<OpenSpecSettingsPayload> {
+  return api.post<OpenSpecSettingsPayload>(`${base(scopeId)}/stages/import`, { json, target });
+}
+
+/** Custom stages as a file to share (the engine's import reads it back). */
+export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringify({ howlness: 'openspec-stages', version: 1, stages }, null, 2);
+
 async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
   store.upsertSession(session);
   await store.openSession(scopeId, session.id);
@@ -325,6 +369,8 @@ class OpenSpecClient {
     skills?: Record<string, string | null>;
     templates?: Record<string, string | null>;
     stageDefaults?: OpenSpecStageDefaults;
+    customStages?: CustomStage[];
+    library?: CustomStage[];
   }): Promise<OpenSpecScopeSettings | null> {
     const scopeId = this.scopeId;
     if (!scopeId) return null;

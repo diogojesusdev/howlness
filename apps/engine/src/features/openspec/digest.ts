@@ -1,4 +1,4 @@
-import type { ChangeDetail, ChangeSummary, CheckState, CodeChange, ReviewVerdict, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeLog, ChangeSummary, CheckState, CodeChange, ReviewVerdict, SessionSummary } from '@howlness/protocol';
 import { stateKind } from './stages.js';
 
 /**
@@ -54,11 +54,31 @@ export function sessionLine(session: SessionSummary, self: string | null): strin
   return `- \`${session.id}\` · ${bits.join(' · ')}`;
 }
 
+const LOG_SHOWN = 6;
+
+/** What was decided and corrected so far (Phase 4.5), newest decisions first. */
+export function logLines(log: ChangeLog | null | undefined): string[] {
+  if (!log) return [];
+  const lines: string[] = [];
+  const questions = log.steps.flatMap((step) => step.questions).sort((a, b) => (b.decision?.at ?? b.answeredAt ?? b.askedAt).localeCompare(a.decision?.at ?? a.answeredAt ?? a.askedAt));
+  if (questions.length) {
+    const shown = questions.slice(0, LOG_SHOWN).map((item) => `- "${oneLine(item.question, 90)}" → ${oneLine(item.decision?.text ?? item.answer ?? '', 120)}${item.stage ? ` (${item.stage})` : ''}`);
+    lines.push(`Questions and decisions (${questions.length}, newest first):\n${shown.join('\n')}${questions.length > LOG_SHOWN ? '\n- …' : ''}`);
+  }
+  if (log.corrections.length) {
+    const kinds = [...new Set(log.corrections.map((item) => item.categoryLabel))].join(', ');
+    lines.push(`Corrections after the first implementation: ${log.corrections.length} (${kinds}).`);
+  }
+  return lines;
+}
+
 /** The full state of one change. */
 export function changeDigest(input: {
   detail: ChangeDetail;
   checks: CheckState[];
   code: CodeChange[];
+  /** Its questions, decisions and corrections. */
+  log?: ChangeLog | null;
   /** The session asking (marked "this is you" / "started by you"). */
   self?: string | null;
   now?: Date;
@@ -94,6 +114,7 @@ export function changeDigest(input: {
   }
   const open = detail.taskList?.items.filter((item) => !item.done) ?? [];
   if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
+  facts.push(...logLines(input.log));
 
   const sessions = detail.sessions;
   const asking = sessions.filter((session) => !session.archivedAt && stateKind(session) === 'needs').length;

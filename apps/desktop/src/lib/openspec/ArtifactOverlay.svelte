@@ -15,7 +15,10 @@ let { scopeId, detail, artifact, onClose, onReload }: {
 } = $props();
 
 const info = $derived(detail.artifacts.find((item) => item.id === artifact) ?? null);
-const docs = $derived((info?.paths ?? []).map((path) => detail.documents.find((doc) => doc.path === path)).filter((doc) => !!doc));
+// A document outside the schema (the human summary) opens by its file name.
+const docs = $derived(info
+  ? info.paths.map((path) => detail.documents.find((doc) => doc.path === path)).filter((doc) => !!doc)
+  : detail.documents.filter((doc) => doc.name === `${artifact}.md`));
 const isDelta = (path: string) => detail.deltas.some((delta) => delta.path === path);
 </script>
 

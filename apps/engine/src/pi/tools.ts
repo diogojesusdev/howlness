@@ -78,6 +78,10 @@ export interface OpenSpecBridge {
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
   runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
+  /** Records the settled decision of a question (or a decision of its own) in the change's log. */
+  recordDecision?(input: { change?: string; question?: string; decision: string; reason?: string }): Promise<string>;
+  /** Records a fix made after the first implementation, for the change's retro (args as the tool got them). */
+  recordCorrection?(input: { change?: string; args: Record<string, unknown> }): Promise<string>;
 }
 
 /** Optional services a feature adds to a session's tools (see `SessionHost.addToolHostContributor`). */
@@ -435,6 +439,62 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       },
     );
+    if (openspec.recordDecision) {
+      const recordDecision = openspec.recordDecision.bind(openspec);
+      tools.push({
+        name: 'record_decision',
+        label: 'Record a decision',
+        description:
+          'Record the final decision for a question you asked with ask_user, when it differs from the answer the user gave: the answer was not a decision yet '
+          + '(a question back, a request to investigate, "decide yourself") and the decision is now settled, or a decision changed later. '
+          + 'It goes into the OpenSpec change\'s questions and decisions log. Do not call it when the answer already is the decision. This does not pause the task.',
+        promptSnippet: 'record_decision: record the settled decision of a question in the OpenSpec change\'s log.',
+        parameters: schema({
+          decision: { type: 'string', description: 'The final decision, as a short standalone answer to the question.' },
+          question: { type: 'string', description: 'The question it settles: its ref (Q-1a2b3c) or its text. Omit for your most recent question.' },
+          reason: { type: 'string', description: 'Optional. One sentence on why it was decided or changed.' },
+          change: { type: 'string', description: `The change id${own}.` },
+        }, ['decision']),
+        async execute(_callId: string, params: any) {
+          return text(await recordDecision({
+            decision: typeof params.decision === 'string' ? params.decision : '',
+            question: typeof params.question === 'string' && params.question.trim() ? params.question.trim() : undefined,
+            reason: typeof params.reason === 'string' ? params.reason : undefined,
+            change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
+          }));
+        },
+      });
+    }
+    if (openspec.recordCorrection) {
+      const recordCorrection = openspec.recordCorrection.bind(openspec);
+      tools.push({
+        name: 'record_correction',
+        label: 'Record a correction',
+        description:
+          'Record a correction made to work that was already implemented, so the team can learn from it in the OpenSpec change\'s retro. Call it once for each bug '
+          + 'or defect that you or the user found AFTER the initial implementation (for example after Apply) and that you fix in this session: a bug, a missed '
+          + 'requirement, a wrong assumption, a gap in the specs or tests. Call it when you start or finish the fix, not before you understand it. Do not call it '
+          + 'for the normal steps of the initial implementation, for a change of requirements (that is a decision), or for a mistake you fix before the work was '
+          + 'delivered. This does not pause the task.',
+        promptSnippet: 'record_correction: record a fix to already-implemented work in the OpenSpec change\'s retro.',
+        parameters: schema({
+          summary: { type: 'string', description: 'What was wrong, in one or two short sentences, written so it makes sense without this session.' },
+          fix: { type: 'string', description: 'What was changed to correct it, in one or two short sentences.' },
+          cause: { type: 'string', description: 'Why the initial implementation got it wrong. Optional when unknown.' },
+          category: { type: 'string', enum: ['bug', 'missed-requirement', 'wrong-assumption', 'spec-gap', 'test-gap', 'integration', 'convention', 'other'], description: 'The kind of mistake. Defaults to other.' },
+          noticed_by: { type: 'string', enum: ['user', 'agent'], description: 'Who found it: the user, or you (agent). Defaults to user.' },
+          files: { type: 'array', items: { type: 'string' }, description: 'Optional. The main files the fix changed.' },
+          change: { type: 'string', description: `The change id${own}.` },
+        }, ['summary', 'fix']),
+        async execute(_callId: string, params: any) {
+          const args = params && typeof params === 'object' ? params as Record<string, unknown> : {};
+          return text(await recordCorrection({
+            change: typeof args.change === 'string' && args.change.trim() ? args.change.trim() : undefined,
+            args,
+          }));
+        },
+      });
+    }
   }
 
   if (host.sessions) {
