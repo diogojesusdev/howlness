@@ -133,6 +133,9 @@ export interface TimelineLike {
   resultText?: string;
   ok?: boolean;
   images?: Array<{ id: string; name: string }>;
+  steps?: Array<{ label: string; prompt: string; kind?: string }>;
+  sessionIds?: string[];
+  note?: string;
 }
 
 export async function waitForItem(

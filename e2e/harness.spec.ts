@@ -1,0 +1,167 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Harness parity with MAI Workstation (OPENSPEC-PLAN.md 5.7 and 5.8): images
+ * returned by tools, next-step and session-link buttons, the metrics line, and
+ * the review comments of a checkout's pull request in Source control. The
+ * engine runs the mock model and the fake gh CLI, so nothing reaches GitHub.
+ */
+const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
+const TOKEN = 'e2e-token';
+const workspace = process.env.E2E_WORKSPACE!;
+const scopeName = path.basename(workspace);
+const PICTURE_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAIAAAAH5iiXAAAAWUlEQVR4nGO8ucSRYSAA04DYyjBqMR0BEz0tG9kWMyrISA6IxUwDYivDSLSYBZmTVedEqv5pTfsgjPoFm4hR35jgN1KDmmnUYnoBJrrZxDDSLWYcrSQY6AQAT+8ImFiVyKQAAAAASUVORK5CYII=';
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
+});
+
+async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${ENGINE}${url}`, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${method} ${url} → ${response.status}: ${text}`);
+  return (text ? JSON.parse(text) : null) as T;
+}
+
+async function openScope(page: Page, folder: string): Promise<void> {
+  await api('POST', '/api/scopes', { kind: 'folder', path: folder });
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  const row = page.locator('.hz-scope', { hasText: path.basename(folder) }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+}
+
+async function startSession(page: Page, prompt: string): Promise<void> {
+  await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
+  await page.getByRole('textbox', { name: 'Message' }).fill(prompt);
+  await page.getByRole('button', { name: 'Send' }).click();
+}
+
+async function waitForAssistant(page: Page, text: string | RegExp): Promise<void> {
+  const last = page.locator('.hl-msg-copilot').last();
+  await expect(last).toContainText(text, { timeout: 45_000 });
+  await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
+}
+
+test('shows an image a tool returned in its card, full screen on click', async ({ page }) => {
+  fs.writeFileSync(path.join(workspace, 'pixel.png'), Buffer.from(PICTURE_BASE64, 'base64'));
+  await openScope(page, workspace);
+  await startSession(page, '[image] pixel.png');
+  await waitForAssistant(page, 'tool call finished');
+
+  const card = page.locator('.hl-tool', { hasText: 'pixel.png' });
+  const thumb = card.getByRole('button', { name: /^View .+\.png full screen$/ });
+  await expect(thumb).toBeVisible();
+  await expect(thumb.locator('img')).toHaveJSProperty('naturalWidth', 40);
+  await thumb.click();
+  const overlay = page.locator('.img-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay.locator('img')).toHaveJSProperty('naturalWidth', 40);
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+});
+
+test('next-step buttons send the step here or start it as a new session', async ({ page }) => {
+  await openScope(page, workspace);
+  await startSession(page, '[next] what now?');
+  const steps = page.locator('.hl-next');
+  await expect(steps).toBeVisible({ timeout: 30_000 });
+  await waitForAssistant(page, 'tool call finished');
+
+  await steps.getByRole('button', { name: 'Run the tests' }).click();
+  await expect(page.locator('.ws-bubble').last()).toContainText('Run the tests and report the failures');
+  await waitForAssistant(page, 'Run the tests and report the failures');
+
+  const before = await page.locator('.hl-session-title').textContent();
+  await page.locator('.hl-next').first().getByRole('button', { name: 'Review in a new session' }).click();
+  await expect(page.locator('.hl-session-title')).toHaveText('Review in a new session', { timeout: 30_000 });
+  expect(before).not.toBe('Review in a new session');
+  await expect(page.locator('.ws-bubble').first()).toContainText('Review the change for bugs');
+});
+
+test('a session link opens the linked session, and the metrics line counts tokens, cost and context', async ({ page }) => {
+  const scope = (await api<{ scopes: Array<{ id: string; path: string }> }>('GET', '/api/state')).scopes
+    .find((item) => path.resolve(item.path) === path.resolve(workspace))
+    ?? await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: workspace });
+  const target = await api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'The linked one.', title: 'Linked target' });
+  await openScope(page, workspace);
+  await startSession(page, `[links] ${target.id}`);
+
+  const links = page.locator('.hl-links');
+  await expect(links).toContainText('Related sessions', { timeout: 30_000 });
+  await waitForAssistant(page, 'tool call finished');
+
+  const metrics = page.locator('.hl-metrics');
+  await expect(metrics).toContainText(/ctx \d+%.*\d[\d.,k]*\/128k/);
+  await expect(metrics).toContainText(/\d[\d.,k]* in · \d[\d.,k]* out/);
+  await expect(metrics).toContainText('$');
+
+  await links.getByRole('button', { name: 'Linked target' }).click();
+  await expect(page.locator('.hl-session-title')).toHaveText('Linked target');
+  await expect(page.locator('.ws-bubble').first()).toContainText('The linked one.');
+});
+
+test('Source control lists the review comments of the pull request and triages them in a read-only session', async ({ page }) => {
+  // A folder whose origin is a GitHub repository, on a feature branch: the fake gh has pull request #5 for it.
+  const repo = path.join(path.dirname(workspace), `widgets-${Date.now() % 100000}`);
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.ts'), 'const b = 3;\n');
+  git('add', '-A');
+  git('-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'initial');
+  git('remote', 'add', 'origin', 'https://h.example/acme/widgets.git');
+  git('checkout', '-q', '-b', 'feature/widgets');
+
+  await openScope(page, repo);
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
+  await expect(page.locator('.hl-split-main')).toContainText('PR #5', { timeout: 30_000 });
+  await expect(page.locator('.hl-git-next')).toContainText('Next: Publish the branch');
+
+  const comments = page.getByRole('region', { name: 'Review comments' });
+  await expect(comments).toContainText('2 open · 1 handled', { timeout: 30_000 });
+  // Open first: the reviewer's thread and the general comment; the resolved thread is folded away.
+  await expect(comments.locator('[data-comment="2"]')).toContainText('Please rename b to something clearer');
+  await expect(comments.locator('[data-comment="3"]')).toContainText('Could you add a test for the widget?');
+  await expect(comments.locator('[data-comment="1"]')).toHaveCount(0);
+  await comments.getByRole('button', { name: '1 handled' }).click();
+  await expect(comments.locator('[data-comment="1"]')).toContainText('resolved');
+
+  // Reply and resolve go to the fake gh.
+  const open = comments.locator('[data-comment="2"]');
+  await open.getByRole('button', { name: 'Reply' }).click();
+  await open.getByRole('textbox', { name: 'Reply to comment #2' }).fill('Renamed it.');
+  await open.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.locator('.hl-toast').filter({ hasText: 'Replied to #2' }).first()).toBeVisible();
+  await open.getByRole('button', { name: 'Resolve' }).click();
+  await expect(page.locator('.hl-toast').filter({ hasText: 'Resolved #2' }).first()).toBeVisible();
+
+  // Triage only the general comment: a read-only session with the pr-comment-triage skill opens.
+  await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
+  await expect(comments).toContainText('1 picked');
+
+  // "Edit prompt first" puts the hand-off in a composer (a new session here: the folder has no owning session).
+  await comments.getByRole('button', { name: 'Edit prompt first' }).click();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await expect(composer).toHaveValue(/^Address this review comment on pull request #5 \(Widgets\) of acme\/widgets, branch `feature\/widgets`/);
+  await expect(composer).toHaveValue(/Could you add a test for the widget\?/);
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
+  await expect(comments).toContainText('2 open', { timeout: 30_000 });
+  await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
+
+  await comments.getByRole('button', { name: 'Triage with agent' }).click();
+  await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 comments', { timeout: 30_000 });
+  const first = page.locator('.ws-bubble').first();
+  await expect(first).toContainText('pr-comment-triage skill');
+  await expect(first).toContainText('#3 · general comment · lead · 12');
+  await expect(first).not.toContainText('#2 ·');
+});

@@ -189,6 +189,39 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForAssistant(session.id);
   }, 60_000);
 
+  it('offers next steps as buttons under the reply', async () => {
+    const session = await createSession('[next] what now?');
+    const next = await waitForItem(harness, session.id, (item) => item.kind === 'next');
+    expect(next.steps).toEqual([
+      { label: 'Run the tests', prompt: 'Run the tests and report the failures', kind: 'here' },
+      { label: 'Review in a new session', prompt: 'Review the change for bugs', kind: 'session' },
+    ]);
+    await waitForAssistant(session.id);
+  }, 60_000);
+
+  it('turns session ids into buttons that open them', async () => {
+    const other = await createSession('A session to link to.');
+    const session = await createSession(`[links] ${other.id}`);
+    const links = await waitForItem(harness, session.id, (item) => item.kind === 'links');
+    expect(links.sessionIds).toEqual([other.id]);
+    expect(links.note).toBe('Related sessions');
+  }, 60_000);
+
+  it('keeps an image a tool returned as an attachment of its card', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    fs.writeFileSync(path.join(harness.workspace, 'pixel.png'), png);
+    const session = await createSession('[image] pixel.png');
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'read' && item.ok !== undefined);
+    expect(tool.ok).toBe(true);
+    expect(tool.images).toHaveLength(1);
+    const raw = await fetch(`${harness.base}/api/attachments/${tool.images![0]!.id}/raw`, { headers: { authorization: `Bearer ${harness.token}` } });
+    expect(raw.headers.get('content-type')).toBe('image/png');
+    expect((await raw.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  }, 60_000);
+
   it('queues messages while a turn runs, and edits, reorders, removes and sends them', async () => {
     const session = await createSession('[ask] Queue a follow-up for me');
     await waitForQuestion(session.id);
@@ -627,6 +660,14 @@ rl.on('line', (line) => {
       const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === true);
       expect(tool.resultText).toContain('fake tool output');
       await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Tool finished'));
+    }, 60_000);
+
+    it('shows an image a Copilot tool returned in its card', async () => {
+      const session = await createSession('[shot] take a screenshot');
+      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === true);
+      expect(tool.resultText).toContain('captured the page');
+      expect(tool.images).toHaveLength(1);
+      expect(tool.images![0]!.name).toMatch(/\.png$/);
     }, 60_000);
 
     it('denies a Copilot tool call and reports the failure in the card', async () => {

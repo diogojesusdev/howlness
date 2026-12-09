@@ -297,7 +297,8 @@ export class ScopeStore {
   }
 
   async removeWorktreeFor(scope: Scope, worktree: string): Promise<void> {
-    if (scope.kind !== 'repo' || !worktree) throw fail('nothing to remove', 400);
+    // Folder scopes cut worktrees from the folder's own repository, repos from the app's clone: both live at scope.path.
+    if (!worktree || scope.self) throw fail('nothing to remove', 400);
     const cloneDir = scope.path;
     await removeWorktree(cloneDir, worktree);
   }

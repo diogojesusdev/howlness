@@ -1,14 +1,17 @@
 <script lang="ts">
-import type { TimelineItem } from '@howlness/protocol';
+import type { AttachmentRef, TimelineItem } from '@howlness/protocol';
 import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
 import { api } from '../api';
 import Icon from './Icon.svelte';
+import ImagePreview from './ImagePreview.svelte';
 import Spinner from './Spinner.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'tool' }> } = $props();
 
 let open = $state(false);
+/** The tool image shown full screen. */
+let preview = $state<AttachmentRef | null>(null);
 
 // A screenshot is the point of the card: show it as soon as it arrives.
 $effect(() => {
@@ -73,17 +76,19 @@ const pending = $derived(item.ok === undefined && !item.resultText);
       <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running…</span>
     {/if}
     {#if item.images?.length}
-      <div class="ws-block-label">Screenshot{item.images.length > 1 ? 's' : ''}</div>
+      <div class="ws-block-label">Image{item.images.length > 1 ? 's' : ''}</div>
       <div class="hl-tool-images">
         {#each item.images as image (image.id)}
-          <a href={api.attachmentUrl(image.id)} target="_blank" rel="noreferrer">
+          <button type="button" class="hl-tool-image" title={`${image.name} — click to view full screen`} aria-label={`View ${image.name} full screen`}
+            onclick={() => (preview = { id: image.id, name: image.name, mime: 'image/png', size: 0, kind: 'image' })}>
             <img src={api.attachmentUrl(image.id)} alt={image.name} loading="lazy" />
-          </a>
+          </button>
         {/each}
       </div>
     {/if}
   </div>
 </details>
+<ImagePreview file={preview} onClose={() => (preview = null)} />
 
 <style>
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
@@ -91,6 +96,7 @@ const pending = $derived(item.ok === undefined && !item.resultText);
   .hl-tool-running { display: inline-flex; align-items: center; gap: 6px; }
   .hl-tool-shot { display: inline-flex; align-items: center; color: var(--muted); }
   .hl-tool-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px; }
-  .hl-tool-images a { display: block; line-height: 0; border: 1px solid var(--border-strong); }
+  .hl-tool-image { display: block; line-height: 0; padding: 0; background: none; border: 1px solid var(--border-strong); cursor: zoom-in; }
+  .hl-tool-image:hover, .hl-tool-image:focus-visible { border-color: var(--primary); }
   .hl-tool-images img { display: block; max-width: 100%; max-height: 260px; width: auto; height: auto; }
 </style>

@@ -75,9 +75,47 @@ export async function isClean(dir: string): Promise<boolean> {
   return status.code === 0 && status.stdout.trim().length === 0;
 }
 
-export async function hasUnpushed(dir: string): Promise<boolean> {
-  const status = await repoStatus(dir);
-  return status.ahead > 0 || status.unpublished;
+/** Commits of HEAD that are on no `origin` branch; null when git cannot tell. */
+export async function unpushedCount(dir: string): Promise<number | null> {
+  const result = await exec('git', ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin'], { cwd: dir });
+  if (result.code !== 0) return null;
+  const count = Number(result.stdout.trim());
+  return Number.isFinite(count) ? count : null;
+}
+
+/**
+ * Why a worktree cannot be removed without losing work (MAI's rule): uncommitted
+ * files, or commits that are on no remote branch. Null when removing it is safe.
+ * An unpublished branch with no commits of its own is safe: everything is on the remote.
+ */
+export async function worktreeRemovalBlock(dir: string): Promise<string | null> {
+  const status = await exec('git', ['status', '--porcelain'], { cwd: dir });
+  if (status.code !== 0) return `Could not read the worktree: ${status.stderr.trim() || 'git status failed'}`;
+  const files = status.stdout.split('\n').filter((line) => line.trim()).length;
+  if (files > 0) return `The worktree has ${files} uncommitted file${files === 1 ? '' : 's'}: commit and push, or discard them first.`;
+  const unpushed = await unpushedCount(dir);
+  if (unpushed === null) return 'Could not check what is pushed.';
+  if (unpushed > 0) {
+    const branch = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir });
+    const name = branch.code === 0 && branch.stdout.trim() !== 'HEAD' ? branch.stdout.trim() : 'them';
+    return `${unpushed} commit${unpushed === 1 ? ' is' : 's are'} not on the remote: push ${name} first.`;
+  }
+  return null;
+}
+
+/** `host` and `owner/name` of a GitHub-style remote URL (https, ssh or scp form); null for anything else. */
+export function parseRemoteUrl(url: string): { host: string; repo: string } | null {
+  const text = String(url ?? '').trim();
+  const match = /^(?:https?:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/|ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/|[^@/\s]+@([^:/\s]+):)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(text);
+  if (!match) return null;
+  const host = (match[1] ?? match[2] ?? match[3] ?? '').toLowerCase();
+  return host ? { host, repo: match[4]! } : null;
+}
+
+/** The GitHub repository `origin` points at, for folders the app did not clone itself. */
+export async function remoteRepo(dir: string): Promise<{ host: string; repo: string } | null> {
+  const result = await exec('git', ['remote', 'get-url', 'origin'], { cwd: dir });
+  return result.code === 0 ? parseRemoteUrl(result.stdout) : null;
 }
 
 export async function branchExists(dir: string, branch: string): Promise<boolean> {

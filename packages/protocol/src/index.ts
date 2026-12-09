@@ -535,6 +535,51 @@ export interface ScopeGitRepo {
   error?: string;
   pr: PullRequest | null;
   closedPr?: { number: number; state: string } | null;
+  /** The GitHub repository of the checkout (the scope's, or the folder's `origin`), when known. */
+  host?: string | null;
+  repo?: string | null;
+}
+
+/** One message of a pull request comment thread. */
+export interface PrCommentMessage {
+  author: string;
+  bot: boolean;
+  body: string;
+  createdAt: string | null;
+  url: string | null;
+}
+
+/** A review comment of a checkout's pull request, as the Source control tab lists it. */
+export interface PrCommentItem {
+  /** GraphQL node id: the thread's for an inline thread (what resolving takes), the comment's for a general one. */
+  id: string;
+  /** #1, #2… in the order the comments were written. */
+  n: number;
+  kind: 'thread' | 'general';
+  /** REST id of the root comment: a reply to a thread goes under it. */
+  commentId: number | null;
+  path: string | null;
+  line: number | null;
+  /** Later commits moved the code the comment points at. */
+  outdated: boolean;
+  resolved: boolean;
+  author: string;
+  bot: boolean;
+  body: string;
+  createdAt: string | null;
+  url: string | null;
+  diffHunk: string;
+  messages: PrCommentMessage[];
+  /** Why it counts as handled on GitHub (resolved, or the PR author wrote last), or null while it is open. */
+  handledBy: 'resolved' | 'author-reply' | 'own' | null;
+}
+
+export interface PrComments {
+  pr: { host: string; repo: string; number: number; title: string; url: string; author: string | null; state: string };
+  viewer: string | null;
+  items: PrCommentItem[];
+  /** False when GitHub had more pages than were read. */
+  complete: boolean;
 }
 
 export interface PullRequest {

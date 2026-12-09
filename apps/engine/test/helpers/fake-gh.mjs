@@ -11,6 +11,18 @@ const pr = 'https://h.example/acme/widgets/pull/5';
 
 if (args[0] === '--version') {
   out('gh version 2.0.0 (fake)\n');
+} else if (args[0] === 'pr' && args[1] === 'list') {
+  // Any branch but a default one has pull request #5 (hosts.prFor never asks for main/master).
+  const at = args.indexOf('--head');
+  const branch = at >= 0 ? args[at + 1] ?? '' : '';
+  out(branch ? [{ number: 5, title: 'Widgets', url: pr, isDraft: false, state: 'OPEN', headRefName: branch, baseRefName: 'main', statusCheckRollup: [], reviews: [] }] : []);
+} else if (args[0] === 'api' && args[1] === 'graphql') {
+  const request = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+  if (/resolveReviewThread/.test(request.query ?? '')) {
+    out({ data: { resolveReviewThread: { thread: { isResolved: true } } } });
+  } else {
+    out({ data: graphqlComments() });
+  }
 } else if (args[0] === 'pr' && args[1] === 'view') {
   out({ number: Number(args[2]), title: 'Widgets [slow]', url: pr, isDraft: false, state: 'OPEN', headRefOid: head });
 } else if (args[0] === 'pr' && args[1] === 'diff') {
@@ -18,8 +30,9 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && args[1] === 'user') {
   out('me\n');
 } else if (args[0] === 'api' && args.includes('POST')) {
-  // Only the review submit is answered (with a made-up id); any other write fails loudly.
+  // The review submit and the replies of the Source control tab are answered; any other write fails loudly.
   if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) out({ id: 77, html_url: `${pr}#pullrequestreview-77` });
+  else if (args.some((arg) => /\/pulls\/\d+\/comments\/\d+\/replies$|\/issues\/\d+\/comments$/.test(arg))) out({ id: 99 });
   else {
     process.stderr.write(`fake gh: unexpected write ${args.join(' ')}\n`);
     process.exit(1);
@@ -34,4 +47,40 @@ if (args[0] === '--version') {
 } else {
   process.stderr.write(`fake gh: unsupported ${args.join(' ')}\n`);
   process.exit(1);
+}
+
+/** The review comments of pull request #5 as GraphQL returns them: one open thread, one resolved, one general comment. */
+function graphqlComments() {
+  const author = (login, bot = false) => ({ login, __typename: bot ? 'Bot' : 'User' });
+  return {
+    viewer: { login: 'author' },
+    repository: {
+      pullRequest: {
+        number: 5, title: 'Widgets', url: pr, state: 'OPEN', author: { login: 'author' },
+        reviewThreads: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              id: 'PRRT_open', isResolved: false, isOutdated: false, path: 'src/a.ts', line: 2, originalLine: 2,
+              comments: { totalCount: 1, nodes: [
+                { id: 'C1', databaseId: 950, url: `${pr}#discussion_r950`, body: 'Please rename b to something clearer', createdAt: '2026-01-01T10:00:00Z', author: author('reviewer'), diffHunk: '@@ -1,2 +1,2 @@\n-const b = 2;\n+const b = 3;' },
+              ] },
+            },
+            {
+              id: 'PRRT_done', isResolved: true, isOutdated: false, path: 'src/a.ts', line: 1, originalLine: 1,
+              comments: { totalCount: 1, nodes: [
+                { id: 'C2', databaseId: 951, url: `${pr}#discussion_r951`, body: 'Nit: semicolon', createdAt: '2026-01-01T09:00:00Z', author: author('reviewer'), diffHunk: '' },
+              ] },
+            },
+          ],
+        },
+        comments: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            { id: 'IC_1', databaseId: 12, url: `${pr}#issuecomment-12`, body: 'Could you add a test for the widget?', createdAt: '2026-01-01T11:00:00Z', author: author('lead') },
+          ],
+        },
+      },
+    },
+  };
 }

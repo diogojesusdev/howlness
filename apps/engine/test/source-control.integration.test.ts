@@ -1,0 +1,163 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PrComments, ScopeGitRepo } from '@howlness/protocol';
+import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
+
+/**
+ * The Source control tab against a real engine, real git repositories and the
+ * fake gh CLI (no test reaches GitHub): the pull request of a checkout, its
+ * review comments, a triage session, replies and resolves, and removing a
+ * worktree only when nothing would be lost.
+ */
+let harness: Harness;
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const commit = (cwd: string, file: string, text: string) => {
+  fs.writeFileSync(path.join(cwd, file), text);
+  git(cwd, 'add', '-A');
+  git(cwd, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', `change ${file}`);
+};
+
+describe('source control (fake gh)', () => {
+  beforeAll(async () => {
+    process.env.HOWLNESS_GH_STUB = path.join(import.meta.dirname, 'helpers', 'fake-gh.mjs');
+    harness = await startEngine(await freePort());
+  }, 90_000);
+
+  afterAll(() => {
+    harness?.stop();
+    delete process.env.HOWLNESS_GH_STUB;
+  });
+
+  describe('pull request comments of a checkout', () => {
+    let scopeId = '';
+    let repoDir = '';
+
+    beforeAll(async () => {
+      repoDir = path.join(harness.workspace, 'widgets');
+      fs.mkdirSync(repoDir, { recursive: true });
+      git(repoDir, 'init', '-q', '-b', 'main');
+      commit(repoDir, 'a.ts', 'const b = 3;\n');
+      git(repoDir, 'remote', 'add', 'origin', 'https://h.example/acme/widgets.git');
+      git(repoDir, 'checkout', '-q', '-b', 'feature/widgets');
+      scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir })).id;
+    });
+
+    it('finds the pull request of a folder through its origin', async () => {
+      const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${scopeId}/git`);
+      expect(repos[0]).toMatchObject({ sessionId: null, branch: 'feature/widgets', host: 'h.example', repo: 'acme/widgets' });
+      expect(repos[0]!.pr).toMatchObject({ number: 5, title: 'Widgets', state: 'OPEN' });
+    });
+
+    it('lists the review comments, open and handled', async () => {
+      const data = await harness.api<PrComments>('GET', `/api/scopes/${scopeId}/git/comments?checkout=clone`);
+      expect(data.pr).toMatchObject({ host: 'h.example', repo: 'acme/widgets', number: 5, author: 'author' });
+      expect(data.complete).toBe(true);
+      expect(data.items.map((item) => [item.n, item.id, item.handledBy])).toEqual([
+        [1, 'PRRT_done', 'resolved'],
+        [2, 'PRRT_open', null],
+        [3, 'IC_1', null],
+      ]);
+      expect(data.items[1]).toMatchObject({ kind: 'thread', commentId: 950, path: 'src/a.ts', line: 2, author: 'reviewer' });
+    });
+
+    it('starts a read-only triage session with the pr-comment-triage skill', async () => {
+      const session = await harness.api<{ id: string; title: string; skills?: string[]; cwd: string }>('POST', `/api/scopes/${scopeId}/git/triage`, { checkout: 'clone' });
+      expect(session.title).toBe('Triage PR #5 comments');
+      expect(session.skills).toEqual(['pr-comment-triage']);
+      expect(path.resolve(session.cwd)).toBe(path.resolve(repoDir));
+      const first = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+      expect(first.text).toContain('- #2 · src/a.ts:2 · reviewer · 950');
+      expect(first.text).toContain('- #3 · general comment · lead · 12');
+      expect(first.text).not.toContain('#1 ·');
+      // The comment text is read by the session itself, never pasted as the user's words.
+      expect(first.text).not.toContain('Please rename b');
+    });
+
+    it('triages only the picked comments', async () => {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/git/triage`, { checkout: 'clone', ids: ['IC_1'] });
+      const first = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+      expect(first.text).toContain('#3 · general comment');
+      expect(first.text).not.toContain('#2 ·');
+    });
+
+    it('replies to a thread and a general comment, and resolves a thread', async () => {
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/reply`, { checkout: 'clone', kind: 'thread', commentId: 950, body: 'Renamed.' }))
+        .resolves.toEqual({ ok: true });
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/reply`, { checkout: 'clone', kind: 'general', commentId: 12, body: 'Added one.' }))
+        .resolves.toEqual({ ok: true });
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/resolve`, { checkout: 'clone', threadId: 'PRRT_open' }))
+        .resolves.toEqual({ ok: true });
+      await expect(harness.api('POST', `/api/scopes/${scopeId}/git/reply`, { checkout: 'clone', kind: 'thread', commentId: 950, body: '  ' }))
+        .rejects.toThrow(/400/);
+    });
+
+    it('says why there is nothing to list without a GitHub remote', async () => {
+      const plain = path.join(harness.workspace, 'plain');
+      fs.mkdirSync(plain, { recursive: true });
+      git(plain, 'init', '-q', '-b', 'main');
+      commit(plain, 'x.txt', 'x\n');
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: plain });
+      await expect(harness.api('GET', `/api/scopes/${scope.id}/git/comments?checkout=clone`)).rejects.toThrow(/409.*no GitHub remote/);
+    });
+  });
+
+  describe('removing a session worktree', () => {
+    it('refuses while files are uncommitted, allows it when everything is on the remote, and keeps the session readable', async () => {
+      const root = path.join(harness.workspace, 'wt-remote');
+      fs.mkdirSync(root, { recursive: true });
+      const origin = path.join(root, 'origin.git');
+      git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+      const seed = path.join(root, 'seed');
+      git(root, 'clone', '-q', origin, seed);
+      git(seed, 'checkout', '-q', '-b', 'main');
+      commit(seed, 'README.md', '# demo\n');
+      git(seed, 'push', '-q', 'origin', 'main');
+      const repoDir = path.join(root, 'repo');
+      git(root, 'clone', '-q', origin, repoDir);
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir });
+
+      const session = await harness.api<{ id: string; worktree?: string | null }>('POST', `/api/scopes/${scope.id}/sessions`, {
+        prompt: 'Work in a worktree.', title: 'Worktree work', worktree: true,
+      });
+      const worktree = session.worktree!;
+      expect(fs.existsSync(worktree)).toBe(true);
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant');
+      await harness.waitFor(async () => {
+        const state = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+        return state.sessions.find((item) => item.id === session.id && item.state !== 'running') ?? null;
+      });
+
+      fs.writeFileSync(path.join(worktree, 'draft.txt'), 'wip\n');
+      await expect(harness.api('DELETE', `/api/sessions/${session.id}/worktree`)).rejects.toThrow(/409.*1 uncommitted file/);
+
+      commit(worktree, 'draft.txt', 'wip\n');
+      await expect(harness.api('DELETE', `/api/sessions/${session.id}/worktree`)).rejects.toThrow(/409.*1 commit is not on the remote: push howl\//);
+
+      git(worktree, 'push', '-q', 'origin', 'HEAD');
+      await harness.api('DELETE', `/api/sessions/${session.id}/worktree`);
+      expect(fs.existsSync(worktree)).toBe(false);
+
+      const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${scope.id}/git`);
+      expect(repos.map((repo) => repo.sessionId)).toEqual([null]);
+      // The chat stays, but there is no checkout left to continue in.
+      expect((await harness.api<{ items: unknown[] }>('GET', `/api/sessions/${session.id}/chat`)).items.length).toBeGreaterThan(0);
+      await expect(harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'more' })).rejects.toThrow(/409.*worktree was removed/);
+    });
+  });
+});

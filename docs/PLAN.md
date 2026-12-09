@@ -374,7 +374,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] markdown, code fences, tables, mermaid, images (P1)
 - [ ] tool call summary + expandable calls, verbose toggle (P1)
 - [ ] MCP calls line (P1, when MCP lands)
-- [ ] tool images with lightbox (P3)
+- [x] tool images with lightbox (P3) — PI, MCP (image blocks and image resources) and Copilot ACP tool results; click opens full screen (OPENSPEC-PLAN 5.7)
 - [ ] sub-agent cards + badges (P4)
 - [ ] question cards (P3)
 - [ ] approval cards (P3 — new capability)
@@ -383,22 +383,22 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] retry after failure (P1)
 - [x] quotes from the thread (P3)
 - [ ] prompt rail / jump to latest (P1)
-- [ ] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3)
+- [x] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3) — `attachments.ts` (pdfjs, mammoth, xlsx, pptx XML)
 - [x] secret guard (P3)
 - [ ] orchestrator/app message markers (P4)
-- [ ] session links as buttons (P4)
-- [ ] suggested next steps as buttons (P3)
+- [x] session links as buttons (P4) — `link_sessions` (PI sessions; no ACP equivalent)
+- [x] suggested next steps as buttons (P3) — `suggest_next_steps`: here / new session / open link
 - [ ] rich markdown chips (Jira/Figma) — **dropped**; generic links only
-- [ ] metrics line: context %, tokens, cost, compactions, skills (P1)
+- [x] metrics line: context %, tokens, cost, compactions, skills (P1) — context used/window, in/out, cache, USD (Copilot: tokens), compactions, skills used
 - [x] error banner + retry (P1)
 - [x] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
 
 ### 11.5 Source control
-- [ ] clone/worktree list with chips and next action (P2)
+- [x] clone/worktree list with chips and next action (P2) — next action is MAI's `nextAction` (commit → publish → push → pull → PR → checks → review → merge)
 - [ ] branch, unpublished, ahead/behind, in sync, uncommitted, PR, closed PR, no PR, CI/conflicts (P2)
-- [ ] commit-and-push / rewrite PR description handoff prompts (P2)
-- [ ] remove worktree with safety check (P2)
-- [ ] PR comment triage + reply/resolve + handoff (P5)
+- [x] commit-and-push / rewrite PR description handoff prompts (P2) — MAI's `shipRequest`: sent to the owning session (or a new one in the clone/folder), off with a reason on a default branch, while the session works, or when there is nothing to do
+- [x] remove worktree with safety check (P2) — refuses uncommitted files and commits on no remote branch (MAI's rule), and while the session runs; archiving offers it; folder-scope worktrees too
+- [x] PR comment triage + reply/resolve + handoff (P5) — review comments of a checkout's PR; triage in a read-only session with `pr-comment-triage`; reply, resolve, hand off, edit prompt first, discuss
 
 ### 11.6 Run/Stop
 - [ ] draft prompt, temporary session, profile/run.json/app.log (P5)
@@ -486,6 +486,18 @@ PR Reviews parity (OPENSPEC-PLAN.md 5.10–5.14), decided while the user was awa
 | R5 | Addressed checks | A read-only `code-reviewer` session writes `addressed.json` (addressed / partial / not-addressed / unclear + evidence) for the posted comments and chosen GitHub threads; manual status overrides per comment or thread. Unlike MAI it runs in the scope's folder, not a detached checkout of the PR head, and reads the head through `gh`. |
 | R6 | Judge preset | The judge now uses `code-reviewer` (was `default`), so every review session carries the reviewer preset and the read-only gate. |
 | R7 | Tests and `gh` | `HOWLNESS_GH_STUB` points the engine at a fake `gh` script (`apps/engine/test/helpers/fake-gh.mjs`); the integration and E2E suites use it, so no test reaches GitHub. |
+
+Harness parity (OPENSPEC-PLAN.md 5.7–5.8), decided while the user was away:
+
+| # | Question | Decision |
+|---|---|---|
+| H1 | Which tool images are shown? | Only bytes already in the result: PI/MCP `image` blocks, MCP embedded `resource` blobs with an image type, and ACP `content` wrappers (Copilot). Links are never fetched, so MAI's Figma asset download (`mcpImages.js`) is not ported (Figma is a non-goal). At most 6 per call, 20 MB each, stored as attachments. |
+| H2 | Session metrics source | Kept the engine's own counters (usage events, ACP `usage_update`, compaction events) instead of porting MAI's `events.jsonl` reader (`sessionMetrics.js`), which is Copilot-CLI specific. The line adds context used/window and the skills used; MAI's turns/calls/cache-hit-% are not shown. |
+| H3 | Where does PR-comment triage run? | In a normal session (not MAI's one-shot CLI run) in the checkout, with the builtin `pr-comment-triage` skill, read-only by policy (`writableDirs: []`), launched by the worktree's session. The prompt lists the comments by number, place and GitHub id only; the session reads their text with `gh`, so reviewer text never enters the conversation as the user's words. Triage results are not parsed back into the tab (MAI stores them per comment); the user reads them in the session. |
+| H4 | Writes to GitHub from Source control | Only what the user sends: a reply (thread reply or PR conversation comment) and resolving a thread (GraphQL `resolveReviewThread`). Hand-off, edit-first and discuss prompts tell the session not to commit, push, reply or resolve. |
+| H5 | Safe worktree removal | MAI's rule: refuse uncommitted files, and commits of HEAD on no `origin` branch (`rev-list HEAD --not --remotes=origin`), so an unpublished branch with no commits of its own can go. Also refused while its session runs. The branch and the chat stay; the session can be read but not continued (messages answer 409). Archiving a worktree session offers removal. Folder-scope worktrees can now be removed too (only repo scopes could). |
+| H6 | Commit & push | MAI's `shipRequest`: a message to the owning session (or a new session in the clone/folder), never a direct git action from the UI. Off on a default branch, while the owning session works, or with nothing to commit/push and no open PR; label switches to "Rewrite the PR description" when only that is left. |
+| H7 | PR of a folder scope | A folder's GitHub repository is read from its `origin` URL (https, ssh, scp forms), so folders get PR chips and comments like app clones. |
 
 ## 14. Implementation status (0.1)
 

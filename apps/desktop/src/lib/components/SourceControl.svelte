@@ -4,7 +4,9 @@ import { api } from '../api';
 import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
 import { openExternal } from '../shell';
+import { nextAction, shipRequest } from '../sourceControl';
 import Icon from './Icon.svelte';
+import PrComments from './PrComments.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -43,18 +45,15 @@ async function refresh() {
 }
 
 async function ship() {
-  if (!current) return;
+  if (!current || !request?.enabled) return;
   busy = true;
   try {
     const owner = current.sessionId;
-    const prompt = `Commit and push the work in ${current.path}${current.branch ? ` on branch ${current.branch}` : ''}. `
-      + 'Read the diff first, commit only what belongs to this work (leave out files that look accidental), push the branch '
-      + '(never force, never the default branch) and update the pull request description if there is one. Report what you did.';
     if (owner) {
-      await api.post(`/api/sessions/${owner}/message`, { text: prompt });
+      await api.post(`/api/sessions/${owner}/message`, { text: request.prompt });
       onOpenSession(owner);
     } else {
-      await store.createSession({ prompt, title: 'Commit & push' });
+      await store.createSession({ prompt: request.prompt, title: request.label });
       await onRefresh();
     }
   } catch (error) {
@@ -66,24 +65,27 @@ async function ship() {
 
 async function removeWorktree() {
   if (!current?.sessionId) return;
-  if (!window.confirm('Remove this worktree from disk? Only allowed when nothing is uncommitted and every commit is pushed.')) return;
+  if (!window.confirm('Remove this worktree from disk? Only allowed when nothing is uncommitted and every commit is on the remote. The branch and the chat stay.')) return;
   busy = true;
   try {
-    await api.del(`/api/sessions/${current.sessionId}/worktree`);
-    await onRefresh();
-    store.toast('info', 'Worktree removed');
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
+    if (await store.removeWorktree(current.sessionId)) {
+      selected = null;
+      await onRefresh();
+    }
   } finally {
     busy = false;
   }
 }
 
+const ownerBusy = $derived(!!current?.sessionId && store.session(current.sessionId)?.state === 'running');
+const request = $derived(current ? shipRequest(current, { busy: ownerBusy }) : null);
+const next = $derived(current ? nextAction(current) : null);
+
 const statusChip = (item: ScopeGitRepo) => {
   if (item.error) return { text: 'git error', tone: 'err', icon: 'circle-alert' as const };
   if (item.changed > 0) return { text: `${item.changed} uncommitted`, tone: 'info', icon: 'circle-dot' as const };
   if (item.ahead > 0) return { text: `${item.ahead} to push`, tone: 'info', icon: 'arrow-up' as const };
-  if (item.unpublished) return { text: 'no remote branch', tone: 'warn', icon: 'circle-slash' as const };
+  if (item.unpublished && item.branch !== item.defaultBranch) return { text: 'no remote branch', tone: 'warn', icon: 'circle-slash' as const };
   if (item.pr) return { text: `PR #${item.pr.number}`, tone: 'info', icon: 'git-pull-request' as const };
   return { text: 'in sync', tone: 'ok', icon: 'check' as const };
 };
@@ -124,9 +126,10 @@ const statusChip = (item: ScopeGitRepo) => {
             title={current.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
             <Icon name="git-pull-request" size={13} />{current.pr ? `PR #${current.pr.number}` : 'no PR'}
           </button>
-          <button type="button" class="ws-btn-small" class:is-busy={busy} disabled={busy} onclick={ship} title="The agent commits, pushes and updates the PR">
+          <button type="button" class="ws-btn-small" class:is-busy={busy} disabled={busy || !request?.enabled} onclick={ship}
+            title={request?.why ?? (current.sessionId ? 'Ask the session that owns this worktree to commit, push and update the PR' : 'Start a session in this checkout that commits, pushes and updates the PR')}>
             {#if busy}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}
-            Commit &amp; push
+            {request?.label ?? 'Commit & push'}
           </button>
           {#if current.sessionId}
             <button type="button" class="ws-btn-small" onclick={() => onOpenSession(current.sessionId!)}>
@@ -140,6 +143,10 @@ const statusChip = (item: ScopeGitRepo) => {
         </div>
       </div>
       <p class="hl-git-path" style="margin:4px 0 10px">{current.path}</p>
+      {#if next}
+        <p class="hl-git-next small"><span class="hl-chip {next.tone}">Next: {next.label}</span>
+          {#if request && !request.enabled && request.why}<span class="ws-faint">{request.why}</span>{/if}</p>
+      {/if}
 
       <div class="hl-chips" style="margin-bottom:10px">
         <span class="hl-chip"><Icon name="git-branch" size={11} />{current.branch ?? 'detached'}</span>
@@ -161,7 +168,10 @@ const statusChip = (item: ScopeGitRepo) => {
       {#if current.error}
         <div class="banner banner-error small">{current.error}</div>
       {:else}
-        <p class="ws-faint small">Commits, pushes and pull requests are done by the agent in its session, never by this tab. The push guard in the app's clone refuses force pushes and default-branch pushes.</p>
+        <p class="ws-faint small">Commits, pushes and pull requests are done by the agent in its session; this tab only posts the replies you send and the threads you resolve. The push guard in the app's clone refuses force pushes and default-branch pushes.</p>
+        {#if current.pr && current.pr.state.toUpperCase() === 'OPEN'}
+          <PrComments {scopeId} checkout={current} {onOpenSession} />
+        {/if}
       {/if}
     {:else}
       <p class="ws-faint small">Select a checkout.</p>

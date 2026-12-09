@@ -1,3 +1,4 @@
+import { imageBlocks } from '../tool-images.js';
 import type { AcpClient } from './acp.js';
 import {
   effortFromThinking,
@@ -285,6 +286,8 @@ export class CopilotSession {
         }
         if (status === 'completed' || status === 'failed') {
           const resultText = extractText(toolCall.content) || extractText(toolCall.rawOutput);
+          const images = imageBlocks(toolCall.content);
+          if (!images.length) images.push(...imageBlocks(toolCall.rawOutput));
           this.#toolStarts.delete(callId);
           this.#emit({
             type: 'tool.end',
@@ -292,6 +295,7 @@ export class CopilotSession {
             ok: status === 'completed',
             resultText,
             durationMs: Math.max(0, Date.now() - (started ?? Date.now())),
+            ...(images.length ? { images } : {}),
           });
           return;
         }

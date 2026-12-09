@@ -21,13 +21,14 @@ import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
-import { isClean, hasUnpushed, repoStatus, diff as gitDiff } from './git.js';
+import { diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
 import { registerOpenSpec } from './features/openspec/index.js';
+import { registerSourceControl } from './source-control.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -342,27 +343,6 @@ async function main(): Promise<void> {
       });
       return created.summary;
     })
-    .get('/api/scopes/:id/git', async ({ params }) => {
-      const scope = scopes.get(params.id);
-      if (!scope) throw new HttpError(404, 'scope not found');
-      const repos: unknown[] = [];
-      try {
-        repos.push({ sessionId: null, path: scope.path, ...(await repoStatus(scope.path)), pr: null, closedPr: null });
-      } catch {
-        // not a git folder yet
-      }
-      for (const record of sessions.records().filter((item) => item.scopeId === scope.id && item.worktree && !item.archivedAt)) {
-        if (!record.worktree || !fs.existsSync(record.worktree)) continue;
-        repos.push({
-          sessionId: record.id,
-          path: record.worktree,
-          ...(await repoStatus(record.worktree)),
-          pr: await hosts.prFor(scope.host ?? '', scope.repo ?? '', record.branch ?? ''),
-          closedPr: null,
-        });
-      }
-      return { repos };
-    })
     .get('/api/scopes/:id/run', async ({ params }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
@@ -504,18 +484,6 @@ async function main(): Promise<void> {
       await sessions.remove(params.id);
       return { ok: true };
     })
-    .delete('/api/sessions/:id/worktree', async ({ params }) => {
-      const record = sessions.record(params.id);
-      if (!record?.worktree) throw new HttpError(400, 'this session has no worktree');
-      const scope = scopes.get(record.scopeId);
-      if (!scope) throw new HttpError(404, 'scope not found');
-      if (!(await isClean(record.worktree))) throw new HttpError(409, 'The worktree has uncommitted changes.');
-      if (await hasUnpushed(record.worktree)) throw new HttpError(409, 'The worktree has commits that are not pushed.');
-      await scopes.removeWorktreeFor(scope, record.worktree);
-      record.worktree = null;
-      await sessions.rename(record.id, record.title);
-      return { ok: true };
-    })
 
     // attachments
     .post('/api/attachments', ({ req, raw }) => {
@@ -567,6 +535,7 @@ async function main(): Promise<void> {
       return { ok: true };
     });
 
+  registerSourceControl(server, { scopes, sessions, hosts });
   registerOpenSpec(server, { scopes, hub, settings, sessions });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));

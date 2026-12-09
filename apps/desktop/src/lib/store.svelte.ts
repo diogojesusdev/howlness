@@ -69,6 +69,8 @@ class Store {
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
   draft = $state<{ scopeId: string; kind: 'session' | 'orchestrator'; prompt?: string; worktree?: boolean } | null>(null);
+  /** A prompt waiting to land in a composer (see `prefillComposer`). */
+  composerPrefill = $state<{ sessionId: string | null; text: string } | null>(null);
 
   timeline = $state<TimelineItem[]>([]);
   metrics = $state<SessionMetrics>({ ...EMPTY_METRICS });
@@ -919,12 +921,38 @@ class Store {
     await this.refreshState();
   }
   async archiveSession(id: string, archived: boolean): Promise<void> {
+    const worktree = archived ? this.session(id)?.worktree ?? null : null;
     await api.post(`/api/sessions/${id}/archive`, { archived });
     await this.refreshState();
     if (archived && this.sessionId === id) {
       const next = this.workSessions[0] ?? this.orchestrator ?? null;
       await this.selectSession(next?.id ?? null);
     }
+    // MAI's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
+    if (worktree && window.confirm('Remove its worktree from disk too? Only when nothing is uncommitted and every commit is on the remote; the branch and the chat stay.')) {
+      await this.removeWorktree(id);
+    }
+  }
+
+  /** Removes a session's worktree; the engine refuses (and says why) when work would be lost. */
+  async removeWorktree(sessionId: string): Promise<boolean> {
+    try {
+      await api.del(`/api/sessions/${sessionId}/worktree`);
+      this.toast('info', 'Worktree removed. The branch and the chat stay.');
+      await this.refreshState();
+      return true;
+    } catch (error) {
+      this.toast('warn', `The worktree was kept: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+
+  /**
+   * Puts a prompt in a composer for the user to edit before sending: the
+   * session's (`sessionId`), or the new-session draft's (`null`).
+   */
+  prefillComposer(sessionId: string | null, text: string): void {
+    this.composerPrefill = { sessionId, text };
   }
 
   async deleteSession(id: string): Promise<void> {

@@ -212,6 +212,34 @@ export async function viewerLogin({ host }: { host: string }): Promise<string | 
   return result.code === 0 ? result.stdout.trim() || null : null;
 }
 
+/** One GraphQL request through `gh api graphql`; the query and variables go in on stdin. */
+export async function ghGraphql<T>({ host, query, variables }: { host: string; query: string; variables: Record<string, unknown> }): Promise<T> {
+  const result = await ghJson<{ data?: T; errors?: { message?: string }[] }>(
+    ['api', 'graphql', '--input', '-'],
+    { host, input: JSON.stringify({ query, variables }) },
+  );
+  if (result.errors?.length) throw new Error(result.errors.map((error) => error.message ?? 'GraphQL error').join('; '));
+  if (!result.data) throw new Error('GitHub returned no data');
+  return result.data;
+}
+
+export async function resolveReviewThread({ host, threadId }: { host: string; threadId: string }): Promise<void> {
+  const data = await ghGraphql<{ resolveReviewThread?: { thread?: { isResolved?: boolean } } }>({
+    host,
+    query: 'mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }',
+    variables: { id: threadId },
+  });
+  if (data.resolveReviewThread?.thread?.isResolved !== true) throw new Error('GitHub did not resolve the thread');
+}
+
+/** A conversation comment on the pull request (the reply to a general comment). */
+export async function postIssueComment({ host, repo, number, body }: { host: string; repo: string; number: number; body: string }): Promise<void> {
+  const result = await gh([
+    'api', '--method', 'POST', `repos/${repo}/issues/${number}/comments`, '--input', '-',
+  ], { host, input: JSON.stringify({ body }) });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not post the comment');
+}
+
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {
   const text = String(input ?? '').trim();
   const url = /^https?:\/\/([^/]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(text);

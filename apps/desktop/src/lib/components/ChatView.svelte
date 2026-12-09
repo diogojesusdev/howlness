@@ -95,6 +95,17 @@ $effect(() => {
   });
 });
 
+$effect(() => {
+  // A prompt handed over by another tab ("Edit prompt first" in Source control) lands here to be edited and sent.
+  const pending = store.composerPrefill;
+  if (!pending || pending.sessionId !== (draft ? null : store.sessionId)) return;
+  store.composerPrefill = null;
+  if (draft && store.draft) store.draft = { ...store.draft, prompt: pending.text };
+  prefill = pending.text;
+  composerKey += 1;
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus());
+});
+
 function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
@@ -584,7 +595,7 @@ const kindLabel = $derived(session
     {/key}
     <div class="hl-metrics">
       {#if contextPct !== null}
-        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens`}>ctx {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span></span>
+        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>ctx {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
       {:else}
         <span>ctx {fmtTokens(metrics.contextTokens)}</span>
       {/if}
@@ -596,6 +607,7 @@ const kindLabel = $derived(session
         <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
       {/if}
       {#if metrics.compactions > 0}<span>{metrics.compactions} compaction{metrics.compactions === 1 ? '' : 's'}</span>{/if}
+      {#if !draft && session?.skillsUsed?.length}<span title={`Skills used: ${session.skillsUsed.join(', ')}`}>{session.skillsUsed.length} skill{session.skillsUsed.length === 1 ? '' : 's'}</span>{/if}
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}

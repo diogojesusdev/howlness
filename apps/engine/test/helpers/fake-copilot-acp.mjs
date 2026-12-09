@@ -10,9 +10,12 @@
  *   [ask]   a structured question (elicitation/create)
  *   [slow]  a turn that only finishes on session/cancel (or after 6s)
  *   [model] what model/effort the CLI currently has
+ *   [shot]  a tool whose result carries an image
  * Anything else answers with a fixed sentence.
  */
 import process from 'node:process';
+
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 let nextSession = 1;
 let nextServerRequest = 100;
@@ -138,6 +141,23 @@ async function runPrompt(session, promptId, text) {
       if (session.cancelled || session.current !== promptId) return;
       void streamText(sessionId, 'Slow turn finished.').then(() => finish('end_turn'));
     }, 6000).unref?.();
+    return;
+  }
+
+  if (text.includes('[shot]')) {
+    const callId = 'call_fake_shot';
+    notify(sessionId, { sessionUpdate: 'tool_call', toolCallId: callId, title: 'Take a screenshot', kind: 'read', status: 'in_progress', rawInput: {} });
+    notify(sessionId, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: callId,
+      status: 'completed',
+      content: [
+        { type: 'content', content: { type: 'text', text: 'captured the page' } },
+        { type: 'content', content: { type: 'image', mimeType: 'image/png', data: PNG_1X1 } },
+      ],
+    });
+    await streamText(sessionId, 'Here is the screenshot.');
+    finish('end_turn');
     return;
   }
 

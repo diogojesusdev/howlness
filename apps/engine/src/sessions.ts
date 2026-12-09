@@ -35,6 +35,7 @@ import { repoStatus } from './git.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
+import { imageBlocks, imageExtension } from './tool-images.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import type { SecretStore } from './secrets.js';
@@ -852,6 +853,9 @@ export class SessionHost {
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (record.cwd && !fs.existsSync(record.cwd)) {
+      throw fail('The folder of this session is gone (its worktree was removed): the chat can be read but not continued. Start a new session.', 409);
+    }
     const live = await this.#ensureLive(record);
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running) {
@@ -1501,9 +1505,10 @@ export class SessionHost {
         return;
       }
       case 'tool.end': {
+        const images = this.#storeImages(event.images ?? []);
         this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
           item.kind === 'tool'
-            ? { ...item, ok: event.ok, resultText: event.resultText, durationMs: event.durationMs }
+            ? { ...item, ok: event.ok, resultText: event.resultText, durationMs: event.durationMs, ...(images.length ? { images } : {}) }
             : item
         ));
         this.#hub.publish({
@@ -1514,6 +1519,7 @@ export class SessionHost {
           ok: event.ok,
           resultText: event.resultText,
           durationMs: event.durationMs,
+          ...(images.length ? { images } : {}),
         });
         return;
       }
@@ -1678,17 +1684,16 @@ export class SessionHost {
 
   /** Screenshots (and any other image tool result) become attachments the chat can show. */
   #captureImages(content: unknown): ToolImage[] {
-    if (!Array.isArray(content)) return [];
+    return this.#storeImages(imageBlocks(content));
+  }
+
+  #storeImages(blocks: Array<{ data: string; mimeType: string }>): ToolImage[] {
     const images: ToolImage[] = [];
-    for (const block of content) {
-      if (images.length >= 6) break;
-      if (!block || typeof block !== 'object') continue;
-      const value = block as { type?: string; data?: string; mimeType?: string };
-      if (value.type !== 'image' || typeof value.data !== 'string' || !value.data) continue;
-      const mime = typeof value.mimeType === 'string' && value.mimeType.startsWith('image/') ? value.mimeType : 'image/png';
-      const ext = mime === 'image/jpeg' ? '.jpg' : mime === 'image/webp' ? '.webp' : mime === 'image/gif' ? '.gif' : '.png';
+    for (const block of blocks) {
+      const mime = block.mimeType;
+      const ext = imageExtension(mime);
       try {
-        const bytes = Buffer.from(value.data, 'base64');
+        const bytes = Buffer.from(block.data, 'base64');
         if (!bytes.length || bytes.length > 20 * 1024 * 1024) continue;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const ref = this.#attachments.add({ name: `screenshot-${stamp}${ext}`, mime, bytes });
@@ -1965,6 +1970,16 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     record.archivedAt = archived ? nowIso() : null;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+  }
+
+  /** Its worktree was removed: the session stays readable, without a checkout to run in. */
+  async detachWorktree(sessionId: string): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    record.worktree = null;
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);

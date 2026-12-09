@@ -130,6 +130,12 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const wantsSkill = /\[skill\]/i.test(text) && !hasToolResult;
   // [emoji]: name the session with an emoji, as every session is asked to.
   const wantsEmoji = /\[emoji\]/i.test(text) && !hasToolResult;
+  // [next]: offer next-step buttons, then answer.
+  const wantsNext = /\[next\]/i.test(text) && !hasToolResult;
+  // [links] <id> …: turn session ids into buttons that open them.
+  const linkIds = /\[links\]((?:\s+[\w-]{8,})+)/i.exec(text)?.[1]?.trim().split(/\s+/) ?? [];
+  // [image] <path>: read a picture, so the tool result carries an image.
+  const imagePath = /\[image\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   // [call <tool> <json args>]: call any tool once, then answer (scripted tool calls in tests).
   const scripted = !hasToolResult ? /\[call\s+([a-z_][a-z0-9_]*)\s*(\{[\s\S]*?\})?\]/i.exec(text) : null;
@@ -214,6 +220,32 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
 
   if (wantsEmoji) {
     sendToolCall(send, 'set_session_emoji', { emoji: '🛠️' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsNext) {
+    sendToolCall(send, 'suggest_next_steps', {
+      steps: [
+        { label: 'Run the tests', prompt: 'Run the tests and report the failures', kind: 'here' },
+        { label: 'Review in a new session', prompt: 'Review the change for bugs', kind: 'session' },
+      ],
+    });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (linkIds.length && !hasToolResult) {
+    sendToolCall(send, 'link_sessions', { session_ids: linkIds, note: 'Related sessions' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (imagePath && !hasToolResult) {
+    sendToolCall(send, 'read', { path: imagePath });
     res.write('data: [DONE]\n\n');
     res.end();
     return;

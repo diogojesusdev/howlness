@@ -1,0 +1,276 @@
+<script lang="ts">
+/**
+ * The review comments of a checkout's pull request, in the Source control tab
+ * (MAI's PR comments card): open ones first, each with reply, resolve and a
+ * GitHub link; pick some (or none = every open one) to triage them in a
+ * read-only session, hand them to the session that owns the checkout, or put a
+ * prompt in a composer to edit or discuss first. Nothing here posts to GitHub
+ * unless the user sends a reply or resolves a thread.
+ */
+import type { PrCommentItem, PrComments, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import { api } from '../api';
+import { openExternal } from '../shell';
+import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments } from '../sourceControl';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+let {
+  scopeId,
+  checkout,
+  onOpenSession,
+}: {
+  scopeId: string;
+  checkout: ScopeGitRepo;
+  onOpenSession: (sessionId: string) => void;
+} = $props();
+
+let data = $state<PrComments | null>(null);
+let loading = $state(false);
+let error = $state<string | null>(null);
+let picked = $state<string[]>([]);
+let showHandled = $state(false);
+let busy = $state<string | null>(null);
+let replyingTo = $state<string | null>(null);
+let replyText = $state('');
+
+const key = $derived(checkout.sessionId ?? 'clone');
+const owner = $derived(checkout.sessionId);
+const sorted = $derived(sortComments(data?.items ?? []));
+const open = $derived(sorted.filter((item) => !item.handledBy));
+const handled = $derived(sorted.filter((item) => item.handledBy));
+const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
+
+async function load() {
+  loading = true;
+  error = null;
+  try {
+    data = await api.get<PrComments>(`/api/scopes/${scopeId}/git/comments?checkout=${encodeURIComponent(key)}`);
+    picked = picked.filter((id) => data!.items.some((item) => item.id === id && !item.handledBy));
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    loading = false;
+  }
+}
+
+$effect(() => {
+  // Reload when another checkout is selected.
+  void key;
+  data = null;
+  picked = [];
+  replyingTo = null;
+  void load();
+});
+
+function toggle(id: string) {
+  picked = picked.includes(id) ? picked.filter((entry) => entry !== id) : [...picked, id];
+}
+
+async function run(label: string, action: () => Promise<void>) {
+  if (busy) return;
+  busy = label;
+  try {
+    await action();
+  } catch (cause) {
+    store.toast('error', cause instanceof Error ? cause.message : String(cause));
+  } finally {
+    busy = null;
+  }
+}
+
+const context = () => ({ repo: data!.pr.repo, pr: data!.pr, branch: checkout.branch, items: chosen });
+
+function triage() {
+  void run('triage', async () => {
+    const session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/git/triage`, {
+      checkout: key,
+      ids: picked.length ? picked : undefined,
+    });
+    await store.refreshState();
+    onOpenSession(session.id);
+  });
+}
+
+/** Sends the prompt to the owning session, or starts a session in the clone or folder. */
+async function send(prompt: string, title: string) {
+  if (owner) {
+    await api.post(`/api/sessions/${owner}/message`, { text: prompt });
+    onOpenSession(owner);
+  } else {
+    await store.createSession({ prompt, title });
+  }
+}
+
+/** Puts the prompt in the owning session's composer, or a new session's, to edit before sending. */
+function edit(prompt: string) {
+  if (owner) {
+    onOpenSession(owner);
+    store.prefillComposer(owner, prompt);
+  } else {
+    store.newSessionIn(scopeId);
+    store.prefillComposer(null, prompt);
+  }
+}
+
+function handoff(mode: 'send' | 'edit') {
+  const prompt = handoffPrompt(context());
+  if (!prompt) {
+    store.toast('warn', 'These comments are too long for one message: pick fewer.');
+    return;
+  }
+  if (mode === 'edit') edit(prompt);
+  else void run('handoff', () => send(prompt, `Address PR #${data!.pr.number} comments`));
+}
+
+function discuss() {
+  const prompt = discussPrompt(context());
+  if (!prompt) store.toast('warn', 'These comments are too long for one message: pick fewer.');
+  else edit(prompt);
+}
+
+function reply(item: PrCommentItem) {
+  const body = replyText.trim();
+  if (!body) return;
+  void run(`reply:${item.id}`, async () => {
+    await api.post(`/api/scopes/${scopeId}/git/reply`, { checkout: key, kind: item.kind, commentId: item.commentId, body });
+    replyingTo = null;
+    replyText = '';
+    store.toast('info', `Replied to #${item.n}`);
+    await load();
+  });
+}
+
+function resolve(item: PrCommentItem) {
+  void run(`resolve:${item.id}`, async () => {
+    await api.post(`/api/scopes/${scopeId}/git/resolve`, { checkout: key, threadId: item.id });
+    store.toast('info', `Resolved #${item.n}`);
+    await load();
+  });
+}
+
+const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'general comment');
+</script>
+
+{#snippet comment(item: PrCommentItem)}
+  <li class="hl-prc-item" class:handled={!!item.handledBy} data-comment={item.n}>
+    <div class="hl-prc-head">
+      {#if !item.handledBy}
+        <input type="checkbox" checked={picked.includes(item.id)} onchange={() => toggle(item.id)} aria-label={`Pick comment #${item.n}`} />
+      {/if}
+      <span class="hl-prc-n">#{item.n}</span>
+      <span class="hl-prc-author">{item.author}{item.bot ? ' (bot)' : ''}</span>
+      <span class="hl-prc-where" title={where(item)}>{where(item)}</span>
+      {#if item.outdated}<span class="hl-chip warn" title="Later commits moved the code under it">outdated</span>{/if}
+      {#if item.handledBy}<span class="hl-chip ok">{HANDLED_LABELS[item.handledBy]}</span>{/if}
+      {#if item.messages.length > 1}<span class="hl-chip" title="Messages in the thread">{item.messages.length} messages</span>{/if}
+      <span class="grow"></span>
+      {#if item.kind === 'thread' && !item.resolved}
+        <button type="button" class="ws-btn-tiny" disabled={!!busy} title="Resolve the thread on GitHub" onclick={() => resolve(item)}>
+          {#if busy === `resolve:${item.id}`}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if}Resolve
+        </button>
+      {/if}
+      <button type="button" class="ws-btn-tiny" title="Write a reply" onclick={() => { replyingTo = replyingTo === item.id ? null : item.id; replyText = ''; }}>
+        <Icon name="message-square" size={12} />Reply
+      </button>
+      {#if item.url}
+        <button type="button" class="ws-btn-tiny ws-btn-icon" title="Open on GitHub" aria-label={`Open comment #${item.n} on GitHub`} onclick={() => openExternal(item.url!)}>
+          <Icon name="arrow-up-right" size={12} />
+        </button>
+      {/if}
+    </div>
+    <div class="hl-prc-body">{item.body.length > 600 ? `${item.body.slice(0, 600)}…` : item.body}</div>
+    {#if item.messages.length > 1}
+      <details class="hl-prc-thread">
+        <summary>{item.messages.length - 1} more message{item.messages.length === 2 ? '' : 's'}</summary>
+        {#each item.messages.slice(1) as message, index (index)}
+          <div class="hl-prc-reply"><b>{message.author}</b>: {message.body}</div>
+        {/each}
+      </details>
+    {/if}
+    {#if replyingTo === item.id}
+      <div class="hl-prc-replybox">
+        <textarea rows="3" bind:value={replyText} placeholder={`Reply to #${item.n} on GitHub…`} aria-label={`Reply to comment #${item.n}`}
+          onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) reply(item); if (event.key === 'Escape') replyingTo = null; }}></textarea>
+        <div class="hl-row">
+          <button type="button" class="ws-btn-small" disabled={!replyText.trim() || !!busy} onclick={() => reply(item)}>
+            {#if busy === `reply:${item.id}`}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}Send reply
+          </button>
+          <button type="button" class="ws-btn-small" onclick={() => (replyingTo = null)}>Cancel</button>
+          <span class="ws-faint small">Posts to GitHub as you.</span>
+        </div>
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+<section class="hl-prc" aria-label="Review comments">
+  <div class="hl-prc-top">
+    <h3>{data ? `Review comments · PR #${data.pr.number}` : 'Review comments'}</h3>
+    {#if data}<span class="ws-faint small">{open.length} open · {handled.length} handled{data.complete ? '' : ' · more on GitHub'}</span>{/if}
+    <span class="grow"></span>
+    <button type="button" class="ws-btn-tiny ws-btn-icon" title="Read the comments again" aria-label="Refresh the review comments" disabled={loading} onclick={() => void load()}>
+      {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
+    </button>
+  </div>
+
+  {#if error}
+    <div class="banner banner-error small">{error}</div>
+  {:else if !data}
+    <p class="ws-faint small"><Spinner size={10} /> Reading the comments…</p>
+  {:else}
+    {#if open.length}
+      <div class="hl-prc-actions">
+        <span class="ws-faint small">{picked.length ? `${picked.length} picked` : `all ${open.length} open`}:</span>
+        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={triage}
+          title="A read-only session triages them with the pr-comment-triage skill: meaning, verdict, complexity, bucket and a draft reply">
+          {#if busy === 'triage'}<Spinner size={11} />{:else}<Icon name="scan-search" size={13} />{/if}Triage with agent
+        </button>
+        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={() => handoff('send')}
+          title={owner ? 'Send them to the session that owns this worktree, to change the code' : 'Start a session in this checkout that changes the code'}>
+          {#if busy === 'handoff'}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}Hand off
+        </button>
+        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={() => handoff('edit')} title="Put the hand-off prompt in the message box first">
+          <Icon name="pencil" size={13} />Edit prompt first
+        </button>
+        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={discuss} title="Ask about them without changing anything">
+          <Icon name="message-square" size={13} />Discuss
+        </button>
+      </div>
+      <ul class="hl-prc-list">
+        {#each open as item (item.id)}{@render comment(item)}{/each}
+      </ul>
+    {:else}
+      <p class="ws-faint small">No open review comments.</p>
+    {/if}
+    {#if handled.length}
+      <button type="button" class="ws-btn-tiny" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
+        <Icon name={showHandled ? 'chevron-up' : 'chevron-down'} size={12} />{handled.length} handled
+      </button>
+      {#if showHandled}
+        <ul class="hl-prc-list">
+          {#each handled as item (item.id)}{@render comment(item)}{/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .hl-prc { display: grid; gap: 8px; margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .hl-prc-top { display: flex; align-items: center; gap: 8px; }
+  .hl-prc-top h3 { font-size: 13px; margin: 0; }
+  .hl-prc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .hl-prc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .hl-prc-item { border: 1px solid var(--border-strong); padding: 7px 9px; display: grid; gap: 5px; background: #1d1a16; }
+  .hl-prc-item.handled { opacity: .72; }
+  .hl-prc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+  .hl-prc-n { font: 11px var(--mono); color: var(--primary); }
+  .hl-prc-author { font-weight: 600; }
+  .hl-prc-where { font: 11px var(--mono); color: var(--muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-prc-body, .hl-prc-reply { white-space: pre-wrap; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+  .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
+  .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
+  .hl-prc-replybox { display: grid; gap: 6px; }
+  .hl-prc-replybox textarea { resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
+</style>

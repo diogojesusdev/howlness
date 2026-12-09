@@ -81,7 +81,7 @@ function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts', 'test/reviews.test.ts', 'test/openspec/*.test.ts'],
+    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts', 'test/reviews.test.ts', 'test/tool-images.test.ts', 'test/attachments.test.ts', 'test/git.test.ts', 'test/source-control.test.ts', 'test/openspec/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -89,7 +89,7 @@ function unit() {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI unit tests');
   vitestProject('unit-ui', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/openspec/*.test.ts'],
+    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -100,7 +100,7 @@ async function integration() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
   vitestProject('integration', engineRoot, {
-    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts'],
+    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts', 'test/source-control.integration.test.ts'],
     environment: 'node',
     testTimeout: 90_000,
     hookTimeout: 90_000,
