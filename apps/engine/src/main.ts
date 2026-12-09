@@ -15,7 +15,7 @@ import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
-import { ReviewStore, reviewSessionPort } from './reviews.js';
+import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { runCommand } from './terminal.js';
@@ -547,7 +547,10 @@ async function main(): Promise<void> {
     })
     .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
     .get('/api/reviews/:id/comments', async ({ params }) => ({ comments: await reviews.comments(params.id) }))
-    .post('/api/reviews/:id/runs', async ({ params, body }) => reviews.start(params.id, jsonBody<{ kind: 'single' | 'complex' }>(body).kind ?? 'single'))
+    .post('/api/reviews/:id/runs', async ({ params, body }) => {
+      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput }>(body);
+      return reviews.start(params.id, input.kind ?? 'single', input.focus);
+    })
     .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
     .post('/api/reviews/:id/runs/:runId/stop', async ({ params }) => reviews.stop(params.id, params.runId))
     .post('/api/reviews/:id/runs/:runId/resume', ({ params }) => reviews.resume(params.id, params.runId))
@@ -556,6 +559,8 @@ async function main(): Promise<void> {
       return { ok: true };
     })
     .get('/api/reviews/:id/head', async ({ params }) => reviews.headCheck(params.id))
+    .get('/api/reviews/:id/freshness', async ({ params }) => reviews.freshness(params.id))
+    .post('/api/reviews/:id/comment', async ({ params, body }) => reviews.postComment(params.id, jsonBody(body)))
     .get('/api/reviews/:id/threads', async ({ params }) => reviews.threads(params.id))
     .post('/api/reviews/:id/addressed', ({ params, body }) => reviews.mark(params.id, jsonBody(body)))
     .post('/api/reviews/:id/checks', async ({ params, body }) => reviews.checkAddressed(params.id, jsonBody(body)))

@@ -7,7 +7,9 @@ import {
   ReviewStore,
   addressedPrompt,
   buildThreads,
+  changedRanges,
   commentableLines,
+  itemFreshness,
   judgePrompt,
   readFindings,
   reviewerPrompt,
@@ -86,6 +88,11 @@ function setup() {
   let head = SHA;
   const submitted: unknown[] = [];
   const comments: GhReviewComment[] = [];
+  const compared: Array<{ base: string; head: string }> = [];
+  const singles: Array<{ comment: { path: string; line: number; startLine?: number | null; body: string; commitId: string } }> = [];
+  const general: Array<{ body: string }> = [];
+  let compareFiles: Array<{ filename: string; status?: string; previous_filename?: string; patch?: string }> = [];
+  let compareFails = false;
   const fakeGithub: ReviewGithub = {
     prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefOid: head }),
     prDiff: async () => [{ path: 'src/a.ts', added: 3, removed: 2, patch: PATCH }],
@@ -97,6 +104,19 @@ function setup() {
     },
     replyToComment: async () => undefined,
     viewerLogin: async () => 'me',
+    compareCommits: async (input) => {
+      compared.push(input);
+      if (compareFails) throw new Error('404 Not Found');
+      return compareFiles;
+    },
+    postReviewComment: async (input) => {
+      singles.push(input);
+      return { id: 500 + singles.length, html_url: `https://h.example/acme/widgets/pull/5#discussion_r${500 + singles.length}` };
+    },
+    postIssueComment: async (input) => {
+      general.push(input);
+      return { html_url: 'https://h.example/acme/widgets/pull/5#issuecomment-1' };
+    },
   };
   const make = () => {
     const store = new ReviewStore({ get: () => scope, ensureCwd: async () => cwd }, port, { github: fakeGithub, pollMs: 5 });
@@ -111,6 +131,11 @@ function setup() {
     stopped,
     submitted,
     comments,
+    compared,
+    singles,
+    general,
+    setCompare: (files: typeof compareFiles) => { compareFiles = files; },
+    failCompare: () => { compareFails = true; },
     end: (id: string, state: SessionState = 'idle') => states.set(id, state),
     moveHead: (sha: string) => { head = sha; },
   };
@@ -259,7 +284,7 @@ describe('submitting and the posted list', () => {
     expect(result).toMatchObject({ inline: 1, inReviewText: 1 });
     const sent = t.submitted[0] as { submission: { event: string; commitId: string; body: string; comments: unknown[] } };
     expect(sent.submission.commitId).toBe(SHA);
-    expect(sent.submission.comments).toEqual([{ path: 'src/a.ts', line: 2, body: 'inline one' }]);
+    expect(sent.submission.comments).toEqual([{ path: 'src/a.ts', line: 2, startLine: null, body: 'inline one' }]);
     expect(sent.submission.body).toMatch(/Please look[\s\S]*outside the diff/);
     const stored = t.store.get(review.id);
     expect(t.store.drafts(review.id)).toHaveLength(0);
@@ -401,5 +426,201 @@ describe('review helpers', () => {
   it('a thread without a posted comment takes its stored status', () => {
     const threads = buildThreads([{ id: 1, path: 'a', line: 3, body: 'x', user: { login: 'me' } }], { posted: [], threadStatus: { 1: { status: 'unclear', evidence: '', at: '' } } }, 'me');
     expect(threads[0]).toMatchObject({ mine: true, addressed: { status: 'unclear' } });
+  });
+});
+
+describe('what a push does to findings and comments', () => {
+  // A push that edited old lines 2-3 of src/a.ts (the lines a comment at line 2 points at) and nothing else.
+  const EDIT = '@@ -2,2 +2,3 @@\n-const b = 2;\n+const b = 4;\n+const d = 5;\n const c = 1;';
+  const files = [
+    { filename: 'src/a.ts', status: 'modified', patch: EDIT },
+    { filename: 'src/gone.ts', status: 'removed', patch: '@@ -1 +0,0 @@\n-x' },
+    { filename: 'src/new-name.ts', status: 'renamed', previous_filename: 'src/old-name.ts' },
+  ];
+
+  it('marks a line the push edited invalidated, other lines of a changed file shifted, and untouched files current', () => {
+    expect(changedRanges(EDIT)).toEqual([[2, 3]]);
+    expect(itemFreshness(files, 'src/a.ts', 2, null)).toBe('invalidated');
+    expect(itemFreshness(files, 'src/a.ts', 9, null)).toBe('shifted');
+    // A range is invalidated when any of its lines was edited.
+    expect(itemFreshness(files, 'src/a.ts', 5, 3)).toBe('invalidated');
+    expect(itemFreshness(files, 'src/other.ts', 2, null)).toBe('current');
+    expect(itemFreshness(files, 'src/gone.ts', 1, null)).toBe('invalidated');
+    expect(itemFreshness(files, 'src/old-name.ts', 1, null)).toBe('invalidated');
+    // No patch to read (binary, too large): the line may be anywhere.
+    expect(itemFreshness([{ filename: 'src/big.ts', status: 'modified' }], 'src/big.ts', 4, null)).toBe('shifted');
+  });
+
+  it('a pure insertion moves the lines below it but invalidates none', () => {
+    expect(changedRanges('@@ -4,0 +5,2 @@\n+a\n+b')).toEqual([]);
+    expect(itemFreshness([{ filename: 'f.ts', status: 'modified', patch: '@@ -4,0 +5,2 @@\n+a\n+b' }], 'f.ts', 8, null)).toBe('shifted');
+  });
+
+  it('polls the head and flags the findings, drafts and posted comments the push touched', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const run = await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [
+      { id: 'B1', severity: 'major', file: 'src/a.ts', line: 2, problem: 'edited later' },
+      { id: 'B2', severity: 'minor', file: 'src/b.ts', line: 7, problem: 'untouched file' },
+    ] });
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, body: 'draft on an edited line' });
+
+    const before = await t.store.freshness(review.id);
+    expect(before).toMatchObject({ headSha: SHA, reviewedSha: SHA, moved: false, findings: {}, drafts: {}, posted: {} });
+    expect(t.compared).toHaveLength(0);
+
+    t.moveHead(NEW_SHA);
+    t.setCompare([{ filename: 'src/a.ts', status: 'modified', patch: EDIT }]);
+    const after = await t.store.freshness(review.id);
+    expect(after).toMatchObject({ headSha: NEW_SHA, reviewedSha: SHA, moved: true, changedFiles: ['src/a.ts'] });
+    expect(after.findings).toEqual({ [`${run.id}:B1`]: 'invalidated' });
+    expect(Object.values(after.drafts)).toEqual(['invalidated']);
+    expect(t.compared).toEqual([{ host: 'h.example', repo: 'acme/widgets', base: SHA, head: NEW_SHA }]);
+    // The comparison of two commits never changes: the next poll does not ask again.
+    await t.store.freshness(review.id);
+    expect(t.compared).toHaveLength(1);
+  });
+
+  it('when the old commit cannot be compared it says so and marks the items as possibly moved', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
+    t.moveHead(NEW_SHA);
+    t.failCompare();
+    const result = await t.store.freshness(review.id);
+    expect(result.error).toMatch(/Could not compare aaaaaaa: 404/);
+    expect(Object.values(result.drafts)).toEqual(['shifted']);
+  });
+});
+
+describe('posting one comment', () => {
+  it('posts an inline comment on a diff line in the user\'s name, as a range when asked, and records it', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const posted = await t.store.postComment(review.id, { path: 'src/a.ts', line: 3, startLine: 2, body: 'Use this:\n\n```suggestion\nx\n```', findingId: 'B1' });
+    expect(t.singles).toEqual([{ host: 'h.example', repo: 'acme/widgets', number: 5, comment: { path: 'src/a.ts', line: 3, startLine: 2, body: 'Use this:\n\n```suggestion\nx\n```', commitId: SHA } }]);
+    expect(posted).toMatchObject({ path: 'src/a.ts', line: 3, startLine: 2, ghId: 501, sha: SHA, findingId: 'B1' });
+    expect(posted.inReviewText).toBeUndefined();
+    expect(posted.url).toContain('discussion_r501');
+    expect(t.store.get(review.id).posted).toHaveLength(1);
+    // The same finding at the same place is not posted twice.
+    await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 3, startLine: 2, body: 'again', findingId: 'B1' })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('a line outside the diff becomes a general comment that names the place', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const posted = await t.store.postComment(review.id, { path: 'src/a.ts', line: 40, body: 'far away' });
+    expect(t.singles).toHaveLength(0);
+    expect(t.general[0]!.body).toBe('**src/a.ts:40**\n\nfar away');
+    expect(posted).toMatchObject({ ghId: null, inReviewText: true });
+    expect(posted.url).toContain('issuecomment');
+  });
+
+  it('a range that reaches across a gap between hunks is not an inline comment', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    await t.store.postComment(review.id, { path: 'src/a.ts', line: 22, startLine: 4, body: 'range over a gap' });
+    expect(t.singles).toHaveLength(0);
+    expect(t.general).toHaveLength(1);
+  });
+
+  it('refuses a comment written on an older commit unless forced, and a draft is used up by posting it', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
+    const draft = t.store.drafts(review.id)[0]!;
+    t.moveHead(NEW_SHA);
+    await expect(t.store.postComment(review.id, { path: draft.path, line: draft.line, body: draft.body, draftId: draft.id }))
+      .rejects.toMatchObject({ status: 409, message: expect.stringMatching(/aaaaaaa → bbbbbbb/) });
+    expect(t.singles).toHaveLength(0);
+    await t.store.postComment(review.id, { path: draft.path, line: draft.line, body: draft.body, draftId: draft.id, force: true });
+    expect(t.singles[0]!.comment.commitId).toBe(NEW_SHA);
+    expect(t.store.drafts(review.id)).toHaveLength(0);
+  });
+
+  it('refuses an empty comment, a file without a line and a draft that is not there', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 2, body: ' ' })).rejects.toThrow(/empty/);
+    await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 0, body: 'x' })).rejects.toThrow(/needs a line/);
+    await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 2, body: 'x', draftId: 'nope' })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('a multi-line draft is submitted as a range when both ends are in the diff', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, startLine: 2, body: 'range' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, startLine: 15, body: 'start after end is ignored' });
+    await t.store.submit(review.id, { event: 'COMMENT' });
+    const sent = t.submitted[0] as { submission: { comments: Array<{ startLine: number | null }> } };
+    expect(sent.submission.comments.map((comment) => comment.startLine)).toEqual([2, null]);
+  });
+});
+
+describe('targeted re-review and richer findings', () => {
+  const finding = { id: 'B1', severity: 'major', file: 'src/a.ts', startLine: 2, line: 3, problem: 'Wrong', fix: 'Do this', suggestion: 'const b = 4;', related: [
+    { file: 'src/b.ts', startLine: 7, endLine: 9, label: 'the caller', code: 'f(a);' },
+    { file: 'src/c.ts', code: '   ' },
+  ] };
+
+  it('reads the suggestion, its range and the related code, and accepts the older code field', () => {
+    const dir = path.join(root, 'rich');
+    write(dir, 'findings.json', { findings: [finding, { id: 'B2', file: 'x', line: 5, startLine: 9, problem: 'p', code: 'old name' }] });
+    const [first, second] = readFindings(dir).findings;
+    expect(first).toMatchObject({ startLine: 2, line: 3, suggestion: 'const b = 4;' });
+    expect(first!.related).toEqual([{ file: 'src/b.ts', startLine: 7, endLine: 9, label: 'the caller', code: 'f(a);' }]);
+    expect(second).toMatchObject({ suggestion: 'old name' });
+    expect(second).not.toHaveProperty('startLine');
+  });
+
+  it('asks the reviewer for the exact replacement code and related blocks', () => {
+    const review = { id: 'r', number: 5, host: 'h.example', repo: 'acme/widgets', title: 'T', url: '', createdAt: '', runs: [] };
+    const prompt = reviewerPrompt(review, { headSha: SHA }, '/out', 'review');
+    expect(prompt).toMatch(/"suggestion"/);
+    expect(prompt).toMatch(/"related"/);
+    expect(prompt).toMatch(/exact text that replaces those lines/);
+  });
+
+  it('re-reviews only the picked findings and comments at the current head and keeps what no longer applies', async () => {
+    const t = setup();
+    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const first = await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [
+      { id: 'B1', severity: 'major', file: 'src/a.ts', line: 2, problem: 'first' },
+      { id: 'B2', severity: 'minor', file: 'src/a.ts', line: 3, problem: 'second' },
+    ] });
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'a draft' });
+    const draftId = t.store.drafts(review.id)[0]!.id;
+
+    await expect(t.store.start(review.id, 'complex', { findings: [{ id: 'nope' }] })).rejects.toMatchObject({ status: 404 });
+    await expect(t.store.start(review.id, 'single', {})).rejects.toThrow(/at least one/);
+
+    t.moveHead(NEW_SHA);
+    const run = await t.store.start(review.id, 'complex', { findings: [{ id: 'B1', runId: first.id }], drafts: [draftId] });
+    // A targeted re-review is always one reviewer, on the head as it is now.
+    expect(run).toMatchObject({ kind: 'single', headSha: NEW_SHA });
+    expect(run.focus!.map((item) => [item.kind, item.id])).toEqual([['finding', 'B1'], ['draft', draftId]]);
+    await wait(() => t.started.length === 2);
+    const prompt = t.started[1]!.prompt;
+    expect(prompt).toMatch(/TARGETED re-review/);
+    expect(prompt).toContain('first');
+    expect(prompt).toContain('a draft');
+    expect(prompt).not.toContain('second');
+    expect(prompt).toMatch(/resolved/);
+    write(t.started[1]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [{ id: 'B1', severity: 'major', file: 'src/a.ts', line: 4, problem: 'still there' }],
+      resolved: [{ id: draftId, reason: 'fixed at src/a.ts:2' }] });
+    t.end('s2');
+    await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
+    const done = t.store.get(review.id).runs[0]!;
+    expect(done.findings).toHaveLength(1);
+    expect(done.resolved).toEqual([{ id: draftId, reason: 'fixed at src/a.ts:2' }]);
   });
 });

@@ -169,7 +169,7 @@ export interface ReviewSubmission {
   body?: string;
   /** The head commit the comments were written against; GitHub rejects the review if it is unknown. */
   commitId?: string | null;
-  comments?: { path: string; line: number; body: string }[];
+  comments?: { path: string; line: number; startLine?: number | null; body: string }[];
 }
 
 export async function submitReview({ host, repo, number, submission }: {
@@ -186,6 +186,7 @@ export async function submitReview({ host, repo, number, submission }: {
       path: comment.path,
       line: comment.line,
       side: 'RIGHT',
+      ...(comment.startLine && comment.startLine < comment.line ? { start_line: comment.startLine, start_side: 'RIGHT' } : {}),
       body: comment.body,
     })),
   };
@@ -204,6 +205,43 @@ export async function replyToComment({ host, repo, number, commentId, body }: {
     'api', '--method', 'POST', `repos/${repo}/pulls/${number}/comments/${commentId}/replies`, '--input', '-',
   ], { host, input: JSON.stringify({ body }) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not reply to the comment');
+}
+
+/** A file changed between two commits, as the compare API returns it. */
+export interface GhCompareFile {
+  filename: string;
+  status?: string;
+  previous_filename?: string;
+  patch?: string;
+}
+
+/** The files that changed between two commits of a repository (what a push did to a pull request). */
+export async function compareCommits({ host, repo, base, head }: { host: string; repo: string; base: string; head: string }): Promise<GhCompareFile[]> {
+  const result = await ghJson<{ files?: GhCompareFile[] }>(['api', `repos/${repo}/compare/${base}...${head}`], { host });
+  return result.files ?? [];
+}
+
+/** One inline comment on a pull request, posted on its own (not as part of a review). */
+export async function postReviewComment({ host, repo, number, comment }: {
+  host: string;
+  repo: string;
+  number: number;
+  comment: { path: string; line: number; startLine?: number | null; body: string; commitId: string };
+}): Promise<{ id?: number; html_url?: string }> {
+  const payload = {
+    body: comment.body,
+    commit_id: comment.commitId,
+    path: comment.path,
+    line: comment.line,
+    side: 'RIGHT',
+    ...(comment.startLine && comment.startLine < comment.line ? { start_line: comment.startLine, start_side: 'RIGHT' } : {}),
+  };
+  const result = await gh([
+    'api', '--method', 'POST', `repos/${repo}/pulls/${number}/comments`, '--input', '-',
+  ], { host, input: JSON.stringify(payload) });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || 'could not post the comment');
+  const parsed = JSON.parse(result.stdout || '{}');
+  return { id: parsed.id, html_url: parsed.html_url };
 }
 
 /** The login of the signed-in user on a host, to tell their own review threads apart. */
@@ -233,11 +271,16 @@ export async function resolveReviewThread({ host, threadId }: { host: string; th
 }
 
 /** A conversation comment on the pull request (the reply to a general comment). */
-export async function postIssueComment({ host, repo, number, body }: { host: string; repo: string; number: number; body: string }): Promise<void> {
+export async function postIssueComment({ host, repo, number, body }: { host: string; repo: string; number: number; body: string }): Promise<{ html_url?: string }> {
   const result = await gh([
     'api', '--method', 'POST', `repos/${repo}/issues/${number}/comments`, '--input', '-',
   ], { host, input: JSON.stringify({ body }) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not post the comment');
+  try {
+    return { html_url: (JSON.parse(result.stdout || '{}') as { html_url?: string }).html_url };
+  } catch {
+    return {};
+  }
 }
 
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {

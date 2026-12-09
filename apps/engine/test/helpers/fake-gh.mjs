@@ -32,7 +32,9 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && args.includes('POST')) {
   // The review submit and the replies of the Source control tab are answered; any other write fails loudly.
   if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) out({ id: 77, html_url: `${pr}#pullrequestreview-77` });
-  else if (args.some((arg) => /\/pulls\/\d+\/comments\/\d+\/replies$|\/issues\/\d+\/comments$/.test(arg))) out({ id: 99 });
+  else if (args.some((arg) => /\/pulls\/\d+\/comments$/.test(arg))) out({ id: 321, html_url: `${pr}#discussion_r321` });
+  else if (args.some((arg) => /\/issues\/\d+\/comments$/.test(arg))) out({ id: 99, html_url: `${pr}#issuecomment-99` });
+  else if (args.some((arg) => /\/pulls\/\d+\/comments\/\d+\/replies$/.test(arg))) out({ id: 99 });
   else {
     process.stderr.write(`fake gh: unexpected write ${args.join(' ')}\n`);
     process.exit(1);
@@ -42,6 +44,9 @@ if (args[0] === '--version') {
     { id: 950, path: 'src/a.ts', line: null, original_line: 2, body: 'Please rename b', user: { login: 'me' }, html_url: `${pr}#discussion_r950` },
     { id: 951, in_reply_to_id: 950, path: 'src/a.ts', line: null, body: 'Renamed in the next commit', user: { login: 'author' }, html_url: `${pr}#discussion_r951` },
   ]);
+} else if (args[0] === 'api' && args.some((arg) => /\/compare\//.test(arg))) {
+  // What a push did: the first line of src/a.ts was edited.
+  out({ files: [{ filename: 'src/a.ts', status: 'modified', patch: '@@ -1,2 +1,2 @@\n-const a = 1;\n+const a = 9;\n const b = 3;' }] });
 } else if (args[0] === 'api') {
   out([]);
 } else {

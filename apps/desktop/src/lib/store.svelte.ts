@@ -20,6 +20,8 @@ import type {
   Review,
   ReviewCommentDraft,
   ReviewThread,
+  ReviewFreshness,
+  PostedReviewComment,
   RunState,
   Scope,
   SessionMetrics,
@@ -1134,8 +1136,13 @@ class Store {
     return review;
   }
 
-  async startReview(reviewId: string, kind: 'single' | 'complex'): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/runs`, { kind });
+  /** Starts a review; with `focus` it looks again only at those findings and comments. */
+  async startReview(
+    reviewId: string,
+    kind: 'single' | 'complex',
+    focus?: { findings?: Array<{ id: string; runId?: string }>; drafts?: string[]; posted?: string[] },
+  ): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}) });
     await this.loadReviews();
     await this.refreshState();
   }
@@ -1159,6 +1166,21 @@ class Store {
     return api.get(`/api/reviews/${reviewId}/head`);
   }
 
+  /** Polls the pull request: its head now and which findings and comments no longer match it. */
+  async reviewFreshness(reviewId: string): Promise<ReviewFreshness> {
+    return api.get(`/api/reviews/${reviewId}/freshness`);
+  }
+
+  /** Posts one comment to GitHub now, in the user's name. */
+  async postReviewComment(reviewId: string, input: {
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; draftId?: string | null; force?: boolean;
+  }): Promise<PostedReviewComment> {
+    const posted = await api.post<PostedReviewComment>(`/api/reviews/${reviewId}/comment`, input);
+    if (input.draftId) this.drafts = this.drafts.filter((draft) => draft.id !== input.draftId);
+    await this.loadReviews();
+    return posted;
+  }
+
   async loadReviewThreads(reviewId: string): Promise<{ viewer: string | null; threads: ReviewThread[] }> {
     return api.get(`/api/reviews/${reviewId}/threads`);
   }
@@ -1177,7 +1199,7 @@ class Store {
     this.drafts = await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`);
   }
 
-  async addDraft(reviewId: string, draft: { path: string; line: number; body: string; findingId?: string | null }): Promise<void> {
+  async addDraft(reviewId: string, draft: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null }): Promise<void> {
     this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
   }
 

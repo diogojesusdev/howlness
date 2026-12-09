@@ -1,7 +1,7 @@
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Review, Scope } from '@howlness/protocol';
+import type { PostedReviewComment, Review, ReviewFreshness, Scope } from '@howlness/protocol';
 import { startEngine, type Harness } from './helpers/engine.js';
 
 /**
@@ -69,7 +69,7 @@ describe('PR reviews (engine)', () => {
       return run?.state === 'done' || run?.state === 'error' ? run : null;
     }, 60_000);
     expect(done.id).toBe(second.id);
-    expect(done.state).toBe('done');
+    expect(done.error ?? done.state).toBe('done');
 
     const history = (await reviewOf(review.id)).runs;
     expect(history.map((run) => [run.id, run.state])).toEqual([[second.id, 'done'], [first.id, 'stopped']]);
@@ -77,5 +77,13 @@ describe('PR reviews (engine)', () => {
     await harness.api('DELETE', `/api/reviews/${review.id}/runs/${first.id}`);
     expect((await reviewOf(review.id)).runs.map((run) => run.id)).toEqual([second.id]);
     expect(await harness.api('GET', `/api/reviews/${review.id}/head`)).toMatchObject({ headSha: 'a'.repeat(40), stale: 0 });
+
+    // The page polls the pull request: nothing moved, so nothing is flagged.
+    expect(await harness.api<ReviewFreshness>('GET', `/api/reviews/${review.id}/freshness`)).toMatchObject({ headSha: 'a'.repeat(40), moved: false, findings: {}, posted: {} });
+    // One comment goes to GitHub on its own, in the user's name, and is kept in the posted list.
+    const single = await harness.api<PostedReviewComment>('POST', `/api/reviews/${review.id}/comment`, { path: 'src/a.ts', line: 2, body: 'One comment, posted alone' });
+    expect(single).toMatchObject({ ghId: 321, line: 2, path: 'src/a.ts' });
+    expect((await reviewOf(review.id)).posted?.map((item) => item.id)).toEqual([single.id]);
+    await expect(harness.api('POST', `/api/reviews/${review.id}/comment`, { path: 'src/a.ts', line: 2, body: ' ' })).rejects.toThrow(/400/);
   });
 });

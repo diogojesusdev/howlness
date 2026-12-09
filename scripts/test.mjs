@@ -78,7 +78,7 @@ function unit() {
 
   const uiRoot = path.join(root, 'apps', 'desktop');
   const uiConfig = generatedConfig('vitest.unit.config.mjs', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/format.test.ts'],
+    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/format.test.ts', 'src/lib/reviewLinks.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });

@@ -67,6 +67,9 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   });
   await expect(section(page, 'Draft comments').getByText('src/a.ts:2')).toBeVisible();
   fs.writeFileSync(headFile, NEW);
+  // The page polls the pull request every 15 seconds: it notices the push and marks the draft whose lines the push edited.
+  await expect(page.locator('.hl-fresh[data-fresh="moved"]')).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator('[data-draft][data-fresh="invalidated"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Submit review' }).click();
   const posted = section(page, 'Posted comments');
   await expect(posted.locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
@@ -88,4 +91,28 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   await expect(thread.getByText(/Renamed in the next commit/)).toBeVisible();
   await thread.getByRole('combobox', { name: 'Thread status' }).selectOption('partial');
   await expect(thread.getByText('Partly addressed (by you)')).toBeVisible();
+});
+
+test('Post sends one drafted comment to GitHub after one confirmation', async ({ page }) => {
+  test.setTimeout(120_000);
+  fs.writeFileSync(headFile, OLD);
+  const number = 100 + (Date.now() % 9000);
+  const review = await api<{ id: string }>('POST', '/api/reviews', { scopeId: await scopeId(), url: `https://h.example/acme/widgets/pull/${number}` });
+  await api('POST', `/api/reviews/${review.id}/drafts`, { path: 'src/a.ts', line: 2, body: 'Rename b to something clearer' });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.locator('.hl-git-card', { hasText: `acme/widgets#${number}` }).click();
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.accept();
+  });
+  const drafts = section(page, 'Draft comments');
+  await drafts.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(section(page, 'Posted comments').locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
+  await expect(drafts.locator('[data-draft]')).toHaveCount(0);
+  expect(dialogs).toHaveLength(1);
+  expect(dialogs[0]).toMatch(/Post this comment on src\/a\.ts:2 to GitHub now, as you\?/);
+  await expect(section(page, 'Posted comments').getByRole('button', { name: 'Open on GitHub' })).toBeVisible();
 });

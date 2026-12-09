@@ -94,12 +94,22 @@ For every function, class or variable the diff introduces or changes, read its i
 
 Use the template below. It owns the section order, finding ids and evidence format.
 
+## Step 8b — Make each finding actionable in code
+
+A reader decides on a finding by looking at code, so give them code:
+
+- **Suggested change.** When the fix is a code change, write the exact text that should replace the lines the finding points at: the lines \`startLine\`..\`line\` of the new file (just \`line\` for a single line), with the file's indentation, no line numbers and no markdown fences. The Reviews page turns it into a GitHub suggestion block the user can post, and GitHub applies it as written, so it must replace those lines and nothing else. A change that cannot be expressed as a replacement of lines inside the diff (a new file, a change in another file, a rename) is described in words in the fix instead; do not force a suggestion.
+- **Related code.** Add up to three short blocks of other code a reader needs to judge the finding, each with its file, its line range at the reviewed head and one line saying why it matters here: the caller that passes the bad value, the helper that does or does not validate, the test that covers or misses the case, the existing convention the change breaks. Copy them exactly.
+- Both are written in the finding's \`suggestion\` and \`related\` fields of \`findings.json\` (the caller gives the shape), and shown as code blocks in the review under **Suggested change** and **Related code**.
+
 ## Step 9 — Self-check before finalizing
 
 - Remove duplicate root causes across new findings and existing feedback.
 - Resolve contradictory severities on the same or related lines.
 - Every finding follows the location rules and uses the reviewed revision.
 - Every finding explains impact, not only a style preference, and has a concrete fix.
+- Every finding with a code fix carries the **exact replacement** for the lines it names (see Step 8b), and a suggestion replaces precisely those lines: re-read them once and check that the result compiles in its context (indentation, braces, the line above and below).
+- Code you quote (the suggestion, the related code) is copied from the head commit, never retyped from memory.
 - Every changed file was reviewed or is listed as not verified.
 - An incomplete review is never presented as an unqualified approval.
 
@@ -158,7 +168,9 @@ Rules: keep the section order and the finding prefixes \`R1\`, \`B1\`, \`I1\`, \
 ### B1 — {short title}
 - **Location:** {link}
 - **Problem:** {why it matters, with a concrete example}
-- **Fix:** {concrete change, code when useful}
+- **Fix:** {concrete change in words}
+- **Suggested change:** {the replacement for the lines above as a code block, when the fix is a code change inside the diff}
+- **Related code:** {up to three \`path:start-end\` links, each with a short code block and why it matters}
 - **Category:** Correctness / Security / Architecture / Performance / Maintainability
 
 ## Important — {n} issue(s)
@@ -166,13 +178,15 @@ Rules: keep the section order and the finding prefixes \`R1\`, \`B1\`, \`I1\`, \
 ### I1 — {short title}
 - **Location:** {link}
 - **Problem:** {why it matters}
-- **Fix:** {concrete change}
+- **Fix:** {concrete change in words}
+- **Suggested change:** {replacement code block, when the fix is a code change inside the diff}
+- **Related code:** {as above, when it helps}
 
 ## Nits — {n} issue(s)
 
 ### N1 — {short title}
 - **Location:** {link}
-- **Suggestion:** {small improvement}
+- **Suggestion:** {small improvement, with the replacement code block when it is a code change inside the diff}
 
 ## Documentation
 

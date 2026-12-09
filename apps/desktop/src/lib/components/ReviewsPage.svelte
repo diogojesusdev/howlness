@@ -1,9 +1,10 @@
 <script lang="ts">
 import { untrack } from 'svelte';
-import type { AddressedStatus, AddressedVerdict, DiffFile, Finding, ReviewRun, ReviewThread } from '@howlness/protocol';
+import type { AddressedStatus, AddressedVerdict, DiffFile, Finding, FindingSnippet, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
 import { readSize, writeSize } from '../layout';
+import { findingComment, findingSuggestion, githubBlobUrl, newSideLines, vscodeUrl } from '../reviewLinks';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -32,6 +33,18 @@ let selectedRunId = $state<string | null>(null);
 let rowBusy = $state<string | null>(null);
 let threads = $state<ReviewThread[] | null>(null);
 let threadsError = $state<string | null>(null);
+/** What the last poll of the pull request found; null until the first answer. */
+let freshness = $state<ReviewFreshness | null>(null);
+let polling = $state(false);
+let pollError = $state<string | null>(null);
+/** The page is on screen: polling pauses while the window is hidden or minimised. */
+let visible = $state(typeof document === 'undefined' || document.visibilityState !== 'hidden');
+let tick = $state(Date.now());
+/** Findings, drafts and posted comments ticked for a targeted re-review (`finding:<run>:<id>`, `draft:<id>`, `posted:<id>`). */
+let picked = $state<string[]>([]);
+/** The comment being posted (a finding id, or a draft id). */
+let posting = $state<string | null>(null);
+const POLL_MS = 15_000;
 
 const ACTIVE = new Set<ReviewRun['state']>(['queued', 'running']);
 const STATUSES: Array<{ value: AddressedStatus; label: string }> = [
@@ -78,6 +91,22 @@ $effect(() => {
   });
 });
 
+// Poll the pull request every 15 seconds, but only while the window is visible.
+$effect(() => {
+  const onVisibility = () => { visible = document.visibilityState !== 'hidden'; };
+  document.addEventListener('visibilitychange', onVisibility);
+  return () => document.removeEventListener('visibilitychange', onVisibility);
+});
+
+$effect(() => {
+  const id = selectedKey;
+  if (!id || !visible) return;
+  void untrack(() => pollFreshness(id));
+  const timer = setInterval(() => void pollFreshness(id), POLL_MS);
+  const clock = setInterval(() => { tick = Date.now(); }, 5000);
+  return () => { clearInterval(timer); clearInterval(clock); };
+});
+
 // While a review or an addressed check runs, keep its state fresh.
 $effect(() => {
   if (!activeRun && !runningCheck) return;
@@ -102,6 +131,113 @@ async function loadReview(id: string) {
 }
 
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : '?');
+
+async function pollFreshness(id: string) {
+  if (polling) return;
+  polling = true;
+  try {
+    const result = await store.reviewFreshness(id);
+    if (selected?.id !== id) return;
+    const moved = freshness?.headSha !== undefined && freshness.headSha !== result.headSha;
+    freshness = result;
+    pollError = result.error ?? null;
+    if (moved) {
+      // The pull request got new commits: refresh what is shown from it.
+      await store.loadReviews();
+      void refreshDiff(id);
+    }
+  } catch (error) {
+    pollError = errorText(error);
+  } finally {
+    polling = false;
+  }
+}
+
+/** Re-reads the diff after a push without losing the file being read. */
+async function refreshDiff(id: string) {
+  const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`).catch(() => null);
+  if (!diff || selected?.id !== id) return;
+  files = diff.files;
+  if (!files.some((file) => file.path === openFile)) openFile = files[0]?.path ?? null;
+}
+
+const ago = (iso: string | null | undefined) => {
+  if (!iso) return '';
+  const seconds = Math.max(0, Math.round((tick - new Date(iso).getTime()) / 1000));
+  return seconds < 8 ? 'just now' : seconds < 90 ? `${seconds}s ago` : `${Math.round(seconds / 60)} min ago`;
+};
+
+const findingKey = (finding: Finding) => `finding:${shownRun?.id ?? ''}:${finding.id}`;
+const findingState = (finding: Finding): ReviewItemFreshness => freshness?.findings[`${shownRun?.id ?? ''}:${finding.id}`] ?? 'current';
+const draftState = (id: string): ReviewItemFreshness => freshness?.drafts[id] ?? 'current';
+const postedState = (id: string): ReviewItemFreshness => freshness?.posted[id] ?? 'current';
+const stateLabel = (state: ReviewItemFreshness) => (state === 'invalidated' ? 'code changed' : 'may have moved');
+const stateTitle = (state: ReviewItemFreshness) => (state === 'invalidated'
+  ? 'Later commits edited the lines this points at: it may no longer apply.'
+  : 'Later commits changed this file elsewhere: the line may have moved.');
+
+/** Everything shown that a push touched: what a targeted re-review of "the affected" looks at. */
+const affected = $derived.by(() => {
+  const keys: string[] = [];
+  for (const finding of findings) if (findingState(finding) !== 'current') keys.push(findingKey(finding));
+  for (const draft of store.drafts) if (draftState(draft.id) !== 'current') keys.push(`draft:${draft.id}`);
+  for (const item of posted) if (postedState(item.id) !== 'current') keys.push(`posted:${item.id}`);
+  return keys;
+});
+const invalidatedCount = $derived(affected.filter((key) => {
+  if (key.startsWith('draft:')) return draftState(key.slice(6)) === 'invalidated';
+  if (key.startsWith('posted:')) return postedState(key.slice(7)) === 'invalidated';
+  const finding = findings.find((item) => findingKey(item) === key);
+  return !!finding && findingState(finding) === 'invalidated';
+}).length);
+
+function togglePick(key: string) {
+  picked = picked.includes(key) ? picked.filter((item) => item !== key) : [...picked, key];
+}
+
+/** The ids of ticked items, as the engine takes them. */
+function focusOf(keys: string[]) {
+  const focus = { findings: [] as Array<{ id: string; runId?: string }>, drafts: [] as string[], posted: [] as string[] };
+  for (const key of keys) {
+    if (key.startsWith('finding:')) {
+      const [, runId, ...rest] = key.split(':');
+      focus.findings.push({ id: rest.join(':'), runId: runId || undefined });
+    } else if (key.startsWith('draft:')) focus.drafts.push(key.slice(6));
+    else if (key.startsWith('posted:')) focus.posted.push(key.slice(7));
+  }
+  return focus;
+}
+
+async function reReview(keys: string[]) {
+  if (!selected || !keys.length) return;
+  busy = 'start';
+  try {
+    await store.startReview(selected.id, 'single', focusOf(keys));
+    selectedRunId = null;
+    picked = [];
+    store.toast('info', `Re-reviewing ${keys.length} item(s) at the current head. Its session is read-only and appears in the Harness sidebar.`);
+  } catch (error) {
+    store.toast('error', errorText(error));
+  } finally {
+    busy = null;
+  }
+}
+
+const scopePath = $derived((store.app?.scopes ?? []).find((item) => item.id === selected?.scopeId)?.path ?? null);
+const blobLink = (sha: string | null | undefined, file: string, start?: number | null, end?: number | null) =>
+  selected ? githubBlobUrl(selected, sha, file, start, end) : null;
+const codeLink = (file: string, line?: number | null) => vscodeUrl(scopePath, file, line);
+const patchOf = (file: string) => files.find((item) => item.path === file)?.patch ?? '';
+
+/** The code a suggestion replaces, when the pull request's diff shows it. */
+function replacedLines(finding: Finding): string[] | null {
+  if (!finding.line) return null;
+  return newSideLines(patchOf(finding.file), finding.startLine ?? finding.line, finding.line);
+}
+const snippetRange = (snippet: FindingSnippet) => (snippet.startLine
+  ? `${snippet.file}:${snippet.startLine}${snippet.endLine && snippet.endLine !== snippet.startLine ? `-${snippet.endLine}` : ''}`
+  : snippet.file);
+const lines = (code: string) => code.replace(/\s+$/, '').split('\n');
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function act(key: string, work: () => Promise<unknown>, done?: string) {
@@ -147,10 +283,10 @@ async function start(kind: 'single' | 'complex') {
 
 async function draft(finding: Finding) {
   if (!selected) return;
-  const body = `${finding.problem}${finding.fix ? `\n\nSuggestion: ${finding.fix}` : ''}`;
+  const body = findingComment(finding);
   drafting = finding.id;
   try {
-    await store.addDraft(selected.id, { path: finding.file, line: finding.line ?? 1, body, findingId: finding.id });
+    await store.addDraft(selected.id, { path: finding.file, line: finding.line ?? 1, startLine: finding.startLine ?? null, body, findingId: finding.id });
     store.toast('info', 'Comment drafted');
   } catch (error) {
     store.toast('error', errorText(error));
@@ -158,6 +294,30 @@ async function draft(finding: Finding) {
     drafting = null;
   }
 }
+
+/** Posts one comment to GitHub now, in the user's name, after one confirmation. */
+async function postNow(key: string, input: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; draftId?: string | null }, stale: boolean) {
+  if (!selected) return;
+  const reviewId = selected.id;
+  const where = `${input.path}:${input.startLine && input.startLine < input.line ? `${input.startLine}-` : ''}${input.line}`;
+  const preview = input.body.length > 400 ? `${input.body.slice(0, 400)}…` : input.body;
+  if (!window.confirm(`Post this comment on ${where} to GitHub now, as you?\n\n${preview}`)) return;
+  posting = key;
+  try {
+    let force = false;
+    if (stale && !window.confirm('The pull request has new commits since this was written, so its line may have moved. Post anyway?')) return;
+    force = stale;
+    const posted = await store.postReviewComment(reviewId, { ...input, force });
+    store.toast('info', posted.inReviewText ? 'Posted as a general comment (the line is outside the diff)' : 'Comment posted to GitHub');
+    void pollFreshness(reviewId);
+  } catch (error) {
+    store.toast('error', errorText(error));
+  } finally {
+    posting = null;
+  }
+}
+
+const alreadyPosted = (finding: Finding) => posted.some((item) => item.findingId === finding.id && item.path === finding.file && item.line === (finding.line ?? null));
 
 async function removeDraft(id: string) {
   if (!selected) return;
@@ -305,7 +465,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   </aside>
   <ResizeHandle class="hl-split-div" value={splitWidth} min={220} max={520} label="Resize the reviews panel"
     onchange={(value) => { splitWidth = value; writeSize('reviews', value); }} />
-  <div class="hl-split-main" style="display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px">
+  <div class="hl-split-main" style="display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:8px">
     {#if selected}
       <div class="hl-row" style="justify-content:space-between;flex-wrap:wrap">
         <div>
@@ -335,6 +495,29 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           {#if shownRun?.verdict}<span class="hl-chip {shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'}">{shownRun.verdict}</span>{/if}
           {#if headMoved}<span class="hl-chip warn" title="The pull request has new commits since its last review">new commits since {short(lastDone?.headSha)}</span>{/if}
         </div>
+      </div>
+
+      <div class="hl-row hl-fresh" role="status" aria-live="polite" data-fresh={freshness ? (freshness.moved || affected.length ? 'moved' : 'current') : 'unknown'}>
+        {#if !freshness}
+          <span class="hl-chip">{#if pollError}<Icon name="triangle-alert" size={11} />Could not check the pull request{:else}<Spinner size={10} />Checking the pull request…{/if}</span>
+        {:else if freshness.moved}
+          <span class="hl-chip warn"><Icon name="git-commit" size={11} />Pull request updated {short(freshness.reviewedSha)} → {short(freshness.headSha)}</span>
+        {:else}
+          <span class="hl-chip ok"><Icon name="check" size={11} />Up to date at {short(freshness.headSha)}</span>
+        {/if}
+        {#if affected.length}
+          <span class="hl-chip warn" title="Findings, drafts and posted comments whose file changed after the commit they were written on">
+            {affected.length} affected{invalidatedCount ? ` · ${invalidatedCount} code changed` : ''}
+          </span>
+          <button type="button" class="ws-btn-tiny" disabled={!!activeRun || busy === 'start'} onclick={() => reReview(affected)}
+            title="One read-only reviewer looks again at only the affected findings and comments, at the current head">
+            <Icon name="scan-search" size={12} />Re-review affected ({affected.length})
+          </button>
+        {/if}
+        <span class="grow"></span>
+        <span class="ws-faint small" title={pollError ?? 'The pull request is checked every 15 seconds while this window is visible.'}>
+          {#if polling}<Spinner size={10} />{/if}{pollError ? `check failed: ${pollError.slice(0, 80)}` : freshness ? `checked ${ago(freshness.checkedAt)}` : ''}{visible ? '' : ' · paused (window hidden)'}
+        </span>
       </div>
 
       <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:10px;min-height:0;overflow:hidden">
@@ -370,32 +553,114 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               {#if shownRun}<span class="ws-faint small">{fmtTime(shownRun.createdAt)} · {short(shownRun.headSha)}</span>{/if}
               <span class="ws-count">{findings.length}</span>
             </header>
+            {#if shownRun?.focus?.length}
+              <p class="ws-faint small">Targeted re-review of {shownRun.focus.length} item(s): only what still applies is listed.</p>
+            {/if}
+            {#if findings.length}
+              <div class="hl-row hl-pick-bar">
+                <button type="button" class="ws-btn-tiny" onclick={() => (picked = findings.map(findingKey))}>Select all</button>
+                {#if affected.some((key) => key.startsWith('finding:'))}
+                  <button type="button" class="ws-btn-tiny" onclick={() => (picked = affected.filter((key) => key.startsWith('finding:')))}>Select affected</button>
+                {/if}
+                {#if picked.length}<button type="button" class="ws-btn-tiny" onclick={() => (picked = [])}>Clear</button>{/if}
+                <span class="grow"></span>
+                <button type="button" class="ws-btn-tiny" disabled={!picked.length || !!activeRun || busy === 'start'} onclick={() => reReview(picked)}
+                  title="One read-only reviewer looks again at only the ticked items, at the current head">
+                  <Icon name="scan-search" size={12} />Re-review selected ({picked.length})
+                </button>
+              </div>
+            {/if}
             {#each findings as finding (finding.id)}
-              <div class="hl-review-finding">
-                <div class="hl-find-head">
+              {@const state = findingState(finding)}
+              {@const suggestion = findingSuggestion(finding)}
+              {@const current = replacedLines(finding)}
+              {@const first = finding.startLine ?? finding.line}
+              {@const reviewedSha = shownRun?.headSha}
+              <div class="hl-review-finding" class:hl-stale={state === 'invalidated'} data-finding={finding.id} data-fresh={state}>
+                <div class="hl-find-head hl-review-wrap">
+                  <input type="checkbox" aria-label={`Select ${finding.id} for a re-review`} checked={picked.includes(findingKey(finding))} onchange={() => togglePick(findingKey(finding))} />
                   <span class="hl-sev {finding.severity}">{finding.severity}</span>
-                  <span>{finding.file}{finding.line ? `:${finding.line}` : ''}</span>
+                  <span>{finding.file}{finding.line ? `:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span>
+                  {#if state !== 'current'}<span class="hl-chip warn" title={stateTitle(state)}>{stateLabel(state)}</span>{/if}
                   <span class="grow"></span>
-                  <button type="button" class="ws-btn-tiny" class:is-busy={drafting === finding.id} disabled={drafting !== null}
-                    title="Draft a comment from this finding" onclick={() => draft(finding)}>
-                    {#if drafting === finding.id}<Spinner size={11} />{:else}<Icon name="message-square-plus" size={12} />{/if}
-                    Comment
-                  </button>
+                  {#if blobLink(reviewedSha, finding.file, first, finding.line)}
+                    <button type="button" class="ws-btn-tiny" title="Open this code on GitHub at the reviewed commit" onclick={() => openExternal(blobLink(reviewedSha, finding.file, first, finding.line)!)}>
+                      <Icon name="external-link" size={12} />GitHub
+                    </button>
+                  {/if}
+                  {#if codeLink(finding.file, first)}
+                    <button type="button" class="ws-btn-tiny" title="Open this file in VS Code (your working copy, which may be on another branch)" onclick={() => openExternal(codeLink(finding.file, first)!)}>
+                      <Icon name="file-code" size={12} />VS Code
+                    </button>
+                  {/if}
                 </div>
                 <Markdown text={finding.problem} />
                 {#if finding.fix}<div class="ws-faint small">Fix: {finding.fix}</div>{/if}
+
+                {#if suggestion}
+                  <div class="hl-codeblock hl-suggest" data-suggestion>
+                    <div class="hl-codehead"><span>Suggested change{finding.line ? ` · ${finding.file}:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span></div>
+                    <pre class="hl-code">{#if current}{#each current as text, index}<span class="hl-cl hl-cl-del"><span class="hl-ln">{(first ?? 0) + index}</span>-{text}</span>
+{/each}{/if}{#each lines(suggestion) as text, index}<span class="hl-cl hl-cl-add"><span class="hl-ln">{current ? '' : (first ?? 0) + index}</span>+{text}</span>
+{/each}</pre>
+                  </div>
+                {/if}
+                {#each finding.related ?? [] as snippet}
+                  {@const link = blobLink(reviewedSha, snippet.file, snippet.startLine, snippet.endLine ?? snippet.startLine)}
+                  {@const open = codeLink(snippet.file, snippet.startLine)}
+                  <div class="hl-codeblock" data-related>
+                    <div class="hl-codehead">
+                      <span title={snippet.label ?? ''}>{snippet.label ?? 'Related code'} · {snippetRange(snippet)}</span>
+                      <span class="grow"></span>
+                      {#if link}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</button>{/if}
+                      {#if open}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(open)}><Icon name="file-code" size={11} />VS Code</button>{/if}
+                    </div>
+                    <pre class="hl-code">{#each lines(snippet.code) as text, index}<span class="hl-cl"><span class="hl-ln">{snippet.startLine ? snippet.startLine + index : ''}</span> {text}</span>
+{/each}</pre>
+                  </div>
+                {/each}
+
+                <div class="hl-row">
+                  <span class="grow"></span>
+                  <button type="button" class="ws-btn-tiny" class:is-busy={drafting === finding.id} disabled={drafting !== null}
+                    title="Add this finding to the draft comments; nothing reaches GitHub until you submit" onclick={() => draft(finding)}>
+                    {#if drafting === finding.id}<Spinner size={11} />{:else}<Icon name="message-square-plus" size={12} />{/if}
+                    Draft
+                  </button>
+                  <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === finding.id} disabled={posting !== null || alreadyPosted(finding) || !finding.line}
+                    title={alreadyPosted(finding) ? 'Already posted from here' : !finding.line ? 'This finding has no line to comment on' : 'Post this comment to GitHub now, in your name (asks once)'}
+                    onclick={() => postNow(finding.id, { path: finding.file, line: finding.line!, startLine: finding.startLine ?? null, body: findingComment(finding), findingId: finding.id }, state !== 'current')}>
+                    {#if posting === finding.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
+                    {alreadyPosted(finding) ? 'Posted' : 'Post'}
+                  </button>
+                </div>
               </div>
             {/each}
+            {#if shownRun?.resolved?.length}
+              <div class="ws-faint small">No longer apply</div>
+              {#each shownRun.resolved as item (item.id)}
+                <div class="ws-faint small hl-review-reply">{item.id}: {item.reason}</div>
+              {/each}
+            {/if}
             {#if findings.length === 0}<p class="ws-faint small">No findings yet. Start a review to fill this in.</p>{/if}
           </section>
 
           <section class="ws-group" style="padding:9px" aria-label="Draft comments">
             <header class="ws-group-head"><span class="ws-group-name"><Icon name="message-square" size={13} /> Draft comments</span><span class="ws-count">{store.drafts.length}</span></header>
             {#each store.drafts as draftComment (draftComment.id)}
-              <div class="hl-review-finding">
-                <div class="hl-find-head"><span class="hl-chip info">{draftComment.path}:{draftComment.line}</span>
-                  {#if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<span class="hl-chip warn" title="Written on an older commit">{short(draftComment.sha)}</span>{/if}
+              {@const dstate = draftState(draftComment.id)}
+              <div class="hl-review-finding" class:hl-stale={dstate === 'invalidated'} data-draft={draftComment.id} data-fresh={dstate}>
+                <div class="hl-find-head hl-review-wrap">
+                  <input type="checkbox" aria-label="Select this draft for a re-review" checked={picked.includes(`draft:${draftComment.id}`)} onchange={() => togglePick(`draft:${draftComment.id}`)} />
+                  <span class="hl-chip info">{draftComment.path}:{draftComment.startLine && draftComment.startLine < draftComment.line ? `${draftComment.startLine}-` : ''}{draftComment.line}</span>
+                  {#if dstate !== 'current'}<span class="hl-chip warn" title={stateTitle(dstate)}>{stateLabel(dstate)}</span>
+                  {:else if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<span class="hl-chip warn" title="Written on an older commit">{short(draftComment.sha)}</span>{/if}
                   <span class="grow"></span>
+                  <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === draftComment.id} disabled={posting !== null}
+                    title="Post just this comment to GitHub now, in your name (asks once)"
+                    onclick={() => postNow(draftComment.id, { path: draftComment.path, line: draftComment.line, startLine: draftComment.startLine ?? null, body: draftComment.body, findingId: draftComment.findingId ?? null, draftId: draftComment.id }, dstate !== 'current' || !!(draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha))}>
+                    {#if posting === draftComment.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}Post
+                  </button>
                   <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this draft" title="Remove this draft" disabled={removingDraft === draftComment.id} onclick={() => removeDraft(draftComment.id)}>
                     {#if removingDraft === draftComment.id}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
                   </button>
@@ -436,10 +701,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               {/if}
             </header>
             {#each posted as comment (comment.id)}
-              <div class="hl-review-finding" data-posted={comment.id}>
+              {@const pstate = postedState(comment.id)}
+              <div class="hl-review-finding" class:hl-stale={pstate === 'invalidated'} data-posted={comment.id} data-fresh={pstate}>
                 <div class="hl-find-head hl-review-wrap">
-                  <span class="hl-chip">{comment.path || 'general'}{comment.line ? `:${comment.line}` : ''}</span>
-                  {#if comment.inReviewText}<span class="hl-chip" title="The line was outside the diff, so it went into the review text">in review text</span>{/if}
+                  {#if comment.path}<input type="checkbox" aria-label="Select this comment for a re-review" checked={picked.includes(`posted:${comment.id}`)} onchange={() => togglePick(`posted:${comment.id}`)} />{/if}
+                  <span class="hl-chip">{comment.path || 'general'}{comment.line ? `:${comment.startLine && comment.startLine < comment.line ? `${comment.startLine}-` : ''}${comment.line}` : ''}</span>
+                  {#if pstate !== 'current'}<span class="hl-chip warn" title={stateTitle(pstate)}>{stateLabel(pstate)}</span>{/if}
+                  {#if comment.inReviewText}<span class="hl-chip" title="The line was outside the diff, so it went into the review text or a general comment">in review text</span>{/if}
                   <span class="hl-chip {comment.addressed ? chipClass(comment.addressed.status) : ''}" title={comment.addressed?.evidence ?? ''}>{verdictLabel(comment.addressed)}</span>
                   <span class="grow"></span>
                   {#if comment.url}
@@ -597,5 +865,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-reply { padding-left: 10px; }
   .hl-review-sub { font: 11px var(--mono); color: var(--muted); }
   .hl-review-wrap { flex-wrap: wrap; row-gap: 4px; }
+  .hl-fresh { flex-wrap: wrap; row-gap: 4px; }
+  .hl-pick-bar { flex-wrap: wrap; row-gap: 4px; }
+  .hl-stale { border-left: 2px solid var(--warn, #c9a227); padding-left: 7px; }
+  .hl-post:not(:disabled) { color: var(--accent); }
+  .hl-codeblock { border: 1px solid var(--line, rgba(127, 127, 127, 0.2)); border-radius: 6px; overflow: hidden; margin: 4px 0; }
+  .hl-codehead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px 8px; font: 11px var(--mono); color: var(--muted); background: rgba(127, 127, 127, 0.08); }
+  .hl-codehead > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .hl-code { margin: 0; padding: 4px 0; overflow-x: auto; font: 12px/1.5 var(--mono); white-space: pre; }
+  .hl-cl { display: inline; padding: 0 8px 0 0; }
+  .hl-cl-add { background: rgba(138, 154, 91, 0.16); color: #cfe0a8; }
+  .hl-cl-del { background: rgba(190, 80, 70, 0.16); color: #e0a8a0; }
+  .hl-ln { display: inline-block; min-width: 3.2ch; padding: 0 6px; text-align: right; color: var(--muted); opacity: 0.7; user-select: none; }
   .hl-review-status { width: auto; min-width: 0; height: auto; padding: 3px 6px; font-size: 11px; }
 </style>

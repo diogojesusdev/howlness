@@ -94,7 +94,7 @@ function unit() {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI + desktop shell unit tests');
   vitestProject('unit-ui', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts', 'electron/*.test.ts'],
+    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/reviewLinks.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts', 'electron/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });

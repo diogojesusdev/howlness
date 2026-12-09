@@ -6,9 +6,13 @@ import type {
   AddressedVerdict,
   DiffFile,
   Finding,
+  FindingSnippet,
   PostedReviewComment,
   Review,
   ReviewCommentDraft,
+  ReviewFocusItem,
+  ReviewFreshness,
+  ReviewItemFreshness,
   ReviewRun,
   ReviewRunSlot,
   ReviewThread,
@@ -36,7 +40,8 @@ interface ReviewsFile {
 
 /** What the review store needs from GitHub; tests give it a fake so nothing reaches GitHub. */
 export type ReviewGithub = Pick<typeof github,
-  'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin'>;
+  'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin'
+  | 'compareCommits' | 'postReviewComment' | 'postIssueComment'>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -89,6 +94,8 @@ export class ReviewStore {
   #github: ReviewGithub;
   #pollMs: number;
   #data: ReviewsFile;
+  /** Compare results by `<base>...<head>`: a commit range never changes, so they are read once. */
+  #compared = new Map<string, github.GhCompareFile[]>();
   /** Runs this process is executing; `stop` asks the loop to end. */
   #active = new Map<string, { stop: boolean }>();
   /** Set on shutdown: loops let go without writing, so the next start sees the runs as interrupted. */
@@ -202,9 +209,15 @@ export class ReviewStore {
 
   // ---------- runs ----------
 
-  async start(id: string, kind: 'single' | 'complex'): Promise<ReviewRun> {
+  /**
+   * Starts a review. With `focus` it is a targeted re-review: one reviewer looks
+   * again only at those findings and comments, at the head as it is now.
+   */
+  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput): Promise<ReviewRun> {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
+    const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
+    if (focusInput) kind = 'single';
     const scope = this.#scopes.get(review.scopeId);
     if (!scope) throw fail('scope not found', 404);
     if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
@@ -226,12 +239,43 @@ export class ReviewStore {
       findings: [],
       verdict: null,
       error: null,
+      ...(focus ? { focus } : {}),
     };
     review.runs.unshift(run);
     this.#trimRuns(review);
     this.#save();
     this.#drive(review, run);
     return run;
+  }
+
+  /** Turns the ids a caller picked into what the reviewer is asked to look at again. */
+  #resolveFocus(review: StoredReview, input: FocusInput): ReviewFocusItem[] {
+    const items: ReviewFocusItem[] = [];
+    const seen = new Set<string>();
+    const push = (item: ReviewFocusItem) => {
+      const key = `${item.kind}:${item.id}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push(item);
+    };
+    for (const pick of input.findings ?? []) {
+      const run = pick.runId ? review.runs.find((item) => item.id === pick.runId) : review.runs.find((item) => item.state === 'done' && item.findings?.some((f) => f.id === pick.id));
+      const finding = run?.findings?.find((item) => item.id === pick.id);
+      if (!run || !finding) throw fail(`There is no finding ${pick.id} to look at again`, 404);
+      push({ kind: 'finding', id: finding.id, path: finding.file, line: finding.line ?? null, text: finding.problem, sha: run.headSha ?? null });
+    }
+    for (const id of input.drafts ?? []) {
+      const draft = this.#data.drafts.find((item) => item.reviewId === review.id && item.id === id);
+      if (!draft) throw fail('There is no such draft', 404);
+      push({ kind: 'draft', id: draft.id, path: draft.path, line: draft.line, text: draft.body, sha: draft.sha ?? null });
+    }
+    for (const id of input.posted ?? []) {
+      const posted = review.posted.find((item) => item.id === id);
+      if (!posted) throw fail('There is no such posted comment', 404);
+      push({ kind: 'posted', id: posted.id, path: posted.path, line: posted.line, text: posted.body, sha: posted.sha });
+    }
+    if (!items.length) throw fail('Pick at least one finding or comment to review again');
+    return items;
   }
 
   /** Continues an interrupted run: finished slots are kept, the others go on in their session (or a new one). */
@@ -326,7 +370,7 @@ export class ReviewStore {
     const reviewers = slots.filter((slot) => slot.slot !== 'judge');
 
     await Promise.all(reviewers.map((slot) => this.#runSlot(review, run, slot, scope, cwd, control, resuming,
-      reviewerPrompt(review, run, slotDir(review.id, run.id, slot.slot), slot.slot))));
+      reviewerPrompt(review, run, slotDir(review.id, run.id, slot.slot), slot.slot, run.focus))));
     if (this.#closed) return;
     if (control.stop) return this.#finish(run, 'stopped');
 
@@ -349,6 +393,7 @@ export class ReviewStore {
       const result = readFindings(slotDir(review.id, run.id, only.slot));
       run.findings = result.findings;
       run.verdict = result.verdict;
+      if (run.focus) run.resolved = readResolved(slotDir(review.id, run.id, only.slot));
     }
     this.#finish(run, 'done');
   }
@@ -416,17 +461,19 @@ export class ReviewStore {
     return this.#data.drafts.filter((draft) => draft.reviewId === reviewId);
   }
 
-  addDraft(reviewId: string, draft: { path: string; line: number; body: string; findingId?: string | null }): ReviewCommentDraft[] {
+  addDraft(reviewId: string, draft: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null }): ReviewCommentDraft[] {
     const review = this.get(reviewId);
     const body = String(draft.body ?? '').trim();
     if (!body) throw fail('The comment is empty');
     // A draft belongs to the commit it was written on: the latest reviewed head, else the known head.
     const reviewed = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
+    const line = Number.isInteger(draft.line) && draft.line > 0 ? draft.line : 1;
     const value: ReviewCommentDraft = {
       id: shortId('dr'),
       reviewId,
       path: String(draft.path ?? ''),
-      line: Number.isInteger(draft.line) && draft.line > 0 ? draft.line : 1,
+      line,
+      ...(rangeStart(draft.startLine, line) ? { startLine: draft.startLine! } : {}),
       body,
       findingId: draft.findingId ?? null,
       sha: reviewed ?? review.headSha ?? null,
@@ -477,7 +524,7 @@ export class ReviewStore {
     }
     const files = await this.#github.prDiff(ref(review)).catch(() => null);
     const commentable = files ? new Map(files.map((file) => [file.path, commentableLines(file.patch)])) : null;
-    const inline = drafts.filter((draft) => !commentable || commentable.get(draft.path)?.has(draft.line));
+    const inline = drafts.filter((draft) => !commentable || isCommentable(commentable.get(draft.path), draft));
     const general = drafts.filter((draft) => !inline.includes(draft));
     const generalText = general.map((draft) => `${draft.path ? `**${draft.path}:${draft.line}**\n\n` : ''}${draft.body}`);
     const reviewBody = [text, ...generalText].filter(Boolean).join('\n\n---\n\n') || (input.event === 'REQUEST_CHANGES' ? 'Changes requested.' : '');
@@ -487,7 +534,7 @@ export class ReviewStore {
         event: input.event,
         body: reviewBody,
         commitId: head,
-        comments: inline.map((draft) => ({ path: draft.path, line: draft.line, body: draft.body })),
+        comments: inline.map((draft) => ({ path: draft.path, line: draft.line, startLine: draft.startLine ?? null, body: draft.body })),
       },
     });
     let stored: github.GhReviewComment[] = [];
@@ -500,7 +547,7 @@ export class ReviewStore {
       const match = stored.find((item) => !used.has(item.id) && item.path === draft.path && item.body === draft.body);
       if (match) used.add(match.id);
       review.posted.push({
-        id: draft.id, path: draft.path, line: draft.line, body: draft.body, findingId: draft.findingId ?? null,
+        id: draft.id, path: draft.path, line: draft.line, startLine: draft.startLine ?? null, body: draft.body, findingId: draft.findingId ?? null,
         sha: head, postedAt: at, ghReviewId: result.id ?? null, ghId: match?.id ?? null,
         url: match?.html_url ?? result.html_url ?? null, addressed: null,
       });
@@ -521,6 +568,137 @@ export class ReviewStore {
     this.#data.drafts = this.#data.drafts.filter((draft) => draft.reviewId !== reviewId);
     this.#save();
     return { url: result.html_url, inline: inline.length, inReviewText: general.length };
+  }
+
+  /**
+   * Posts one comment now, in the user's name, outside a review. A line inside the
+   * diff becomes an inline comment (a range when `startLine` is set); another line
+   * goes into a general comment on the pull request. When the head moved since the
+   * comment was written it refuses unless `force` is set (the UI confirms first).
+   */
+  async postComment(reviewId: string, input: {
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; draftId?: string | null; force?: boolean;
+  }): Promise<PostedReviewComment> {
+    const review = this.get(reviewId);
+    const body = String(input.body ?? '').trim();
+    if (!body) throw fail('The comment is empty');
+    const filePath = String(input.path ?? '');
+    const line = Number.isInteger(input.line) && input.line > 0 ? input.line : 0;
+    if (filePath && !line) throw fail('A comment on a file needs a line');
+    const startLine = rangeStart(input.startLine, line) ? input.startLine! : null;
+    const draft = input.draftId ? this.#data.drafts.find((item) => item.reviewId === reviewId && item.id === input.draftId) : undefined;
+    if (input.draftId && !draft) throw fail('There is no such draft', 404);
+    const findingId = input.findingId ?? draft?.findingId ?? null;
+    if (findingId && review.posted.some((item) => item.findingId === findingId && item.path === filePath && item.line === (line || null))) {
+      throw fail('This finding was already posted from here.', 409);
+    }
+    // Which commit the text was written for: the draft's, else the run the finding came from.
+    const writtenOn = draft?.sha
+      ?? (findingId ? review.runs.find((run) => run.state === 'done' && run.findings?.some((f) => f.id === findingId))?.headSha : null)
+      ?? null;
+    const head = (await this.headCheck(reviewId)).headSha;
+    if (!head) throw fail('Could not read the head commit of the pull request.', 502);
+    if (writtenOn && writtenOn !== head && !input.force) {
+      throw fail(`The pull request has new commits since this comment was written (${short(writtenOn)} → ${short(head)}), so its line may have moved. Look at the diff again, or post anyway.`, 409);
+    }
+    const files = await this.#github.prDiff(ref(review)).catch(() => null);
+    const lines = files?.find((file) => file.path === filePath);
+    const inline = !!filePath && !!lines && isCommentable(commentableLines(lines.patch), { line, startLine });
+    const at = now();
+    let ghId: number | null = null;
+    let url: string | null = null;
+    if (inline) {
+      const result = await this.#github.postReviewComment({ ...ref(review), comment: { path: filePath, line, startLine, body, commitId: head } });
+      ghId = result.id ?? null;
+      url = result.html_url ?? null;
+    } else {
+      const text = `${filePath ? `**${filePath}${line ? `:${line}` : ''}**\n\n` : ''}${body}`;
+      const result = await this.#github.postIssueComment({ ...ref(review), body: text });
+      url = result?.html_url ?? null;
+    }
+    const posted: PostedReviewComment = {
+      id: draft?.id ?? shortId('dr'), path: filePath, line: line || null, startLine, body, findingId, sha: head, postedAt: at,
+      ghReviewId: null, ghId, url: url ?? review.url, ...(inline ? {} : { inReviewText: true }), addressed: null,
+    };
+    review.posted.push(posted);
+    review.posted = review.posted.slice(-MAX_POSTED);
+    if (draft) this.#data.drafts = this.#data.drafts.filter((item) => item !== draft);
+    this.#save();
+    return posted;
+  }
+
+  /**
+   * Reads the pull request's head and says which findings, drafts and posted comments
+   * no longer match it: their file changed after the commit they were written on
+   * (`shifted`: the line may have moved) or the lines they point at did (`invalidated`).
+   */
+  async freshness(reviewId: string): Promise<ReviewFreshness> {
+    const review = this.get(reviewId);
+    const pr = await this.#github.prView(ref(review));
+    const head = pr.headRefOid ?? review.headSha ?? null;
+    if (head && head !== review.headSha) {
+      review.headSha = head;
+      this.#save();
+    }
+    const reviewedSha = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
+    const result: ReviewFreshness = {
+      headSha: head, reviewedSha, checkedAt: now(), moved: !!head && !!reviewedSha && head !== reviewedSha,
+      findings: {}, drafts: {}, posted: {}, changedFiles: [], error: null,
+    };
+    if (!head) return result;
+    const bases = new Set<string>();
+    const note = (sha: string | null | undefined) => { if (sha && sha !== head) bases.add(sha); };
+    for (const run of review.runs) if (run.state === 'done') note(run.headSha);
+    for (const draft of this.drafts(reviewId)) note(draft.sha);
+    for (const item of review.posted) note(item.sha);
+    const compared = new Map<string, github.GhCompareFile[] | null>();
+    const errors: string[] = [];
+    await Promise.all([...bases].map(async (base) => {
+      try {
+        compared.set(base, await this.#compare(review, base, head));
+      } catch (error) {
+        compared.set(base, null);
+        errors.push(`${short(base)}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }));
+    const changed = new Set<string>();
+    for (const files of compared.values()) for (const file of files ?? []) changed.add(file.filename);
+    result.changedFiles = [...changed].sort();
+    if (errors.length) result.error = `Could not compare ${errors.join('; ')}`;
+    const judge = (sha: string | null | undefined, file: string, line: number | null | undefined, startLine?: number | null): ReviewItemFreshness => {
+      if (!sha || sha === head || !file) return 'current';
+      const files = compared.get(sha);
+      if (files === undefined) return 'current';
+      // The history could not be compared (a force push, say): the line may be anywhere.
+      if (files === null) return 'shifted';
+      return itemFreshness(files, file, line ?? null, startLine ?? null);
+    };
+    for (const run of review.runs) {
+      if (run.state !== 'done') continue;
+      for (const finding of run.findings ?? []) {
+        const state = judge(run.headSha, finding.file, finding.line, finding.startLine);
+        if (state !== 'current') result.findings[`${run.id}:${finding.id}`] = state;
+      }
+    }
+    for (const draft of this.drafts(reviewId)) {
+      const state = judge(draft.sha, draft.path, draft.line, draft.startLine);
+      if (state !== 'current') result.drafts[draft.id] = state;
+    }
+    for (const item of review.posted) {
+      const state = judge(item.sha, item.path, item.line, item.startLine);
+      if (state !== 'current') result.posted[item.id] = state;
+    }
+    return result;
+  }
+
+  async #compare(review: Review, base: string, head: string): Promise<github.GhCompareFile[]> {
+    const key = `${review.host}/${review.repo}:${base}...${head}`;
+    const hit = this.#compared.get(key);
+    if (hit) return hit;
+    const files = await this.#github.compareCommits({ host: review.host, repo: review.repo, base, head });
+    if (this.#compared.size >= 100) this.#compared.delete(this.#compared.keys().next().value!);
+    this.#compared.set(key, files);
+    return files;
   }
 
   async reply(reviewId: string, commentId: number, body: string): Promise<void> {
@@ -685,6 +863,53 @@ function slotsFor(kind: ReviewRun['kind']): ReviewRunSlot[] {
   ];
 }
 
+/** The ids a targeted re-review is asked to look at again. */
+export interface FocusInput {
+  findings?: Array<{ id: string; runId?: string }>;
+  drafts?: string[];
+  posted?: string[];
+}
+
+/** A range start is real only when it comes before the last line. */
+const rangeStart = (start: number | null | undefined, line: number): boolean =>
+  Number.isInteger(start) && (start as number) > 0 && (start as number) < line;
+
+/** Every line of the comment is a commentable line of the diff: a range cannot reach across a gap between hunks. */
+function isCommentable(lines: Set<number> | undefined, comment: { line: number; startLine?: number | null }): boolean {
+  if (!lines) return false;
+  const first = rangeStart(comment.startLine, comment.line) ? comment.startLine! : comment.line;
+  for (let at = first; at <= comment.line; at += 1) if (!lines.has(at)) return false;
+  return true;
+}
+
+/** Old-side line ranges of a patch's hunks (`@@ -start,count`): the lines a push removed or replaced. */
+export function changedRanges(patch: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const line of patch.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(line);
+    if (!hunk) continue;
+    const start = Number(hunk[1]);
+    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+    // A pure insertion (count 0) leaves the old lines as they were: it only moves them.
+    if (count > 0) ranges.push([start, start + count - 1]);
+  }
+  return ranges;
+}
+
+/**
+ * What a push did to one comment or finding, from the files it changed: `invalidated`
+ * when its file is gone or the lines it points at were edited, `shifted` when the file
+ * changed elsewhere (so the line may have moved), `current` when the file was not touched.
+ */
+export function itemFreshness(files: github.GhCompareFile[], file: string, line: number | null, startLine: number | null): ReviewItemFreshness {
+  const hit = files.find((item) => item.filename === file) ?? files.find((item) => item.previous_filename === file);
+  if (!hit) return 'current';
+  if (hit.status === 'removed' || hit.previous_filename === file) return 'invalidated';
+  if (!hit.patch || !line) return 'shifted';
+  const from = rangeStart(startLine, line) ? startLine! : line;
+  return changedRanges(hit.patch).some(([start, end]) => start <= line && end >= from) ? 'invalidated' : 'shifted';
+}
+
 /** New-file line numbers that can carry an inline comment: added and context lines inside a hunk. */
 export function commentableLines(patch: string): Set<number> {
   const lines = new Set<number>();
@@ -755,21 +980,40 @@ function fetching(review: Review): string {
 
 const FINDINGS_SHAPE = '{ "version": 1, "headSha": "<the head commit you reviewed>", "verdict": "APPROVE" | "APPROVE_WITH_CHANGES" | "REVISE", '
   + '"summary": "<one or two sentences>", "findings": [ { "id": "B1", "severity": "blocker" | "major" | "minor" | "nit" | "info", '
-  + '"file": "<path as in the diff>", "line": 12, "problem": "what is wrong and why it matters", "fix": "what to do", "code": "optional replacement code" } ] }';
+  + '"file": "<path as in the diff>", "startLine": 10, "line": 12, "problem": "what is wrong and why it matters", "fix": "what to do, in words", '
+  + '"suggestion": "the exact replacement for lines startLine..line (or just line) of the new file, as it should read after the fix", '
+  + '"related": [ { "file": "<path>", "startLine": 40, "endLine": 52, "label": "why this code matters here", "code": "the code, copied from the repository" } ] } ] }. '
+  + 'Every finding that has a concrete code fix carries a "suggestion": the exact text that replaces those lines, without markdown fences or line numbers, with the indentation of the file. '
+  + '"startLine" is only for a suggestion that replaces several lines; leave it out for one line. A "suggestion" only makes sense on a line inside the diff. '
+  + '"related" holds the other code a reader needs to judge the finding (the caller, the helper that does or does not validate, the test that covers it), copied exactly, a few lines each, at most three';
 
-export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot']): string {
+export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[]): string {
   const second = slot === 'a' || slot === 'b'
     ? 'You are one of two reviewers who review this pull request independently and in parallel: do your own complete review and do not look for the other reviewer\'s files.\n\n'
     : '';
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${READ_ONLY_RULES}\n\n${second}${fetching(review)}\n\n`
+    + `${READ_ONLY_RULES}\n\n${second}${fetching(review)}\n\n${focus?.length ? focusSection(focus) : ''}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
     + 'A finding that points at code uses a line of the new version of the file, inside the diff when possible (only those lines can get an inline comment).\n'
     + 'Only report findings you are confident about; a wrong finding is worse than a missing one. Reply with a short summary when you are done.';
+}
+
+/** What a targeted re-review is asked to do instead of reviewing the whole pull request. */
+export function focusSection(focus: ReviewFocusItem[]): string {
+  const rows = focus.map((item) => [
+    `- ${item.kind} ${item.id}: ${item.path || '(general)'}${item.line ? `:${item.line}` : ''}${item.sha ? ` (written on commit ${item.sha})` : ''}`,
+    `  said: ${JSON.stringify(item.text.slice(0, 1200))}`,
+  ].join('\n')).join('\n');
+  return 'This is a TARGETED re-review: do not review the whole pull request again. The items below were written on an earlier commit and the pull request has moved '
+    + 'since (use read-only git, `git diff <commit>..<head>` or `gh api repos/<owner>/<repo>/compare/<commit>...<head>`, to see what changed). For each item, read the code at the reviewed head and decide whether it still applies.\n'
+    + `${rows}\n\n`
+    + 'In findings.json, list only the items that STILL apply, each with the id above as its "id", the file and the line numbers as they are at the reviewed head, and an updated "suggestion" and "related". '
+    + 'Put every item that no longer applies in a top-level "resolved": [ { "id": "<the id above>", "reason": "<one sentence, with file:line of the code that fixed or removed it>" } ]. '
+    + 'Every item must end up in exactly one of the two lists. Do not add findings about anything else.\n\n';
 }
 
 export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inputs: Array<{ label: string; dir: string; failed: boolean }>, outDir: string): string {
@@ -779,7 +1023,8 @@ export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inp
     + `${READ_ONLY_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
     + `${fetching(review)}\n\n`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
-    + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it.\n\n'
+    + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
+    + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names).\n\n'
     + `Write the merged result only in ${outDir}: review.md (the pr-review template, saying it is a merged review of two reviewers `
     + `verified by a judge, ending with \`VERDICT: <verdict>\`) and findings.json in this shape: ${FINDINGS_SHAPE}, where each finding `
     + 'also has "reviewers": ["A"] | ["B"] | ["A","B"], plus a top-level "dropped": [ { "id", "reason" } ] for what you rejected.';
@@ -821,13 +1066,49 @@ export function readFindings(dir: string): { findings: Finding[]; verdict: strin
         : 'minor',
       file: String(item.file ?? ''),
       line: typeof item.line === 'number' && Number.isInteger(item.line) && item.line > 0 ? item.line : null,
+      ...(rangeStart(item.startLine, typeof item.line === 'number' ? item.line : 0) ? { startLine: item.startLine as number } : {}),
       problem: String(item.problem ?? item.title ?? ''),
       fix: item.fix ? String(item.fix) : undefined,
-      code: item.code ? String(item.code) : undefined,
+      // `code` is the older name of the suggested replacement.
+      suggestion: item.suggestion ?? item.code ? String(item.suggestion ?? item.code) : undefined,
+      related: readSnippets(item.related),
       reviewers: Array.isArray(item.reviewers) ? item.reviewers.map(String) : undefined,
     }));
   const verdict = typeof raw.verdict === 'string' && raw.verdict.trim() ? raw.verdict.trim() : verdictFromMarkdown(dir);
   return { findings, verdict };
+}
+
+/** Code blocks shown with a finding; anything that is not a file and some code is dropped. */
+function readSnippets(value: unknown): FindingSnippet[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const snippets = value
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && typeof (item as { code?: unknown }).code === 'string' && !!(item as { code: string }).code.trim())
+    .slice(0, 5)
+    .map((item) => {
+      const start = Number(item.startLine);
+      const end = Number(item.endLine);
+      return {
+        file: String(item.file ?? ''),
+        startLine: Number.isInteger(start) && start > 0 ? start : null,
+        endLine: Number.isInteger(end) && end > 0 ? end : null,
+        label: item.label ? String(item.label).slice(0, 200) : undefined,
+        code: String(item.code).slice(0, 6000),
+      };
+    });
+  return snippets.length ? snippets : undefined;
+}
+
+/** The items a targeted re-review says no longer apply. */
+export function readResolved(dir: string): { id: string; reason: string }[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'findings.json'), 'utf8')) as { resolved?: unknown };
+    if (!Array.isArray(raw.resolved)) return [];
+    return raw.resolved
+      .filter((item): item is { id: unknown; reason?: unknown } => !!item && typeof item === 'object' && (item as { id?: unknown }).id !== undefined)
+      .map((item) => ({ id: String(item.id), reason: String(item.reason ?? '').slice(0, 500) }));
+  } catch {
+    return [];
+  }
 }
 
 function verdictFromMarkdown(dir: string): string | null {

@@ -71,7 +71,14 @@ Working first implementation (0.1):
 - **PR Reviews** — add a pull request link, read the diff, run a single review or a complex one (two reviewers + judge),
   collect findings, draft line comments and post them as one review. Runs can be stopped; the history keeps the last
   ten (runs cut short by an engine restart are marked interrupted, to resume or discard). Submitting asks first when the
-  pull request has new commits since a draft was written. Posted comments keep their GitHub links and an addressed
+  pull request has new commits since a draft was written. Each finding shows the exact code a fix would put in
+  (a GitHub suggestion block, drawn as a diff against the lines it replaces) and the related code that explains it,
+  with links to the commit on GitHub and to the file in VS Code. **Post** sends one comment now, in your name, after
+  one confirmation (a line outside the diff becomes a general comment); **Draft** keeps the review-at-once flow. While
+  the window is visible the page checks the pull request every 15 seconds: new commits are announced, and findings,
+  drafts and posted comments whose lines were edited are marked "code changed" (others in a changed file "may have
+  moved"). **Re-review selected / affected** runs one reviewer over only those items at the current head and lists what
+  no longer applies. Posted comments keep their GitHub links and an addressed
   status (set by hand, or by an "addressed check" session that reads the current code); the review threads on GitHub
   show replies and whether later commits made them outdated. Review sessions are **read-only by policy**: they cannot
   edit the repository, run git commands that change it, push, or post to GitHub, whatever the approval mode. They follow

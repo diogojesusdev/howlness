@@ -1668,6 +1668,22 @@ export interface ReviewRun {
   findings?: Finding[];
   verdict?: string | null;
   error?: string | null;
+  /** A targeted re-review: only these items were looked at again (finding, draft and posted comment ids). */
+  focus?: ReviewFocusItem[];
+  /** Of a targeted re-review: the items that no longer apply, with why. */
+  resolved?: { id: string; reason: string }[];
+}
+
+/** One piece of an earlier review that a targeted re-review looks at again. */
+export interface ReviewFocusItem {
+  kind: 'finding' | 'draft' | 'posted';
+  id: string;
+  path: string;
+  line: number | null;
+  /** What was said (the finding's problem, or the comment text). */
+  text: string;
+  /** The head the item was written on. */
+  sha?: string | null;
 }
 
 export type AddressedStatus = 'addressed' | 'partial' | 'not-addressed' | 'unclear';
@@ -1696,9 +1712,32 @@ export interface PostedReviewComment {
   /** The GitHub id of the inline comment (the root of its thread), when it could be read back. */
   ghId: number | null;
   url: string | null;
-  /** The line was outside the diff, so the comment went into the review text. */
+  /** The line was outside the diff, so the comment went into the review text (or, posted alone, a general comment). */
   inReviewText?: boolean;
+  /** First line of the range when the comment covers several lines. */
+  startLine?: number | null;
   addressed?: AddressedVerdict | null;
+}
+
+/** Whether what a comment or finding points at changed after the commit it was written on. */
+export type ReviewItemFreshness = 'current' | 'shifted' | 'invalidated';
+
+/** What a poll of the pull request found: the head now and which items no longer match it. */
+export interface ReviewFreshness {
+  headSha: string | null;
+  /** The head of the newest completed review. */
+  reviewedSha: string | null;
+  checkedAt: string;
+  /** The head is not the commit the newest completed review looked at. */
+  moved: boolean;
+  /** Findings by `<runId>:<findingId>`; only the ones that are not current are listed. */
+  findings: Record<string, ReviewItemFreshness>;
+  drafts: Record<string, ReviewItemFreshness>;
+  posted: Record<string, ReviewItemFreshness>;
+  /** Files changed since the oldest commit anything was written on. */
+  changedFiles: string[];
+  /** The comparison could not be read, so nothing is marked. */
+  error?: string | null;
 }
 
 export interface ReviewSubmissionRecord {
@@ -1750,10 +1789,26 @@ export interface Finding {
   severity: 'blocker' | 'major' | 'minor' | 'nit' | 'info';
   file: string;
   line?: number | null;
+  /** First line of the range the finding (and its suggestion) covers; `line` is the last. Absent for a single line. */
+  startLine?: number | null;
   problem: string;
   fix?: string;
+  /** The exact replacement for lines `startLine`..`line` of the new file: it becomes a GitHub suggestion block. */
+  suggestion?: string;
+  /** Older name of `suggestion`; readers use `suggestion ?? code`. */
   code?: string;
+  /** Other code that explains the finding (the caller, the helper it skips, the test that covers it). */
+  related?: FindingSnippet[];
   reviewers?: string[];
+}
+
+/** A block of code shown with a finding. */
+export interface FindingSnippet {
+  file: string;
+  startLine?: number | null;
+  endLine?: number | null;
+  label?: string;
+  code: string;
 }
 
 export interface ReviewCommentDraft {
@@ -1761,6 +1816,8 @@ export interface ReviewCommentDraft {
   reviewId: string;
   path: string;
   line: number;
+  /** First line when the comment covers a range (a multi-line suggestion); `line` is the last. */
+  startLine?: number | null;
   body: string;
   findingId?: string | null;
   /** The head commit the draft was written on: a newer head asks before it is posted. */
