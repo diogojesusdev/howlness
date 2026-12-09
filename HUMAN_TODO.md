@@ -2,6 +2,7 @@ NOT for Agents. Document where developer writes vague ideas before they turn int
 
 ## TODO
 
+- Ensure multi-OS compatibility (windows and mac at least)
 - remove the howlness self-improvement feature
 
 - check all worktrees and land all work in main
