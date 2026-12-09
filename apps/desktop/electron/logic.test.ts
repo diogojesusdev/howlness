@@ -153,7 +153,7 @@ describe('how the engine is launched', () => {
       path.join('/repo', 'node_modules', 'tsx', 'dist', 'cli.mjs'),
       path.join('/repo', 'apps', 'engine', 'src', 'main.ts'),
     ]);
-    expect(spec.cwd).toBe('/repo');
+    expect(spec.cwd).toBe(base.root);
     expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
     expect(spec.env.OPENROUTER_API_KEY).toBe('sk-test');
   });
