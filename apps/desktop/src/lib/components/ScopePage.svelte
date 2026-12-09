@@ -10,6 +10,7 @@ import Icon from './Icon.svelte';
 import Notes from './Notes.svelte';
 import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
 import OpenSpecTab from '../openspec/OpenSpecTab.svelte';
+import { archiveEarlier } from '../openspec/openspec.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
@@ -92,6 +93,12 @@ $effect(() => {
     stop();
     document.removeEventListener('visibilitychange', onVisibility);
   };
+});
+
+// Finished sessions that are no longer part of the conversation are put away (Archived), on every tab of the folder,
+// as MAI's Sessions tab did.
+$effect(() => {
+  if (scope?.openspec) void archiveEarlier(scope.id);
 });
 
 async function openIn(target: 'folder' | 'vscode') {

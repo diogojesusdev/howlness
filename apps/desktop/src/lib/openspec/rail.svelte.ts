@@ -1,7 +1,9 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import { addRailGrouper, type RailGroup } from '../railGroups';
+import { store } from '../store.svelte';
 import { fetchOverview, liveState, onOpenSpecChanged, orchestratorOf } from './openspec.svelte';
 import OrchestratorCard from './OrchestratorCard.svelte';
+import { byAttention, iterationLabels, rowInfo } from './sessionList';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -54,6 +56,19 @@ const groupState = (sessions: SessionSummary[]): 'running' | 'needs' | null => {
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
   const changes = railChanges.changes(scope.id) ?? [];
+  const everySession = store.app?.sessions ?? [];
+  const ofScope = everySession.filter((session) => session.scopeId === scope.id && session.kind !== 'review');
+  // Iteration numbers count the archived sessions too, so a number never moves.
+  const labels = iterationLabels(ofScope);
+  const describe = (session: SessionSummary) => rowInfo(session, { labels, all: everySession });
+  const archivedByChange = new Map<string, SessionSummary[]>();
+  for (const session of ofScope) {
+    const change = session.openspec?.change;
+    if (!session.archivedAt || !change) continue;
+    archivedByChange.set(change, [...(archivedByChange.get(change) ?? []), session]);
+  }
+  for (const list of archivedByChange.values()) list.sort((a, b) => Date.parse(b.archivedAt ?? '') - Date.parse(a.archivedAt ?? ''));
+
   const byChange = new Map<string, SessionSummary[]>();
   const other: SessionSummary[] = [];
   for (const session of sessions) {
@@ -69,7 +84,8 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   }
   const groups: RailGroup[] = [];
   const make = (name: string, summary: ChangeSummary | null, index: number): RailGroup => {
-    const list = byChange.get(name) ?? [];
+    const list = byAttention(byChange.get(name) ?? []);
+    const archived = archivedByChange.get(name) ?? [];
     const orchestrator = orchestratorOf(scope.id, name);
     const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
     return {
@@ -80,13 +96,18 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
       state: groupState(orchestrator ? [...list, orchestrator] : list),
       sessions: list,
       lead: summary || orchestrator ? OrchestratorCard : undefined,
-      keepEmpty: !!orchestrator || (!!summary && index < EMPTY_GROUPS),
+      keepEmpty: !!orchestrator || (!!summary && (index < EMPTY_GROUPS || archived.length > 0)),
+      describe,
+      archived,
     };
   };
   changes.forEach((summary, index) => groups.push(make(summary.id, summary, index)));
   const known = new Set(changes.map((summary) => summary.id));
   for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null, EMPTY_GROUPS));
-  if (other.length) groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: other, state: groupState(other) });
+  if (other.length) {
+    const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
+    groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other), describe });
+  }
   return groups;
 }
 

@@ -41,15 +41,6 @@
 .os-detail-title h3 { margin: 0; font-size: 16px; color: var(--text); }
 .os-id { font: 12px var(--mono); color: var(--muted); }
 .os-head-actions { display: inline-flex; gap: 6px; }
-.os-stagebar { display: flex; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); }
-.os-stage { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 10px; color: var(--muted); font-size: 12.5px; min-width: 0; }
-.os-stage + .os-stage { border-left: 1px solid var(--border); }
-.os-stage-dot { width: 16px; height: 16px; flex: none; display: inline-grid; place-items: center; border: 1px solid var(--border-strong); }
-.os-stage.current { color: var(--text); background: rgba(217, 164, 65, 0.1); }
-.os-stage.current .os-stage-dot { border-color: var(--primary); background: var(--primary); }
-.os-stage.done .os-stage-dot { border-color: var(--ok); color: var(--ok); }
-.os-stage-name { font-weight: 600; }
-.os-stage-sub { font: 11.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* artifact tabs */
 .os-arttabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--border); }
@@ -149,16 +140,16 @@
 .os-doctor { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .os-doctor h4 { margin: 0; }
 
-/* stage actions (Phase 2) */
-.os-activity { display: inline-flex; align-items: center; margin-left: auto; padding: 2px; background: none; border: 0; cursor: pointer; }
-.os-actions { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); }
-.os-next { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* stage actions: the step rail (see ChangeProgress; the step itself is MAI's .ws-stage in theme/workspace.css) */
+.os-activity { margin-left: auto; }
 .os-next-btn { display: inline-flex; align-items: center; gap: 6px; }
 .os-next-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .os-wait { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--warn); }
-.os-step-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.os-step-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.os-archived-note { margin: 0; }
 .os-step-label { font: 600 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.os-steps .ws-stage-sub { font-size: 11px; }
+.os-progress-block:not(.compact) .ws-stepper.ws-rail-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .os-progress-block:not(.compact) .ws-stepper.ws-rail-steps { grid-template-columns: minmax(0, 1fr); } }
 .os-action { gap: 5px; }
 .os-action.off { opacity: .45; cursor: not-allowed; }
 .os-action.running { border-color: var(--primary); color: var(--text); }
@@ -204,10 +195,6 @@
 .os-panel-title-line { font-weight: 600; font-size: 13.5px; }
 .os-panel-section { font-size: 12px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--border); padding-top: 8px; }
 .os-progress-block { display: flex; flex-direction: column; gap: 8px; }
-.os-progress-block.compact .os-stage { padding: 6px 7px; gap: 6px; font-size: 12px; }
-.os-progress-block.compact .os-stage-sub { display: none; }
-.os-progress-block.compact .os-actions { padding: 8px; }
-.os-progress-block.compact .os-step-actions { flex-direction: column; gap: 6px; }
 .os-verdict-line { display: flex; align-items: center; gap: 6px; font: 11.5px var(--mono); }
 .os-verdict-line.ok { color: var(--ok); }
 .os-verdict-line.warn { color: var(--warn); }
@@ -220,17 +207,11 @@
 
 /* ---------- Phase 3: orchestrator, checks, chat line ---------- */
 
-/* The change's orchestrator: a button in the panel, a card at the top of a change group in the rail. */
+/* The change's orchestrator: a button in the OpenSpec tab; in the session rail it is a card (OrchestratorCard). */
 .os-orch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .os-orch-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
 .os-orch-btn.on { border-color: var(--primary); color: var(--text); }
 .os-orch-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: var(--muted); }
-.os-orch-card { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin: 1px 0 2px; padding: 4px 6px 4px 7px; border: 1px dashed var(--border-strong); background: transparent; color: var(--text); font: 600 11.5px/1.3 inherit; text-align: left; cursor: pointer; }
-.os-orch-card:hover:not(:disabled) { background: var(--surface-hover); }
-.os-orch-card.on { border-style: solid; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
-.os-orch-card.missing { color: var(--muted); font-weight: 500; }
-.os-orch-card:disabled { opacity: .5; cursor: not-allowed; }
-.os-orch-card .os-orch-label { flex: none; }
 
 /* The Checks strip: ○ never run · ✓ up to date · ↻ out of date. */
 .os-checks { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); }

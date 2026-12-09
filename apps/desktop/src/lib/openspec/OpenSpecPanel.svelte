@@ -17,12 +17,11 @@ import ChangeLogView from './ChangeLogView.svelte';
 import StoreVersion from './StoreVersion.svelte';
 import { fmtUsd } from '../format';
 import NewChangeDialog from './NewChangeDialog.svelte';
-import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import MemorySection from './MemorySection.svelte';
 import ShippedStages from './ShippedStages.svelte';
 import { needsByChange } from './needs';
-import { archiveEarlier, ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
+import { ChangeWatch, fetchOverview, onOpenSpecChanged, openspec, tickTask } from './openspec.svelte';
 
 /**
  * The OpenSpec side panel of the Sessions tab, so the change is right there
@@ -94,11 +93,6 @@ $effect(() => {
   return watch.attach(scopeId, change);
 });
 
-// Finished sessions that are no longer part of the conversation are put away (Archived), as MAI's Sessions tab did.
-$effect(() => {
-  void archiveEarlier(scopeId);
-});
-
 /** Sessions per change that wait for the user (a question or an approval), from the live session list. */
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
@@ -141,12 +135,7 @@ const chipBadge = (id: string): string | null => {
 </script>
 
 {#snippet panelExtras(change: ChangeDetail)}
-  {#if !change.archived}
-    <div class="os-orch-row">
-      <OrchestratorButton {scopeId} change={change.name} />
-    </div>
-    <ChangeRepos {scopeId} change={change.name} />
-  {/if}
+  {#if !change.archived}<ChangeRepos {scopeId} change={change.name} />{/if}
   <ChecksStrip {scopeId} detail={change} />
   <ShippedStages {scopeId} compact />
   {#if !change.archived}<ChangeReviewsSection {scopeId} change={change.name} />{/if}

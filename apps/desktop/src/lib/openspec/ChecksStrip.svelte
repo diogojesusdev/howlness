@@ -5,7 +5,7 @@ import { fmtClock } from '../format';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
-import { fetchChecks, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { fetchChecks, checkNames, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 
 /**
  * The code checks of a change (Code review, Code quality, and any custom check
@@ -36,6 +36,7 @@ async function load(change: string): Promise<void> {
     const next = await fetchChecks(scopeId, change);
     if (change !== shown || mine !== seq) return;
     report = next;
+    checkNames.set(scopeId, change, next.checks.map((check) => check.name));
     error = null;
   } catch (failure) {
     if (change === shown && mine === seq) error = failure instanceof Error ? failure.message : String(failure);
@@ -189,14 +190,16 @@ async function run() {
             <span class={`os-check-state ${mark.cls}`}>{check.running ? (check.running.state === 'needs' ? 'waiting for you' : 'running') : mark.text}</span>
           </button>
           {#if report.queued.includes(check.name)}<span class="os-check-next" title="Starts when the check before it finishes">next</span>{/if}
-          <span class="os-check-move">
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} up`} title="Run earlier" disabled={index === 0} onclick={() => void move(check.name, -1)}>
-              <Icon name="chevron-up" size={10} />
-            </button>
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} down`} title="Run later" disabled={index === report.checks.length - 1} onclick={() => void move(check.name, 1)}>
-              <Icon name="chevron-down" size={10} />
-            </button>
-          </span>
+          {#if report.sequential && report.checks.length > 1}
+            <span class="os-check-move">
+              <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} up`} title="Run earlier" disabled={index === 0} onclick={() => void move(check.name, -1)}>
+                <Icon name="chevron-up" size={10} />
+              </button>
+              <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} down`} title="Run later" disabled={index === report.checks.length - 1} onclick={() => void move(check.name, 1)}>
+                <Icon name="chevron-down" size={10} />
+              </button>
+            </span>
+          {/if}
         </li>
       {/each}
     </ul>

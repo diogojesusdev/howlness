@@ -42,6 +42,16 @@ describe('earlier sessions (MAI splitSessions)', () => {
     expect(earlierSessions(list, { scopeId: 'scope', now })).toEqual([]);
   });
 
+  it('puts away a session that never finished a turn once it has sat for a day, and keeps a fresh one', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const list = [
+      orchestrator,
+      session('stuck', { lastTurnEndedAt: null, createdAt: new Date(now - 2 * day).toISOString(), updatedAt: new Date(now - 2 * day).toISOString() }),
+      session('fresh-draft', { lastTurnEndedAt: null }),
+    ];
+    expect(ids(earlierSessions(list, { scopeId: 'scope', now }))).toEqual(['stuck']);
+  });
+
   it('without an orchestrator, keeps recent sessions and puts away old or superseded ones', () => {
     const day = 24 * 60 * 60 * 1000;
     const list = [

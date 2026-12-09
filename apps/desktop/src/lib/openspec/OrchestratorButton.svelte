@@ -5,11 +5,11 @@ import Spinner from '../components/Spinner.svelte';
 import { liveState, openOrchestrator, orchestratorOf, orchestratorWaiting } from './openspec.svelte';
 
 /**
- * The change's orchestrator: open it when it exists (with what it waits for),
- * or start one. `rail` is the compact card at the top of a change's group in
- * the session rail; otherwise it is the panel's button.
+ * The change's orchestrator, as a button: open it when it exists (with what it
+ * waits for), or start one. In the session rail the same thing is a card
+ * (OrchestratorCard); this button is for the OpenSpec tab.
  */
-let { scopeId, change, rail = false, disabled = false }: { scopeId: string; change: string; rail?: boolean; disabled?: boolean } = $props();
+let { scopeId, change, disabled = false }: { scopeId: string; change: string; disabled?: boolean } = $props();
 
 let busy = $state(false);
 const orchestrator = $derived(orchestratorOf(scopeId, change));
@@ -34,14 +34,14 @@ async function open() {
 }
 </script>
 
-<button type="button" class={rail ? 'os-orch-card' : 'ws-btn-small os-orch-btn'} class:on={active} class:missing={!orchestrator}
+<button type="button" class="ws-btn-small os-orch-btn" class:on={active} class:missing={!orchestrator}
   disabled={busy || (disabled && !orchestrator)}
   title={orchestrator
     ? `Open the orchestrator of ${change}${waitText ? `: ${waitText}` : ''}`
     : `Start an orchestrator for ${change}: one session to talk to about the whole change, which runs its stages for you`}
   aria-label={orchestrator ? `Open the orchestrator of ${change}` : `Start an orchestrator for ${change}`}
   onclick={() => void open()}>
-  {#if busy}<Spinner size={10} />{:else}<Icon name="workflow" size={rail ? 11 : 12} />{/if}
+  {#if busy}<Spinner size={10} />{:else}<Icon name="workflow" size={12} />{/if}
   <span class="os-orch-label">{orchestrator ? 'Orchestrator' : 'Start orchestrator'}</span>
   {#if runState}<span class={`ws-status ${runState}`}></span>{/if}
   {#if waitText}<span class="os-orch-wait">{waitText}</span>{/if}

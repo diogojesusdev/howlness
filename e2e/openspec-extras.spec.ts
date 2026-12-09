@@ -51,14 +51,19 @@ test('the panel shows a custom stage, the cost per step and the answered questio
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
 
-  // The custom stage is a button of its step and a check of the Checks strip.
-  const lint = panel.getByRole('group', { name: 'Apply actions' }).getByRole('button', { name: /Lint check/ });
-  await expect(lint).toBeVisible();
-  await expect(lint).toHaveAttribute('title', 'Start Lint check');
+  // The custom stage is a check of the Checks strip, not an entry of its step's menu.
   const checks = panel.getByRole('region', { name: 'Checks' });
   await expect(checks.getByRole('checkbox', { name: 'Run Lint check' })).toBeChecked();
-  await expect(panel.getByRole('group', { name: 'Propose actions' }).getByRole('button', { name: /Summary/ })).toBeVisible();
-  await expect(panel.getByRole('group', { name: 'Archive actions' }).getByRole('button', { name: /Quick archive/ })).toHaveAttribute('aria-disabled', 'true');
+  await panel.getByRole('button', { name: 'Other actions of Apply' }).click();
+  await expect(page.getByRole('menuitem', { name: /Update change/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Lint check/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await panel.getByRole('button', { name: 'Other actions of Propose' }).click();
+  await expect(page.getByRole('menuitem', { name: /Summary/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await panel.getByRole('button', { name: 'Other actions of Archive' }).click();
+  await expect(page.getByRole('menuitem', { name: /Quick archive/ })).toBeDisabled();
+  await page.keyboard.press('Escape');
 
   // Run only the custom check; its session asks a question, answered in the chat.
   await checks.getByRole('checkbox', { name: 'Run Code review' }).uncheck();

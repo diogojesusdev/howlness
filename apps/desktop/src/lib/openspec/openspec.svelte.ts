@@ -190,6 +190,22 @@ export async function fetchChecks(scopeId: string, change: string): Promise<Chec
   return api.get<ChecksReport>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`);
 }
 
+/**
+ * The check stages the Checks strip lists for each change (custom check stages included), so the
+ * step menus leave out what the strip already offers.
+ */
+class CheckNames {
+  #byChange = $state<Record<string, string[]>>({});
+  names(scopeId: string, change: string): string[] {
+    return this.#byChange[`${scopeId}\n${change}`] ?? [];
+  }
+  set(scopeId: string, change: string, names: string[]): void {
+    const key = `${scopeId}\n${change}`;
+    if (this.#byChange[key]?.join('\n') !== names.join('\n')) this.#byChange[key] = names;
+  }
+}
+export const checkNames = new CheckNames();
+
 /** Starts the picked checks, side by side or one after another. */
 export async function runChecks(scopeId: string, change: string, names: string[], sequential: boolean): Promise<ChecksRunResult> {
   return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names, sequential });

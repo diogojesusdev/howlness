@@ -8,25 +8,19 @@ import './extras.css';
 
 /**
  * Quick archive: `openspec archive <change> --json -y` next to the agent
- * Archive stage (which stays the default). It asks once inline, follows the
- * Archive button's rules (the engine refuses while other sessions of the
+ * Archive stage (which stays the default). It is started from the Archive
+ * step's ⋯ menu, which sets `asking`; this asks once inline, follows the
+ * Archive stage's rules (the engine refuses while other sessions of the
  * change run), and shows what the CLI said.
  */
-let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
+let { scopeId, detail, asking = $bindable(false) }: { scopeId: string; detail: ChangeDetail; asking?: boolean } = $props();
 
-let confirming = $state(false);
 let busy = $state(false);
 let result = $state<QuickArchiveResult | null>(null);
 
-const archive = $derived(detail.actions.find((action) => action.name === 'Archive') ?? null);
-const enabled = $derived(!!archive?.enabled && !archive.running);
-const title = $derived(enabled
-  ? 'Archive with the OpenSpec CLI right now (openspec archive --json -y), without an agent session'
-  : `Quick archive waits: ${archive?.running ? 'an Archive session is running' : archive?.waitText ?? 'not available yet'}`);
-
 async function run() {
   busy = true;
-  confirming = false;
+  asking = false;
   try {
     result = await quickArchive(scopeId, detail.id);
     if (result.ok) store.toast('info', `${detail.name} was archived`);
@@ -38,18 +32,18 @@ async function run() {
 }
 </script>
 
-<span class="os-quick-archive">
-  {#if confirming}
-    <span class="os-confirm-text">Archive {detail.name} with the CLI now?</span>
-    <button type="button" class="ws-btn-tiny" onclick={() => void run()}>Archive</button>
-    <button type="button" class="ws-btn-tiny" onclick={() => (confirming = false)}>Cancel</button>
-  {:else}
-    <button type="button" class="ws-btn-tiny os-action" class:off={!enabled} aria-disabled={!enabled} disabled={busy} {title}
-      onclick={() => { if (enabled) confirming = true; }}>
-      {#if busy}<Spinner size={10} />{:else}<Icon name="zap" size={11} />{/if}Quick archive
-    </button>
-  {/if}
-</span>
+{#if asking || busy}
+  <span class="os-quick-archive" role="group" aria-label="Quick archive">
+    {#if busy}
+      <Spinner size={10} /><span class="os-confirm-text">Archiving {detail.name}…</span>
+    {:else}
+      <Icon name="zap" size={11} />
+      <span class="os-confirm-text">Archive {detail.name} with the CLI now?</span>
+      <button type="button" class="ws-btn-tiny" onclick={() => void run()}>Archive</button>
+      <button type="button" class="ws-btn-tiny" onclick={() => (asking = false)}>Cancel</button>
+    {/if}
+  </span>
+{/if}
 {#if result && !result.ok}
   <div class="os-banner err small" role="alert">
     <span>{result.error}</span>

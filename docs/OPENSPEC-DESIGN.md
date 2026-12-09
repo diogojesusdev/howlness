@@ -154,8 +154,9 @@ apps/desktop/src/lib/openspec/
   openspec.svelte.ts   client state for the active scope (changes, selected change, WS refresh)
   OpenSpecTab.svelte   list + detail split
   ChangeList.svelte    active / archived changes, specs
-  ChangeDetail.svelte  header, stage bar, actions, artifact tabs, sessions
-  StageBar.svelte      Propose · Apply · Archive progress with sub-labels and activity
+  ChangeDetail.svelte  header, step rail, artifact tabs, sessions
+  ChangeProgress.svelte Propose · Apply · Archive step rail (state, cost, ⋯ menu per step), Next (was StageBar.svelte until 4.16)
+  StepMenu.svelte      the ⋯ menu of a step
   TaskChecklist.svelte tasks.md items, tick/untick
   DeltaDiff.svelte     ADDED/MODIFIED/REMOVED/RENAMED requirements vs main spec
   SpecBrowser.svelte   capabilities and requirements
@@ -489,17 +490,17 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
 
 *As built (Phase 3), the Sessions tab in OpenSpec mode:*
 - **Rail grouping (3.6)** goes through a generic hook, `lib/railGroups.ts`: `addRailGrouper((scope, sessions) =>
-  RailGroup[] | null)`, where `RailGroup = { key, label, hint?, title?, state?, sessions, lead?, keepEmpty? }` and
-  `lead` is a Svelte component rendered first in the group. `ScopeRail.svelte` asks the groupers per scope (first
+  RailGroup[] | null)`, where `RailGroup = { key, label, hint?, title?, state?, sessions, lead?, keepEmpty?, describe?,
+  archived? }` and `lead` is a Svelte component rendered first in the group (`describe` and `archived`: 4.16). `ScopeRail.svelte` asks the groupers per scope (first
   non-null wins), renders collapsible group headers, and falls back to the flat list; it imports nothing from the
   feature. `main.ts` calls `registerOpenSpecRail()` once (`lib/openspec/rail.svelte.ts`). In an OpenSpec scope the
   groups are the active changes (newest first; up to five without sessions still show, so their orchestrator card
   can start one), then changes that only have sessions (archived, "not active"), then **Other** for untagged
   sessions. Each header shows the change, its step label and task progress, and a running/needs dot; the
-  orchestrator card says "Start orchestrator" or "Orchestrator · waiting for Code review". The change list comes
+  orchestrator card is MAI's (4.16): "Whole change" and what it does ("Orchestrating… Code review"), or "Not started". The change list comes
   from the overview route, refreshed on `openspec.changed`.
-- **Panel (3.7):** after `ChangeProgress` the panel shows the orchestrator button (open or start; selects it in
-  place) and the Checks strip; the OpenSpec tab's change detail gets both too.
+- **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the orchestrator button that sat here
+  moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its orchestrator button and gets the strip too.
 - **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (Code review, Code quality
   today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
   stage like the built-in ones. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
@@ -876,9 +877,9 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   since the user's last request; without one, sessions older than a day or superseded by a newer session of the same
   stage. Never picked: sessions that work, wait for the user, failed or were interrupted, the open one, ones that never
   ran a turn, orchestrators, sub-agents, temporary and untagged sessions. `archiveEarlier` runs from an `$effect` of
-  `OpenSpecPanel` (so only while an OpenSpec folder's Sessions tab is mounted, as in MAI), asks once per session and
-  never removes a worktree. They are listed under the rail's Archived fold; **Restore now also opens the session**,
-  otherwise the next pass would put it straight back.
+  `ScopePage` (every tab of an OpenSpec folder, since 4.15; the panel ran it before), asks once per session and
+  never removes a worktree. They are listed under their change's own Archived fold in the rail (4.15); **Restore also
+  opens the session** (it is opened first, then unarchived), otherwise the next pass would put it straight back.
 - **Not ported:** MAI's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
 
 **Local env / Feature env, the rest of MAI's feature set** (the 4.13 "not ported" items, done on request):
@@ -932,6 +933,35 @@ A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec wo
   set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
   screenshots (`ChipPreview`), showing or hiding a session in the Copilot desktop app, AI credits (USD from the model
   catalog instead), and MAI's popover-style "Prepare repos" panel (a row with buttons).
+
+### 4.16 Sessions tab parity pass (as built)
+
+A second comparison, side by side with a running MAI workspace (`#/openspec/<PBI>`) and the Howlness Sessions tab of the same
+kind of store, after the first one missed that the Sessions tab *looked* and *behaved* unlike MAI's. MAI's workspace has
+three parts: the step rail, the chat and the "Copilot sessions" list; Howlness keeps its own layout (the folder's rail
+holds the sessions of every change, the panel on the right holds the step rail), but each part now follows MAI's rules
+and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the Svelte parts reuse those classes.
+
+| Gap found | Before | Now |
+|---|---|---|
+| Session rows | A plain row: emoji, title, a `stage` chip, the agent's name ("Default") under it | MAI's card: status dot, coloured stage tag (+ the icon of Code review / Code quality / Open PR / SonarQube / Local env), the cost, a ⑂ badge while sub-agents work, the name, then **what it does now** ("Waiting for your answer", "Working…", "Failed · see the session", the last message, "Idle · branch"), its age and a ⋯ menu with Rename |
+| Names | Every Apply session was "Apply · change" | A stage session with its default title is **"1st Iteration", "2nd Iteration"…**, counted per change and stage from the oldest, archived ones included (`iterationLabels`); a name of its own (rename: double-click, or the menu) replaces it and drops out of the count |
+| Order | Newest first | Needs you, running, failed, idle; newest first inside each (`byAttention`) |
+| Job stages | A full row | One line for Open PR, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
+| Orchestrator | A small dashed button ("Start orchestrator") per change, and a second one in the panel | MAI's **Orchestrator** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the orchestrator** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
+| Earlier sessions | Archived only while the panel was mounted, and listed together in one Archived fold of the folder | `archiveEarlier` runs from `ScopePage` (every tab of the folder); each change has **its own Archived · N** fold (Restore, Delete all…) and the empty list says "Nothing pending. N sessions are archived." A session that never ended a turn is also put away after a day |
+| Restore | Unarchived, then opened: the folder put it straight back as an earlier session | Opened first, then unarchived |
+| Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | MAI's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and Feature env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
+| Checks | ▲ ▼ on every check | Only in "in order" mode, as MAI |
+| Change list | "Applying· Harden…" (missing space) | Fixed |
+
+The rail gets this through the generic hook, not by importing the feature: `RailGroup` has `describe(session)` (a
+`RailRowInfo`: tag, dot, line, cost, compact) and `archived` (the group's own archived sessions); `rail.svelte.ts`
+fills them from `lib/openspec/sessionList.ts` (pure, unit-tested) and the groups that are shown own their archived
+sessions, the folder's Archived fold gets the rest. Select mode ("Select sessions…") still shows the plain rows with
+their checkboxes. Not ported: the repo chips (a folder is one repo), "touched repos" tags and the result links of job rows
+(**review →**, **PR #n ↗**), which need data the engine does not record per session, the Q&A bubble of a step, and
+MAI's header row for the change (the panel's change picker and title line play that part).
 
 ---
 

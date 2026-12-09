@@ -1,22 +1,26 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
+import { fmtUsd } from '../format';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
-import StageBar from './StageBar.svelte';
-import StageDialog from './StageDialog.svelte';
 import QuickArchive from './QuickArchive.svelte';
-import { ChangeWatch, setReviewOverride, startStage } from './openspec.svelte';
+import StageDialog from './StageDialog.svelte';
+import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
+import { checkNames, ChangeWatch, setReviewOverride, startStage } from './openspec.svelte';
+import { actionHint, menuActions, STEPS, stepState, stepSub } from './steps';
 
 /**
- * Where a change stands and what can run next: the step bar with live
- * activity, the Next action, every stage button (with the engine's reason when
- * it cannot start) and "Apply anyway". Self-contained: give it `scopeId` and
- * `change` and it loads and refreshes its own data; a parent that already has
- * the detail passes `detail` instead. `after` renders below it (Phase 3 mounts
- * the Checks strip there). Starting a stage selects the new session in the
- * Sessions tab.
+ * Where a change stands and what can run next, after MAI Workstation's step
+ * rail: Propose, Apply and Archive, each with its state, a short line
+ * ("96/97 tasks", "ready to archive"), what its sessions cost, an Open or
+ * Answer button while a session works on it, and a ⋯ menu with the other
+ * actions of that step. Under the rail one "Next: …" button starts the next
+ * useful stage. Self-contained: give it `scopeId` and `change` and it loads
+ * and refreshes its own data; a parent that already has the detail passes
+ * `detail` instead. `after` renders below it (the checks, the code and the
+ * repos). Starting a stage selects the new session in the Sessions tab.
  */
 let {
   scopeId,
@@ -32,7 +36,6 @@ let {
   after?: Snippet<[ChangeDetail]>;
 } = $props();
 
-const STEPS: OpenSpecStep[] = ['Propose', 'Apply', 'Archive'];
 const watch = new ChangeWatch();
 
 $effect(() => {
@@ -43,32 +46,63 @@ $effect(() => {
 const detail = $derived(given !== undefined ? given : watch.detail);
 let dialog = $state<string | null>(null);
 let startingNext = $state(false);
+/** The Quick archive confirmation, asked from the Archive step's menu. */
+let quickArchive = $state(false);
 
-const actionsOf = (step: OpenSpecStep) => detail?.actions.filter((action) => action.step === step) ?? [];
+// A question or a dialog belongs to the change it was asked for: another change starts without them.
+$effect(() => {
+  void scopeId;
+  void change;
+  quickArchive = false;
+  dialog = null;
+});
+
 const nextAction = $derived(detail?.next ? detail.actions.find((action) => action.name === detail.next!.name) ?? null : null);
+const costOf = (step: OpenSpecStep) => detail?.cost?.steps.find((item) => item.step === step)?.usd ?? 0;
+const activityOf = (step: OpenSpecStep) => detail?.activity.find((item) => item.step === step) ?? null;
 
 function openSession(sessionId: string) {
   void store.openSession(scopeId, sessionId);
 }
 
-function actionTitle(action: StageAction): string {
-  if (action.running) return `${action.name} is ${action.running.state === 'needs' ? 'waiting for you' : 'running'}: open its session`;
-  if (!action.enabled) return action.waitText ?? 'not available yet';
-  if (action.followUp) return `${action.followUp.reason}: starts a follow-up session`;
-  return `Start ${action.name}`;
+/** A stage of a step's menu: open its session while it runs, else the dialog that starts it. */
+function pick(action: StageAction) {
+  if (action.running) openSession(action.running.sessionId);
+  else if (action.enabled) dialog = action.name;
 }
 
-function clickAction(action: StageAction) {
-  if (action.running) {
-    openSession(action.running.sessionId);
-    return;
+function menuItems(step: OpenSpecStep): StepMenuItem[] {
+  if (!detail) return [];
+  const items: StepMenuItem[] = menuActions(detail.actions, step, detail.next?.name, checkNames.names(scopeId, detail.id)).map((action) => ({
+    label: action.name,
+    icon: action.icon,
+    hint: actionHint(action),
+    disabled: !action.enabled && !action.running,
+    title: action.running
+      ? `${action.name} is ${action.running.state === 'needs' ? 'waiting for you' : 'running'}: open its session`
+      : action.enabled
+        ? action.followUp ? `${action.followUp.reason}: starts a follow-up session` : `Start ${action.name}`
+        : action.waitText ?? 'not available yet',
+    run: () => pick(action),
+  }));
+  if (step === 'Archive' && !detail.archived) {
+    const archive = detail.actions.find((action) => action.name === 'Archive');
+    const ready = !!archive?.enabled && !archive.running;
+    items.push({
+      label: 'Quick archive',
+      icon: '⚡',
+      hint: ready ? 'CLI, no agent' : archive?.running ? 'working' : archive?.waitText ?? 'not available yet',
+      disabled: !ready,
+      title: ready ? 'Archive with the OpenSpec CLI right now (openspec archive --json -y), without an agent session' : `Quick archive waits: ${archive?.waitText ?? 'not available yet'}`,
+      run: () => (quickArchive = true),
+    });
   }
-  if (action.enabled) dialog = action.name;
+  return items;
 }
 
 /** Next starts the stage straight away, unless it would repeat work: then the dialog asks first. */
 async function runNext() {
-  if (!detail?.next?.enabled || startingNext) return;
+  if (!detail?.next?.enabled || startingNext || nextAction?.running) return;
   if (nextAction?.followUp) {
     dialog = detail.next.name;
     return;
@@ -101,47 +135,66 @@ async function setOverride(on: boolean) {
     <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
   {/if}
 {:else}
-  <div class="os-progress-block" class:compact>
-    <StageBar stepIndex={detail.stepIndex} label={detail.label} activity={detail.activity} cost={detail.cost ?? null} onOpenSession={openSession} />
-    {#if !detail.archived}
-      <section class="os-actions" aria-label="Stage actions">
-        {#if detail.next}
-          <div class="os-next">
-            <button type="button" class="ws-next-btn os-next-btn" aria-disabled={!detail.next.enabled} disabled={startingNext}
-              title={detail.next.enabled ? `Start ${detail.next.name}` : (detail.next.waitText ?? '')} onclick={() => void runNext()}>
-              {#if startingNext}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}Next: {detail.next.text}
+  <div class="ws-stepper-wrap os-progress-block" class:compact>
+    <ol class="ws-stepper ws-rail-steps os-steps" aria-label={`Stage: ${STEPS[detail.stepIndex] ?? ''}, ${detail.label}`}>
+      {#each STEPS as step, index (step)}
+        {@const state = stepState(detail, index)}
+        {@const busy = activityOf(step)}
+        {@const usd = costOf(step)}
+        {@const sub = busy ? (busy.state === 'needs' ? '' : 'working…') : stepSub(detail, index)}
+        {@const items = detail.archived ? [] : menuItems(step)}
+        <li class={`ws-stage ws-rail-step os-stage ${state} ${busy ? `busy ${busy.state}` : ''}`} aria-current={state === 'current' ? 'step' : undefined}>
+          <span class="ws-stage-num" aria-hidden="true">
+            {#if busy?.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if busy}<span class="ws-spinner"></span>{:else if state === 'done'}✓{:else}{index + 1}{/if}
+          </span>
+          <span class="ws-rail-text">
+            <strong class="ws-stage-name">{step}</strong>
+            <span class="ws-stage-sub" title={sub}>{sub}</span>
+          </span>
+          {#if usd > 0}<span class="ws-credits os-cost" title={`What the ${step} sessions of this change cost`}>{fmtUsd(usd)}</span>{/if}
+          {#if busy}
+            <button type="button" class="ws-btn-tiny ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)}
+              title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`}
+              aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>
+              {busy.state === 'needs' ? 'Answer' : 'Open'}
             </button>
-            {#if !detail.next.enabled && detail.next.waitText}
-              <span class="os-wait" role="status"><Icon name="clock" size={12} />{detail.next.waitText}</span>
-            {/if}
-            {#if detail.reviewGate}
-              <button type="button" class="ws-btn-small" title="Start Apply even though review.md does not pass (stored for this change)"
-                onclick={() => void setOverride(true)}>
-                <Icon name="triangle-alert" size={12} />Apply anyway
-              </button>
-            {:else if detail.reviewOverride}
-              <span class="hl-chip warn" title="The review gate is open for this change">Apply anyway is on
-                <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></span>
-            {/if}
-          </div>
+          {/if}
+          {#if items.length > 0}<StepMenu label={`Other actions of ${step}`} {items} />{/if}
+        </li>
+      {/each}
+    </ol>
+
+    {#if !detail.archived}
+      <div class="ws-next-row os-next" role="group" aria-label="What to do">
+        {#if detail.next}
+          {@const running = !!nextAction?.running}
+          <button type="button" class={`ws-next-btn os-next-btn ${running || startingNext ? 'is-running' : ''}`}
+            aria-disabled={!detail.next.enabled && !running} disabled={startingNext || running}
+            title={running ? `${detail.next.name}: a session is working on it` : detail.next.enabled ? `${detail.next.name}: start it` : `${detail.next.name}: ${detail.next.waitText ?? 'not available yet'}`}
+            onclick={() => void runNext()}>
+            {#if startingNext || running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">{nextAction?.icon ?? '▶'}</span>{/if}
+            Next: {detail.next.text}
+          </button>
+          {#if !detail.next.enabled && !running && detail.next.waitText}
+            <span class="os-wait" role="status"><Icon name="clock" size={12} />{detail.next.waitText}</span>
+          {/if}
         {/if}
-        <div class="os-step-actions">
-          {#each STEPS as step (step)}
-            <div class="os-step-group" role="group" aria-label={`${step} actions`}>
-              <span class="os-step-label">{step}</span>
-              {#each actionsOf(step) as action (action.name)}
-                <button type="button" class="ws-btn-tiny os-action" class:running={!!action.running} class:off={!action.enabled && !action.running}
-                  aria-disabled={!action.enabled && !action.running} title={actionTitle(action)} onclick={() => clickAction(action)}>
-                  {#if action.running}<span class={`ws-status ${action.running.state}`}></span>{:else if action.icon}<span aria-hidden="true">{action.icon}</span>{/if}
-                  {action.name}
-                  {#if action.followUp && !action.running}<Icon name="rotate-cw" size={10} />{/if}
-                </button>
-              {/each}
-              {#if step === 'Archive'}<QuickArchive {scopeId} {detail} />{/if}
-            </div>
-          {/each}
+      </div>
+      {#if detail.reviewGate}
+        <div class="ws-lock-row">
+          <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
+          <button type="button" class="ws-btn-tiny" title="Start Apply even though review.md does not pass (stored for this change)"
+            onclick={() => void setOverride(true)}>Apply anyway</button>
         </div>
-      </section>
+      {:else if detail.reviewOverride}
+        <div class="ws-lock-row">
+          <span class="hl-chip warn" title="The review gate is open for this change">Apply anyway is on
+            <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></span>
+        </div>
+      {/if}
+      <QuickArchive {scopeId} {detail} bind:asking={quickArchive} />
+    {:else}
+      <p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>
     {/if}
     {#if after}{@render after(detail)}{/if}
   </div>

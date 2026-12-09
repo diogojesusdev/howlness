@@ -29,7 +29,7 @@ const progress = (change: ChangeSummary) => (change.tasks ? `${change.tasks.done
     <span class={`os-step-dot s${change.stepIndex}`} aria-hidden="true"></span>
     <span class="os-row-main">
       <span class="os-row-title">{change.archived ? change.name : change.id}</span>
-      <span class="os-row-sub">{change.archived ? change.archivedOn : change.label}{#if change.title !== change.name && change.title !== change.id} · {change.title}{/if}</span>
+      <span class="os-row-sub">{[change.archived ? change.archivedOn : change.label, change.title !== change.name && change.title !== change.id ? change.title : null].filter(Boolean).join(' · ')}</span>
     </span>
     {#if change.review && !change.archived}
       <span class={`os-verdict ${change.review.passed ? 'ok' : 'warn'}`} title={`Review: ${change.review.verdict ?? 'no verdict yet'}`}>

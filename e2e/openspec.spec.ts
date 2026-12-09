@@ -108,22 +108,24 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.getByText(/Work on change add-dark-mode \("Add a dark mode"\)/).first()).toBeVisible({ timeout: 30_000 });
-  const row = page.locator('.hz-sess', { hasText: 'Review · add-dark-mode' });
-  await expect(row.locator('.hz-sess-stage')).toHaveText('Review');
+  // The rail lists it as a card: the stage tag, and its iteration as the name until it gets one of its own.
+  const row = page.locator('.hz-card', { has: page.locator('.ws-stage-tag', { hasText: 'Review' }) });
+  await expect(row.locator('.ws-card-title')).toContainText('1st Iteration');
 
   // Back in the tab, the change lists its Review session and Review is now running.
   await openspecTab(page).click();
   await page.getByRole('tab', { name: /sessions/ }).click();
   await expect(page.locator('.os-sess', { hasText: 'Review · add-dark-mode' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Propose actions' }).getByRole('button', { name: /Review/ })).toHaveAttribute('title', /Review is (running|waiting for you)/);
+  await expect(next).toHaveAttribute('title', /Review: a session is working on it/);
+  await expect(next).toBeDisabled();
 
   // gated-change has tasks but its review says REVISE: Apply waits, with the reason.
   await list.locator('.os-row', { hasText: 'gated-change' }).click();
-  const apply = page.getByRole('group', { name: 'Apply actions' }).getByRole('button', { name: 'Apply', exact: true });
-  await expect(apply).toHaveAttribute('aria-disabled', 'true');
-  await expect(apply).toHaveAttribute('title', /review verdict is REVISE/);
-  await expect(page.locator('.os-wait')).toContainText('the review verdict is REVISE: fix the findings and run Review again');
+  await expect(next).toHaveText(/Next: Apply/);
   await expect(next).toHaveAttribute('aria-disabled', 'true');
+  await expect(next).toHaveAttribute('title', /review verdict is REVISE/);
+  await expect(page.locator('.os-wait')).toContainText('the review verdict is REVISE: fix the findings and run Review again');
+  await expect(page.locator('.ws-lock-row')).toContainText('Apply is locked');
 
   // Ticking a task writes tasks.md.
   await page.getByRole('checkbox', { name: '1.1 Write a failing test for reset token creation' }).click();
@@ -161,11 +163,11 @@ test('the Sessions tab of a store has the OpenSpec panel: progress, tasks, Next 
   await expect(page.getByText(/Work on change harden-auth \("Harden authentication"\)/).first()).toBeVisible({ timeout: 30_000 });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(panel.locator('.os-sess.on')).toContainText('Apply · harden-auth');
-  await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');
-  await expect(panel.getByRole('group', { name: 'Apply actions' }).getByRole('button', { name: /Apply/ }).first()).toHaveAttribute('title', /Apply is (running|waiting for you)/);
+  await expect(page.locator('.hz-card.selected .ws-stage-tag')).toHaveText('Apply');
+  await expect(panel.locator('.os-next-btn')).toHaveAttribute('title', /Apply: a session is working on it|Apply: start it/);
 });
 
-test('the Sessions tab drives a change: rail groups with orchestrator cards, the orchestrator from the panel, and stale checks', async ({ page }) => {
+test('the Sessions tab drives a change: rail groups with orchestrator cards, the orchestrator from its card, and stale checks', async ({ page }) => {
   test.setTimeout(240_000);
   // A store in its own git repo, its code committed long ago.
   const orchDir = path.join(path.dirname(workspace), 'openspec-orch-store');
@@ -187,17 +189,17 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   // The rail groups the folder by change, each with its orchestrator card first.
   const group = page.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
   await expect(group.locator('.hz-group-hint')).toContainText('3/7');
-  await expect(group.locator('.os-orch-card')).toHaveText(/Start orchestrator/);
+  await expect(group.locator('.os-orch-card')).toHaveText(/Not started/);
   await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
 
-  // Starting the orchestrator from the panel opens it right here, and the rail card follows.
+  // Starting the orchestrator from its card opens it right here, and the card follows.
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
-  await panel.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
+  await group.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Orchestrator · harden-auth');
   await expect(page.locator('.os-chat-line')).toContainText('Orchestrating harden-auth');
-  await expect(group.locator('.os-orch-card.on')).toHaveText(/Orchestrator/);
-  await expect(panel.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
+  await expect(group.locator('.os-orch-card.selected')).toHaveText(/Whole change/);
+  await expect(group.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
 
   // Both checks never ran: both are ticked. Run only the code review.
   const checks = panel.getByRole('region', { name: 'Checks' });
@@ -262,10 +264,12 @@ test('the panel shows a change\'s target repos: branch, Prepare for the missing 
   await expect(repos.getByRole('button', { name: /Prepare/ })).toHaveCount(0);
   expect(execFileSync('git', ['-C', appDir, 'branch', '--list', 'feat/harden-auth']).toString()).toContain('feat/harden-auth');
 
-  // Open PR is offered in the Propose step, and the change list of the tab carries the PR chip.
-  const openPr = panel.getByRole('group', { name: 'Propose actions' }).getByRole('button', { name: /Open PR/ });
+  // Open PR is offered in the Propose step's menu, and the change list of the tab carries the PR chip.
+  await panel.getByRole('button', { name: 'Other actions of Propose' }).click();
+  const openPr = page.getByRole('menuitem', { name: /Open PR/ });
   await expect(openPr).toBeVisible();
-  await expect(openPr).toHaveAttribute('aria-disabled', 'false');
+  await expect(openPr).toBeEnabled();
+  await page.keyboard.press('Escape');
   await openspecTab(page).click();
   const list = page.getByRole('navigation', { name: 'OpenSpec changes' });
   await expect(list.locator('.os-row', { hasText: 'harden-auth' }).locator('.os-row-pr')).toHaveText('#5');

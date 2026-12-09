@@ -7,7 +7,7 @@ import { launchedSessions, launchedState } from '../orchestration';
  * pbiBoard.js): finished work that is no longer part of the conversation.
  *
  * A session stays when it works, waits for the user or failed, is the open
- * one, never ran a turn, or (with the change's orchestrator) was started or
+ * one, never ran a turn (until it is a day old), or (with the change's orchestrator) was started or
  * messaged since the user's last request to it. Without an orchestrator there
  * is no last request, so a session stays until it is a day old or a newer
  * session ran the same stage. Sessions of no change, orchestrators, temporary
@@ -43,7 +43,9 @@ export function earlierSessions(
 
   return candidates
     .filter((session) => {
-      if (launchedState(session) !== 'idle' || session.id === options.selectedId || !session.lastTurnEndedAt || kept.has(session.id)) return false;
+      // A session that never finished a turn is a fresh one, unless it has sat for a day: then it is as earlier as any other.
+      const ranOrStale = !!session.lastTurnEndedAt || now - (Date.parse(session.createdAt) || now) > EARLIER_AFTER_MS;
+      if (launchedState(session) !== 'idle' || session.id === options.selectedId || !ranOrStale || kept.has(session.id)) return false;
       if (orchestrators.has(session.openspec!.change)) return true;
       return now - time(session) > EARLIER_AFTER_MS || (!!session.openspec!.stage && time(session) < newest.get(stageKey(session))!);
     })

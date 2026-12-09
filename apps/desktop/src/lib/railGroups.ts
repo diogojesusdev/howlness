@@ -23,6 +23,29 @@ export interface RailGroup {
   lead?: Component<{ scope: Scope; group: RailGroup }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;
+  /** How a session of the group is listed: as a card (see RailRowInfo) instead of a plain row. */
+  describe?: (session: SessionSummary) => RailRowInfo;
+  /**
+   * The group's archived sessions, newest archived first. They show under the group's own
+   * "Archived" toggle instead of the scope's. Ignored when the group is not shown.
+   */
+  archived?: SessionSummary[];
+}
+
+/** What a card in a group shows besides the session's own fields (MAI Workstation's session card). */
+export interface RailRowInfo {
+  /** The name shown (default: the session's title). */
+  title?: string;
+  /** A coloured tag before the name; `className` is a `.ws-stage-tag` colour class. */
+  tag?: { text: string; className?: string; icon?: string | null } | null;
+  /** The status dot: needs you, works, failed or none. */
+  dot?: 'needs' | 'running' | 'failed' | '';
+  /** The line under the name. */
+  line?: { text: string; tone: '' | 'amber' | 'green' | 'red' } | null;
+  /** The cost chip. */
+  cost?: string | null;
+  /** One line only: a job whose result matters more than its conversation. */
+  compact?: boolean;
 }
 
 export type RailGrouper = (scope: Scope, sessions: SessionSummary[]) => RailGroup[] | null;

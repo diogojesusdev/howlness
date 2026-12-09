@@ -655,7 +655,9 @@ class Store {
       this.draft = null;
       this.loading = false;
       localStorage.setItem('howlness.scope', scopeId);
-      await this.loadGit(scopeId).catch(() => undefined);
+      // Not awaited: the session has to be selected in the same synchronous step as the scope, or an OpenSpec folder
+      // that puts earlier sessions away would see the one being opened as not open and archive it.
+      void this.loadGit(scopeId).catch(() => undefined);
     }
     await this.selectSession(sessionId);
   }

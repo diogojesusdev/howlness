@@ -73,7 +73,13 @@ Working first implementation (0.1):
   the builtin `pr-review` skill; `pr-comment-triage` ships next to it for your own pull requests.
 - **Cost** — USD per session and per scope from the model catalog (not credits). In an OpenSpec folder a change keeps
   the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
-  by the Sessions-tab panel (restore one from the rail's Archived fold).
+  (restore one from its change's Archived fold in the rail).
+- **OpenSpec folders** — a folder with `openspec/` gets the OpenSpec tab and, in the Sessions tab, a panel with the
+  change's step rail (Propose, Apply, Archive: each with its state, cost and a ⋯ menu of its own actions, one
+  **Next:** button, the Checks and the Code section) and a rail grouped by change, after MAI Workstation's workspace:
+  sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
+  one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change
+  with the sessions it launched under it, and each change's earlier sessions fold under its own **Archived** list.
 - **Desktop shell** — Tauri 2 window, tray, native notifications, Node preflight screen, OpenRouter key in the Windows
   Credential Manager.
 
