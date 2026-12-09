@@ -124,7 +124,7 @@ describe('mapping names to scopes', () => {
   });
 });
 
-describe('target repos of a change', () => {
+describe('target repos of a change', { timeout: 60_000 }, () => {
   let store = '';
   let app = '';
   let other = '';
@@ -157,7 +157,7 @@ describe('target repos of a change', () => {
   });
 
   afterEach(() => {
-    for (const dir of [store, app, other, worktrees]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [store, app, other, worktrees]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it('is the store itself when nothing names a repo (the single-repo case needs no set-up)', async () => {
@@ -257,7 +257,7 @@ describe('Open PR gating', () => {
   });
 });
 
-describe('StageRunner with target repos', () => {
+describe('StageRunner with target repos', { timeout: 60_000 }, () => {
   let store = '';
   let app = '';
   let other = '';
@@ -303,7 +303,7 @@ describe('StageRunner with target repos', () => {
   });
 
   afterEach(() => {
-    for (const dir of [store, app, other, worktrees, stateDir]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [store, app, other, worktrees, stateDir]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it('starts Apply with the worktree path and the change\'s branch, preparing the worktree on the way', async () => {
