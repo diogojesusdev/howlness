@@ -63,9 +63,7 @@ Since this touches `packages/protocol`, the worktree for the implementation must
 - Split `sharedUserSkillRoots()` so `~/.copilot/skills` gets `origin: 'copilot'` (keep `~/.agents/skills` as `user`).
   Check every `origin === 'user'` consumer first (`saveSkill` shared-folder branch, `deleteSkill` allow-list, `listSkills` override flag).
 - `listSkills` marks `disabled` from resource state but **still returns disabled skills**, so the UI can list them.
-- `skillPaths(cwd)` and `forceSkillPrompt` must **exclude disabled skills**. PI takes directories, not files, so for a disabled skill in a shared root we cannot just drop the root.
-  Approach: build a per-session staging dir of directory links (junctions on Windows, no admin needed) containing only enabled skills, and pass that. Fallback if junctions fail: copy `SKILL.md` folders.
-  This is the riskiest engine piece; spike it first (section 7, step 3).
+- **Disabled skills are dropped after PI loads them**, not by rebuilding folders: `DefaultResourceLoader` takes a `skillsOverride` hook (verified in PI 1.8.0), and `sessions.ts` filters out `disabledSkillFiles(cwd)`. `forceSkillPrompt` skips disabled skills. No junction staging needed (this replaced the original spike).
 - Bulk install: `installSkillFiles(files[])` (section 4.6).
 
 ### 4.4 Agents (`agents.ts`)
@@ -152,7 +150,7 @@ UI: Playwright e2e (`npm run test:e2e`) for: open Configure from the wrench, gro
 
 1. **Protocol + resource state** — origin `'copilot'`, new fields, `resource-state.ts`, tests. Worktree with `--install`.
 2. **Copilot discovery** — `copilot/resources.ts`, agents + MCP + skills read Copilot, `listX` return `origin: 'copilot'`. No UI change yet; Copilot items just appear in the existing Settings lists. Tests.
-3. **Disable enforcement** — spike the junction staging dir for `skillPaths`; wire disabled filtering for agents, skills, MCP in session start. Highest risk, do it before the UI depends on it.
+3. **Disable enforcement** — spike the junction staging dir for `skillPaths`; wire disabled filtering for agents, skills, MCP in session start. Done with `skillsOverride`.
 4. **Bulk + toggle API** — `/api/*/bulk`, `/api/resources/toggle`, extended MCP import, limits and secret scan. Tests.
 5. **Configure tab shell** — wrench button, `store.tab`, `ConfigurePage` with the three lists moved over (refactor `Library` into list + editor), Settings sections removed. Pure move, no new behaviour.
 6. **Grouping + toggles + remove** — group headers, per-row toggle, Enable/Disable all, builtin locked, confirms.
@@ -163,7 +161,6 @@ Steps 1-4 are engine-only and can run as one session; 5-7 are UI and depend on 4
 
 ## 8. Risks and open questions
 
-- **Skill disabling for PI** (step 3) depends on how PI loads `additionalSkillPaths`. If it accepts individual `SKILL.md` paths, staging is unnecessary; verify in `apps/engine/src/pi/` first.
 - **Copilot backend sessions** (`backend === 'copilot'`): the CLI itself decides which skills/MCPs it loads from its own settings, so howlness's disable state affects only howlness-run (PI) sessions unless we also pass the disabled lists in `session/new`. Needs a decision: for v1 the UI says "applies to howlness sessions"; write-through to Copilot settings is the follow-up if wanted.
 - **Trusting Copilot MCP servers** runs commands from a file we do not own; keep the trust-by-hash gate, even though it adds a click.
 - **Windows specifics:** `~/.copilot` can live under OneDrive-redirected profiles; symlinks in `installed-plugins` point outside the folder, so never recurse through them.
@@ -174,3 +171,17 @@ Steps 1-4 are engine-only and can run as one session; 5-7 are UI and depend on 4
 ## 9. Out of scope
 
 Editing Copilot's `settings.json`, plugin management, marketplace browsing, syncing disabled state back to the CLI, bulk selection checkboxes beyond group toggles.
+
+## Progress
+
+- [x] Step 1-3 (engine): protocol types, `resource-state.ts`, `copilot/resources.ts`, Copilot origin in skills/agents/MCP, disable enforcement, `GET /api/copilot/resources`, `POST /api/resources/toggle`. Tests in `apps/engine/test/configure.test.ts`.
+- [ ] Step 4: bulk routes
+- [ ] Steps 5-8: UI
+
+## Done when
+
+- The wrench Configure tab holds Skills, Agents and MCP servers, and Settings no longer does.
+- Several skill or agent files, a folder or a zip install in one go; pasted MCP JSON adds several servers at once; one bad item never blocks the rest.
+- Copilot CLI skills, agents and MCP servers appear in their own group, with Enable all / Disable all, and nothing is written to `~/.copilot` unless the user removes an item.
+- Every non-howlness resource can be disabled, enabled and removed; howlness's own cannot.
+- `npm run verify` passes, and the Electron window was checked for the pickers and drag-and-drop.

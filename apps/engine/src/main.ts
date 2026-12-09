@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, McpServerConfig, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -27,6 +27,8 @@ import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, 
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
+import { copilotResourceStatus } from './copilot/resources.js';
+import { toggleResources } from './resource-toggle.js';
 import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
@@ -248,6 +250,9 @@ async function main(): Promise<void> {
       if (!input.json?.trim()) throw new HttpError(400, 'paste the MCP JSON to import');
       return { servers: importMcpServers({ cwd: input.cwd ?? '', json: input.json, target: input.target }) };
     })
+    // Configure tab: what the Copilot CLI keeps on this machine, and the on/off switches
+    .get('/api/copilot/resources', () => copilotResourceStatus())
+    .post('/api/resources/toggle', ({ body }) => toggleResources(jsonBody<ResourceToggleRequest>(body)))
     // one-click MCP servers (`/api/mcp/:name` would swallow `/api/mcp/presets`)
     .get('/api/mcp-presets', () => ({ presets: mcpPresets() }))
     .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())

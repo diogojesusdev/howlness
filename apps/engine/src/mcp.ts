@@ -10,7 +10,9 @@ import type {
   McpTransport,
 } from '@howlness/protocol';
 import { AssetError } from './assets.js';
+import { copilotMcpFile } from './copilot/resources.js';
 import { paths } from './paths.js';
+import { forget, isDisabled, setDisabled } from './resource-state.js';
 import { readJson, writeJson } from './store.js';
 
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
@@ -211,7 +213,9 @@ function readConfigFile(file: string): { servers: Map<string, McpServerConfig>; 
 function loadEntries(cwd: string): Loaded {
   const entries: RawEntry[] = [];
   const errors: string[] = [];
+  // Later files win by name: the Copilot CLI's file is the weakest, the project's the strongest.
   const files: Array<{ file: string; origin: McpOrigin }> = [
+    { file: copilotMcpFile(), origin: 'copilot' },
     { file: userMcpFile(), origin: 'user' },
     ...projectMcpFiles(cwd).map((file) => ({ file, origin: 'project' as const })),
   ];
@@ -264,6 +268,7 @@ function isTrusted(entry: RawEntry): boolean {
 function infoFor(entry: RawEntry): McpServerInfo {
   const trusted = isTrusted(entry);
   const config = entry.config;
+  const switchedOff = isDisabled('mcp', entry.origin, entry.name);
   const transport: McpTransport = config.command ? 'stdio' : 'http';
   const tools = config.tools ?? ['*'];
   const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure).exposure;
@@ -271,7 +276,7 @@ function infoFor(entry: RawEntry): McpServerInfo {
     name: entry.name,
     origin: entry.origin,
     source: entry.source,
-    enabled: config.enabled !== false && (entry.origin === 'user' || trusted),
+    enabled: config.enabled !== false && !switchedOff && (entry.origin === 'user' || trusted),
     trusted,
     transport,
     summary: transport === 'stdio'
@@ -280,15 +285,18 @@ function infoFor(entry: RawEntry): McpServerInfo {
     tools,
     exposure,
     config,
+    ...(switchedOff ? { disabled: true } : {}),
     ...(config.onRequest ? { onRequest: true } : {}),
     ...(config.disabledTools?.length ? { disabledTools: config.disabledTools } : {}),
   };
 }
 
+const ORIGIN_ORDER: Record<McpOrigin, number> = { project: 0, user: 1, copilot: 2 };
+
 export function listMcpServers(cwd: string): McpServerInfo[] {
   const loaded = loadEntries(cwd);
   return loaded.entries.map(infoFor).sort((a, b) => {
-    if (a.origin !== b.origin) return a.origin === 'project' ? -1 : 1;
+    if (a.origin !== b.origin) return ORIGIN_ORDER[a.origin] - ORIGIN_ORDER[b.origin];
     return a.name.localeCompare(b.name);
   });
 }
@@ -495,6 +503,13 @@ export function saveMcpServer(input: McpServerInput): McpServerInfo {
 
 export function toggleMcpServer(cwd: string, name: string, enabled: boolean): McpServerInfo {
   const server = getMcpServer(cwd, name);
+  if (server.origin === 'copilot') {
+    // The Copilot CLI's file is its own: the switch lives in howlness's state, and
+    // turning a server on is the user's explicit go-ahead to run it, so trust it too.
+    setDisabled('mcp', 'copilot', [name], !enabled);
+    if (enabled) trustMcpServer(cwd, name);
+    return getMcpServer(cwd, name);
+  }
   const config: McpServerConfig = { ...server.config, enabled };
   writeServer(server.source, name, config);
   if (server.origin === 'project') {
@@ -507,7 +522,7 @@ export function toggleMcpServer(cwd: string, name: string, enabled: boolean): Mc
 
 export function trustMcpServer(cwd: string, name: string): McpServerInfo {
   const server = getMcpServer(cwd, name);
-  if (server.origin !== 'project') return server;
+  if (server.origin === 'user') return server;
   const trust = readTrust();
   trust[trustKey(server.source, name)] = configHash(server.config);
   writeTrust(trust);
@@ -520,6 +535,7 @@ export function deleteMcpServer(cwd: string, name: string): void {
   const trust = readTrust();
   delete trust[trustKey(server.source, name)];
   writeTrust(trust);
+  forget('mcp', server.origin, name);
 }
 
 export function importMcpServers(input: { cwd: string; json: string; target?: 'user' | 'project' }): McpServerInfo[] {

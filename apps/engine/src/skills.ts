@@ -6,7 +6,9 @@ import { AssetError, assertAssetName } from './assets.js';
 import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES } from './builtin.js';
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
+import { copilotSkillRoot } from './copilot/resources.js';
 import { paths } from './paths.js';
+import { forget, isDisabled } from './resource-state.js';
 
 interface SkillRoot {
   origin: AssetOrigin;
@@ -45,11 +47,11 @@ export function userSkillRoot(): SkillRoot {
   return { origin: 'user', dir: path.join(paths.root(), 'skills'), label: 'Your library' };
 }
 
-/** Personal skill folders that Copilot CLI and the Agent Skills spec already use. */
+/** Personal skill folders that the Agent Skills spec and the Copilot CLI already use. */
 function sharedUserSkillRoots(): SkillRoot[] {
   return [
     { origin: 'user', dir: path.join(os.homedir(), '.agents', 'skills'), label: '~/.agents/skills' },
-    { origin: 'user', dir: path.join(os.homedir(), '.copilot', 'skills'), label: '~/.copilot/skills' },
+    { origin: 'copilot', dir: copilotSkillRoot(), label: '~/.copilot/skills' },
   ];
 }
 
@@ -143,6 +145,7 @@ export function listSkills(cwd: string): SkillInfo[] {
       const skill = readSkillFile(file, root.origin, root.label, fallback);
       if (!skill || seen.has(skill.name)) continue;
       seen.add(skill.name);
+      if (isDisabled('skill', skill.origin, skill.name)) skill.disabled = true;
       skills.push(skill);
     }
   }
@@ -173,7 +176,7 @@ export function forceSkillPrompt(cwd: string, names: string[]): string {
   const blocks: string[] = [];
   for (const name of names) {
     const skill = available.find((entry) => entry.name === name);
-    if (!skill) continue;
+    if (!skill || skill.disabled) continue;
     try {
       const { body } = readFrontmatter(fs.readFileSync(skill.path, 'utf8'));
       blocks.push(
@@ -218,6 +221,19 @@ export function skillPaths(cwd: string): string[] {
     if (!found.includes(root.dir)) found.push(root.dir);
   }
   return found;
+}
+
+/**
+ * Files of the skills switched off in Configure. PI loads whole folders, so its
+ * resource loader drops these afterwards (`skillsOverride`) instead of us
+ * rebuilding folders per session.
+ */
+export function disabledSkillFiles(cwd: string): Set<string> {
+  const files = new Set<string>();
+  for (const skill of listSkills(cwd)) {
+    if (skill.disabled) files.add(path.resolve(skill.path));
+  }
+  return files;
 }
 
 function findSkill(cwd: string, name: string): SkillInfo {
@@ -296,7 +312,7 @@ export function saveSkill(input: {
     // Editing a skill that already lives in a shared personal folder writes it
     // back there; everything else (including a builtin copy) goes to our library.
     const existing = input.name ? listSkills(input.cwd).find((entry) => entry.name === name) : undefined;
-    const shared = existing && existing.origin === 'user' && !isManagedUserSkill(existing.path);
+    const shared = existing && (existing.origin === 'user' || existing.origin === 'copilot') && !isManagedUserSkill(existing.path);
     dir = shared ? path.dirname(existing.path) : path.join(userSkillRoot().dir, name);
   }
   const file = path.join(dir, 'SKILL.md');
@@ -323,6 +339,7 @@ export function deleteSkill(cwd: string, name: string, target?: 'user' | 'projec
     : [userSkillRoot().dir, ...sharedUserSkillRoots().map((root) => root.dir)];
   if (!allowed.some((root) => isUnder(root, dir))) throw new AssetError('That skill is outside the library folders.');
   fs.rmSync(dir, { recursive: true, force: true });
+  forget('skill', skill.origin, skill.name);
   invalidateSkills();
 }
 

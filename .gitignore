@@ -27,3 +27,4 @@ secrets.local.json
 Thumbs.db
 coverage/
 apps/engine/test/.tmp/
+.vitest/

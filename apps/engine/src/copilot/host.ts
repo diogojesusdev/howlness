@@ -7,6 +7,7 @@ import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
 import type { SettingsStore } from '../config.js';
 import { AcpClient } from './acp.js';
+import { copilotHome } from './resources.js';
 import { CopilotSession, CopilotSessionGoneError } from './session.js';
 import {
   FALLBACK_EFFORTS,
@@ -421,11 +422,6 @@ function readAccount(): { login: string; host: string } | null {
   } catch {
     return null;
   }
-}
-
-/** The CLI's data folder (`COPILOT_HOME`, or ~/.copilot). */
-function copilotHome(): string {
-  return process.env.COPILOT_HOME?.trim() || path.join(os.homedir(), '.copilot');
 }
 
 /** Remove our own copy of a CLI session's state folder. Never touches anything else. */

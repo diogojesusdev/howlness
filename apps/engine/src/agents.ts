@@ -5,7 +5,9 @@ import { AssetError, assertAssetName, slugify } from './assets.js';
 import { BUILTIN_PRESETS } from './config.js';
 import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubAgent } from './asset-github.js';
+import { copilotAgentDir } from './copilot/resources.js';
 import { paths } from './paths.js';
+import { forget, isDisabled } from './resource-state.js';
 import { readJson } from './store.js';
 
 const CACHE_TTL_MS = 1200;
@@ -179,6 +181,15 @@ export function listAgents(cwd: string): Preset[] {
     })
     .filter((entry): entry is Preset => entry !== null);
 
+  // The Copilot CLI's own agents: read in place, never copied. Skips its zips and folders.
+  const copilot = listAgentFiles(copilotAgentDir())
+    .map((file) => {
+      const stem = fileId(file);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(stem)) return null;
+      return parseAgentFile(file, 'copilot', `copilot:${stem}`);
+    })
+    .filter((entry): entry is Preset => entry !== null);
+
   const result: Preset[] = [];
   for (const preset of builtins) {
     if (userById.has(preset.id)) continue;
@@ -189,6 +200,10 @@ export function listAgents(cwd: string): Preset[] {
     result.push(preset);
   }
   for (const preset of project) result.push(preset);
+  for (const preset of copilot) result.push(preset);
+  for (const preset of result) {
+    if (preset.origin && preset.origin !== 'builtin' && isDisabled('agent', preset.origin, preset.id)) preset.disabled = true;
+  }
   agentCache = { cwd, at: now, agents: result };
   return result;
 }
@@ -249,6 +264,14 @@ export function saveAgent(input: {
   const name = stringField(front.data, 'name');
   if (!name) throw new AssetError('An agent needs a name in its frontmatter.');
   if (!stringField(front.data, 'description')) throw new AssetError('An agent needs a description in its frontmatter.');
+  if (input.id?.startsWith('copilot:')) {
+    // A Copilot CLI agent is edited where it lives.
+    const existing = listAgents(input.cwd).find((entry) => entry.id === input.id);
+    if (!existing?.path) throw new AssetError(`No agent named "${input.id}" is available here.`, 404);
+    fs.writeFileSync(existing.path, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+    invalidateAgents();
+    return readAgent(input.cwd, input.id);
+  }
   const target = input.target ?? 'user';
   const wanted = input.id ?? null;
   let id = wanted
@@ -284,11 +307,16 @@ export function deleteAgent(cwd: string, id: string): void {
     throw new AssetError('Howlness agents cannot be deleted. Revert an edit instead.');
   }
   const resolved = path.resolve(agent.path);
-  const allowed = [path.resolve(userAgentDir()), path.resolve(projectAgentDir(cwd) || path.join(paths.root(), '.none'))];
+  const allowed = [
+    path.resolve(userAgentDir()),
+    path.resolve(projectAgentDir(cwd) || path.join(paths.root(), '.none')),
+    path.resolve(copilotAgentDir()),
+  ];
   if (!allowed.some((root) => resolved.startsWith(`${root}${path.sep}`))) {
     throw new AssetError('That agent file is outside the library folders.');
   }
   fs.rmSync(resolved, { force: true });
+  forget('agent', agent.origin ?? 'user', agent.id);
   invalidateAgents();
 }
 

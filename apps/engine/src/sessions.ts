@@ -40,7 +40,7 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
-import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
+import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -757,6 +757,11 @@ export class SessionHost {
       settingsManager: SettingsManager.inMemory({}),
       noExtensions: true,
       additionalSkillPaths: skillPaths(record.cwd),
+      skillsOverride: (base) => {
+        const off = disabledSkillFiles(record.cwd);
+        if (off.size === 0) return base;
+        return { ...base, skills: base.skills.filter((skill) => !off.has(path.resolve(skill.filePath))) };
+      },
       appendSystemPrompt: [
         preset.systemPromptAppend ?? '',
         emojiAllowed ? EMOJI_GUIDANCE : '',

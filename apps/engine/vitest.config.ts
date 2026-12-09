@@ -23,10 +23,12 @@ export default defineConfig({
       'test/mcp.test.ts',
       'test/mcp-probe.test.ts',
       'test/mcp-kubernetes.test.ts',
+      'test/configure.test.ts',
       'test/reviews.test.ts',
       'test/openspec/*.test.ts',
     ],
     environment: 'node',
+    setupFiles: ['test/helpers/no-copilot-home.ts'],
     testTimeout: 10_000,
   },
 });

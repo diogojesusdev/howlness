@@ -1080,7 +1080,40 @@ export interface ModelInfo {
 }
 
 /** Where a skill or agent definition comes from. */
-export type AssetOrigin = 'builtin' | 'user' | 'project';
+export type AssetOrigin = 'builtin' | 'user' | 'project' | 'copilot';
+
+/** The three kinds of resource the Configure tab manages. */
+export type ResourceKind = 'skill' | 'agent' | 'mcp';
+
+/** `POST /api/resources/toggle`: turn resources on or off without deleting them. */
+export interface ResourceToggleRequest {
+  kind: ResourceKind;
+  /** Ids to flip (skill name, agent id, MCP server name). Ignored when `all` is set. */
+  ids?: string[];
+  /** Flip every resource of `kind` that comes from `origin` (the "all Copilot skills" switch). */
+  all?: boolean;
+  origin?: AssetOrigin;
+  disabled: boolean;
+  /** The folder the lists are resolved for. */
+  cwd?: string;
+}
+
+export interface ResourceToggleResult {
+  kind: ResourceKind;
+  /** Ids whose state changed. Builtins are never listed here. */
+  changed: string[];
+  /** Ids refused (builtin) or not found. */
+  skipped: string[];
+}
+
+/** What the engine found of the GitHub Copilot CLI's own folder (`~/.copilot`, or `COPILOT_HOME`). */
+export interface CopilotResourceStatus {
+  found: boolean;
+  home: string;
+  skills: number;
+  agents: number;
+  mcp: number;
+}
 
 export interface Preset {
   id: string;
@@ -1109,6 +1142,8 @@ export interface Preset {
   overridesBuiltin?: boolean;
   /** On-request MCP servers (`McpServerConfig.onRequest`) its sessions get, by name. */
   mcp?: string[];
+  /** Switched off in Configure: still listed, but not offered to new sessions. */
+  disabled?: boolean;
 }
 
 export interface SkillInfo {
@@ -1122,6 +1157,8 @@ export interface SkillInfo {
   editable: boolean;
   /** True when a user copy replaces the howlness version of the same name. */
   overridesBuiltin?: boolean;
+  /** Switched off in Configure: still listed, but not loaded into sessions. */
+  disabled?: boolean;
 }
 
 /** One moment a session used a skill. */
@@ -1172,7 +1209,7 @@ export interface AssetInstallResult {
 }
 
 /** MCP servers configured by the user or by the folder, in GitHub's `mcpServers` shape. */
-export type McpOrigin = 'user' | 'project';
+export type McpOrigin = 'user' | 'project' | 'copilot';
 export type McpTransport = 'stdio' | 'http';
 export type McpExposure = 'direct' | 'deferred' | 'codemode' | 'hidden';
 
@@ -1223,6 +1260,8 @@ export interface McpServerInfo {
   /** Only sessions that ask for it get it (`McpServerConfig.onRequest`). */
   onRequest?: boolean;
   disabledTools?: string[];
+  /** Switched off in Configure (not in the server's own file); `enabled` is already false then. */
+  disabled?: boolean;
 }
 
 /** A one-click MCP server howlness can install and configure (`GET /api/mcp-presets`). */
