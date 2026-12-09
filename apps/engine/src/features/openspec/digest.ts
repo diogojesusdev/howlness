@@ -9,6 +9,8 @@ import { stateKind } from './stages.js';
  */
 
 export const DIGEST_MAX = 6500;
+/** How much of the local environment's text the digest carries (MAI's LOCAL_ENV_DIGEST_MAX). */
+const ENV_MAX = 1200;
 const SESSIONS_SHOWN = [25, 15, 8];
 
 export const oneLine = (value: unknown, max: number): string => {
@@ -79,6 +81,8 @@ export function changeDigest(input: {
   code: CodeChange[];
   /** Its questions, decisions and corrections. */
   log?: ChangeLog | null;
+  /** The change's local environment as text (localEnvText), when it has one. */
+  env?: string | null;
   /** The session asking (marked "this is you" / "started by you"). */
   self?: string | null;
   now?: Date;
@@ -115,6 +119,7 @@ export function changeDigest(input: {
   const open = detail.taskList?.items.filter((item) => !item.done) ?? [];
   if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
   facts.push(...logLines(input.log));
+  if (input.env) facts.push(input.env.length > ENV_MAX ? `${input.env.slice(0, ENV_MAX - 1)}…` : input.env);
 
   const sessions = detail.sessions;
   const asking = sessions.filter((session) => !session.archivedAt && stateKind(session) === 'needs').length;

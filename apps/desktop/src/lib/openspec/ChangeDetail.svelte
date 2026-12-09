@@ -102,7 +102,7 @@ async function toggleTask(line: number, done: boolean) {
     {#if !change.archived}<ChangeRepos {scopeId} change={change.name} />{/if}
     <ChecksStrip {scopeId} detail={change} />
     <ChangeReviewsSection {scopeId} change={change.name} />
-    {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} />{/if}
+    {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} featureEnv={change.actions.find((action) => action.name === 'Feature env') ?? null} />{/if}
   {/snippet}
 
   <div class="os-arttabs" role="tablist" aria-label="Artifacts">

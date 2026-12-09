@@ -4,6 +4,7 @@ import type {
   ChangeReviewText,
   LocalEnvActionInput,
   LocalEnvActionResult,
+  LocalEnvSessionInput,
   LocalEnvStatus,
   SessionSummary,
 } from '@howlness/protocol';
@@ -20,6 +21,11 @@ export async function fetchEnv(scopeId: string, change: string): Promise<LocalEn
 /** Start, stop, link or unlink, as env.json says; the engine refuses anything else. */
 export async function envAction(scopeId: string, change: string, input: LocalEnvActionInput): Promise<LocalEnvActionResult> {
   return api.post<LocalEnvActionResult>(`${changeBase(scopeId, change)}/env`, input);
+}
+
+/** Starts one Feature env session for one job (find the deployment, link, unlink, read the cluster settings, link two services). */
+export async function envSession(scopeId: string, change: string, input: LocalEnvSessionInput): Promise<SessionSummary> {
+  return (await api.post<{ session: SessionSummary }>(`${changeBase(scopeId, change)}/env/session`, input)).session;
 }
 
 export async function fetchRunbook(scopeId: string, change: string): Promise<{ text: string; at: string; path: string }> {

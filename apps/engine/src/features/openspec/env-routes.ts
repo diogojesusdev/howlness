@@ -7,6 +7,7 @@ import type {
   ChangeReviews,
   ChangeReviewText,
   LocalEnvActionResult,
+  LocalEnvSessionInput,
   LocalEnvStatus,
   Scope,
   SessionSummary,
@@ -16,7 +17,9 @@ import type { ScopeStore } from '../../scopes.js';
 import type { PrCommentsService } from '../../source-control.js';
 import { changeDetail } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
-import { RUNBOOK, type EnvCheckout, type LocalEnvs } from './localenv.js';
+import { FEATURE_ENV_STAGE } from './feature-env.js';
+import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from './localenv.js';
+import { clusterLinkStep, linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
 import type { TargetRepos } from './repos.js';
 import { listReviews, readReview } from './reviews.js';
 import { changeRef, type StageRunner } from './runner.js';
@@ -25,8 +28,18 @@ import { readSchema } from './schema.js';
 const BASE = '/api/scopes/:id/openspec';
 const MAX_RUNBOOK = 512 * 1024;
 const LOG_TAIL = 16 * 1024;
+/** A probe that takes longer is given up when the environment is told to an agent. */
+const SUMMARY_TIMEOUT_MS = 4000;
 /** The tag of a triage session started from the panel: listed with the change, not a stage the rules know. */
 export const TRIAGE_STAGE = 'PR triage';
+
+/** The environment of a change as text for agents. */
+export interface EnvSummaries {
+  /** Probes it now (given up after a few seconds); empty until an environment has been set up. */
+  summary: (scopeId: string, change: string) => Promise<string>;
+  /** The last text any probe made, without probing; null when there is none. */
+  snapshot: (scopeId: string, change: string) => string | null;
+}
 
 /**
  * The Phase 5.2/5.5 routes of a change: its local environment (env.json in
@@ -43,7 +56,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   envs: LocalEnvs;
   prComments?: PrCommentsService;
   notify: (scopeId: string, change: string | null) => void;
-}): void {
+}): EnvSummaries {
   const rootOf = (id: string): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
     if (!scope) throw new HttpError(404, 'scope not found');
@@ -64,14 +77,76 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     .filter((target) => target.state === 'ready' && target.dir)
     .map((target) => ({ dir: target.dir!, repo: target.repo ?? target.name }));
 
+  const snapshots = new Map<string, string>();
+  const snapshotKey = (scopeId: string, change: string) => `${scopeId}/${change}`;
+
   const status = async (id: string, change: unknown): Promise<LocalEnvStatus> => {
     const { scope, files, repos } = await load(id, change);
     const dir = deps.runner.envFolder(scope.id, files.name);
-    return deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos));
+    const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos));
+    // Nothing is kept until an environment has been set up: sessions of a change without one hear nothing about it.
+    if (current.manifest) snapshots.set(snapshotKey(scope.id, files.name), localEnvText(current));
+    else snapshots.delete(snapshotKey(scope.id, files.name));
+    return current;
+  };
+
+  /** The environment as text for an agent; a probe that takes long is given up, so a turn never waits for it. */
+  const summary = async (id: string, change: string): Promise<string> => {
+    const current = await Promise.race([
+      status(id, change).catch(() => null),
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), SUMMARY_TIMEOUT_MS).unref?.();
+      }),
+    ]);
+    return current?.manifest ? localEnvText(current) : '';
+  };
+
+  /** One Feature env session for one clear job: the click that starts it is the confirmation of the change its prompt names. */
+  const startSession = async (id: string, change: unknown, input: LocalEnvSessionInput): Promise<SessionSummary> => {
+    const { scope, root, files, repos } = await load(id, change);
+    if (files.archived) throw new HttpError(409, 'The change is archived.');
+    const envFolder = deps.runner.envFolder(scope.id, files.name);
+    const context = { change: files.name, branch: repos.branch, envFolder };
+    const start = (step: RemoteEnvStep | null) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false } : {})
+      .catch((error: unknown) => {
+        if ((error as { status?: number }).status === 404) {
+          throw new HttpError(409, `The ${FEATURE_ENV_STAGE} stage is off for this folder: turn it on in the OpenSpec settings first.`);
+        }
+        throw error;
+      });
+    if (input.kind === 'find') return start(null);
+    const { manifest } = await readManifest(envFolder);
+    if (!manifest) throw new HttpError(409, 'There is no environment description (env.json) yet: run the Local env or Feature env stage first.');
+    const named = (name: unknown) => String(name ?? '').toLowerCase();
+    if (input.kind === 'link' || input.kind === 'unlink') {
+      const link = manifest.links[Number(input.link)];
+      if (!link || named(link.from) !== named(input.from) || named(link.to) !== named(input.to)) throw new HttpError(409, 'That link changed: reload the environment');
+      if (link.type !== 'configmap') throw new HttpError(409, 'Only a cluster setting is changed by a session: file links have their own Link and Unlink buttons.');
+      if (input.kind === 'unlink' && !link.unlinkValue) throw new HttpError(409, 'This link has no value to go back to.');
+      return start(clusterLinkStep(context, link, input.kind));
+    }
+    if (input.kind === 'refresh') {
+      const links = manifest.links.filter((link) => link.type === 'configmap' && (input.link === undefined || manifest.links.indexOf(link) === Number(input.link)));
+      if (links.length === 0) throw new HttpError(409, 'There is no cluster setting to read.');
+      return start(refreshClusterStep(context, links));
+    }
+    if (input.kind === 'link-services') {
+      const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, envFolder, checkoutsOf(repos));
+      const from = current.services.find((service) => named(service.name) === named(input.from));
+      const to = current.services.find((service) => named(service.name) === named(input.to));
+      if (!from || !to || from.name === to.name) throw new HttpError(409, 'Pick two different services of this environment.');
+      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''));
+    }
+    throw new HttpError(400, 'Unknown kind');
   };
 
   server
     .get(`${BASE}/changes/:change/env`, async ({ params }): Promise<LocalEnvStatus> => status(params.id!, params.change))
+    .post(`${BASE}/changes/:change/env/session`, async ({ params, body }): Promise<{ session: SessionSummary }> => {
+      const session = await startSession(params.id!, params.change, jsonBody<LocalEnvSessionInput>(body));
+      deps.notify(params.id!, session.openspec?.change ?? null);
+      return { session };
+    })
     .post(`${BASE}/changes/:change/env`, async ({ params, body }): Promise<LocalEnvActionResult> => {
       const { scope, files, repos } = await load(params.id!, params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
@@ -147,6 +222,8 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       deps.notify(scope.id, files.name);
       return { session };
     });
+
+  return { summary, snapshot: (scopeId, change) => snapshots.get(snapshotKey(scopeId, change)) ?? null };
 }
 
 /**

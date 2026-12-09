@@ -556,8 +556,8 @@ export interface LocalEnvService {
 
 /** A setting that makes one service call another: a git-ignored file key, or a ConfigMap key in a cluster. */
 export interface LocalEnvLink {
-  /** Its index in env.json's `links`. */
-  id: number;
+  /** Its index in env.json's `links`; a link found in the code has a text id (`auto:<from>><to>`). */
+  id: number | string;
   type: 'file' | 'configmap';
   from: string;
   to: string;
@@ -576,6 +576,12 @@ export interface LocalEnvLink {
   namespace: string | null;
   configmap: string | null;
   checkedAt: string | null;
+  /** Nobody declared it: it was read from the code, so it is a hint (no buttons). */
+  auto: boolean;
+  /** A cluster link with a check script: the app reads its state itself. */
+  hasCheck: boolean;
+  /** The last run of the check script failed; the recorded reading is shown. */
+  checkFailed: boolean;
 }
 
 /** `GET …/changes/:change/env`: the change's environment as env.json describes it, probed now. */
@@ -593,7 +599,8 @@ export interface LocalEnvStatus {
 }
 
 export interface LocalEnvActionInput {
-  action: 'start' | 'stop' | 'link' | 'unlink';
+  /** `check` runs the check scripts of the cluster links now. */
+  action: 'start' | 'stop' | 'link' | 'unlink' | 'check';
   /** A service name; empty with `start` = everything (env.json's `start`). */
   service?: string | null;
   /** A link's `id`, with its `from` and `to` (refused when env.json changed meanwhile). */
@@ -607,6 +614,22 @@ export interface LocalEnvActionResult {
   /** The service to restart so it reads a changed link. */
   restart: string | null;
   status: LocalEnvStatus;
+}
+
+/**
+ * `POST …/changes/:change/env/session`: starts a Feature env session for one
+ * clear job (the click is the confirmation of exactly that change).
+ * - `find`: find the change's feature-branch deployment and describe it;
+ * - `link` / `unlink`: set a cluster link (`link` = its index in env.json) or set it back;
+ * - `refresh`: read the cluster settings of the links without a check script;
+ * - `link-services`: make `from` call `to`, whatever the two are, with an optional `note`.
+ */
+export interface LocalEnvSessionInput {
+  kind: 'find' | 'link' | 'unlink' | 'refresh' | 'link-services';
+  link?: number;
+  from?: string;
+  to?: string;
+  note?: string;
 }
 
 /** One code-review document of a change (`{review folder}/<repo>.md`). */

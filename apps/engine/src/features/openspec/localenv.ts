@@ -32,9 +32,14 @@ import { exec } from '../../exec.js';
  * an agent session recorded. Cluster changes happen only inside agent
  * sessions (the Feature env stage, with the Kubernetes MCP).
  *
- * Not ported from MAI: links guessed by scanning the code (`scanReferences`),
- * and check scripts the app ran itself to read a ConfigMap (the app does not
- * reach a cluster on its own).
+ * A cluster link may name a `check` script: a read-only .ps1, .sh or .js file
+ * the Feature env session wrote in the env folder. It prints the key's current
+ * value; the app runs it itself (nothing else, nothing outside the env folder)
+ * and compares it with `value`, so the state is live without a session.
+ *
+ * Links nobody declared are guessed from the code (`scanReferences`): service A
+ * calls B when A's checkout mentions B by name, and the call is local when it
+ * names B's port on localhost. They are hints, shown as detected.
  */
 
 export const MANIFEST = 'env.json';
@@ -42,6 +47,11 @@ export const RUNBOOK = 'RUNBOOK.md';
 const MAX_BYTES = 256 * 1024;
 const START_GRACE_MS = 120_000;
 const STOP_TIMEOUT_MS = 60_000;
+const CHECK_TTL_MS = 60_000;
+const CHECK_TIMEOUT_MS = 30_000;
+const SCAN_MAX_FILES = 4000;
+const SCAN_MAX_BYTES = 200 * 1024;
+const SCAN_TTL_MS = 30_000;
 const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
 const REMOTE_URL = /^https?:\/\/[^\s/]+(\/\S*)?$/i;
 
@@ -91,6 +101,8 @@ export interface ManifestLink {
   state: '' | 'linked' | 'unlinked';
   current: string;
   checkedAt: string;
+  /** A read-only script of the env folder that prints the key's current value (cluster links). */
+  check: string;
 }
 
 export interface EnvManifest {
@@ -134,7 +146,7 @@ export function cleanManifest(data: unknown): EnvManifest {
     const state = text(l.state);
     const common = {
       from: text(l.from), to: text(l.to), setting: line(l.setting), key: line(l.key), value: line(l.value), unlinkValue: line(l.unlinkValue),
-      namespace: '', configmap: '', restart: '', state: '' as const, current: '', checkedAt: '', file: '',
+      namespace: '', configmap: '', restart: '', state: '' as const, current: '', checkedAt: '', check: '', file: '',
     };
     if (text(l.type) === 'configmap') {
       const link: ManifestLink = {
@@ -146,6 +158,7 @@ export function cleanManifest(data: unknown): EnvManifest {
         state: state === 'linked' || state === 'unlinked' ? state : '',
         current: line(l.current),
         checkedAt: line(l.checkedAt),
+        check: line(l.check),
       };
       if (!link.from || !link.to || !link.namespace || !link.configmap || !link.key || !link.value) {
         throw new Error(`link ${index + 1} needs from, to, namespace, configmap, key and value`);
@@ -292,6 +305,8 @@ export interface LocalEnvDeps {
   killPort: (port: number) => Promise<void>;
   /** Whether git ignores the file in the checkout (only then may a link write it). */
   gitIgnored: (file: string, checkout: string) => Promise<boolean>;
+  /** Runs a check script of the env folder (a .ps1, .sh or .js file) without a shell, to its end or the time limit. */
+  runScript: (file: string, cwd: string, timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
   now: () => number;
 }
 
@@ -370,7 +385,119 @@ async function gitIgnored(file: string, checkout: string): Promise<boolean> {
   return result.code === 0;
 }
 
-export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, now: () => Date.now() };
+/** How a check script runs, by its extension; null when it is not a kind the app runs. */
+export function scriptRunner(file: string): [string, string[]] | null {
+  switch (path.extname(file).toLowerCase()) {
+    case '.ps1': return process.platform === 'win32'
+      ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file]]
+      : ['pwsh', ['-NoProfile', '-NonInteractive', '-File', file]];
+    case '.sh': return ['bash', [file]];
+    case '.js': case '.mjs': case '.cjs': return [process.execPath, [file]];
+    default: return null;
+  }
+}
+
+async function runScript(file: string, cwd: string, timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const runner = scriptRunner(file);
+  if (!runner) return { code: -1, stdout: '', stderr: `${path.basename(file)} must be a .ps1, .sh or .js file` };
+  const result = await exec(runner[0], runner[1], { cwd, timeoutMs });
+  return { code: result.killed ? null : result.code, stdout: result.stdout, stderr: result.stderr };
+}
+
+export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, runScript, now: () => Date.now() };
+
+/** The last reading of a check script: the value it printed, or why it failed, and when. */
+export interface CheckResult {
+  current?: string;
+  error?: string;
+  at: string;
+}
+
+/**
+ * Runs the check script of a cluster link: a .ps1, .sh or .js file inside the
+ * env folder that prints the current value of the setting (first line of
+ * stdout) and exits 0. Never rejects.
+ */
+export async function runCheckScript(dir: string, script: string, deps: Pick<LocalEnvDeps, 'runScript' | 'now'> = DEFAULT_LOCAL_ENV_DEPS, timeoutMs = CHECK_TIMEOUT_MS): Promise<CheckResult> {
+  const at = new Date(deps.now()).toISOString();
+  try {
+    const full = path.resolve(dir, script);
+    if (!inside(dir, full) || full === path.resolve(dir)) throw new Error(`${script} is outside the environment folder`);
+    if (!scriptRunner(full)) throw new Error(`${script} must be a .ps1, .sh or .js file`);
+    if (!(await fs.stat(full).then((stat) => stat.isFile(), () => false))) throw new Error(`${script} does not exist`);
+    const result = await deps.runScript(full, dir, timeoutMs);
+    if (result.code !== 0) throw new Error(result.code === null ? `timed out after ${timeoutMs / 1000}s` : line(result.stderr || result.stdout) || `exited with ${result.code}`);
+    const current = result.stdout.split(/\r?\n/).map((entry) => entry.trim()).find(Boolean);
+    if (!current) throw new Error('printed nothing');
+    return { current: line(current), at };
+  } catch (error) {
+    return { error: line(error instanceof Error ? error.message : String(error)), at };
+  }
+}
+
+// ---- Links guessed from the code ---------------------------------------------------------------------------------------
+
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'target', 'out', '.angular', '.gradle', '.idea', 'coverage', 'assets', 'logs', '.next', '.cache']);
+const SCAN_EXT = /\.(?:ts|tsx|js|mjs|cjs|json|ya?ml|properties|env|conf|toml|html|ps1|sh|bat|cmd|java|kt|xml|gradle)$|^\.env/i;
+
+const nameVariants = (name: string): string[] => {
+  const words = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (!words.length) return [];
+  return [...new Set([words.join('-'), words.join('_'), words.join(''), words.map((word, index) => (index ? word[0]!.toUpperCase() + word.slice(1) : word)).join('')])];
+};
+
+export interface ScanTarget {
+  key: string;
+  name: string;
+  port: number | null;
+}
+
+/** The first file that names a target, and the first that names its address on localhost. */
+export type ScanHits = Record<string, { mention: string | null; local: string | null }>;
+
+/** Scans the text files under `root` once for every target. Bounded: skips build folders, big files and stops after 4000 files. */
+export async function scanReferences(root: string, targets: ScanTarget[], options: { skip?: (file: string) => boolean; depth?: number } = {}): Promise<ScanHits> {
+  const found: ScanHits = Object.fromEntries(targets.map((target) => [target.key, { mention: null, local: null }]));
+  const patterns = targets.map((target) => ({
+    key: target.key,
+    name: new RegExp(nameVariants(target.name).map(escape).join('|'), 'i'),
+    local: target.port ? new RegExp(`(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):${target.port}(?!\\d)`, 'i') : null,
+  }));
+  const maxDepth = options.depth ?? Infinity;
+  const queue: Array<[string, number]> = [[root, 0]];
+  let files = 0;
+  while (queue.length && files < SCAN_MAX_FILES) {
+    const [current, level] = queue.pop()!;
+    let entries;
+    try {
+      entries = await fs.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (level < maxDepth && !SKIP_DIRS.has(entry.name.toLowerCase())) queue.push([full, level + 1]);
+        continue;
+      }
+      if (!entry.isFile() || !SCAN_EXT.test(entry.name) || options.skip?.(entry.name)) continue;
+      files += 1;
+      let content: string;
+      try {
+        if ((await fs.stat(full)).size > SCAN_MAX_BYTES) continue;
+        content = await fs.readFile(full, 'utf8');
+      } catch {
+        continue;
+      }
+      for (const pattern of patterns) {
+        const hit = found[pattern.key]!;
+        if (!hit.mention && pattern.name.test(content)) hit.mention = full;
+        if (!hit.local && pattern.local?.test(content)) hit.local = full;
+      }
+    }
+  }
+  return found;
+}
 
 /** The state of an environment as short text for an agent (a snapshot). Empty when there is nothing to say. */
 export function localEnvText(status: LocalEnvStatus | null): string {
@@ -402,6 +529,8 @@ export class LocalEnvs {
   #deps: LocalEnvDeps;
   /** When a service was started, by `<key>|<service>`: it shows "starting" until it answers or the grace ends. */
   #starting = new Map<string, number>();
+  #scans = new Map<string, { at: number; value: { env: ScanHits | null; byService: Record<string, ScanHits> } }>();
+  #checks = new Map<string, { result: CheckResult | null; finished: number; running: Promise<void> | null }>();
 
   constructor(deps: Partial<LocalEnvDeps> = {}) {
     this.#deps = { ...DEFAULT_LOCAL_ENV_DEPS, ...deps };
@@ -466,7 +595,7 @@ export class LocalEnvs {
     };
   }
 
-  async #link(dir: string, checkouts: EnvCheckout[], link: ManifestLink, id: number, services: LocalEnvService[]): Promise<LocalEnvLink> {
+  async #link(key: string, dir: string, checkouts: EnvCheckout[], link: ManifestLink, id: number, services: LocalEnvService[]): Promise<LocalEnvLink> {
     const from = services.find((service) => service.name.toLowerCase() === link.from.toLowerCase());
     const to = services.find((service) => service.name.toLowerCase() === link.to.toLowerCase());
     const item = {
@@ -484,12 +613,20 @@ export class LocalEnvs {
       namespace: link.namespace || null,
       configmap: link.configmap || null,
       checkedAt: link.checkedAt || null,
+      auto: false,
+      hasCheck: false,
+      checkFailed: false,
     };
     if (link.type === 'configmap') {
-      const detail = link.state
-        ? `${link.key} = ${link.current || (link.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${link.checkedAt ? ` (read ${link.checkedAt})` : ''}`
-        : 'not read from the cluster yet: run the Feature env stage';
-      return { ...item, file: null, status: link.state || 'unknown', detail, canToggle: false };
+      const live = link.check ? await this.#checkLink(key, dir, id, link) : null;
+      const known = live?.current !== undefined
+        ? { state: tidy(live.current) === tidy(link.value) ? 'linked' as const : 'unlinked' as const, current: live.current, at: live.at }
+        : { state: link.state, current: link.current, at: link.checkedAt };
+      const failed = live?.error ? ` · the check script failed (${live.error}): showing the last reading` : '';
+      const detail = known.state
+        ? `${link.key} = ${known.current || (known.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${known.at ? ` (read ${known.at})` : ''}${failed}`
+        : `not read from the cluster yet: ${link.check ? (live ? `the check script failed (${live.error})` : 'the check script is running') : 'use Refresh'}`;
+      return { ...item, checkedAt: known.at || null, file: null, status: known.state || 'unknown', detail, canToggle: false, hasCheck: !!link.check, checkFailed: !!live?.error };
     }
     try {
       const { full } = resolveInside(dir, checkouts, link.file);
@@ -511,8 +648,81 @@ export class LocalEnvs {
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
     base.services = await Promise.all(manifest.services.map((service) => this.#service(key, dir, manifest, service, checkouts)));
-    base.links = await Promise.all(manifest.links.map((link, id) => this.#link(dir, checkouts, link, id, base.services)));
+    base.links = await Promise.all(manifest.links.map((link, id) => this.#link(key, dir, checkouts, link, id, base.services)));
+    base.links.push(...(await this.#detectedLinks(key, dir, checkouts, manifest, base.services, base.links)));
     return base;
+  }
+
+  /** Links nobody declared, read from the code (see `scanReferences`). Cached a short while: the scan reads files. */
+  async #detectedLinks(key: string, dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, services: LocalEnvService[], declared: LocalEnvLink[]): Promise<LocalEnvLink[]> {
+    const local = manifest.services.filter((service) => !service.remote);
+    if (local.length < 2) return [];
+    const cacheKey = `${key}|${local.map((service) => `${service.name}:${service.port ?? ''}:${service.repo ?? ''}`).join(',')}`;
+    const cached = this.#scans.get(cacheKey);
+    let scan = cached && this.#deps.now() - cached.at < SCAN_TTL_MS ? cached.value : null;
+    if (!scan) {
+      scan = { env: null, byService: {} };
+      try {
+        const targets = (from: string): ScanTarget[] => local.filter((service) => service.name !== from).map((service) => ({ key: service.name, name: service.name, port: service.port }));
+        await Promise.all(local.map(async (service) => {
+          const root = checkouts.find((checkout) => sameRepo(service.repo, checkout.repo))?.dir
+            ?? (service.repo ? checkouts.find((checkout) => inside(checkout.dir, path.resolve(service.repo!)))?.dir : undefined);
+          if (root) scan!.byService[service.name] = await scanReferences(root, targets(service.name));
+        }));
+        const ports = local.filter((service) => service.port).map((service) => ({ key: service.name, name: service.name, port: service.port }));
+        scan.env = await scanReferences(dir, ports, { depth: 0, skip: (file) => file === MANIFEST || /^secrets|\.log$|\.pid$/i.test(file) });
+      } catch {
+        scan = { env: null, byService: {} };
+      }
+      this.#scans.set(cacheKey, { at: this.#deps.now(), value: scan });
+    }
+    const rel = (file: string | null | undefined) => (file
+      ? (checkouts.map((checkout) => (inside(checkout.dir, file) ? path.relative(checkout.dir, file) : null)).find(Boolean) ?? path.relative(dir, file)).replace(/\\/g, '/')
+      : '');
+    const links: LocalEnvLink[] = [];
+    const running = services.filter((service) => !service.remote);
+    for (const from of running) {
+      for (const to of running) {
+        if (from.name === to.name || declared.some((link) => link.from.toLowerCase() === from.name.toLowerCase() && link.to.toLowerCase() === to.name.toLowerCase())) continue;
+        const found = scan.byService[from.name]?.[to.name];
+        if (!found || (!found.mention && !found.local)) continue;
+        const routed = scan.env?.[to.name]?.local;
+        const address = `localhost${to.port ? `:${to.port}` : ''}`;
+        const item: LocalEnvLink = {
+          id: `auto:${from.name}>${to.name}`, type: 'file', from: from.name, to: to.name, setting: 'detected in the code', key: '', value: '', unlinkValue: null, file: null,
+          repo: from.repo, status: 'unknown', detail: '', canToggle: false, canUnlink: false, toRemote: false, namespace: null, configmap: null, checkedAt: null,
+          auto: true, hasCheck: false, checkFailed: false,
+        };
+        if (found.local) links.push({ ...item, status: 'linked', detail: `${rel(found.local)} names ${to.name} on ${address}` });
+        else if (routed) links.push({ ...item, status: 'linked', detail: `${rel(routed)} sends the calls to ${to.name} on ${address}` });
+        else links.push({ ...item, status: 'unlinked', detail: `${rel(found.mention)} refers to ${to.name}, nothing points it to ${address}` });
+      }
+    }
+    return links;
+  }
+
+  /**
+   * The last result of a cluster link's check script. A run older than
+   * CHECK_TTL_MS (or made for another recorded reading) starts in the
+   * background: the status never waits for the cluster and shows the previous
+   * result meanwhile. `force` waits for a fresh run. Null while there is none.
+   */
+  #checkLink(key: string, dir: string, id: number, link: ManifestLink, options: { force?: boolean } = {}): Promise<CheckResult | null> {
+    const entryKey = `${key}|${id}|${link.check}|${link.value}|${link.checkedAt}`;
+    let entry = this.#checks.get(entryKey);
+    const stale = !entry || (!entry.running && this.#deps.now() - entry.finished > CHECK_TTL_MS);
+    if (stale || (options.force && !entry!.running)) {
+      const next: { result: CheckResult | null; finished: number; running: Promise<void> | null } = entry ?? { result: null, finished: 0, running: null };
+      next.running = runCheckScript(dir, link.check, this.#deps).then((result) => {
+        next.result = result;
+        next.finished = this.#deps.now();
+        next.running = null;
+      });
+      this.#checks.set(entryKey, next);
+      entry = next;
+    }
+    const current = entry!;
+    return options.force ? current.running!.then(() => current.result) : Promise.resolve(current.result);
   }
 
   /** Start, stop, link or unlink, only as env.json says. Throws 400/404/409 with the reason. */
@@ -525,6 +735,10 @@ export class LocalEnvs {
       return { restart: null };
     }
     if (action === 'link' || action === 'unlink') return this.#setLink(dir, checkouts, manifest, action, body);
+    if (action === 'check') {
+      await Promise.all(manifest.links.map((link, id) => (link.type === 'configmap' && link.check ? this.#checkLink(key, dir, id, link, { force: true }) : null)));
+      return { restart: null };
+    }
     throw fail('Unknown action');
   }
 

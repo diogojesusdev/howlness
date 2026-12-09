@@ -775,9 +775,8 @@ detail): Code reviews, PR comments, then Local env.
   every folder (they start processes or reach a cluster); turned on with the same toggle as SonarQube. Feature env
   finds the change's deployment by the change id or the last part of its branch (no PBI number in howlness), asks when
   nothing matches, only reads the cluster unless the user's notes ask for one change, and records `remote: true`
-  services and `type: "configmap"` links (`state`, `current`, `checkedAt`) in env.json. MAI's per-link Link/Unlink/
-  Refresh cluster prompts are folded into that stage's follow-up ("say which link"); MAI's check scripts (the app ran
-  `kubectl` itself to read a ConfigMap) were **dropped**: howlness never reaches a cluster on its own.
+  services and `type: "configmap"` links (`state`, `current`, `checkedAt`, `check`) in env.json. MAI's per-link Link/
+  Unlink/Refresh/Link-services cluster prompts are back as one-click Feature env sessions (4.14).
 - **Engine** (`localenv.ts`, `LocalEnvs`): `cleanManifest`/`readManifest` (MAI's schema: `start`, `services[{name, repo,
   port, url, health, start{command,cwd}, stop{command}, remote, namespace, deployment, feature}]`, `links[{from, to,
   setting, file, key, value, unlinkValue, type?}]`; health and URLs of local services must be on localhost),
@@ -792,8 +791,8 @@ detail): Code reviews, PR comments, then Local env.
   **Windows finding:** a `detached` `cmd.exe` (DETACHED_PROCESS) started console programs such as `node.exe` without
   running them, so on Windows the service shell is attached and `unref`'d (Windows does not end a child with its
   parent); elsewhere it is detached (own process group).
-- **Not ported:** MAI's links guessed by scanning the code (`scanReferences`), and `localEnvText` is ported but not yet
-  fed to the agents (the env is visible in the panel; the Local env stage reads env.json itself).
+- *(Superseded by 4.14: links guessed from the code, the live check scripts and the environment text for agents are
+  now ported.)*
 - **Routes** (`env-routes.ts`): `GET/POST …/changes/:change/env` (`LocalEnvStatus`, `LocalEnvActionInput` →
   `LocalEnvActionResult` with the new status and the service to restart after a link), `GET …/env/runbook`,
   `GET …/env/log?service=` (last 16 KB).
@@ -862,7 +861,7 @@ Code review templates; Linux/macOS process handling (`lsof`, detached shells).
 
 The OpenSpec port was read from a MAI checkout that predated its last commits. MAI's `localEnv.js`, `remoteEnv.js`
 and `LocalEnvSection.js` did not change after `dca8149` apart from line endings, so what those commits changed was two
-behaviours of the Sessions tab (the Local env / Feature env gaps that remain are the deliberate ones of 4.13):
+behaviours of the Sessions tab (the Local env / Feature env features 4.13 left out are covered at the end of this section):
 
 - **A deleted session keeps its cost in its change's total** (MAI kept the credits on the removed session's note).
   The core gets one generic hook, `SessionHost.addRemoveListener(listener)`, called with the session and the scope's
@@ -881,6 +880,35 @@ behaviours of the Sessions tab (the Local env / Feature env gaps that remain are
   never removes a worktree. They are listed under the rail's Archived fold; **Restore now also opens the session**,
   otherwise the next pass would put it straight back.
 - **Not ported:** MAI's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
+
+**Local env / Feature env, the rest of MAI's feature set** (the 4.13 "not ported" items, done on request):
+- **Links guessed from the code** (`scanReferences`, `LocalEnvs.#detectedLinks`): service A calls B when A's checkout
+  mentions B by name (name, kebab, snake, camel forms); the call is local when a file of A's checkout, or a script
+  of the env folder (never env.json, secrets, logs), names `localhost:<B's port>`. Bounded (4000 files, 200 kB each, build
+  folders skipped) and cached 30 s. They show as `auto` links (a "detected" chip, a tooltip saying where) with no buttons,
+  and never when env.json already declares the pair.
+- **Check scripts** (`check` on a configmap link, `runCheckScript`): a read-only `.ps1`/`.sh`/`.js` the Feature env
+  session writes next to env.json; it prints the key's current value. The app runs it itself (only a file inside the env
+  folder, no shell, 30 s limit, `LocalEnvDeps.runScript` injected in tests), compares the value with `value`, and shows
+  the link live ("live" chip; "check failed" falls back to the recorded reading and says so). A run is cached 60 s and
+  starts in the background, so the status never waits for the cluster; `{action: 'check'}` forces all of them. This is
+  the one place the app itself reaches a cluster, through a script the user's agent wrote and tested: the Feature env
+  template (`checkRules`) requires it to be deterministic and read-only (one `kubectl get configmap … -o jsonpath`,
+  explicit kubeconfig and context, no Secrets).
+- **One-click Feature env sessions** (`remote-env.ts`, `POST …/changes/:change/env/session`, `LocalEnvSessionInput`):
+  `find` (the stage's own prompt), `link` / `unlink` of one cluster link (the prompt names the exact ConfigMap key and
+  value, so the click is the confirmation), `refresh` (read the cluster settings that have no check script) and
+  `link-services` (make any one service call any other, with an optional hint). They run as the Feature env stage
+  (`prompt` and `title` override, Kubernetes MCP attached), so the stage must be on for the folder (409 says so).
+- **The environment for agents** (`localEnvText`): `env-routes.ts` keeps the last text per change; a tagged session gets
+  it with its prompt (a snapshot, `envGuidance`), `openspec_status` and the orchestrator's child-finished reports carry a
+  fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
+- **Next steps:** tagged sessions and the orchestrator are told to offer "Local env" once runnable code exists and before
+  any commit, push or pull request.
+- **UI:** the section has MAI's two tabs, **Local** and **Feature env** (a dot per tab, a spinner while a Feature env
+  session works), the Find deployment / Cluster settings / Link services buttons, Link and Unlink on cluster links, and
+  stays visible when only the Feature env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
+  / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
 
 ---
 
@@ -908,7 +936,7 @@ behaviours of the Sessions tab (the Local env / Feature env gaps that remain are
 | Cost per step | 4 | `costUsd` instead of credits |
 | Store/CLI version and skill update | 4 | Port of `openspecCli.js` |
 | SonarQube, Local env stages | 4, 5.4, 5.2 | Importable custom stages (4.4); SonarQube (5.4), Local env and Feature env (5.2) also ship as optional stages |
-| Local env panel, feature-branch deployments | 5.2 | env.json status/start/stop/link in the panel; cluster state read-only |
+| Local env panel, feature-branch deployments | 5.2, 4.14 | env.json status/start/stop/link, Local and Feature env tabs, detected links, live check scripts, one-click Feature env sessions |
 | Kubernetes MCP | 5.3 | Opt-in preset, attached only to sessions that ask (`onRequest`) |
 | Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |

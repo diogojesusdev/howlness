@@ -16,9 +16,15 @@ export function openspecGuidance(info: OpenSpecInfo, tag: OpenSpecSessionTag): s
     `Do not rename or move ${folder}: only the Archive stage moves it to openspec/changes/archive/.`,
     'When review.md exists, keep its `VERDICT:` and `CHANGES_APPLIED:` lines true: the app reads them to decide when Apply can start.',
     'Tick a task in tasks.md (`- [x]`) only when it is done and verified; the app shows the checklist to the user.',
+    'When the folder has the "Local env" stage (it is one of the stages the OpenSpec panel can start), offer it as a next step (suggest_next_steps) once Apply or Update change wrote code a person can run or see, '
+      + 'and always before you suggest committing, pushing or opening a pull request, so the user can try the change locally first. Skip it for changes with nothing to run (docs, specs only).',
     'The openspec CLI (`openspec status`, `openspec validate <change>`) and the store\'s openspec-* skills are the reference for the file formats.',
   ].join('\n');
 }
+
+/** What a tagged session is told about the change's local environment (a snapshot taken when the session opened). */
+export const envGuidance = (env: string): string => `${env}
+Use this when the user asks how to run, test or call something locally: a service that is not running is started from the Local env section of the OpenSpec panel (or the user starts it), not guessed. It is a snapshot and may be out of date; openspec_status reads it again.`;
 
 export function openspecStoreNote(info: OpenSpecInfo): string {
   return `This folder is an OpenSpec root${info.storeId ? ` (planning store "${info.storeId}")` : ''}: changes live in openspec/changes/<id>/ and specs in openspec/specs/. `
@@ -58,6 +64,7 @@ export function orchestratorInstruction(info: OpenSpecInfo, change: string, opti
       ? 'When the user asks for something to be done or fixed (for example "address N4", "update the tasks", "rerun the code review"), always delegate it; never do it yourself and never only explain how. (1) Pick the existing session whose stage fits (a code fix goes to the Apply session, a spec change to Propose or Update change) and send it the whole request with message_session, unless it waits for the user\'s answer or is running. (2) If none fits, start the fitting stage with openspec_run_stage and put the full request in notes. (3) Ask the user only when it is unclear what they mean or which fits. Say in one line which session you delegated to and why.'
       : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.',
     'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
+    'When the code a person can run or see is written, and before the user commits, pushes or opens a pull request, point out the "Local env" stage (when openspec_status lists it among the stages that can start) so they can try the change locally first. Skip it for changes with nothing to run.',
     options.tools ? ORCHESTRATOR_TOOLS(change) : '',
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
   ];

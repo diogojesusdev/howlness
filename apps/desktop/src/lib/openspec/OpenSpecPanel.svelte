@@ -150,7 +150,7 @@ const chipBadge = (id: string): string | null => {
   <ChecksStrip {scopeId} detail={change} />
   <ShippedStages {scopeId} compact />
   <ChangeReviewsSection {scopeId} change={change.name} />
-  {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} />{/if}
+  {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} featureEnv={change.actions.find((action) => action.name === 'Feature env') ?? null} />{/if}
   {#if extras}{@render extras(change)}{/if}
 {/snippet}
 

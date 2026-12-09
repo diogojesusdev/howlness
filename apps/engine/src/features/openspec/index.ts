@@ -8,13 +8,13 @@ import type { PrCommentsService } from '../../source-control.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
 import { changeDetail } from './changes.js';
-import { registerEnvRoutes } from './env-routes.js';
+import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
 import { LocalEnvs } from './localenv.js';
 import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
-import { openspecGuidance, openspecStoreNote, orchestratorInstruction } from './prompt.js';
+import { envGuidance, openspecGuidance, openspecStoreNote, orchestratorInstruction } from './prompt.js';
 import { registerRepoRoutes } from './repo-routes.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
@@ -88,6 +88,8 @@ export function registerOpenSpec(
     });
   };
   const turns = new TurnTracker();
+  /** The change environments as text for agents; set when the routes are registered below. */
+  let envSummaries: EnvSummaries | null = null;
 
   deps.scopes.use({
     decorate: (scope) => {
@@ -120,7 +122,9 @@ export function registerOpenSpec(
     if (record.openspec && record.openspec.stage === null && record.kind === 'orchestrator') {
       return orchestratorInstruction(info, record.openspec.change, { tools: record.backend !== 'copilot' });
     }
-    return record.openspec ? openspecGuidance(info, record.openspec) : openspecStoreNote(info);
+    if (!record.openspec) return openspecStoreNote(info);
+    const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
+    return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);
   });
 
   // Every session in an OpenSpec root gets openspec_status and openspec_run_stage.
@@ -135,6 +139,7 @@ export function registerOpenSpec(
         change: record.openspec?.change ?? null,
         stages: () => state.stages(record.scopeId),
         changeLog,
+        env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         log: {
           log,
           questions: () => deps.sessions.chat(record.id).questions,
@@ -181,7 +186,8 @@ export function registerOpenSpec(
         const detail = await runner.detail(scope, root, schema, tag.change);
         const checks = await runner.checks(scope, root, schema, tag.change);
         const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
-        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged });
+        const env = await envSummaries?.summary(scope.id, tag.change).catch(() => '');
+        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged, env });
       } catch {
         // The change was archived or removed meanwhile: the report still goes out.
       }
@@ -244,7 +250,7 @@ export function registerOpenSpec(
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   const envs = new LocalEnvs();
-  registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
+  envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
 
   const dispose = () => {
     if (timer) clearTimeout(timer);

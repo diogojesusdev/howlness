@@ -89,8 +89,14 @@ test('the panel shows the change\'s local env with Stop, its code review in an o
   fs.writeFileSync(path.join(envDir, 'stop.cjs'), "process.kill(Number(require('node:fs').readFileSync('server.pid', 'utf8')));\n");
   fs.writeFileSync(path.join(envDir, 'RUNBOOK.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
   const node = `"${process.execPath}"`;
+  fs.writeFileSync(path.join(envDir, 'check-ft-ui.cjs'), "console.log('https://ft.example.com/api');\n");
   fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
-    services: [{ name: 'api', repo: 'acme/specs', port, health: `http://127.0.0.1:${port}/`, start: { command: `${node} server.cjs` }, stop: { command: `${node} stop.cjs` } }],
+    services: [
+      { name: 'api', repo: 'acme/specs', port, health: `http://127.0.0.1:${port}/`, start: { command: `${node} server.cjs` }, stop: { command: `${node} stop.cjs` } },
+      { name: 'ft-api', remote: true, url: 'https://ft.example.com/api', namespace: 'ft', deployment: 'api' },
+    ],
+    // A cluster setting the app reads itself with its check script (the recorded state is the opposite on purpose).
+    links: [{ from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ft', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', state: 'unlinked', check: 'check-ft-ui.cjs' }],
   }));
   // A code review Code review wrote for the store.
   const { folder } = await api<{ folder: string }>('GET', `${changeBase}/reviews`);
@@ -118,6 +124,13 @@ test('the panel shows the change\'s local env with Stop, its code review in an o
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
   await expect(envSection.getByRole('button', { name: 'Start api' })).toBeVisible();
 
+  // Feature env tab: the cluster link is read live by its check script (the recorded state said "not linked").
+  await envSection.getByRole('tab', { name: /Feature env/ }).click();
+  const cluster = envSection.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
+  await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
+  await expect(cluster.locator('.os-env-state')).toHaveText('linked');
+  await expect(envSection.locator('.os-env-svc', { hasText: 'ft-api' })).toBeVisible();
+  await envSection.getByRole('tab', { name: /Local/ }).click();
   // Code reviews: the document opens in an overlay, rendered.
   const reviews = panel.getByRole('region', { name: 'Code reviews' });
   await reviews.getByRole('button', { name: /openspec-env-store/ }).click();

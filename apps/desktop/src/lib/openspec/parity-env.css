@@ -15,6 +15,17 @@
 .os-env-dot.running { background: var(--ok); }
 .os-env-dot.unhealthy { background: var(--warn); }
 .os-env-dot.starting { background: var(--warn); animation: os-env-pulse 1.2s ease-in-out infinite; }
+.os-env-tabs { display: inline-flex; gap: 2px; }
+.os-env-tab { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; font-size: 11.5px; background: transparent; border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+.os-env-tab.on { color: var(--text); border-color: var(--border-strong); background: rgba(255, 255, 255, 0.04); }
+.os-env-tabdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
+.os-env-tabdot.all { background: var(--ok); }
+.os-env-tabdot.some { background: var(--warn); }
+.os-env-chip { font-size: 10px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--faint); white-space: nowrap; }
+.os-env-chip.warn { color: var(--warn); border-color: var(--warn); }
+.os-env-pair { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.os-env-pair select, .os-env-note { font: inherit; font-size: 12px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); padding: 1px 4px; min-width: 0; }
+.os-env-note { flex: 1 1 140px; }
 @keyframes os-env-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .os-env-dot.starting { animation: none; } }
 

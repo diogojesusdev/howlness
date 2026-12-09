@@ -72,6 +72,8 @@ export function openspecBridge(deps: {
   stages?: () => StageDef[];
   /** The questions, decisions and corrections of a change, for the digest. */
   changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
+  /** The change's local environment as text (empty until one is set up), for the digest. */
+  env?: (scopeId: string, change: string) => Promise<string>;
   /** The change log: `record_decision` and `record_correction` write it. */
   log?: {
     log: OpenSpecLog;
@@ -121,7 +123,8 @@ export function openspecBridge(deps: {
         }
         const checks = await deps.runner.checks(scope, root, schema, wanted);
         const log = deps.changeLog ? await deps.changeLog(scope, root, detail.name).catch(() => null) : null;
-        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log });
+        const env = deps.env ? await deps.env(scope.id, detail.name).catch(() => '') : '';
+        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;
       }
