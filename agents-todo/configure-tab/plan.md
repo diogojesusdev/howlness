@@ -175,7 +175,7 @@ Editing Copilot's `settings.json`, plugin management, marketplace browsing, sync
 ## Progress
 
 - [x] Step 1-3 (engine): protocol types, `resource-state.ts`, `copilot/resources.ts`, Copilot origin in skills/agents/MCP, disable enforcement, `GET /api/copilot/resources`, `POST /api/resources/toggle`. Tests in `apps/engine/test/configure.test.ts`.
-- [ ] Step 4: bulk routes
+- [x] Step 4: bulk routes (`POST /api/skills/bulk`, `/api/agents/bulk`, `/api/mcp/import` with `jsons`); tests in `bulk-import.test.ts`. Not done: secret scan of uploads.
 - [ ] Steps 5-8: UI
 
 ## Done when

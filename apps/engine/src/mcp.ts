@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  BulkOutcome,
   McpExposure,
   McpOrigin,
   McpServerConfig,
@@ -566,6 +567,81 @@ export function importMcpServers(input: { cwd: string; json: string; target?: 'u
   }
   if (!saved.length) throw new AssetError('No MCP servers found in that JSON.');
   return saved;
+}
+
+/** The servers one JSON document defines: `mcpServers`, a bare map, or one server with a `name`. */
+function serversInDocument(json: string): Map<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch (error) {
+    throw new AssetError(`That is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new AssetError('Expected a JSON object.');
+  const root = parsed as Record<string, unknown>;
+  const out = new Map<string, unknown>();
+  if (typeof root.name === 'string' && ('command' in root || 'url' in root)) {
+    const { name, ...rest } = root;
+    out.set(String(name), rest);
+    return out;
+  }
+  const raw = root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)
+    ? root.mcpServers as Record<string, unknown>
+    : root;
+  for (const [name, value] of Object.entries(raw)) {
+    if (name.startsWith('$') || name === 'autoEnableCodemode') continue;
+    out.set(name, value);
+  }
+  return out;
+}
+
+/**
+ * Add many MCP servers from one or several JSON documents. One bad entry never
+ * stops the others: every server gets its own outcome. A later document wins over
+ * an earlier one with the same name. With `dryRun` nothing is written.
+ */
+export function importMcpDetailed(input: {
+  cwd: string;
+  jsons: string[];
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+  dryRun?: boolean;
+  onlyNames?: string[];
+}): BulkOutcome[] {
+  const target = input.target ?? 'user';
+  if (target === 'project' && !input.cwd) throw new AssetError('Choose a folder before importing into it.');
+  const outcomes: BulkOutcome[] = [];
+  const merged = new Map<string, unknown>();
+  input.jsons.forEach((json, index) => {
+    try {
+      for (const [name, value] of serversInDocument(json)) merged.set(name, value);
+    } catch (error) {
+      outcomes.push({
+        name: input.jsons.length > 1 ? `document ${index + 1}` : 'JSON',
+        status: 'invalid',
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+  const only = input.onlyNames?.length ? new Set(input.onlyNames) : null;
+  for (const [name, value] of merged) {
+    if (only && !only.has(name)) continue;
+    try {
+      const config = normalizeMcpServer(name, value);
+      const file = target === 'user' ? userMcpFile() : existingSource(input.cwd, 'project', name);
+      const exists = name in serversOf(readRoot(file));
+      if (exists && input.overwrite !== true) {
+        outcomes.push({ name, status: 'conflict', description: config.description, error: `"${name}" is already configured.` });
+        continue;
+      }
+      if (!input.dryRun) saveMcpServer({ cwd: input.cwd, name, config, target });
+      outcomes.push({ name, status: exists ? 'replaced' : 'added', description: config.description, path: file });
+    } catch (error) {
+      outcomes.push({ name, status: 'invalid', error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  if (!outcomes.length) throw new AssetError('No MCP servers found in that JSON.');
+  return outcomes;
 }
 
 /** Expand `${VAR}` in env values and headers, like PI does. */

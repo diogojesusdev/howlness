@@ -362,6 +362,32 @@ function writeSkillFiles(root: string, name: string, files: Array<{ path: string
   return path.join(dir, 'SKILL.md');
 }
 
+/**
+ * Write a skill folder from uploaded files (paths relative to the skill folder).
+ * With `dryRun` it only reports whether the skill exists. Used by the bulk upload.
+ */
+export function installSkillBundle(input: {
+  cwd: string;
+  name: string;
+  files: Array<{ path: string; content: string }>;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+  dryRun?: boolean;
+}): { path: string; replaced: boolean } {
+  assertAssetName(input.name, 'Skill');
+  const { root } = skillDestination(input.cwd, input.target ?? 'user', input.name);
+  const dir = path.join(root, input.name);
+  const replaced = fs.existsSync(dir);
+  if (replaced && input.overwrite !== true) {
+    throw new AssetError(`A skill named "${input.name}" already exists.`, 409);
+  }
+  if (input.dryRun) return { path: path.join(dir, 'SKILL.md'), replaced };
+  if (replaced) fs.rmSync(dir, { recursive: true, force: true });
+  const file = writeSkillFiles(root, input.name, input.files);
+  invalidateSkills();
+  return { path: file, replaced };
+}
+
 export async function installSkillFromGithub(input: {
   cwd: string;
   url: string;

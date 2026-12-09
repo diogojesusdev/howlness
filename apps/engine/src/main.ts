@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -25,10 +25,11 @@ import { diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
-import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
+import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotResourceStatus } from './copilot/resources.js';
 import { toggleResources } from './resource-toggle.js';
+import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
@@ -180,6 +181,7 @@ async function main(): Promise<void> {
       if (!revertSkill(params.name)) throw new HttpError(404, 'there is no user copy of that builtin skill');
       return { ok: true };
     })
+    .post('/api/skills/bulk', ({ body }) => bulkInstallSkills(jsonBody<BulkInstallRequest>(body)))
     .post('/api/skills/install', async ({ body }) => installSkillFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
     .get('/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '') }))
     .get('/api/agents/:id/content', ({ params, url }) => readAgent(url.searchParams.get('cwd') ?? '', params.id))
@@ -212,6 +214,7 @@ async function main(): Promise<void> {
       if (!revertAgent(params.id)) throw new HttpError(404, 'there is no user copy of that builtin agent');
       return { ok: true };
     })
+    .post('/api/agents/bulk', ({ body }) => bulkInstallAgents(jsonBody<BulkInstallRequest>(body)))
     .post('/api/agents/install', async ({ body }) => installAgentFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
     .get('/api/mcp', ({ url }) => {
       const cwd = url.searchParams.get('cwd') ?? '';
@@ -246,7 +249,19 @@ async function main(): Promise<void> {
       return probeMcpServer(input.cwd ?? '', params.name);
     })
     .post('/api/mcp/import', ({ body }) => {
-      const input = jsonBody<{ json?: string; target?: 'user' | 'project'; cwd?: string }>(body);
+      const input = jsonBody<{ json?: string; target?: 'user' | 'project'; cwd?: string } & Partial<McpBulkImportRequest>>(body);
+      if (Array.isArray(input.jsons)) {
+        // Several documents, with a result per server and an optional dry run for the review table.
+        const outcomes = importMcpDetailed({
+          cwd: input.cwd ?? '',
+          jsons: input.jsons.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0),
+          target: input.target,
+          overwrite: input.overwrite,
+          dryRun: input.dryRun,
+          onlyNames: input.onlyNames,
+        });
+        return { dryRun: input.dryRun === true, outcomes };
+      }
       if (!input.json?.trim()) throw new HttpError(400, 'paste the MCP JSON to import');
       return { servers: importMcpServers({ cwd: input.cwd ?? '', json: input.json, target: input.target }) };
     })

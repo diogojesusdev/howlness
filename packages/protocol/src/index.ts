@@ -1115,6 +1115,53 @@ export interface CopilotResourceStatus {
   mcp: number;
 }
 
+/** One file of a bulk upload: its path inside the picked folder or zip, and its text. */
+export interface BulkItem {
+  relPath: string;
+  content: string;
+}
+
+/** `POST /api/skills/bulk` and `POST /api/agents/bulk`. */
+export interface BulkInstallRequest {
+  items: BulkItem[];
+  target?: 'user' | 'project';
+  cwd?: string;
+  /** Replace resources that already exist (without it they come back as `conflict`). */
+  overwrite?: boolean;
+  /** Check everything and report what would happen, writing nothing. */
+  dryRun?: boolean;
+}
+
+export type BulkStatus = 'added' | 'replaced' | 'conflict' | 'invalid';
+
+/** What happened to one resource in a bulk install or import. */
+export interface BulkOutcome {
+  /** Skill name, agent id or MCP server name (the file name when it could not be read). */
+  name: string;
+  status: BulkStatus;
+  description?: string;
+  path?: string;
+  /** Number of files written for a skill folder. */
+  files?: number;
+  error?: string;
+}
+
+export interface BulkInstallResult {
+  dryRun: boolean;
+  outcomes: BulkOutcome[];
+}
+
+/** `POST /api/mcp/import` with several JSON documents (pasted text or picked files). */
+export interface McpBulkImportRequest {
+  jsons: string[];
+  target?: 'user' | 'project';
+  cwd?: string;
+  overwrite?: boolean;
+  dryRun?: boolean;
+  /** Import only these names from the documents. */
+  onlyNames?: string[];
+}
+
 export interface Preset {
   id: string;
   name: string;

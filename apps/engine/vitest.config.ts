@@ -24,6 +24,7 @@ export default defineConfig({
       'test/mcp-probe.test.ts',
       'test/mcp-kubernetes.test.ts',
       'test/configure.test.ts',
+      'test/bulk-import.test.ts',
       'test/reviews.test.ts',
       'test/openspec/*.test.ts',
     ],

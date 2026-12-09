@@ -291,6 +291,36 @@ export function saveAgent(input: {
   return readAgent(input.cwd, target === 'project' ? `project:${id}` : id);
 }
 
+/**
+ * Write one uploaded agent file. The id comes from the agent's name. With
+ * `dryRun` it validates and reports without writing. Used by the bulk upload.
+ */
+export function installAgentContent(input: {
+  cwd: string;
+  content: string;
+  target?: 'user' | 'project';
+  overwrite?: boolean;
+  dryRun?: boolean;
+}): { id: string; name: string; description: string; path: string; replaced: boolean } {
+  const front = readFrontmatter(input.content);
+  if (front.error) throw new AssetError(`The agent frontmatter is not valid YAML: ${front.error}`);
+  const name = stringField(front.data, 'name');
+  if (!name) throw new AssetError('An agent needs a name in its frontmatter.');
+  const description = stringField(front.data, 'description');
+  if (!description) throw new AssetError('An agent needs a description in its frontmatter.');
+  const id = slugify(name);
+  if (!id) throw new AssetError('Could not derive a file name from that agent name.');
+  const { dir } = destinationFor(input.cwd, input.target ?? 'user', id);
+  const file = path.join(dir, `${id}.agent.md`);
+  const replaced = fs.existsSync(file);
+  if (replaced && input.overwrite !== true) throw new AssetError(`An agent named "${id}" already exists.`, 409);
+  if (input.dryRun) return { id, name, description, path: file, replaced };
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+  invalidateAgents();
+  return { id, name, description, path: file, replaced };
+}
+
 export function revertAgent(id: string): boolean {
   if (!BUILTIN_PRESETS.some((preset) => preset.id === id)) return false;
   const file = path.join(userAgentDir(), `${id}.agent.md`);
