@@ -43,6 +43,13 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
 }
 
+/** A tab of the OpenSpec side panel (Change, Code, Sessions, Store). */
+async function panelTab(page: Page, name: 'Change' | 'Code' | 'Sessions' | 'Store'): Promise<void> {
+  const tab = page.getByRole('complementary', { name: 'OpenSpec' }).getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
 test('the Memory section lists a saved note, adds one and deletes it', async ({ page }) => {
   test.setTimeout(180_000);
   const scope = await storeScope('openspec-memory-store');
@@ -51,6 +58,9 @@ test('the Memory section lists a saved note, adds one and deletes it', async ({ 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-memory-store');
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  // Memory belongs to the whole folder: Store tab, Memory section.
+  await panelTab(page, 'Store');
+  await panel.getByRole('group', { name: 'Store sections' }).getByRole('button', { name: 'Memory' }).click();
   const memory = panel.getByRole('region', { name: 'Memory' });
   const toggle = memory.getByRole('button', { name: /Memory/ }).first();
   await expect(toggle).toContainText('1/40');

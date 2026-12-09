@@ -23,7 +23,7 @@ import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import ShippedStages from './ShippedStages.svelte';
 import { needsByChange } from './needs';
-import { ChangeWatch, fetchOverview, onOpenSpecChanged, tickTask } from './openspec.svelte';
+import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged, tickTask } from './openspec.svelte';
 import './openspec.css';
 
 type PanelTab = 'change' | 'code' | 'sessions' | 'store';
@@ -116,6 +116,26 @@ const othersNeeding = $derived([...needs.keys()].filter((change) => change !== s
 
 const detail = $derived(watch.detail && watch.detail.id === selected ? watch.detail : null);
 const tasksDoc = $derived(detail?.taskList ? detail.documents.find((doc) => doc.path === detail.taskList!.path) ?? null : null);
+/** Documents of the change no artifact covers (notes and the like), which the old full tab listed as tabs of their own. */
+const extraDocs = $derived.by(() => {
+  if (!detail) return [];
+  const covered = new Set(detail.artifacts.flatMap((item) => item.paths));
+  if (detail.humanSummary?.exists) covered.add(detail.humanSummary.path);
+  return detail.documents.filter((doc) => !covered.has(doc.path) && !(detail.humanSummary?.exists && doc.name === 'summary.md'));
+});
+
+// The step menus leave out what the Checks strip offers. The strip lives in the Code tab, so read the
+// change's check names here too: otherwise the menus list the checks until the Code tab was opened once.
+$effect(() => {
+  const id = scopeId;
+  const change = detail?.id;
+  if (!change || checkNames.names(id, change).length > 0) return;
+  let alive = true;
+  fetchChecks(id, change).then((report) => {
+    if (alive) checkNames.set(id, change, report.checks.map((check) => check.name));
+  }, () => {});
+  return () => { alive = false; };
+});
 
 function choose(change: string, remember = true) {
   pick = change;
@@ -180,6 +200,9 @@ const chipBadge = (id: string): string | null => {
       {/if}
     </select>
   </label>
+  {#if data.schema.error}
+    <div class="os-banner warn small" role="status">{data.schema.error}</div>
+  {/if}
   {#if othersNeeding.length}
     <div class="os-needs-row" role="group" aria-label="Other changes that need you">
       {#each othersNeeding as change (change)}
@@ -262,6 +285,9 @@ const chipBadge = (id: string): string | null => {
                     summary{#if detail.humanSummary.stale}<span class="os-chip-note">out of date</span>{/if}
                   </button>
                 {/if}
+                {#each extraDocs as doc (doc.path)}
+                  <button type="button" class="os-chip" title={`Open ${doc.path}`} onclick={() => (artifact = doc.path)}>{doc.name.replace(/\.md$/, '')}</button>
+                {/each}
               </div>
               {#if !detail.archived}<OrchestratorButton {scopeId} change={detail.name} />{/if}
             {/if}

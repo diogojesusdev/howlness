@@ -449,6 +449,11 @@ default templates, the template variables and the skills that can run a stage. Q
 
 ### 4.9 UI
 
+> **Superseded (December 2026):** the OpenSpec tab was folded into the Sessions tab's side panel. The panel has a
+> change picker (archived changes included) and Change, Code, Sessions and Store tabs; Store holds the specs,
+> validation, settings and memory. `OpenSpecTab`, `ChangeList` and `ChangeDetail` are gone. The rest of this section
+> describes the original two-place design.
+
 The **OpenSpec tab** in `ScopePage.svelte` only appears when `scope.openspec` is set. It sits next to Sessions,
 Source control, Artifacts and My Notes. Store scopes also show a small badge in the rail.
 

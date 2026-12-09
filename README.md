@@ -74,9 +74,13 @@ Working first implementation (0.1):
 - **Cost** — USD per session and per scope from the model catalog (not credits). In an OpenSpec folder a change keeps
   the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
   (restore one from its change's Archived fold in the rail).
-- **OpenSpec folders** — a folder with `openspec/` gets the OpenSpec tab and, in the Sessions tab, a panel with the
-  change's step rail (Propose, Apply, Archive: each with its state, cost and a ⋯ menu of its own actions, one
-  **Next:** button, the Checks and the Code section) and a rail grouped by change, after MAI Workstation's workspace:
+- **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, an OpenSpec panel: a change picker
+  (archived changes included) and four tabs. **Change** has the step rail (Propose, Apply, Archive: each with its
+  state, cost and a ⋯ menu of its own actions, one **Next:** button), the review verdict, a **Tasks: x/y** card that
+  lists only the missing tasks when clicked, the artifacts and the orchestrator; **Code** has repos, checks, optional
+  stages, code reviews, PR comments and the environments; **Sessions** has the change's sessions and its log;
+  **Store** has the specs, validation, settings and memory of the whole `openspec/` folder. The rail is grouped by
+  change, after MAI Workstation's workspace:
   sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
   one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change
   with the sessions it launched under it, and each change's earlier sessions fold under its own **Archived** list.

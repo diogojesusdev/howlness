@@ -35,8 +35,15 @@ async function openScope(page: Page, name: string): Promise<void> {
 }
 
 const openspecTab = (page: Page) => page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /OpenSpec/ });
+const openspecPanel = (page: Page) => page.getByRole('complementary', { name: 'OpenSpec' });
+/** A tab of the OpenSpec side panel (Change, Code, Sessions, Store). */
+async function panelTab(page: Page, name: 'Change' | 'Code' | 'Sessions' | 'Store'): Promise<void> {
+  const tab = openspecPanel(page).getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
 
-test('the OpenSpec tab shows a store\'s change, its tasks and its delta', async ({ page }) => {
+test('the OpenSpec panel shows a store\'s change, its missing tasks, its delta, archived changes and specs', async ({ page }) => {
   // The first navigation of a run waits for Vite to compile the app.
   test.setTimeout(180_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
@@ -45,37 +52,43 @@ test('the OpenSpec tab shows a store\'s change, its tasks and its delta', async 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
 
-  // A plain folder gets no tab; the store gets one, and a badge in the rail.
+  // A plain folder gets no panel; the store gets one and a badge in the rail. Neither has an OpenSpec tab any more.
   await openScope(page, plainName);
   await expect(page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' })).toBeVisible();
-  await expect(openspecTab(page)).toHaveCount(0);
+  await expect(openspecPanel(page)).toHaveCount(0);
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
-  await expect(openspecTab(page)).toBeVisible();
-  await openspecTab(page).click();
+  const panel = openspecPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(openspecTab(page)).toHaveCount(0);
 
-  const list = page.getByRole('navigation', { name: 'OpenSpec changes' });
-  await expect(list.locator('.os-row', { hasText: 'add-dark-mode' })).toBeVisible();
-  await list.locator('.os-row', { hasText: 'harden-auth' }).click();
-  await expect(page.locator('.os-detail-title h3')).toHaveText('Harden authentication');
-  await expect(page.locator('.os-stage.current')).toContainText('Apply');
+  const picker = panel.getByRole('combobox', { name: 'Change' });
+  await expect(picker.locator('option[value="add-dark-mode"]')).toHaveCount(1);
+  await picker.selectOption('harden-auth');
+  await expect(panel.locator('.os-panel-title-line')).toHaveText('Harden authentication');
+  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
 
-  // Mid-apply: the tasks tab opens first and reads 3/7.
-  await expect(page.getByRole('tab', { name: /tasks/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.os-tasks-count')).toHaveText('3/7');
-  await expect(page.locator('.os-task.done')).toHaveCount(3);
+  // Mid-apply: the Tasks card reads 3/7 and stays closed until clicked; then it lists only the 4 missing tasks.
+  await expect(panel.locator('.os-tasks-count')).toHaveText('3/7');
+  await expect(panel.locator('.os-task')).toHaveCount(0);
+  await panel.getByRole('button', { name: /Tasks:/ }).click();
+  await expect(panel.locator('.os-task')).toHaveCount(4);
+  await expect(panel.locator('.os-task.done')).toHaveCount(0);
 
   // The delta on auth has one requirement of each kind.
-  await page.getByRole('tab', { name: /specs/ }).click();
+  await panel.getByRole('group', { name: 'Artifacts' }).getByRole('button', { name: /^specs/ }).click();
+  const overlay = page.getByRole('dialog', { name: 'specs of harden-auth' });
   for (const label of ['ADDED Password reset', 'MODIFIED Login', 'REMOVED Session timeout', 'RENAMED Sign out']) {
-    await expect(page.getByRole('article', { name: label })).toBeVisible();
+    await expect(overlay.getByRole('article', { name: label })).toBeVisible();
   }
+  await overlay.getByRole('button', { name: 'Close' }).click();
 
-  // Archived changes and specs are there too.
-  await list.getByRole('button', { name: /Archived \(1\)/ }).click();
-  await expect(list.locator('.os-row', { hasText: 'add-profile-photo' })).toBeVisible();
-  await list.locator('.os-row', { has: page.locator('.os-row-title', { hasText: /^auth$/ }) }).click();
-  await expect(page.locator('.os-req-name')).toHaveText(['Login', 'Logout', 'Session timeout']);
+  // Archived changes are in the picker; the specs are in the Store tab.
+  await expect(picker.locator('optgroup[label="Archived"] option', { hasText: 'add-profile-photo' })).toHaveCount(1);
+  await panelTab(page, 'Store');
+  const specs = panel.getByRole('navigation', { name: 'OpenSpec specs' });
+  await specs.locator('.os-row', { has: page.locator('.os-row-title', { hasText: /^auth$/ }) }).click();
+  await expect(panel.locator('.os-req-name')).toHaveText(['Login', 'Logout', 'Session timeout']);
 });
 
 // A second copy for the stage flow, with a change whose review asks for a revision.
@@ -97,12 +110,12 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-stages-store');
-  await openspecTab(page).click();
-  const list = page.getByRole('navigation', { name: 'OpenSpec changes' });
+  const panel = openspecPanel(page);
+  const picker = panel.getByRole('combobox', { name: 'Change' });
 
   // add-dark-mode has its design: Next is Review, and it starts at once in the Sessions tab.
-  await list.locator('.os-row', { hasText: 'add-dark-mode' }).click();
-  const next = page.locator('.os-next-btn');
+  await picker.selectOption('add-dark-mode');
+  const next = panel.locator('.os-next-btn');
   await expect(next).toHaveText(/Next: Review the change and write the tasks/);
   await next.click();
   const views = page.getByRole('navigation', { name: 'Scope views' });
@@ -112,24 +125,27 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   const row = page.locator('.hz-card', { has: page.locator('.ws-stage-tag', { hasText: 'Review' }) });
   await expect(row.locator('.ws-card-title')).toContainText('1st Iteration');
 
-  // Back in the tab, the change lists its Review session and Review is now running.
-  await openspecTab(page).click();
-  await page.getByRole('tab', { name: /sessions/ }).click();
-  await expect(page.locator('.os-sess', { hasText: 'Review · add-dark-mode' })).toBeVisible();
+  // The panel's Sessions tab lists its Review session, and in the Change tab Review is now running.
+  await panelTab(page, 'Sessions');
+  await expect(panel.locator('.os-sess', { hasText: 'Review · add-dark-mode' })).toBeVisible();
+  await panelTab(page, 'Change');
   await expect(next).toHaveAttribute('title', /Review: a session is working on it/);
   await expect(next).toBeDisabled();
 
   // gated-change has tasks but its review says REVISE: Apply waits, with the reason.
-  await list.locator('.os-row', { hasText: 'gated-change' }).click();
+  await picker.selectOption('gated-change');
   await expect(next).toHaveText(/Next: Apply/);
   await expect(next).toHaveAttribute('aria-disabled', 'true');
   await expect(next).toHaveAttribute('title', /review verdict is REVISE/);
-  await expect(page.locator('.os-wait')).toContainText('the review verdict is REVISE: fix the findings and run Review again');
-  await expect(page.locator('.ws-lock-row')).toContainText('Apply is locked');
+  await expect(panel.locator('.os-wait')).toContainText('the review verdict is REVISE: fix the findings and run Review again');
+  await expect(panel.locator('.ws-lock-row')).toContainText('Apply is locked');
 
-  // Ticking a task writes tasks.md.
-  await page.getByRole('checkbox', { name: '1.1 Write a failing test for reset token creation' }).click();
-  await expect(page.locator('.os-tasks-count')).toHaveText('1/7');
+  // Ticking a missing task writes tasks.md, and the task leaves the list.
+  await panel.getByRole('button', { name: /Tasks:/ }).click();
+  const task = panel.getByRole('checkbox', { name: '1.1 Write a failing test for reset token creation' });
+  await task.click();
+  await expect(panel.locator('.os-tasks-count')).toHaveText('1/7');
+  await expect(task).toHaveCount(0);
   expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).toContain('- [x] 1.1 Write a failing test');
 });
 
@@ -162,8 +178,10 @@ test('the Sessions tab of a store has the OpenSpec panel: progress, tasks, Next 
   await panel.locator('.os-next-btn').click();
   await expect(page.getByText(/Work on change harden-auth \("Harden authentication"\)/).first()).toBeVisible({ timeout: 30_000 });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
+  await panelTab(page, 'Sessions');
   await expect(panel.locator('.os-sess.on')).toContainText('Apply · harden-auth');
   await expect(page.locator('.hz-card.selected .ws-stage-tag')).toHaveText('Apply');
+  await panelTab(page, 'Change');
   await expect(panel.locator('.os-next-btn')).toHaveAttribute('title', /Apply: a session is working on it|Apply: start it/);
 });
 
@@ -202,6 +220,7 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   await expect(group.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
 
   // Both checks never ran: both are ticked. Run only the code review.
+  await panelTab(page, 'Code');
   const checks = panel.getByRole('region', { name: 'Checks' });
   const review = checks.getByRole('checkbox', { name: 'Run Code review' });
   const quality = checks.getByRole('checkbox', { name: 'Run Code quality' });
@@ -252,6 +271,7 @@ test('the panel shows a change\'s target repos: branch, Prepare for the missing 
 
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await panelTab(page, 'Code');
   const repos = panel.getByRole('region', { name: 'Repos' });
   await expect(repos.locator('.os-repos-branch')).toHaveText('feat/harden-auth');
   // The fake gh has open pull request #5 for every branch.
@@ -264,13 +284,11 @@ test('the panel shows a change\'s target repos: branch, Prepare for the missing 
   await expect(repos.getByRole('button', { name: /Prepare/ })).toHaveCount(0);
   expect(execFileSync('git', ['-C', appDir, 'branch', '--list', 'feat/harden-auth']).toString()).toContain('feat/harden-auth');
 
-  // Open PR is offered in the Propose step's menu, and the change list of the tab carries the PR chip.
+  // Open PR is offered in the Propose step's menu of the Change tab.
+  await panelTab(page, 'Change');
   await panel.getByRole('button', { name: 'Other actions of Propose' }).click();
   const openPr = page.getByRole('menuitem', { name: /Open PR/ });
   await expect(openPr).toBeVisible();
   await expect(openPr).toBeEnabled();
   await page.keyboard.press('Escape');
-  await openspecTab(page).click();
-  const list = page.getByRole('navigation', { name: 'OpenSpec changes' });
-  await expect(list.locator('.os-row', { hasText: 'harden-auth' }).locator('.os-row-pr')).toHaveText('#5');
 });

@@ -37,6 +37,13 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
 }
 
+/** A tab of the OpenSpec side panel (Change, Code, Sessions, Store). */
+async function panelTab(page: Page, name: 'Change' | 'Code' | 'Sessions' | 'Store'): Promise<void> {
+  const tab = page.getByRole('complementary', { name: 'OpenSpec' }).getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
 test('the panel shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
   test.setTimeout(240_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
@@ -51,9 +58,11 @@ test('the panel shows a custom stage, the cost per step and the answered questio
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
 
-  // The custom stage is a check of the Checks strip, not an entry of its step's menu.
+  // The custom stage is a check of the Checks strip (Code tab), not an entry of its step's menu (Change tab).
+  await panelTab(page, 'Code');
   const checks = panel.getByRole('region', { name: 'Checks' });
   await expect(checks.getByRole('checkbox', { name: 'Run Lint check' })).toBeChecked();
+  await panelTab(page, 'Change');
   await panel.getByRole('button', { name: 'Other actions of Apply' }).click();
   await expect(page.getByRole('menuitem', { name: /Update change/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /Lint check/ })).toHaveCount(0);
@@ -66,6 +75,7 @@ test('the panel shows a custom stage, the cost per step and the answered questio
   await page.keyboard.press('Escape');
 
   // Run only the custom check; its session asks a question, answered in the chat.
+  await panelTab(page, 'Code');
   await checks.getByRole('checkbox', { name: 'Run Code review' }).uncheck();
   await checks.getByRole('checkbox', { name: 'Run Code quality' }).uncheck();
   await checks.getByRole('button', { name: /Run 1 check/ }).click();
@@ -78,10 +88,12 @@ test('the panel shows a custom stage, the cost per step and the answered questio
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('The focused change');
 
-  // The panel's log lists it under Apply, and the Apply step shows its cost.
+  // The panel's log (Sessions tab) lists it under Apply, and the Apply step (Change tab) shows its cost.
+  await panelTab(page, 'Sessions');
   const log = panel.getByRole('region', { name: 'Questions and decisions' });
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');
+  await panelTab(page, 'Change');
   await expect(panel.locator('.os-stage', { hasText: 'Apply' }).locator('.os-cost')).toHaveText(/^\$/);
   await expect(panel.locator('.os-cost-total')).toHaveText(/^\$/);
 });
