@@ -7,12 +7,27 @@ running at the same time.
 ## The short version
 
 1. **One session, one worktree.** Never edit files in the primary checkout.
-2. **`npm run verify` before you say it works.**
-3. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
-4. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
-5. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
+2. **Feature folder first.** Every new feature starts as `agents-todo/<slug>/plan.md`, committed before any code. See section 0.
+3. **`npm run verify` before you say it works.**
+4. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
+5. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
+6. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
    feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
    clipboard, drag-and-drop, file pickers, notifications or other native integration.
+
+## 0. Feature folders (agents-todo)
+
+Work is queued in `agents-todo/`, one folder per feature, see [`agents-todo/README.md`](agents-todo/README.md).
+A session that starts a new feature **must**:
+
+1. Create `agents-todo/<slug>/plan.md` (goal, steps, what "done" means). Supporting notes are optional.
+2. Commit it as the **first commit** on the session branch, before any code change.
+3. Build the feature in the worktree.
+4. When the feature has landed on `main`, move `agents-todo/<slug>/` to `agents-todo/archived/` in the same branch,
+   before landing.
+
+Use the same slug for the worktree and the feature folder, so `node scripts/worktree.mjs add <slug>` and
+`agents-todo/<slug>/` match. A session with no feature folder has no plan to follow: stop and create one first.
 
 ## 1. Start a session
 
