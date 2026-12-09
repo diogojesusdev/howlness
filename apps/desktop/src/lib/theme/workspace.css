@@ -1242,11 +1242,12 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-scope-list { list-style: none; margin: 0; padding: 1px 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .hz-scope-row { min-width: 0; display: flex; align-items: stretch; border: 1px solid var(--border-strong); background: #201c19; position: relative; }
 .hz-scope-row:hover { border-color: rgba(214, 196, 172, 0.45); }
+.hz-scope-row:active { cursor: grabbing; }
 .hz-scope-row.on { border-color: var(--primary); background: #3e362f; }
-.hz-scope-row.dragging { opacity: .45; }
 /* The line sits in the gap between two rows (or at the end of the list), not on a row: it shows where the dragged one lands */
 .hz-scope-row.drop-before::after, .hz-scope-row.drop-after::after {
-  content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 1px; pointer-events: none;
+  content: ''; position: absolute; left: -1px; right: -1px; height: 3px; background: var(--accent); border-radius: 1px; pointer-events: none;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .hz-scope-row.drop-before::after { top: -3px; }
 .hz-scope-row.drop-after::after { bottom: -3px; }

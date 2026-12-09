@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
  * Harness parity with MAI Workstation (OPENSPEC-PLAN.md 5.7 and 5.8): images
@@ -44,6 +44,28 @@ async function startSession(page: Page, prompt: string): Promise<void> {
   await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
   await page.getByRole('textbox', { name: 'Message' }).fill(prompt);
   await page.getByRole('button', { name: 'Send' }).click();
+}
+
+/** Fires the dragstart Chrome fires, then a dragover at the top or bottom edge of the target row. */
+async function dragScopeOver(source: Locator, target: Locator, side: 'before' | 'after'): Promise<void> {
+  await source.evaluate((element) => {
+    element.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true }));
+  });
+  await target.evaluate((element, where) => {
+    const bounds = element.getBoundingClientRect();
+    const clientY = where === 'before' ? bounds.top + 2 : bounds.bottom - 2;
+    element.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: bounds.left + 10, clientY }));
+  }, side);
+}
+
+/** Drops on the row at the same edge the dragover used. */
+async function dropScope(target: Locator, side: 'before' | 'after'): Promise<void> {
+  await target.evaluate((element, where) => {
+    const bounds = element.getBoundingClientRect();
+    const clientY = where === 'before' ? bounds.top + 2 : bounds.bottom - 2;
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: bounds.left + 10, clientY }));
+    element.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true }));
+  }, side);
 }
 
 async function waitForAssistant(page: Page, text: string | RegExp): Promise<void> {
@@ -164,4 +186,41 @@ test('Source control lists the review comments of the pull request and triages t
   await expect(first).toContainText('pr-comment-triage skill');
   await expect(first).toContainText('#3 · general comment · lead · 12');
   await expect(first).not.toContainText('#2 ·');
+});
+
+test('dragging a repo or folder shows where it lands and drops it there', async ({ page }) => {
+  const archive = path.join(path.dirname(workspace), `archive-${Date.now() % 100_000}`);
+  const archiveName = path.basename(archive);
+  fs.mkdirSync(archive, { recursive: true });
+  await api('POST', '/api/scopes', { kind: 'folder', path: workspace });
+  await api('POST', '/api/scopes', { kind: 'folder', path: archive });
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+
+  const names = () => page.locator('.hz-scope-row .hz-scope-name').allTextContents();
+  const row = (name: string) => page.locator('.hz-scope-row', { hasText: name }).first();
+  await expect(row(archiveName)).toBeVisible({ timeout: 20_000 });
+
+  // The half of the row under the pointer decides the side the line is drawn on.
+  await dragScopeOver(row(scopeName), row(archiveName), 'before');
+  await expect(row(archiveName)).toHaveClass(/drop-before/);
+  await dragScopeOver(row(scopeName), row(archiveName), 'after');
+  await expect(row(archiveName)).toHaveClass(/drop-after/);
+
+  // Dropped on the lower half of the other scope, it lands right after it.
+  await dropScope(row(archiveName), 'after');
+  await expect(page.locator('.hz-scope-row.drop-after')).toHaveCount(0);
+  const after = await names();
+  expect(after.indexOf(scopeName)).toBe(after.indexOf(archiveName) + 1);
+
+  // Dropped on the upper half, right before it.
+  await dragScopeOver(row(scopeName), row(archiveName), 'before');
+  await dropScope(row(archiveName), 'before');
+  await expect(page.locator('.hz-scope-row.drop-before')).toHaveCount(0);
+  const before = await names();
+  expect(before.indexOf(scopeName)).toBe(before.indexOf(archiveName) - 1);
+
+  // A drop on the row itself is a no-op, not a jump.
+  await dragScopeOver(row(scopeName), row(scopeName), 'before');
+  await expect(page.locator('.hz-scope-row.drop-before, .hz-scope-row.drop-after')).toHaveCount(0);
+  expect(await names()).toEqual(before);
 });

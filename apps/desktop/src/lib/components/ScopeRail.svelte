@@ -23,6 +23,8 @@ let menu = $state<{ kind: 'scope' | 'session' | 'archived'; id: string } | null>
 let renaming = $state<string | null>(null);
 let renameText = $state('');
 let dragId = $state<string | null>(null);
+/** Where a dropped scope would land: above or below the row under the pointer. */
+let dropAt = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 /** A scope being opened or removed, or a session being archived: the answer can be a clone on disk. */
 let busyId = $state<string | null>(null);
 /** The session whose conversation is loading. */
@@ -366,19 +368,39 @@ async function remove(id: string, label: string) {
   }
 }
 
-async function drop(targetId: string) {
-  if (!dragId || dragId === targetId) return;
-  const ids = (store.app?.scopes ?? []).map((scope) => scope.id);
-  const from = ids.indexOf(dragId);
-  const to = ids.indexOf(targetId);
-  if (from < 0 || to < 0) return;
-  ids.splice(to, 0, ...ids.splice(from, 1));
+/** Which half of a row the pointer is over, so a drop lands above or below that row. */
+function dropSide(event: DragEvent, row: HTMLElement): 'before' | 'after' {
+  const bounds = row.getBoundingClientRect();
+  return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+}
+
+function endDrag() {
   dragId = null;
+  dropAt = null;
+}
+
+async function drop(at: { id: string; side: 'before' | 'after' }) {
+  const moving = dragId;
+  endDrag();
+  if (!moving || moving === at.id) return;
+  const scopes = store.app?.scopes ?? [];
+  const target = scopes.find((scope) => scope.id === at.id);
+  if (!target || target.self) return;
+  const current = scopes.map((scope) => scope.id);
+  const ids = current.filter((id) => id !== moving);
+  let to = ids.indexOf(at.id);
+  if (to < 0) return;
+  if (at.side === 'after') to += 1;
+  ids.splice(to, 0, moving);
+  // Dropped back where it was: no request, and no refresh that would flicker the rail.
+  if (ids.every((id, index) => id === current[index])) return;
   await store.reorderScopes(ids);
 }
 </script>
 
 <svelte:window
+  ondrop={(event) => { if (dragId) { event.preventDefault(); endDrag(); } }}
+  ondragend={() => endDrag()}
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
@@ -689,10 +711,23 @@ async function drop(targetId: string) {
         <div class="hz-scope-row" class:on={scope.id === store.scopeId} class:hz-self={scope.self === true}
           role="group" aria-label={scope.label}
           draggable={renaming !== scope.id && !scope.self}
+          class:drop-before={dropAt?.id === scope.id && dropAt.side === 'before'}
+          class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
           ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}
-          ondragover={(event) => event.preventDefault()}
-          ondrop={(event) => { event.preventDefault(); void drop(scope.id); }}
-          ondragend={() => (dragId = null)}>
+          ondragover={(event) => {
+            event.preventDefault();
+            if (!dragId || dragId === scope.id || scope.self) { dropAt = null; return; }
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            const side = dropSide(event, event.currentTarget);
+            if (dropAt?.id !== scope.id || dropAt.side !== side) dropAt = { id: scope.id, side };
+          }}
+          ondragleave={(event) => {
+            // Moving onto a child must not clear the line; the next row's dragover sets it.
+            const next = event.relatedTarget as Node | null;
+            if (dropAt?.id === scope.id && !(next && event.currentTarget.contains(next))) dropAt = null;
+          }}
+          ondrop={(event) => { event.preventDefault(); if (dropAt) void drop(dropAt); else endDrag(); }}
+          ondragend={() => endDrag()}>
           <button type="button" class="hz-scope-caret" aria-expanded={showSessions} aria-label={`${showSessions ? 'Hide' : 'Show'} sessions in ${scope.label}`}
             disabled={sessions.length + archived.length === 0 && !groupsKeepEmpty}
             onclick={() => toggleOpen(scope)}>
