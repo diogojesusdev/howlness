@@ -18,6 +18,7 @@ import {
   type NodeStatus,
 } from './logic.js';
 import { bundledNodeStatus, inspectNode } from './runtime.js';
+import { SPLASH_MAX_WAIT_MS, shouldRevealWindow, splashHtml } from './splash.js';
 import { createTray } from './tray.js';
 
 /**
@@ -31,6 +32,11 @@ const repoRoot = path.resolve(appDir, '..', '..');
 const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
 // Set by scripts/dev-electron.mjs: exit code 75 asks it to start the shell again.
 const underLauncher = process.env.HOWLNESS_LAUNCHER === '1';
+// Startup timing, printed in development or with HOWLNESS_TRACE_STARTUP=1: ms since this process started.
+const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !app.isPackaged;
+function trace(label: string): void {
+  if (traceStartup) console.error(`[startup] ${Math.round(process.uptime() * 1000)}ms ${label}`);
+}
 const customNode = process.env.HOWLNESS_NODE?.trim() || null;
 
 protocol.registerSchemesAsPrivileged([
@@ -53,6 +59,11 @@ let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
 let supervisor: EngineSupervisor;
 let zoomLevel = 0;
+// The loader window, and what it waits for before the main window takes its place.
+let splash: BrowserWindow | null = null;
+let windowReadyAt: number | null = null;
+let engineSettled = false;
+let revealTimer: NodeJS.Timeout | null = null;
 // When this shell started: the engine compares shell files against it to tell a pending shell change from an applied one.
 const startedAt = Date.now();
 
@@ -64,6 +75,11 @@ function iconPath(): string {
 }
 
 function showWindow(): void {
+  if (splash && !splash.isDestroyed()) {
+    // Still starting: the main window appears by itself when it is ready.
+    splash.focus();
+    return;
+  }
   if (!mainWindow || mainWindow.isDestroyed()) {
     mainWindow = createWindow();
     return;
@@ -81,6 +97,73 @@ function applyZoom(action: 'in' | 'out' | 'reset'): void {
 function nodeStatus(): NodeStatus {
   if (!app.isPackaged && customNode) return inspectNode(customNode);
   return bundledNodeStatus();
+}
+
+function createSplash(): BrowserWindow {
+  const win = new BrowserWindow({
+    title: 'howlness',
+    width: 360,
+    height: 230,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    // Shown at once, in the app's background colour: waiting for the first paint would add a second of nothing.
+    show: true,
+    center: true,
+    backgroundColor: '#1f1b18',
+    icon: iconPath(),
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  win.webContents.once('did-finish-load', () => trace('splash painted'));
+  win.on('closed', () => {
+    if (splash === win) splash = null;
+  });
+  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml())}`);
+  return win;
+}
+
+function setSplashStatus(text: string): void {
+  if (!splash || splash.isDestroyed()) return;
+  void splash.webContents.executeJavaScript(`setStatus(${JSON.stringify(text)})`).catch(() => undefined);
+}
+
+/** Swaps the splash for the main window once the page is up and the engine has answered (or after a bounded wait). */
+function revealMainWindow(): void {
+  if (revealTimer) clearTimeout(revealTimer);
+  revealTimer = null;
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  if (!splash || splash.isDestroyed()) {
+    if (windowReadyAt !== null && !win.isVisible()) win.show();
+    return;
+  }
+  const waitedMs = windowReadyAt === null ? 0 : Date.now() - windowReadyAt;
+  if (!shouldRevealWindow({ windowReady: windowReadyAt !== null, engineSettled, waitedMs })) {
+    if (windowReadyAt !== null) revealTimer = setTimeout(revealMainWindow, Math.max(50, SPLASH_MAX_WAIT_MS - waitedMs));
+    return;
+  }
+  trace('main window revealed');
+  win.show();
+  win.focus();
+  splash.close();
+  splash = null;
+}
+
+/** In development Vite may still be starting when the shell is; the loader covers the wait. */
+async function waitForPage(url: string, timeoutMs = 90_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1_500) });
+      if (response.ok) return;
+    } catch {
+      // not listening yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
 }
 
 function createWindow(): BrowserWindow {
@@ -101,7 +184,13 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    trace('main window ready to show');
+    windowReadyAt = Date.now();
+    setSplashStatus(engineSettled ? 'Almost there…' : 'Starting the engine…');
+    revealMainWindow();
+  });
+  win.webContents.once('did-finish-load', () => trace('page loaded'));
 
   // Closing the window keeps the harness alive in the tray.
   win.on('close', (event) => {
@@ -128,7 +217,16 @@ function createWindow(): BrowserWindow {
     }
   });
 
-  void win.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
+  if (devUrl) {
+    setSplashStatus('Waiting for the dev server…');
+    void waitForPage(devUrl).then(() => {
+      if (win.isDestroyed()) return;
+      setSplashStatus('Loading the interface…');
+      void win.loadURL(devUrl);
+    });
+  } else {
+    void win.loadURL(`${APP_ORIGIN}/index.html`);
+  }
   return win;
 }
 
@@ -191,6 +289,8 @@ async function start(): Promise<void> {
   hardenWebContents();
   if (!devUrl) registerAppProtocol();
 
+  trace('app ready');
+  splash = createSplash();
   const keys = new KeyStore(userData);
   supervisor = new EngineSupervisor({
     launch: () => {
@@ -205,6 +305,7 @@ async function start(): Promise<void> {
         dataDir: userData,
         execPath: process.execPath,
         customNode,
+        devEngine: process.env.HOWLNESS_DEV_ENGINE?.trim() || null,
         apiKey: keys.read(),
         // Lets the engine's harness tell a shell change from one it has already applied.
         env: { ...process.env, HOWLNESS_SHELL_STARTED_AT: String(startedAt) },
@@ -213,8 +314,17 @@ async function start(): Promise<void> {
   });
   fs.mkdirSync(userData, { recursive: true });
 
-  supervisor.on('ready', (info) => mainWindow?.webContents.send('howlness:engine-ready', info));
-  supervisor.on('failed', (message: string) => mainWindow?.webContents.send('howlness:engine-failed', message));
+  supervisor.on('ready', (info) => {
+    trace('engine ready');
+    engineSettled = true;
+    mainWindow?.webContents.send('howlness:engine-ready', info);
+    revealMainWindow();
+  });
+  supervisor.on('failed', (message: string) => {
+    engineSettled = true;
+    mainWindow?.webContents.send('howlness:engine-failed', message);
+    revealMainWindow();
+  });
 
   registerIpc({
     supervisor,
@@ -228,6 +338,8 @@ async function start(): Promise<void> {
     relaunch,
   });
 
+  // The engine is the slowest part of a start: spawn it before building the window and tray.
+  supervisor.bootInBackground();
   mainWindow = createWindow();
   tray = createTray({
     iconPath: iconPath(),
@@ -242,7 +354,6 @@ async function start(): Promise<void> {
     },
     quit,
   });
-  supervisor.bootInBackground();
 }
 
 if (!app.requestSingleInstanceLock()) {

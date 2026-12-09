@@ -143,6 +143,8 @@ export interface LaunchInput {
   execPath: string;
   /** Developer override (HOWLNESS_NODE): run the engine on this Node instead of Electron's. */
   customNode?: string | null;
+  /** Dev launcher: a bundle of the engine sources (rebuilt on change) that starts faster than running them through tsx. */
+  devEngine?: string | null;
   apiKey: string | null;
   env: NodeJS.ProcessEnv;
 }
@@ -170,6 +172,11 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
 
   if (input.packaged) {
     return { command, args: [path.join(input.engineDir, 'main.mjs')], cwd: input.engineDir, env };
+  }
+  if (input.devEngine) {
+    // The bundle sits outside the checkout's watched folders; say where the checkout is so the harness still finds it.
+    env.HOWLNESS_SOURCE_ROOT ??= input.root;
+    return { command, args: [input.devEngine], cwd: input.root, env };
   }
   return {
     command,

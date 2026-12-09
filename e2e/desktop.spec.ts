@@ -47,8 +47,18 @@ const shellArgs = () => ['.', ...(process.platform === 'linux' ? ['--no-sandbox'
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const launched = await electron.launch({ cwd: desktopDir, args: shellArgs(), env: shellEnv() });
   app = launched;
-  const page = await launched.firstWindow();
-  return { app: launched, page };
+  // The shell opens a small loader window first; wait for it to hand over to the app window.
+  await launched.firstWindow();
+  await expect.poll(
+    () => launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+    { timeout: 90_000 },
+  ).toBe(1);
+  let page: Page | undefined;
+  await expect.poll(() => {
+    page = launched.windows().find((candidate) => !candidate.url().startsWith('data:'));
+    return page !== undefined;
+  }, { timeout: 30_000 }).toBe(true);
+  return { app: launched, page: page! };
 }
 
 test.beforeEach(() => {

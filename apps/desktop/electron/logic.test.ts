@@ -158,6 +158,20 @@ describe('how the engine is launched', () => {
     expect(spec.env.OPENROUTER_API_KEY).toBe('sk-test');
   });
 
+  it("starts the dev launcher's engine bundle when there is one, and says where the checkout is", () => {
+    const spec = buildLaunch({ ...base, packaged: false, apiKey: null, devEngine: '/repo/.dev-cache/engine.mjs' });
+    expect(spec.args).toEqual(['/repo/.dev-cache/engine.mjs']);
+    expect(spec.cwd).toBe(base.root);
+    expect(spec.env.HOWLNESS_SOURCE_ROOT).toBe(base.root);
+    expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+
+  it('ignores the dev engine bundle in an installed build', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: null, devEngine: '/repo/.dev-cache/engine.mjs' });
+    expect(spec.args).toEqual([path.join('/app/resources/engine', 'main.mjs')]);
+    expect(spec.env.HOWLNESS_SOURCE_ROOT).toBeUndefined();
+  });
+
   it('lets a developer pin another Node, which then must not run as Electron', () => {
     const spec = buildLaunch({ ...base, packaged: false, apiKey: null, customNode: '/opt/node22/node' });
     expect(spec.command).toBe('/opt/node22/node');

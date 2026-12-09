@@ -202,7 +202,7 @@ export class BrowserHost {
       await connection.close().catch(() => undefined);
       throw new Error(`The browser at ${endpoint} exposes no window to drive. Open the app in it first.`);
     }
-    const pages = context.pages().filter((page) => !page.url().startsWith('devtools://'));
+    const pages = context.pages().filter((page) => !page.url().startsWith('devtools://') && !page.url().startsWith('data:'));
     const reusedPage = pages.length > 0;
     const page = pages[0] ?? await context.newPage();
     page.setDefaultTimeout(ACTION_TIMEOUT_MS);
