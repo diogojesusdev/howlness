@@ -4,7 +4,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $desktop = [Environment]::GetFolderPath('Desktop')
-$powershell = (Get-Process -Id $PID).Path
 $sourceIcon = Join-Path $root 'apps\desktop\src-tauri\icons\icon.ico'
 $script = Join-Path $root 'scripts\dev-app.ps1'
 
@@ -54,6 +53,34 @@ function New-HowlnessShortcut($name, $extraArgs, $description) {
   Write-Host "Shortcut created: $target"
 }
 
+# A shortcut pinned to the Start menu or the taskbar is a copy: Explorer keeps its own .lnk under
+# User Pinned and an old copy still starts a console PowerShell. Rebuild pinned copies that point at
+# this checkout, so a pin made before the hidden launcher keeps working.
+function Update-PinnedShortcuts($extraArgs, $description) {
+  $pinned = @(
+    (Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'),
+    (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs')
+  )
+  foreach ($folder in $pinned) {
+    if (-not (Test-Path -LiteralPath $folder)) { continue }
+    $links = @(Get-ChildItem -LiteralPath $folder -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)
+    foreach ($link in $links) {
+      $old = $shell.CreateShortcut($link.FullName)
+      $isHowlness = $link.Name -like 'howlness*' -or $old.Arguments -like "*$script*"
+      if (-not $isHowlness -or $old.Arguments -like "*$launcher*") { continue }
+      $shortcut = $shell.CreateShortcut($link.FullName)
+      $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+      $shortcut.Arguments = "`"$launcher`" $extraArgs".Trim()
+      $shortcut.WorkingDirectory = $root
+      $shortcut.IconLocation = "$icon,0"
+      $shortcut.Description = $description
+      $shortcut.WindowStyle = 1
+      $shortcut.Save()
+      Write-Host "Pinned shortcut updated: $($link.FullName)"
+    }
+  }
+}
+
 # The launcher: runs dev-app.ps1 hidden (window style 0) and keeps its output in dev.log. `-Fake` is passed through.
 $vbs = @"
 ' Written by scripts/create-shortcut.ps1; recreate it with: npm run shortcut
@@ -70,4 +97,5 @@ Set-Content -LiteralPath $launcher -Value $vbs -Encoding ASCII
 
 New-HowlnessShortcut 'howlness (dev)' '' 'howlness — development harness (OpenRouter)'
 New-HowlnessShortcut 'howlness (dev, mock)' '-Fake' 'howlness — development harness with the mock provider'
+Update-PinnedShortcuts '' 'howlness — development harness (OpenRouter)'
 [HowlnessShellNotify]::SHChangeNotify(0x08000000, 0, $null, [IntPtr]::Zero) # SHCNE_ASSOCCHANGED

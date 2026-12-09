@@ -156,8 +156,10 @@ closing it.
 
 Both run `scripts/dev-app.ps1` through a hidden launcher (`%LOCALAPPDATA%\howlness\launch.vbs`), so no console window
 appears: it checks Node, starts Vite and the Tauri window, and lets the Rust shell start the engine. The output goes to
-`%LOCALAPPDATA%\howlness\dev.log` (a start-up failure such as a missing Node shows as a dialog). To watch the logs live,
-run `npm run app` (or `npm run app:mock`) in a terminal instead. Recreate the shortcuts any time with:
+`%LOCALAPPDATA%\howlness\dev.log` (a start-up failure such as a missing Node shows as a dialog). A shortcut pinned to the
+taskbar or the Start menu is a separate copy, so `npm run shortcut` also rebuilds pinned copies that point at this
+checkout. To watch the logs live, run `npm run app` (or `npm run app:mock`) in a terminal instead. Recreate the
+shortcuts any time with:
 
 ```powershell
 npm run shortcut
