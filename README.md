@@ -154,8 +154,10 @@ closing it.
 | `howlness (dev)` | OpenRouter (key from Settings/Credential Manager or `OPENROUTER_API_KEY`) |
 | `howlness (dev, mock)` | The deterministic mock provider — no key needed; send `[tool]` or `[ask]` to exercise approvals and questions |
 
-Both run `scripts/dev-app.ps1`, which checks Node, opens a console with the logs, starts Vite and the Tauri window, and
-lets the Rust shell start the engine. Recreate the shortcuts any time with:
+Both run `scripts/dev-app.ps1` through a hidden launcher (`%LOCALAPPDATA%\howlness\launch.vbs`), so no console window
+appears: it checks Node, starts Vite and the Tauri window, and lets the Rust shell start the engine. The output goes to
+`%LOCALAPPDATA%\howlness\dev.log` (a start-up failure such as a missing Node shows as a dialog). To watch the logs live,
+run `npm run app` (or `npm run app:mock`) in a terminal instead. Recreate the shortcuts any time with:
 
 ```powershell
 npm run shortcut

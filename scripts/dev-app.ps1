@@ -2,13 +2,19 @@
 # Used by the desktop shortcuts:
 #   howlness (dev)        uses OpenRouter (key from Settings/Credential Manager or OPENROUTER_API_KEY)
 #   howlness (dev, mock)  uses the deterministic mock provider, no key needed
-param([switch]$Fake)
+param([switch]$Fake, [switch]$Hidden)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 function Show-Error($message) {
+  if ($Hidden) {
+    # No console to read from: say it in a dialog (the full output is in %LOCALAPPDATA%\howlness\dev.log).
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][System.Windows.Forms.MessageBox]::Show("$message`n`nLog: $env:LOCALAPPDATA\howlness\dev.log", 'howlness', 'OK', 'Error')
+    exit 1
+  }
   Write-Host ''
   Write-Host $message -ForegroundColor Red
   Write-Host ''

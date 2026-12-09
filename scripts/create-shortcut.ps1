@@ -15,6 +15,7 @@ $script = Join-Path $root 'scripts\dev-app.ps1'
 # logo survives the checkout moving or being relabelled.
 $launcherDir = Join-Path $env:LOCALAPPDATA 'howlness'
 $icon = Join-Path $launcherDir 'howlness.ico'
+$launcher = Join-Path $launcherDir 'launch.vbs'
 if (-not (Test-Path -LiteralPath $sourceIcon)) { throw "Missing icon: $sourceIcon" }
 New-Item -ItemType Directory -Force -Path $launcherDir | Out-Null
 Copy-Item -LiteralPath $sourceIcon -Destination $icon -Force
@@ -40,8 +41,10 @@ public static class HowlnessShellNotify {
 function New-HowlnessShortcut($name, $extraArgs, $description) {
   $target = Join-Path $desktop "$name.lnk"
   $shortcut = $shell.CreateShortcut($target)
-  $shortcut.TargetPath = $powershell
-  $shortcut.Arguments = "-NoExit -ExecutionPolicy Bypass -File `"$script`" $extraArgs".Trim()
+  # wscript runs launch.vbs, which starts dev-app.ps1 with no console window at all (a hidden PowerShell would
+  # still flash one). The output goes to %LOCALAPPDATA%\howlness\dev.log.
+  $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+  $shortcut.Arguments = "`"$launcher`" $extraArgs".Trim()
   $shortcut.WorkingDirectory = $root
   $shortcut.IconLocation = "$icon,0"
   $shortcut.Description = $description
@@ -50,6 +53,20 @@ function New-HowlnessShortcut($name, $extraArgs, $description) {
   [HowlnessShellNotify]::SHChangeNotify(0x00002000, 0x0005, $target, [IntPtr]::Zero) # SHCNE_UPDATEITEM | SHCNF_PATHW
   Write-Host "Shortcut created: $target"
 }
+
+# The launcher: runs dev-app.ps1 hidden (window style 0) and keeps its output in dev.log. `-Fake` is passed through.
+$vbs = @"
+' Written by scripts/create-shortcut.ps1; recreate it with: npm run shortcut
+Dim shell, args, log, command
+Set shell = CreateObject("WScript.Shell")
+args = ""
+If WScript.Arguments.Count > 0 Then args = " " & WScript.Arguments(0)
+log = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%\howlness\dev.log")
+command = "cmd.exe /d /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""$script"" -Hidden" & args & " > """ & log & """ 2>&1"
+shell.CurrentDirectory = "$root"
+shell.Run command, 0, False
+"@
+Set-Content -LiteralPath $launcher -Value $vbs -Encoding ASCII
 
 New-HowlnessShortcut 'howlness (dev)' '' 'howlness — development harness (OpenRouter)'
 New-HowlnessShortcut 'howlness (dev, mock)' '-Fake' 'howlness — development harness with the mock provider'
