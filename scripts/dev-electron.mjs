@@ -15,12 +15,12 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { context } from 'esbuild';
 import { shellBuildOptions } from './lib/electron-build.mjs';
+import { engineBuildOptions } from './lib/engine-build.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
@@ -74,6 +74,24 @@ for (const ctx of contexts) {
 }
 for (const ctx of contexts) await ctx.watch();
 
+// ---------- the engine, bundled ----------
+// Starting the TypeScript sources through tsx costs ~2s more on every boot than starting one bundle.
+// The bundle is rebuilt on every change, so an engine restart still picks the latest source up.
+const engineBundle = path.join(root, '.dev-cache', 'engine.mjs');
+let useEngineBundle = false;
+try {
+  const engineContext = await context(engineBuildOptions(root, engineBundle));
+  const built = await engineContext.rebuild();
+  useEngineBundle = built.errors.length === 0 && fs.existsSync(engineBundle);
+  if (useEngineBundle) {
+    await engineContext.watch();
+    contexts.push(engineContext);
+  }
+} catch (error) {
+  const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+  console.error(`howlness: the engine bundle did not build (${reason}); starting the sources through tsx instead.`);
+}
+
 // ---------- Vite ----------
 const vite = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
   cwd: desktop,
@@ -84,21 +102,7 @@ vite.on('exit', (code) => {
   if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
 });
 
-// Vite listens on whatever 'localhost' resolves to, which is [::1] only on some machines, so try both loopbacks.
-function probe(port, host) {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port, host });
-    socket.once('connect', () => { socket.destroy(); resolve(true); });
-    socket.once('error', () => resolve(false));
-  });
-}
-async function portOpen(port) {
-  return (await probe(port, '127.0.0.1')) || (await probe(port, '::1'));
-}
-for (let waited = 0; !(await portOpen(uiPort)); waited += 200) {
-  if (waited > 60_000) { console.error(`Vite did not start on port ${uiPort}.`); shutdown(1); }
-  await new Promise((resolve) => setTimeout(resolve, 200));
-}
+// The window does not wait for Vite: it shows its loader and loads the page as soon as the server answers.
 
 // ---------- Electron ----------
 let restarts = 0;
@@ -113,6 +117,7 @@ function startElectron() {
   const env = { ...process.env, HOWLNESS_DEV_URL: `http://localhost:${uiPort}`, HOWLNESS_LAUNCHER: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
+  if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle;
   const child = spawn(electronPath, ['.'], { cwd: desktop, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   electron = child;
   const settled = setTimeout(() => { restarts = 0; }, 20_000);

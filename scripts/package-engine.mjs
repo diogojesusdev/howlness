@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ENGINE_EXTERNALS } from './lib/engine-build.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'apps', 'desktop', 'build', 'engine');
@@ -17,8 +18,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 const esbuild = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
-// esbuild is only used by the harness's build probe, which an installed build never reaches (it has no checkout).
-const external = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml', 'esbuild'];
+// esbuild is external because it is only used by the harness's build probe, which an installed build never reaches (it has no checkout).
 // Run the bin through node: on Windows it is an extensionless script, which cannot be spawned directly.
 execFileSync(process.execPath, [esbuild,
   path.join(root, 'apps', 'engine', 'src', 'main.ts'),
@@ -27,7 +27,7 @@ execFileSync(process.execPath, [esbuild,
   '--target=node22',
   '--format=esm',
   '--outfile=' + path.join(out, 'main.mjs'),
-  ...external.map((name) => `--external:${name}`),
+  ...ENGINE_EXTERNALS.map((name) => `--external:${name}`),
 ], { stdio: 'inherit' });
 
 const enginePackage = JSON.parse(fs.readFileSync(path.join(root, 'apps', 'engine', 'package.json'), 'utf8'));

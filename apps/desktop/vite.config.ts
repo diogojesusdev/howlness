@@ -12,6 +12,8 @@ export default defineConfig({
   server: {
     port: uiPort,
     strictPort: true,
+    // Transform the entry and its imports as soon as the server starts, so the first page load is not the one that pays for it.
+    warmup: { clientFiles: ['./src/main.ts'] },
     watch: { ignored: ['**/electron/**', '**/dist-electron/**', '**/release/**', '**/build/**'] },
   },
   envPrefix: ['VITE_'],

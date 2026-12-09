@@ -10,6 +10,7 @@ apps/desktop/build/engine/
 !.env.example
 data/
 .dev-data/
+.dev-cache/
 .e2e-runs/
 .test-tmp/
 .tmp-*
