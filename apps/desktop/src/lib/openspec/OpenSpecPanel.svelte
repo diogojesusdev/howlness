@@ -23,7 +23,7 @@ import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import ShippedStages from './ShippedStages.svelte';
 import { needsByChange } from './needs';
-import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged, tickTask } from './openspec.svelte';
+import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import './openspec.css';
 
 type PanelTab = 'change' | 'code' | 'sessions' | 'store';
@@ -115,7 +115,6 @@ const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
 
 const detail = $derived(watch.detail && watch.detail.id === selected ? watch.detail : null);
-const tasksDoc = $derived(detail?.taskList ? detail.documents.find((doc) => doc.path === detail.taskList!.path) ?? null : null);
 /** Documents of the change no artifact covers (notes and the like), which the old full tab listed as tabs of their own. */
 const extraDocs = $derived.by(() => {
   if (!detail) return [];
@@ -150,16 +149,6 @@ function setCollapsed(value: boolean) {
 function setTab(next: PanelTab) {
   tab = next;
   localStorage.setItem(tabKey(scopeId), next);
-}
-
-async function toggleTask(line: number, done: boolean) {
-  if (!detail || !tasksDoc) return;
-  try {
-    await tickTask(scopeId, detail.id, line, done, tasksDoc.etag);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  }
-  await watch.load();
 }
 
 const chipBadge = (id: string): string | null => {
@@ -269,7 +258,7 @@ const chipBadge = (id: string): string | null => {
                 </div>
               {/if}
               {#if detail.taskList}
-                <TaskChecklist list={detail.taskList} collapsible onToggle={detail.archived ? undefined : toggleTask} />
+                <TaskChecklist list={detail.taskList} collapsible />
               {/if}
               <div class="os-panel-section">Artifacts</div>
               <div class="os-chips" role="group" aria-label="Artifacts">

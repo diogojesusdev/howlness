@@ -1,17 +1,15 @@
 <script lang="ts">
 import type { TaskList } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
-import Spinner from '../components/Spinner.svelte';
 
 /**
- * tasks.md as a checklist, grouped by heading. With `onToggle` each box ticks
- * or unticks its line (the engine refuses when tasks.md changed since: etag).
+ * tasks.md as a checklist, grouped by heading. Read-only: the agent ticks its
+ * own lines, and a box ticked here would only disagree with the work.
  * `collapsible` makes it the "Tasks: x/y" card of the side panel: closed until
  * clicked, and then only the tasks that are still missing.
  */
-let { list, onToggle, collapsible = false }: { list: TaskList; onToggle?: (line: number, done: boolean) => Promise<void>; collapsible?: boolean } = $props();
+let { list, collapsible = false }: { list: TaskList; collapsible?: boolean } = $props();
 
-let busyLine = $state<number | null>(null);
 let open = $state(false);
 
 const missing = $derived(list.items.filter((item) => !item.done).length);
@@ -27,16 +25,6 @@ const groups = $derived.by(() => {
   return out;
 });
 const pct = $derived(list.total ? Math.round((list.done / list.total) * 100) : 0);
-
-async function toggle(line: number, done: boolean) {
-  if (!onToggle || busyLine !== null) return;
-  busyLine = line;
-  try {
-    await onToggle(line, done);
-  } finally {
-    busyLine = null;
-  }
-}
 </script>
 
 <div class="os-tasks" class:card={collapsible}>
@@ -65,16 +53,9 @@ async function toggle(line: number, done: boolean) {
     <ul class="os-task-list">
       {#each group.items as item (item.line)}
         <li class="os-task" class:done={item.done} style={`--depth:${item.depth}`} title={`tasks.md line ${item.line}`}>
-          {#if onToggle}
-            <button type="button" class="os-task-box tickable" role="checkbox" aria-checked={item.done} aria-label={item.text}
-              disabled={busyLine !== null} onclick={() => void toggle(item.line, !item.done)}>
-              {#if busyLine === item.line}<Spinner size={9} />{:else if item.done}<Icon name="check" size={11} stroke={2.5} />{/if}
-            </button>
-          {:else}
-            <span class="os-task-box" role="checkbox" aria-checked={item.done} aria-disabled="true" aria-label={item.text}>
-              {#if item.done}<Icon name="check" size={11} stroke={2.5} />{/if}
-            </span>
-          {/if}
+          <span class="os-task-box" role="checkbox" aria-checked={item.done} aria-disabled="true" aria-label={item.text}>
+            {#if item.done}<Icon name="check" size={11} stroke={2.5} />{/if}
+          </span>
           <span class="os-task-text">{item.text}</span>
         </li>
       {/each}

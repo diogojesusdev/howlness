@@ -157,7 +157,7 @@ apps/desktop/src/lib/openspec/
   ChangeDetail.svelte  header, step rail, artifact tabs, sessions
   ChangeProgress.svelte Propose · Apply · Archive step rail (state, cost, ⋯ menu per step), Next (was StageBar.svelte until 4.16)
   StepMenu.svelte      the ⋯ menu of a step
-  TaskChecklist.svelte tasks.md items, tick/untick
+  TaskChecklist.svelte tasks.md items, read-only
   DeltaDiff.svelte     ADDED/MODIFIED/REMOVED/RENAMED requirements vs main spec
   SpecBrowser.svelte   capabilities and requirements
   ValidationPanel.svelte

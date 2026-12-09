@@ -161,10 +161,6 @@
 .os-sess-group { display: flex; flex-direction: column; gap: 2px; }
 .os-sess-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .os-sess.dim { opacity: .6; }
-.os-task-box.tickable { padding: 0; background: transparent; cursor: pointer; }
-.os-task-box.tickable:hover:not(:disabled) { border-color: var(--primary); }
-.os-task.done .os-task-box.tickable { background: var(--ok); }
-.os-task-box.tickable:disabled { cursor: progress; }
 
 /* dialogs and settings */
 .os-dialog { width: min(820px, 100%); }

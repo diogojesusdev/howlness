@@ -14,6 +14,7 @@ import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
 import Pickers from './Pickers.svelte';
 import PlanPanel from './PlanPanel.svelte';
+import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
@@ -128,6 +129,66 @@ function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
   follow = distance < 60;
+  scrollTop = scroller.scrollTop;
+}
+
+// ---------- jumping to your own prompts ----------
+
+/** One mark per prompt the user typed; anything the app or an orchestrator sent is not a place to return to. */
+const promptMarks = $derived(visibleTimeline
+  .filter((item): item is Extract<TimelineItem, { kind: 'user' }> => item.kind === 'user' && !item.from)
+  .map((item) => ({ id: item.id, label: promptLabel(item.text) })));
+
+function promptLabel(text: string): string {
+  const line = text.split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+  if (!line) return '(empty prompt)';
+  return line.length > 90 ? `${line.slice(0, 90)}…` : line;
+}
+
+let markOffsets = $state<number[]>([]);
+let scrollTop = $state(0);
+
+$effect(() => {
+  // Where each prompt sits in the thread, to mark the one the reader is nearest to. Measured from the DOM in one
+  // read per change rather than per scroll, so a long session does not pay for the rail.
+  const marks = promptMarks;
+  const box = scroller;
+  if (!box || marks.length < 2) {
+    markOffsets = [];
+    return;
+  }
+  const frame = requestAnimationFrame(() => {
+    const top = box.getBoundingClientRect().top;
+    markOffsets = [...box.querySelectorAll<HTMLElement>('[data-prompt-id]')]
+      .map((node) => node.getBoundingClientRect().top - top + box.scrollTop);
+  });
+  return () => cancelAnimationFrame(frame);
+});
+
+$effect(() => () => {
+  // a different session starts its own thread: forget where the old prompts were
+  void store.sessionId;
+  markOffsets = [];
+  scrollTop = 0;
+});
+
+/** The prompt the top of the chat is at, or the last one above it. */
+const activeMark = $derived.by(() => {
+  const offsets = markOffsets;
+  if (offsets.length === 0) return -1;
+  let found = 0;
+  for (let index = 0; index < offsets.length; index += 1) {
+    if (offsets[index] <= scrollTop + 24) found = index;
+  }
+  return found;
+});
+
+function jumpToPrompt(id: string) {
+  const node = scroller?.querySelector<HTMLElement>(`[data-prompt-id="${CSS.escape(id)}"]`);
+  if (!scroller || !node) return;
+  const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  follow = false;
+  scroller.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' });
 }
 
 async function answer(questionId: string, text: string, attachments: AttachmentRef[] = []) {
@@ -473,8 +534,9 @@ const kindLabel = $derived(session
     {/if}
   </div>
 
-  <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
-    onmousedown={() => (quotePos = null)} role="log" aria-label="Conversation">
+  <div class="ws-messages-wrap">
+    <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
+      onmousedown={() => (quotePos = null)} role="log" aria-label="Conversation">
     {#if draft}
       <div class="hl-thread">
         <div class="ws-faint small hl-draft-note">
@@ -502,7 +564,7 @@ const kindLabel = $derived(session
         {/if}
         {#each visibleTimeline as item (itemKey(item))}
           {#if item.kind === 'user'}
-            <div class="ws-msg-user">
+            <div class="ws-msg-user" data-prompt-id={item.from ? undefined : item.id}>
               <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">
                 {#if item.from}<span class="ws-msg-label">{item.from === 'orchestrator' ? 'from orchestrator' : item.from === 'app' ? 'from howlness' : item.from}</span>{/if}
                 <div class="hl-user-text">{item.text}</div>
@@ -615,6 +677,10 @@ const kindLabel = $derived(session
         {/if}
       </div>
     {/if}
+    </div>
+    {#if promptMarks.length > 1}
+      <PromptRail marks={promptMarks} active={activeMark} onJump={jumpToPrompt} />
+    {/if}
   </div>
 
   {#if quotePos}
@@ -693,6 +759,7 @@ const kindLabel = $derived(session
 
 <style>
   .ws-chat { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   .ws-chat-head { display: grid; gap: 4px; padding: 4px 2px 6px; border-bottom: 1px solid var(--border); }

@@ -22,7 +22,6 @@ import type {
   SpecDetail,
   StagePreview,
   StageStartInput,
-  TaskTickResult,
   ValidationReport,
 } from '@howlness/protocol';
 import { api } from '../api';
@@ -61,11 +60,6 @@ export async function setReviewOverride(scopeId: string, change: string, on: boo
 /** Saves an artifact in a scope; throws the engine's message (a 409 says the file changed on disk). */
 export async function saveArtifact(scopeId: string, path: string, text: string, etag: string, force = false): Promise<OpenSpecSaveResult> {
   return api.put<OpenSpecSaveResult>(`${base(scopeId)}/file`, { path, text, etag, force });
-}
-
-/** Ticks or unticks a task; a 409 means tasks.md changed since it was shown. */
-export async function tickTask(scopeId: string, change: string, line: number, done: boolean, etag: string): Promise<TaskTickResult> {
-  return api.post<TaskTickResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/tasks/${line}`, { done, etag });
 }
 
 /** The scope's change list (and specs), for pickers outside the OpenSpec tab. */

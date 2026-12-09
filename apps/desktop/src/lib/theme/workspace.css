@@ -532,12 +532,24 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-chat-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
 .ws-messages { overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; overflow-anchor: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 4px; padding-right: 4px; min-height: 0; }
 .ws-messages > * { min-width: 0; }
-/* markers to jump to your own prompts: one numbered tick per prompt, next to the thread */
-.ws-thread { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; min-height: 0; }
-.ws-prompt-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 0; overflow-y: auto; scrollbar-width: none; }
-.ws-prompt-mark { flex: none; min-width: 22px; height: 20px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
-.ws-prompt-mark:hover { border-color: var(--primary); color: var(--text); }
-.ws-prompt-mark.on { background: var(--primary); border-color: var(--primary); color: #1f1b18; }
+/* markers to jump to your own prompts: one tick per prompt, over the chat's right edge (never a column) */
+.ws-prompt-rail { position: absolute; top: 0; right: 0; bottom: 0; width: 18px; display: flex; flex-direction: column; padding: 4px 0; opacity: .5; transition: opacity .12s; }
+.ws-prompt-rail:hover, .ws-prompt-rail:focus-within { opacity: 1; }
+.ws-prompt-slot { flex: 1 1 0; min-height: 0; display: grid; place-items: center; }
+.ws-prompt-mark { position: relative; width: 12px; height: 3px; padding: 0; border: 0; background: var(--border-strong); cursor: pointer; }
+.ws-prompt-mark::after { content: ''; position: absolute; inset: -5px -4px; }
+.ws-prompt-mark:hover, .ws-prompt-mark:focus-visible { background: var(--accent); }
+.ws-prompt-mark.on { background: var(--primary); height: 5px; }
+.ws-prompt-tip {
+  position: absolute; right: 20px; top: 50%; transform: translateY(-50%);
+  width: max-content; max-width: 260px; padding: 4px 8px;
+  background: #2a2413; color: var(--text); border: 1px solid var(--primary);
+  font: 11.5px/1.4 var(--sans); text-align: left; white-space: normal; overflow: hidden;
+  display: -webkit-box; line-clamp: 3; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  box-shadow: var(--shadow-pop); pointer-events: none;
+  visibility: hidden; opacity: 0; transition: opacity .1s;
+}
+.ws-prompt-mark:hover .ws-prompt-tip, .ws-prompt-mark:focus-visible .ws-prompt-tip { visibility: visible; opacity: 1; }
 .ws-messages > .empty, .ws-messages > p { margin: 2px 0; }
 .ws-msg-user { display: flex; justify-content: flex-end; }
 .ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: #50453c; border: 1px solid rgba(217, 164, 65, 0.5); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
