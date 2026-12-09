@@ -52,7 +52,7 @@ const INTERNAL_TOOLS = new Set([
   // OpenSpec log entries (features/openspec): they only write howlness's own record of the change.
   'record_decision',
   'record_correction',
-  // Agent memory (features/openspec): notes in howlness's own data folder, never the repo.
+  // Agent memory (src/memory.ts): notes in howlness's own data folder, never the repo.
   'memory_save',
   'memory_update',
   'memory_delete',

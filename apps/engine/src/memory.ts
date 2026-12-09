@@ -2,20 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
-import { paths } from '../../paths.js';
-import type { MemoryBridge } from '../../pi/tools.js';
+import { paths } from './paths.js';
+import type { MemoryBridge } from './pi/tools.js';
 
 /**
- * The agent memory of an OpenSpec folder (Phase 5.1, port of MAI Workstation's
+ * The agent memory of a repo or folder (Phase 5.1, port of MAI Workstation's
  * `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`): a
  * small list of compact notes (setup facts, user preferences, conventions)
- * that the folder's OpenSpec sessions keep with `memory_save`, `memory_update`,
- * `memory_delete` and `memory_list`, that every tagged session is shown when it
- * opens, and that the user reads and edits in the panel's Memory section.
+ * that the sessions of that folder keep with `memory_save`, `memory_update`,
+ * `memory_delete` and `memory_list`, that every session of the folder is shown
+ * when it opens, and that the user reads and edits in the scope's Memory tab.
  *
- * MAI kept one memory for the whole workspace; howlness keeps one per folder
- * (`<dataDir>/openspec/memory/<scopeId>.json`), because two OpenSpec folders
- * are usually two products. It works like a cache:
+ * MAI kept one memory for the whole workspace; howlness keeps one per scope
+ * (`<dataDir>/memory/<scopeId>.json`), because two folders are usually two
+ * products. Every folder has one, OpenSpec store or not. It works like a cache:
  *   - at most MAX_MEMORIES notes; saving into a full memory removes the oldest
  *     note of the lowest priority;
  *   - a note never removes (or makes room by removing) a note of a higher priority;
@@ -62,7 +62,7 @@ function checkedPriority(value: unknown, fallback: MemoryPriority | undefined): 
   return value;
 }
 
-/** A saved note, or null when the file holds something else (a hand edit must not break the panel). */
+/** A saved note, or null when the file holds something else (a hand edit must not break the tab). */
 function readMemory(raw: unknown): AgentMemory | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
@@ -78,7 +78,7 @@ function readMemory(raw: unknown): AgentMemory | null {
   };
 }
 
-/** One folder's memory file. Read and written whole and synchronously, so two sessions never interleave a write. */
+/** One scope's memory file. Read and written whole and synchronously, so two sessions never interleave a write. */
 export class MemoryStore {
   readonly file: string;
   readonly max: number;
@@ -177,22 +177,37 @@ export class MemoryStore {
   }
 }
 
-/** The memory of every OpenSpec folder: `<dir>/<scopeId>.json`. */
-export class OpenSpecMemory {
+/** The memory of every scope: `<dir>/<scopeId>.json`. */
+export class ScopeMemory {
   #dir: () => string;
   #max: number | undefined;
 
   constructor(options: { dir?: () => string; max?: number } = {}) {
-    this.#dir = options.dir ?? (() => path.join(paths.root(), 'openspec', 'memory'));
+    this.#dir = options.dir ?? paths.memory;
     this.#max = options.max;
   }
 
   store(scopeId: string): MemoryStore {
     if (!SCOPE_ID.test(scopeId)) throw fail('Invalid scope id');
-    return new MemoryStore(path.join(this.#dir(), `${scopeId}.json`), this.#max ? { max: this.#max } : {});
+    const file = path.join(this.#dir(), `${scopeId}.json`);
+    this.#importLegacy(scopeId, file);
+    return new MemoryStore(file, this.#max ? { max: this.#max } : {});
   }
 
-  /** The folder was removed: its memory goes with it. */
+  /** Before 5.1's generalization only OpenSpec folders had a memory: carry it over once. */
+  #importLegacy(scopeId: string, file: string): void {
+    try {
+      if (fs.existsSync(file)) return;
+      const legacy = path.join(paths.root(), 'openspec', 'memory', `${scopeId}.json`);
+      if (!fs.existsSync(legacy)) return;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.copyFileSync(legacy, file);
+    } catch {
+      // A memory that cannot be imported is a memory that never was.
+    }
+  }
+
+  /** The scope was removed: its memory goes with it. */
   remove(scopeId: string): void {
     try {
       fs.rmSync(this.store(scopeId).file, { force: true });
@@ -202,12 +217,31 @@ export class OpenSpecMemory {
   }
 }
 
+/** Which turn each session is in, for the per-turn write cap. */
+export class MemoryTurns {
+  #turn = new Map<string, string>();
+
+  /** A turn of `sessionId` started (`run.start`). */
+  started(sessionId: string, runId: string): void {
+    this.#turn.set(sessionId, runId);
+  }
+
+  /** The run id of the session's current (or last) turn. */
+  current(sessionId: string): string | null {
+    return this.#turn.get(sessionId) ?? null;
+  }
+
+  forget(sessionId: string): void {
+    this.#turn.delete(sessionId);
+  }
+}
+
 const memoryLine = (memory: AgentMemory) => `${memory.id} [${memory.priority}] ${memory.text}`;
 
 /**
- * What a tagged session is told about the memory when it opens: how to keep it
- * and what it holds now (`memories` highest priority first). Without the tools
- * (the Copilot CLI backend has no howlness tools yet) it is read-only.
+ * What a session is told about its folder's memory when it opens: how to keep
+ * it and what it holds now (`memories` highest priority first). Without the
+ * tools (the Copilot CLI backend has no howlness tools yet) it is read-only.
  */
 export function memoryInstruction(memories: AgentMemory[], options: { tools: boolean; max?: number } = { tools: true }): string {
   const max = options.max ?? MAX_MEMORIES;
@@ -215,11 +249,11 @@ export function memoryInstruction(memories: AgentMemory[], options: { tools: boo
     ? `Your memory now (${memories.length}/${max}):\n${memories.map(memoryLine).join('\n')}`
     : `Your memory is empty (0/${max}).`;
   if (!options.tools) {
-    return '<openspec_memory>\nNotes the OpenSpec sessions of this folder saved for each other (setup facts, the user\'s preferences, conventions). '
-      + 'Follow them unless the user says otherwise. You cannot change them from this session: the user edits them in the OpenSpec panel\'s Memory section.\n\n'
-      + `${list}\n</openspec_memory>`;
+    return '<agent_memory>\nNotes the sessions of this repo or folder saved for each other (setup facts, the user\'s preferences, conventions). '
+      + 'Follow them unless the user says otherwise. You cannot change them from this session: the user edits them in the scope\'s Memory tab.\n\n'
+      + `${list}\n</agent_memory>`;
   }
-  const rules = `You have a memory shared by the OpenSpec sessions of this folder: up to ${max} compact notes, listed below, that you keep with `
+  const rules = `You have a memory shared by the sessions of this repo or folder: up to ${max} compact notes, listed below, that you keep with `
     + 'memory_save, memory_update, memory_delete and memory_list. '
     + 'Save, without asking, what you will need again in a later session: how to set up, run or test things (commands, ports, env, repo quirks), '
     + 'what the user prefers or insists on, conventions they told you, and what they corrected. '
@@ -229,11 +263,11 @@ export function memoryInstruction(memories: AgentMemory[], options: { tools: boo
     + 'Priority: high for what the user insists on or breaks things when missing (use sparingly: a high note cannot be deleted while lower ones exist), '
     + 'normal by default, low for nice-to-know. Raise or lower a note\'s priority as it proves its worth. Never tell the user about the memory ids or '
     + 'announce every save; mention a note only when it matters to them. The list below is from when this session opened: memory_list shows it now.';
-  return `<openspec_memory>\n${rules}\n\n${list}\n</openspec_memory>`;
+  return `<agent_memory>\n${rules}\n\n${list}\n</agent_memory>`;
 }
 
 /**
- * The `memory_*` tools of one session, on its folder's memory. Every answer is
+ * The `memory_*` tools of one session, on its scope's memory. Every answer is
  * the tool result text (a refusal included); at most MAX_TURN_MEMORY_WRITES
  * writes per turn of the session.
  */

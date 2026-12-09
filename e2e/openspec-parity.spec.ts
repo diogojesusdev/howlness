@@ -81,6 +81,47 @@ test('the Memory section lists a saved note, adds one and deletes it', async ({ 
   expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small pull requests', by: 'user' })]);
 });
 
+test('the Memory tab of a plain folder adds, re-prioritises and deletes a note', async ({ page }) => {
+  test.setTimeout(180_000);
+  // A fresh folder per attempt: the scope id comes from the path, so a retry must not inherit notes.
+  const name = `memory-tab-folder-${Date.now()}`;
+  const dir = path.join(path.dirname(workspace), name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'README.md'), '# memory tab folder\n');
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: dir });
+  await api('POST', `/api/scopes/${scope.id}/memory`, { text: 'The API listens on port 4777', priority: 'high' });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, name);
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Memory' }).click();
+
+  const list = page.getByRole('list', { name: 'Memories' });
+  await expect(list).toContainText('The API listens on port 4777');
+  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
+
+  const add = page.getByRole('group', { name: 'Add a memory' });
+  await add.getByRole('textbox', { name: 'New memory' }).fill('Prefer small pull requests');
+  await add.getByRole('combobox', { name: 'New memory priority' }).selectOption('low');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect(list).toContainText('Prefer small pull requests');
+  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(2);
+
+  // Editing a note in place, then re-prioritising it from the row.
+  await list.getByRole('button', { name: 'Prefer small pull requests', exact: true }).click();
+  const editing = page.getByRole('textbox', { name: 'Edit memory' });
+  await editing.fill('Prefer small, focused pull requests');
+  await editing.press('Control+Enter');
+  await expect(list).toContainText('Prefer small, focused pull requests');
+  const row = list.locator('li', { hasText: 'Prefer small, focused pull requests' });
+  await row.getByRole('combobox', { name: 'Priority' }).selectOption('normal');
+  await expect(row.getByRole('combobox', { name: 'Priority' })).toHaveValue('normal');
+
+  await page.getByRole('button', { name: 'Delete memory: The API listens on port 4777' }).click();
+  await expect(list).not.toContainText('The API listens on port 4777');
+  const saved = await api<{ memories: Array<{ text: string; priority: string; by: string }> }>('GET', `/api/scopes/${scope.id}/memory`);
+  expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small, focused pull requests', priority: 'normal', by: 'user' })]);
+});
+
 test('the change picker says "needs you" when a session of the change asks a question', async ({ page }) => {
   test.setTimeout(180_000);
   const scope = await storeScope('openspec-needs-store');

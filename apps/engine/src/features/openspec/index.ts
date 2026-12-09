@@ -22,7 +22,7 @@ import { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { OpenSpecState } from './state.js';
 import { openspecBridge, reportContribution, TurnTracker } from './tools.js';
-import { memoryBridge, memoryInstruction, OpenSpecMemory } from './memory.js';
+import type { ScopeMemory } from '../../memory.js';
 import { registerParityRoutes } from './parityRoutes.js';
 
 const SESSION_EVENT_DEBOUNCE_MS = 250;
@@ -52,8 +52,10 @@ export function registerOpenSpec(
     prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
     /** The Source control tab's PR-comment reading and triage, for the change's pull requests (Phase 5.5). */
     prComments?: PrCommentsService;
+    /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
+    memory: ScopeMemory;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; memory: OpenSpecMemory; envs: LocalEnvs } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; envs: LocalEnvs } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
@@ -62,7 +64,6 @@ export function registerOpenSpec(
   const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached });
   const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
   const log = new OpenSpecLog();
-  const memory = new OpenSpecMemory();
   const versions = new OpenSpecVersionService(cli);
   // A change's code repos and its worktrees there (Phase 4.1), through the core's own scope machinery.
   const repos = new TargetRepos({
@@ -103,7 +104,6 @@ export function registerOpenSpec(
       detector.remove(id);
       state.remove(id);
       log.remove(id);
-      memory.remove(id);
       removedCosts.remove(id);
     },
   });
@@ -150,24 +150,8 @@ export function registerOpenSpec(
     };
   });
 
-  // The folder's agent memory (5.1): shown to every tagged session when it
-  // opens, and kept with the memory_* tools. Never for untagged sessions, nor
-  // outside an OpenSpec root.
-  const dropMemoryPrompt = deps.sessions.addPromptContributor(({ record, scope }) => {
-    if (!scope?.openspec || !record.openspec) return null;
-    const store = memory.store(scope.id);
-    return memoryInstruction(store.list(), { tools: record.backend !== 'copilot', max: store.max });
-  });
-  const dropMemoryTools = deps.sessions.addToolHostContributor(({ record, scope }) => {
-    if (!scope?.openspec || !record.openspec) return null;
-    return {
-      memory: memoryBridge({
-        store: () => memory.store(record.scopeId),
-        turn: () => turns.current(record.id),
-        onWrite: () => publish(record.scopeId, null),
-      }),
-    };
-  });
+  // The folder's agent memory (5.1) is core (`../../memory.ts`): every scope has
+  // one, so the prompt and tool contributors live in main.ts, not here.
 
   /**
    * The core tells an orchestrator when a session it started or messaged ends
@@ -247,7 +231,7 @@ export function registerOpenSpec(
     changeLog,
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
-  registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory, notify: publish });
+  registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   const envs = new LocalEnvs();
   envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
@@ -257,12 +241,10 @@ export function registerOpenSpec(
     unsubscribe();
     dropContributor();
     dropTools();
-    dropMemoryPrompt();
-    dropMemoryTools();
     dropReports();
     dropRemoveListener();
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state, log, repos, memory, envs };
+  return { dispose, runner, state, log, repos, envs };
 }

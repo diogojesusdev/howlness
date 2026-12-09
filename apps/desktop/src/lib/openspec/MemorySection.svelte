@@ -2,12 +2,11 @@
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import Icon from '../components/Icon.svelte';
-import { onOpenSpecChanged } from './openspec.svelte';
-import { addMemory, deleteMemory, fetchMemory, updateMemory } from './parity';
+import { addMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from './parity';
 import './parity.css';
 
 /**
- * What the agent keeps in mind in every tagged session of this folder (Phase
+ * What the agent keeps in mind in every session of this repo or folder (Phase
  * 5.1, port of MAI Workstation's MemoryPanel): setup facts, the user's
  * preferences, conventions. Agents write it with the memory_* tools; here the
  * user reads, edits, re-prioritises, deletes and adds notes. Collapsed by
@@ -49,8 +48,8 @@ $effect(() => {
   memory = null;
   open = localStorage.getItem(openKey(id)) === '1';
   void load(id);
-  // A session that saves a note publishes openspec.changed for the folder.
-  return onOpenSpecChanged(id, () => void load(id), 300);
+  // A session that saves a note publishes memory.changed for the folder.
+  return onMemoryChanged(id, () => void load(id), 300);
 });
 
 function toggle() {
@@ -93,7 +92,7 @@ async function saveEdit(note: AgentMemory) {
 
 <section class="os-mem" aria-label="Memory">
   <button type="button" class="os-mem-head os-panel-section" aria-expanded={open} onclick={toggle}
-    title="Notes the agent keeps for every OpenSpec session of this folder">
+    title="Notes the agent keeps for every session of this repo or folder">
     <Icon name={open ? 'chevron-down' : 'chevron-right'} size={11} />
     <span>Memory</span>
     {#if memory}<span class="os-mem-count">{memory.memories.length}/{memory.max}</span>{/if}
@@ -102,8 +101,8 @@ async function saveEdit(note: AgentMemory) {
     {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
     {#if memory}
       <p class="ws-faint small os-mem-help">
-        Shown to every OpenSpec session of this folder when it starts. The agent saves, rewrites and deletes notes on its own; when it is full the oldest
-        note of the lowest priority goes. You can edit or delete any note.
+        Shown to every session of this repo or folder when it starts. The agent saves, rewrites and deletes notes on its own; when it is full the oldest
+        note of the lowest priority goes, and it can never drop a note of a higher priority to make room. You can edit or delete any note.
       </p>
       {#if memory.memories.length > 1}
         <label class="os-mem-sort small">Sort

@@ -81,7 +81,7 @@ function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/mcp-kubernetes.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts', 'test/reviews.test.ts', 'test/tool-images.test.ts', 'test/attachments.test.ts', 'test/git.test.ts', 'test/source-control.test.ts', 'test/openspec/*.test.ts'],
+    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/memory.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/mcp-kubernetes.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts', 'test/reviews.test.ts', 'test/tool-images.test.ts', 'test/attachments.test.ts', 'test/git.test.ts', 'test/source-control.test.ts', 'test/openspec/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });

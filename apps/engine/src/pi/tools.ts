@@ -105,9 +105,9 @@ export interface OpenSpecBridge {
 }
 
 /**
- * A memory of compact notes that a feature keeps for a group of sessions (the
- * OpenSpec sessions of a folder), shown to them when they open. Every method
- * returns the tool result text, a refusal included.
+ * A memory of compact notes kept for the sessions of one repo or folder, shown
+ * to each of them when it opens. Every method returns the tool result text, a
+ * refusal included.
  */
 export interface MemoryBridge {
   max: number;
@@ -552,13 +552,13 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'memory_save',
         label: 'Save to memory',
         description:
-          'Save a compact note to your memory, which the OpenSpec sessions of this folder are shown when they start, so you do not have to find it out again. '
+          'Save a compact note to your memory, which the sessions of this repo or folder are shown when they start, so you do not have to find it out again. '
           + 'Save what you will need again: how to set up or run something (commands, ports, env, repo quirks), what the user prefers or insists on, conventions '
           + 'they told you, and corrections they gave you. Do not save secrets, one-off task state, or what the repo\'s own files already say. One fact per memory, '
           + `up to ${memory.maxText} characters, written so it makes sense without this session. The memory holds at most ${memory.max} notes like a cache: when it `
           + 'is full, the oldest note of the lowest priority is removed to make room, and a note never removes one of a higher priority. If a memory about the '
           + 'same thing exists, use memory_update to rewrite it instead of adding a second one. Saving the same text again only refreshes it. This does not pause the task.',
-        promptSnippet: 'memory_save: save a compact note (setup fact, preference, convention) for later OpenSpec sessions of this folder.',
+        promptSnippet: 'memory_save: save a compact note (setup fact, preference, convention) for later sessions of this repo or folder.',
         parameters: schema({
           text: { type: 'string', description: 'The note, short and standalone.' },
           priority: {

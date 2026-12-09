@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, McpServerConfig, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, McpServerConfig, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -22,6 +22,7 @@ import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
+import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
 import { diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
@@ -41,6 +42,7 @@ async function main(): Promise<void> {
   ensureDir(paths.piSessions());
   ensureDir(paths.attachments());
   ensureDir(paths.reviews());
+  ensureDir(paths.memory());
   ensureBuiltinSkills();
   migrateLegacyPresets();
   ensureKeyEnv();
@@ -54,6 +56,14 @@ async function main(): Promise<void> {
   setSecretStore(secrets);
   secrets.applyEnv();
   const scopes = new ScopeStore();
+  // Every repo or folder has an agent memory (5.1): one small file per scope,
+  // shared by its sessions and shown to each of them when it opens.
+  const memory = new ScopeMemory();
+  const memoryTurns = new MemoryTurns();
+  hub.subscribe((event) => {
+    if (event.type === 'run.start') memoryTurns.started(event.sessionId, event.runId);
+  });
+  scopes.use({ removed: (id) => memory.remove(id) });
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
   const models = new ModelHost();
@@ -97,6 +107,26 @@ async function main(): Promise<void> {
     harness: harnessBridge,
     onSettled: (sessionId) => harness?.onSessionSettled(sessionId),
   });
+  // The memory every session of a scope is shown when it opens, and the
+  // memory_* tools it keeps it with. A tagged OpenSpec session gets it too:
+  // one memory per folder, not one per feature. The Copilot CLI backend has no
+  // howlness tools, so it is read-only there.
+  sessions.addPromptContributor(({ record, scope }) => {
+    if (!scope) return null;
+    const store = memory.store(scope.id);
+    return memoryInstruction(store.list(), { tools: record.backend !== 'copilot', max: store.max });
+  });
+  sessions.addToolHostContributor(({ record, scope }) => {
+    if (!scope) return null;
+    return {
+      memory: memoryBridge({
+        store: () => memory.store(record.scopeId),
+        turn: () => memoryTurns.current(record.id),
+        onWrite: () => hub.publish({ type: 'memory.changed', sessionId: '', scopeId: record.scopeId }),
+      }),
+    };
+  });
+
   harness = new HarnessHost({
     scopes,
     settings,
@@ -116,6 +146,17 @@ async function main(): Promise<void> {
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
   const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'app://howlness']);
   const startedAt = Date.now();
+
+  /** The memory of one scope, for the routes below. */
+  const memoryOf = (id: string) => {
+    const scope = scopes.get(id);
+    if (!scope) throw new HttpError(404, 'scope not found');
+    return memory.store(scope.id);
+  };
+  const changedMemory = (id: string): AgentMemoryState => {
+    hub.publish({ type: 'memory.changed', sessionId: '', scopeId: id });
+    return memory.store(id).state();
+  };
 
   const state = async (): Promise<AppState> => ({
     version: VERSION,
@@ -421,6 +462,25 @@ async function main(): Promise<void> {
       return writeNotes(scope.id, input.content);
     })
 
+    // The scope's agent memory (5.1): what its sessions are shown when they open
+    // and what they keep with memory_save. The user reads and edits it here.
+    .get('/api/scopes/:id/memory', ({ params }): AgentMemoryState => memoryOf(params.id!).state())
+    .post('/api/scopes/:id/memory', ({ params, body }): AgentMemoryState => {
+      const raw = jsonBody<{ text?: unknown; priority?: unknown }>(body);
+      memoryOf(params.id!).add({ text: raw.text, priority: raw.priority, by: 'user' });
+      return changedMemory(params.id!);
+    })
+    .put('/api/scopes/:id/memory/:memoryId', ({ params, body }): AgentMemoryState => {
+      const raw = jsonBody<{ text?: unknown; priority?: unknown }>(body);
+      memoryOf(params.id!).update(params.memoryId!, { text: raw.text, priority: raw.priority, by: 'user' });
+      return changedMemory(params.id!);
+    })
+    // The user can delete any note, whatever its priority.
+    .delete('/api/scopes/:id/memory/:memoryId', ({ params }): AgentMemoryState => {
+      memoryOf(params.id!).remove(params.memoryId!, { force: true });
+      return changedMemory(params.id!);
+    })
+
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
@@ -548,6 +608,7 @@ async function main(): Promise<void> {
     hub,
     settings,
     sessions,
+    memory,
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
     prComments: prCommentsService({ hosts, sessions }),
   });

@@ -6,9 +6,9 @@ import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
- * Phase 5 (5.1, 5.4) on a booted engine with the mock model: a note an
- * OpenSpec session saves with memory_save is in the system prompt of the next
- * tagged session (and not of an untagged one), the user edits the memory
+ * Phase 5 (5.1, 5.4) on a booted engine with the mock model: a note any
+ * session of the folder saves with memory_save is in the system prompt of the
+ * next session of that folder, tagged or not, the user edits the memory
  * through the routes, and turning SonarQube on puts it in the Checks strip.
  */
 let harness: Harness;
@@ -52,12 +52,12 @@ describe('OpenSpec parity (engine)', () => {
     const memory = await harness.api<AgentMemoryState>('GET', `${base()}/memory`);
     expect(memory.memories).toEqual([expect.objectContaining({ text: NOTE, priority: 'high', by: 'agent' })]);
 
-    // A new stage session is told; an untagged session of the same folder is not.
+    // A new stage session and a plain session of the same folder are both told.
     // (Code quality: its template asks no question, which the mock would turn into ask_user.)
     const { session: quality } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code%20quality`, { notes: '[system pnpm test]' });
     expect((await systemReply(quality.id)).text).toMatch(/System prompt has "pnpm test":\nM-[0-9a-f]{6} \[high\] Run pnpm test from the repo root/);
     const plain = await harness.api<SessionSummary>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: '[system pnpm test]' });
-    expect((await systemReply(plain.id)).text).toBe('System prompt has no "pnpm test".');
+    expect((await systemReply(plain.id)).text).toMatch(/System prompt has "pnpm test":\nM-[0-9a-f]{6} \[high\] Run pnpm test from the repo root/);
   }, 240_000);
 
   it('lets the user add, re-prioritise and delete notes', async () => {

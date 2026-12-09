@@ -29,6 +29,8 @@ export const paths = {
   worktrees: () => path.join(dataDir(), 'repos', 'worktrees'),
   /** The user's My Notes, one markdown file per scope. Never inside a scope. */
   notes: () => path.join(dataDir(), 'notes'),
+  /** What the agents remember of a scope, one JSON file per scope. Never inside a scope. */
+  memory: () => path.join(dataDir(), 'memory'),
   runs: () => path.join(dataDir(), 'runs'),
   runDir: (scopeId: string) => path.join(dataDir(), 'runs', scopeId),
   reviews: () => path.join(dataDir(), 'reviews'),

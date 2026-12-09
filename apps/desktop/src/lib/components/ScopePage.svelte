@@ -7,6 +7,7 @@ import { openExternal } from '../shell';
 import Artifacts from './Artifacts.svelte';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
+import Memory from './Memory.svelte';
 import Notes from './Notes.svelte';
 import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
@@ -239,6 +240,9 @@ const tab = $derived(store.scopeView);
     <button type="button" class="ws-tab" class:active={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
     </button>
+    <button type="button" class="ws-tab" class:active={tab === 'memory'} onclick={() => (store.scopeView = 'memory')}>
+      <Icon name="sparkles" size={14} />Memory
+    </button>
   </nav>
 
   <div class="ws-panes">
@@ -274,6 +278,8 @@ const tab = $derived(store.scopeView);
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
     {:else if tab === 'notes'}
       <Notes scopeId={scope?.id ?? ''} />
+    {:else if tab === 'memory'}
+      <Memory scopeId={scope?.id ?? ''} />
     {:else}
       <Artifacts scopeId={scope?.id ?? ''} />
     {/if}

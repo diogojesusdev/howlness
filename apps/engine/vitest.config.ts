@@ -9,6 +9,7 @@ export default defineConfig({
       'test/permissions.test.ts',
       'test/files.test.ts',
       'test/notes.test.ts',
+      'test/memory.test.ts',
       'test/timeline.test.ts',
       'test/core.test.ts',
       'test/harness.test.ts',

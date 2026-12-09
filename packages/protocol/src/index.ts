@@ -1535,7 +1535,8 @@ export type EngineEvent =
   | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
   /** `relaunch` asks the desktop shell to start the whole app again (a shell change), not only the engine. */
   | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; relaunch?: boolean; }
-  | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; };
+  | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
+  | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; };
 
 export interface RunState {
   scopeId: string;

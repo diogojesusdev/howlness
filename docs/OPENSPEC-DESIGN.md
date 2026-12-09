@@ -712,25 +712,28 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
 **Sessions-tab panel** first (user-directed), Settings in the OpenSpec tab gets the shipped-stage toggles too.
 
 **5.1 Memory** (port of MAI's `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`).
-- **Scope:** one memory per OpenSpec folder, `<dataDir>/openspec/memory/<scopeId>.json`, removed with the folder.
-  MAI had one memory for its whole workspace; two howlness OpenSpec folders are usually two products.
-- **Who sees it:** every session *tagged* with a change (stage sessions and change orchestrators) gets
-  `<openspec_memory>` (the rules and the notes, highest priority first) through `addPromptContributor` when it opens,
-  and the four tools through `addToolHostContributor`. Untagged sessions, even in an OpenSpec folder, and sessions
-  outside one get neither. MAI re-sent the list before every message; here it is the list when the session opened, and
-  the text says `memory_list` shows it now. Copilot CLI sessions (no howlness tools yet, §4.6) get the list read-only
-  with a pointer to the panel.
+- **Scope:** one memory per folder or repo, `<dataDir>/memory/<scopeId>.json`, removed with the scope.
+  MAI had one memory for its whole workspace; two howlness folders are usually two products. It began as one memory
+  per OpenSpec folder (`<dataDir>/openspec/memory/`) and was later generalized — see §4.17.
+- **Who sees it:** every session of the scope gets `<agent_memory>` (the rules and the notes, highest priority first)
+  through `addPromptContributor` when it opens, and the four tools through `addToolHostContributor`. This is universal:
+  a plain folder, an OpenSpec folder, a tagged session and an untagged one all get it. Scope-less sessions (Scratch) do
+  not. MAI re-sent the list before every message; here it is the list when the session opened, and the text says
+  `memory_list` shows it now. Copilot CLI sessions (no howlness tools yet, §4.6) get the list read-only with a pointer
+  to the tab.
 - **Semantics kept from MAI:** `MEMORY_PRIORITIES` low/normal/high, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same
   text refreshes instead of duplicating, a full memory evicts the oldest lowest-priority note and never a higher one
   (409 otherwise), an agent cannot delete a note while a lower one exists (the user can), secrets are refused, at most
   12 writes per turn (the turn comes from `run.start`, `TurnTracker.current`). Tool results are text, refusals
   included ("Not saved: …"). MAI's `memory_update` is kept as well. `by: 'copilot'` became `agent` (old files read back).
 - **Tools:** `memory_save`, `memory_update`, `memory_delete`, `memory_list` are generic: `MemoryBridge` on
-  `ToolHostExtensions.memory` in `pi/tools.ts`, so another feature could give its sessions a memory the same way.
-- **Routes:** `GET/POST /memory`, `PUT/DELETE /memory/:memoryId` (`AgentMemoryState`); writes by the tools or the routes
-  publish `openspec.changed` (change null), which refreshes the panel.
-- **UI:** a collapsible **Memory** section at the bottom of the panel (count always visible, open/closed remembered per
-  folder): priority select, click-to-edit text, who wrote it, delete, sort (MAI's four), add.
+  `ToolHostExtensions.memory` in `pi/tools.ts`, so a feature contributes its own memory the same way.
+- **Routes:** `GET/POST /api/scopes/:id/memory`, `PUT/DELETE /api/scopes/:id/memory/:memoryId`
+  (`AgentMemoryState`); writes by the tools or the routes publish `memory.changed`, which refreshes the UI. The old
+  `/openspec/memory*` paths still work as aliases over the same store.
+- **UI:** the scope's own **Memory** tab, next to Sessions, Source control, Artifacts and My Notes, full page:
+  priority select per row, click-to-edit text, who wrote it, delete, sort (MAI's four), add. The OpenSpec panel keeps a
+  collapsible **Memory** section at the bottom of its Store tab, on the same data.
 
 **5.4 SonarQube, Code quality, java-conventions.**
 - Code quality already was a built-in check stage (Phase 2), so only SonarQube is "shipped": `SHIPPED_STAGES`
@@ -970,6 +973,37 @@ MAI's header row for the change (the panel's change picker and title line play t
 
 ---
 
+### 4.17 Memory everywhere (as built)
+
+The memory of §4.12 (5.1) was first written for OpenSpec folders only: tagged sessions got the prompt note and the
+tools, untagged sessions got nothing, the file lived under `<dataDir>/openspec/memory/` and the routes under
+`/openspec/memory`. The ask was a memory per folder or repo, for every session, so the code moved out of the feature
+and the feature now only contributes it.
+
+- **One implementation, core.** `apps/engine/src/features/openspec/memory.ts` became `apps/engine/src/memory.ts`.
+  The rules are unchanged (priorities, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same-text merge, eviction of the
+  oldest lowest-priority note, 409 instead of displacing a higher one, agent delete only while nothing lower exists,
+  secrets refused, 12 writes per turn) — the file is a move plus a generalized doc comment.
+- **Storage.** `<dataDir>/memory/<scopeId>.json` (`paths.memory()`), beside `notes/`. `ScopeMemory.#importLegacy`
+  copies an existing `<dataDir>/openspec/memory/<id>.json` over once, so folders that already had a memory keep it and
+  the old directory can be deleted by hand.
+- **Universal, not opt-in.** `main.ts` owns the `ScopeMemory` and the `MemoryTurns`, and registers a prompt contributor
+  and a tool-host contributor on the session store with no filter: every non-null scope gets `<agent_memory>` and the
+  four tools, OpenSpec folder or not. A scope with no session of its own (Scratch) gets neither, as before.
+  `scopes.use({ removed })` deletes the scope's file. Copilot CLI sessions still see the list read-only.
+- **Routes and events.** `GET/POST /api/scopes/:id/memory`, `PUT/DELETE /api/scopes/:id/memory/:memoryId`, publishing
+  `memory.changed` (`EngineEvent`, carrying the scope id) instead of overloading `openspec.changed`. The
+  `/api/scopes/:id/openspec/memory*` paths stay as aliases over the same store, so the panel and the parity e2e keep
+  working.
+- **UI.** A fifth scope view, **Memory** (`Memory.svelte`), next to Sessions / Source control / Artifacts / My Notes:
+  the whole list on one page with count against the cap, sort, per-row priority, click-to-edit, delete, and the add box.
+  The OpenSpec panel's collapsible section stays, using the same component shapes and the new event.
+- **Tests.** `apps/engine/test/memory.test.ts` (store, scope files, legacy import, tool text, per-turn cap, and the
+  `main.ts` wiring asserted through `collectToolHostExtensions` for a plain folder, a null scope and the copilot
+  backend). The parity integration test now expects an untagged session of an OpenSpec folder to see the note too.
+
+---
+
 ## 5. Parity map (MAI feature → howlness phase)
 
 | MAI capability | Phase | Notes |
@@ -998,7 +1032,7 @@ MAI's header row for the change (the panel's change picker and title line play t
 | Kubernetes MCP | 5.3 | Opt-in preset, attached only to sessions that ask (`onRequest`) |
 | Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |
-| Memory panel | 5.1 | One memory per OpenSpec folder, for tagged sessions |
+| Memory panel | 5.1, 5.17 | One memory per folder, for every session (4.17) |
 | Credits of deleted sessions, Earlier → auto-archive | 4.14 | Deleted sessions keep their cost in the change; finished sessions outside the conversation are archived |
 
 ---

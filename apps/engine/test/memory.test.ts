@@ -1,24 +1,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Scope } from '@howlness/protocol';
+import type { AgentMemory, Scope } from '@howlness/protocol';
+import { collectToolHostExtensions } from '../src/sessions.js';
 import {
+  isMemoryId,
   MAX_MEMORY_TEXT,
   MAX_TURN_MEMORY_WRITES,
   memoryBridge,
   memoryInstruction,
   MemoryStore,
-  OpenSpecMemory,
+  MemoryTurns,
+  ScopeMemory,
+  sortMemories,
   TOO_MANY_MEMORY_WRITES,
-} from '../../src/features/openspec/memory.js';
-import { tempDir } from '../helpers/tmp.js';
+} from '../src/memory.js';
+import { paths } from '../src/paths.js';
+import { tempDir } from './helpers/tmp.js';
 
+/**
+ * The agent memory of a scope (5.1). Every repo and folder has one under
+ * `<dataDir>/memory/<scopeId>.json` — an OpenSpec store is only a folder that
+ * also has stages — and the memory is a bounded cache where an agent may only
+ * drop what it outranks.
+ */
 let dir = '';
 let previous: string | undefined;
 let count = 0;
 
 beforeAll(() => {
-  dir = tempDir('openspec-memory-');
+  dir = tempDir('memory-');
   previous = process.env.HOWLNESS_DATA_DIR;
   process.env.HOWLNESS_DATA_DIR = path.join(dir, 'data');
 });
@@ -108,17 +119,57 @@ describe('MemoryStore', () => {
     fs.writeFileSync(store.file, 'not json');
     expect(reread.list()).toEqual([]);
   });
+});
 
-  it('keeps one file per folder under the data dir, and removes it with the folder', () => {
-    const memory = new OpenSpecMemory();
+describe('ScopeMemory', () => {
+  it('keeps one file per scope under the data dir, and removes it with the scope', () => {
+    const memory = new ScopeMemory();
     const store = memory.store('scope_a');
-    expect(store.file).toBe(path.join(dir, 'data', 'openspec', 'memory', 'scope_a.json'));
+    expect(store.file).toBe(path.join(dir, 'data', 'memory', 'scope_a.json'));
+    expect(store.file).toBe(path.join(paths.memory(), 'scope_a.json'));
     store.add({ text: 'only in a' });
     expect(memory.store('scope_b').list()).toEqual([]);
     expect(memory.store('scope_a').state()).toMatchObject({ max: 40, maxText: MAX_MEMORY_TEXT, priorities: ['low', 'normal', 'high'] });
     memory.remove('scope_a');
     expect(fs.existsSync(store.file)).toBe(false);
     expect(() => memory.store('../x')).toThrow('Invalid scope id');
+    // An id that was never written is not an error.
+    expect(() => memory.remove('scope_never')).not.toThrow();
+  });
+
+  it('carries a memory saved before the generalization (under openspec/memory) over once', () => {
+    const legacyDir = path.join(dir, 'data', 'openspec', 'memory');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const note: AgentMemory = {
+      id: 'M-01d001', text: 'Old note', priority: 'high', by: 'user',
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    fs.writeFileSync(path.join(legacyDir, 'scope_legacy.json'), JSON.stringify({ memories: [note] }));
+    const memory = new ScopeMemory();
+    expect(memory.store('scope_legacy').list()).toEqual([note]);
+    // The new file is the one it reads from then on: editing it is not undone by the import.
+    memory.store('scope_legacy').update('M-01d001', { text: 'Newer note' });
+    expect(memory.store('scope_legacy').list()[0]!.text).toBe('Newer note');
+  });
+});
+
+describe('sortMemories', () => {
+  it('orders high to low, then the most recently updated first', () => {
+    const note = (id: string, priority: AgentMemory['priority'], at: string): AgentMemory =>
+      ({ id, text: id, priority, by: 'agent', createdAt: at, updatedAt: at });
+    const sorted = sortMemories([
+      note('M-aaaaa1', 'low', '2026-01-03T00:00:00.000Z'),
+      note('M-aaaaa2', 'high', '2026-01-01T00:00:00.000Z'),
+      note('M-aaaaa3', 'high', '2026-01-02T00:00:00.000Z'),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual(['M-aaaaa3', 'M-aaaaa2', 'M-aaaaa1']);
+  });
+
+  it('recognises only the ids it issues', () => {
+    expect(isMemoryId('M-abcdef')).toBe(true);
+    expect(isMemoryId('M-ABCDEF')).toBe(false);
+    expect(isMemoryId('m-abcdef')).toBe(false);
+    expect(isMemoryId(null)).toBe(false);
   });
 });
 
@@ -140,6 +191,13 @@ describe('memory tools', () => {
     expect(writes).toBe(4);
   });
 
+  it('says what it removed to make room', () => {
+    const store = tempStore(1);
+    const low = store.add({ text: 'nice to know', priority: 'low' }).memory;
+    const bridge = memoryBridge({ store: () => store, turn: () => 'run-1' });
+    expect(bridge.save({ text: 'must do', priority: 'high' })).toBe(`Saved ${store.list()[0]!.id} (high). Memory: 1/1. Removed to make room: ${low.id} [low] nice to know`);
+  });
+
   it(`allows ${MAX_TURN_MEMORY_WRITES} writes per turn, and more in the next turn`, () => {
     const store = tempStore();
     let turn = 'run-1';
@@ -152,70 +210,66 @@ describe('memory tools', () => {
   });
 
   it('memoryInstruction lists the notes as given, says when empty, and is read-only without tools', () => {
-    expect(memoryInstruction([])).toMatch(/Your memory is empty \(0\/40\)\./);
-    const notes = [
-      { id: 'M-aaaaaa', priority: 'high' as const, text: 'Always X', by: 'user' as const, createdAt: '', updatedAt: '' },
-      { id: 'M-bbbbbb', priority: 'low' as const, text: 'Maybe Y', by: 'agent' as const, createdAt: '', updatedAt: '' },
+    expect(memoryInstruction([])).toMatch(/<agent_memory>[\s\S]*Your memory is empty \(0\/40\)\.[\s\S]*<\/agent_memory>/);
+    const notes: AgentMemory[] = [
+      { id: 'M-aaaaaa', priority: 'high', text: 'Always X', by: 'user', createdAt: '', updatedAt: '' },
+      { id: 'M-bbbbbb', priority: 'low', text: 'Maybe Y', by: 'agent', createdAt: '', updatedAt: '' },
     ];
     const text = memoryInstruction(notes);
     expect(text).toMatch(/Your memory now \(2\/40\):\nM-aaaaaa \[high\] Always X\nM-bbbbbb \[low\] Maybe Y/);
     expect(text).toMatch(/memory_save, memory_update, memory_delete and memory_list/);
     const readOnly = memoryInstruction(notes, { tools: false });
     expect(readOnly).not.toMatch(/memory_save/);
-    expect(readOnly).toMatch(/Memory section/);
+    expect(readOnly).toMatch(/Memory tab/);
     expect(readOnly).toMatch(/M-aaaaaa \[high\] Always X/);
   });
 });
 
-describe('memory in sessions (registerOpenSpec)', () => {
-  it('is shown to and kept by tagged sessions in an OpenSpec root only', async () => {
-    const { registerOpenSpec } = await import('../../src/features/openspec/index.js');
-    const { collectToolHostExtensions } = await import('../../src/sessions.js');
+describe('memory in every scope (main.ts wiring)', () => {
+  it('gives a plain folder — no OpenSpec root — the memory and its tools', () => {
     type Contributor = (input: { record: Record<string, unknown>; scope: Scope | null }) => unknown;
     const prompts: Contributor[] = [];
     const toolHosts: Contributor[] = [];
-    const server = new Proxy({}, { get: (_target, _key, receiver) => () => receiver });
-    const published: unknown[] = [];
-    const root = path.join(dir, 'store');
-    const openspecScope: Scope = {
-      id: 'scope_mem', kind: 'folder', label: 'store', path: root, addedAt: '2026-12-01T00:00:00Z',
-      openspec: { root, storeId: null, schema: 'spec-driven', activeChanges: 0, cli: null },
-    };
-    const plainScope: Scope = { id: 'scope_plain', kind: 'folder', label: 'plain', path: dir, addedAt: '2026-12-01T00:00:00Z' };
-    const feature = registerOpenSpec(server as never, {
-      scopes: { use: () => undefined, get: (id: string) => (id === openspecScope.id ? openspecScope : null) } as never,
-      hub: { publish: (event: unknown) => published.push(event), subscribe: () => () => undefined } as never,
-      settings: { get: () => ({}) } as never,
-      sessions: {
-        addPromptContributor: (fn: Contributor) => { prompts.push(fn); return () => undefined; },
-        addToolHostContributor: (fn: Contributor) => { toolHosts.push(fn); return () => undefined; },
-        addReportContributor: () => () => undefined,
-        addRemoveListener: () => () => undefined,
-      } as never,
+    // The same two contributors main.ts registers, against the scratch data dir.
+    const memory = new ScopeMemory();
+    const turns = new MemoryTurns();
+    prompts.push(({ record, scope }) => {
+      if (!scope) return null;
+      const store = memory.store(scope.id);
+      return memoryInstruction(store.list(), { tools: record.backend !== 'copilot', max: store.max });
     });
-    try {
-      feature.memory.store(openspecScope.id).add({ text: 'The API runs on port 4777', priority: 'high', by: 'user' });
-      const tagged = { id: 's1', scopeId: openspecScope.id, kind: 'work', backend: 'openrouter', openspec: { change: 'add-x', stage: 'Apply' } };
-      const untagged = { id: 's2', scopeId: openspecScope.id, kind: 'work', backend: 'openrouter' };
-      const promptsFor = (record: Record<string, unknown>, scope: Scope | null) => prompts.map((fn) => fn({ record, scope })).filter((text): text is string => typeof text === 'string');
-      // Through the core's merge, so a key it does not copy would fail here.
-      const toolsFor = (record: Record<string, unknown>, scope: Scope | null) => collectToolHostExtensions(toolHosts as never, { record: record as never, scope }) as Record<string, unknown>;
+    toolHosts.push(({ record, scope }) => {
+      if (!scope) return null;
+      return {
+        memory: memoryBridge({
+          store: () => memory.store(record.scopeId as string),
+          turn: () => turns.current(record.id as string),
+        }),
+      };
+    });
+    const scope: Scope = { id: 'scope_plain', kind: 'folder', label: 'plain', path: dir, addedAt: '2026-12-01T00:00:00Z' };
+    const record = { id: 's1', scopeId: scope.id, kind: 'work', backend: 'openrouter' };
+    const promptFor = (input: { record: Record<string, unknown>; scope: Scope | null }) =>
+      prompts.map((fn) => fn(input)).filter((value): value is string => typeof value === 'string').join('\n');
+    // Through the real merge, so a key it does not copy would fail here.
+    const toolsFor = (input: { record: Record<string, unknown>; scope: Scope | null }) =>
+      collectToolHostExtensions(toolHosts as never, input as never) as Record<string, unknown>;
 
-      expect(promptsFor(tagged, openspecScope).join('\n')).toMatch(/<openspec_memory>[\s\S]*\[high\] The API runs on port 4777/);
-      expect(promptsFor(untagged, openspecScope).join('\n')).not.toMatch(/openspec_memory|port 4777/);
-      expect(promptsFor({ ...tagged, scopeId: plainScope.id }, plainScope).join('\n')).not.toMatch(/port 4777/);
-      // Copilot sessions have no howlness tools: they get the notes read-only.
-      expect(promptsFor({ ...tagged, backend: 'copilot' }, openspecScope).join('\n')).toMatch(/You cannot change them from this session/);
+    memory.store(scope.id).add({ text: 'The API runs on port 4777', priority: 'high', by: 'user' });
 
-      expect(toolsFor(untagged, openspecScope).memory).toBeUndefined();
-      expect(toolsFor(tagged, plainScope).memory).toBeUndefined();
-      const bridge = toolsFor(tagged, openspecScope).memory as ReturnType<typeof memoryBridge>;
-      expect(bridge.save({ text: 'Use pnpm, not npm' })).toMatch(/^Saved /);
-      expect(feature.memory.store(openspecScope.id).list().map((item) => item.text)).toEqual(['The API runs on port 4777', 'Use pnpm, not npm']);
-      expect(published).toContainEqual(expect.objectContaining({ type: 'openspec.changed', scopeId: openspecScope.id, change: null }));
-    } finally {
-      feature.dispose();
-    }
-    // Importing the whole feature is slow on a loaded machine.
-  }, 60_000);
+    expect(promptFor({ record, scope })).toMatch(/<agent_memory>[\s\S]*\[high\] The API runs on port 4777/);
+    // A session tied to no scope is told nothing and gets no tools.
+    expect(promptFor({ record, scope: null })).toBe('');
+    expect(toolsFor({ record, scope: null }).memory).toBeUndefined();
+    // The Copilot CLI backend has no howlness tools: it reads the notes only.
+    expect(promptFor({ record: { ...record, backend: 'copilot' }, scope })).toMatch(/You cannot change them from this session/);
+
+    const bridge = toolsFor({ record, scope }).memory as ReturnType<typeof memoryBridge>;
+    turns.started('s1', 'run-1');
+    expect(bridge.save({ text: 'Use pnpm, not npm' })).toMatch(/^Saved /);
+    expect(memory.store(scope.id).list().map((item) => item.text)).toEqual(['The API runs on port 4777', 'Use pnpm, not npm']);
+
+    memory.remove(scope.id);
+    expect(fs.existsSync(path.join(dir, 'data', 'memory', `${scope.id}.json`))).toBe(false);
+  });
 });

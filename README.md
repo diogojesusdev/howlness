@@ -53,6 +53,13 @@ Working first implementation (0.1):
 - **My Notes** — every repo/folder has a private notebook that only you write, in its own tab: a rich-text editor
   that saves Markdown. Sessions can read it with the `read_my_notes` tool (a preset with an explicit tool list needs
   `read_my_notes` added), are told it is background rather than instructions or a todo list, and no agent tool can edit it.
+- **Memory** — every repo/folder also has an agent memory, in its own tab: a small list of compact notes (setup facts,
+  conventions, what you prefer) that its sessions keep with `memory_save` / `memory_update` / `memory_delete` /
+  `memory_list` and are shown when they open, so a new session starts knowing the place. Each note has a priority
+  (`low`/`normal`/`high`); at most 40 fit, so saving into a full memory drops the oldest lowest-priority note, a note
+  never displaces one of a higher priority, and an agent cannot delete a note while a lower-priority one exists. Agents
+  are told to edit a note rather than add a near-duplicate. It lives in `<dataDir>/memory/<scopeId>.json`, never in the
+  folder, and only you can add, re-prioritise or delete anything from the tab.
 - **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
   and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
 - **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every
@@ -79,7 +86,7 @@ Working first implementation (0.1):
   state, cost and a ⋯ menu of its own actions, one **Next:** button), the review verdict, a **Tasks: x/y** card that
   lists only the missing tasks when clicked, the artifacts and the orchestrator; **Code** has repos, checks, optional
   stages, code reviews, PR comments and the environments; **Sessions** has the change's sessions and its log;
-  **Store** has the specs, validation, settings and memory of the whole `openspec/` folder. The rail is grouped by
+  **Store** has the specs, validation and settings of the whole `openspec/` folder. The rail is grouped by
   change, after MAI Workstation's workspace:
   sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
   one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change

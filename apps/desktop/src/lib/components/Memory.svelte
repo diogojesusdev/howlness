@@ -1,0 +1,194 @@
+<script lang="ts">
+import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
+import { untrack } from 'svelte';
+import { fmtTime } from '../format';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+import { store } from '../store.svelte';
+import { addMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
+import '../openspec/openspec.css';
+import '../openspec/parity.css';
+
+/**
+ * The scope's agent memory as a page of its own (5.1): what every session of
+ * this repo or folder is shown when it opens. Agents keep it with the memory_*
+ * tools while they work; this tab is where the user reads it, rewrites a note,
+ * raises or lowers its priority, deletes one, or adds one of their own.
+ */
+let { scopeId }: { scopeId: string } = $props();
+
+const SORTS: Record<string, { label: string; rank: (a: AgentMemory, b: AgentMemory) => number }> = {
+  priority: { label: 'Priority', rank: () => 0 },
+  updated: { label: 'Last updated', rank: (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) },
+  oldest: { label: 'Least recently updated', rank: (a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt) },
+  created: { label: 'Newest', rank: (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) },
+};
+
+let memory = $state<AgentMemoryState | null>(null);
+let error = $state<string | null>(null);
+let sort = $state('priority');
+let text = $state('');
+let priority = $state<MemoryPriority>('normal');
+let busy = $state(false);
+let editing = $state<string | null>(null);
+let draft = $state('');
+/** Only the newest load may write the state: switching scopes quickly must not show the old memory. */
+let loadSeq = 0;
+
+const scope = $derived(store.scope(scopeId));
+const full = $derived(!!memory && memory.memories.length >= memory.max);
+
+async function load(id: string): Promise<void> {
+  if (!id) return;
+  const seq = ++loadSeq;
+  try {
+    const next = await fetchMemory(id);
+    if (seq !== loadSeq) return;
+    memory = next;
+    error = null;
+  } catch (failure) {
+    if (seq === loadSeq) error = failure instanceof Error ? failure.message : String(failure);
+  }
+}
+
+$effect(() => {
+  const id = scopeId;
+  untrack(() => {
+    memory = null;
+    error = null;
+    editing = null;
+    text = '';
+  });
+  void load(id);
+  // A session that saves a note publishes memory.changed for the folder.
+  return onMemoryChanged(id, () => void load(id), 300);
+});
+
+/** The server keeps priority order; the other sorts are client-side. */
+const sorted = $derived(memory ? (sort === 'priority' ? memory.memories : [...memory.memories].sort(SORTS[sort]!.rank)) : []);
+
+async function act(run: () => Promise<AgentMemoryState>): Promise<boolean> {
+  busy = true;
+  try {
+    memory = await run();
+    error = null;
+    return true;
+  } catch (failure) {
+    error = failure instanceof Error ? failure.message : String(failure);
+    return false;
+  } finally {
+    busy = false;
+  }
+}
+
+async function add(): Promise<void> {
+  if (await act(() => addMemory(scopeId, text, priority))) text = '';
+}
+
+function edit(note: AgentMemory): void {
+  editing = note.id;
+  draft = note.text;
+}
+
+async function saveEdit(note: AgentMemory): Promise<void> {
+  const next = draft.trim();
+  if (next && next !== note.text && !(await act(() => updateMemory(scopeId, note.id, { text: next })))) return;
+  editing = null;
+}
+</script>
+
+<div class="mem-page">
+  <header class="mem-head">
+    <div class="mem-intro">
+      <h2>Memory</h2>
+      <p class="ws-faint small">
+        What the agents remember of <strong>{scope?.label ?? 'this repo or folder'}</strong>. Every session is shown these notes when it starts, and
+        keeps them with <code>memory_save</code>, <code>memory_update</code>, <code>memory_delete</code> and <code>memory_list</code>.
+        It is a small cache: when it is full the oldest note of the lowest priority goes, and a note never pushes out one of a higher priority.
+        An agent cannot delete a note while a lower-priority note exists; you can delete any of them.
+      </p>
+    </div>
+    <div class="mem-tools">
+      {#if memory}
+        <span class="hl-chip" title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}
+          class:warn={full}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</span>
+        {#if memory.memories.length > 1}
+          <label class="os-mem-sort small">Sort
+            <select aria-label="Sort memories" bind:value={sort}>
+              {#each Object.entries(SORTS) as [key, item] (key)}<option value={key}>{item.label}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      {/if}
+    </div>
+  </header>
+
+  <div class="mem-body">
+    {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
+    {#if !memory}
+      <p class="ws-faint small mem-loading"><Spinner size={12} /> opening the memory…</p>
+    {:else if sorted.length}
+      <ul class="os-mem-list mem-list" aria-label="Memories">
+        {#each sorted as note (note.id)}
+          <li class={`os-mem-row ${note.priority}`}>
+            <select class="os-mem-priority" aria-label="Priority" title="Priority: the lowest ones are forgotten first" value={note.priority} disabled={busy}
+              onchange={(event) => void act(() => updateMemory(scopeId, note.id, { priority: event.currentTarget.value as MemoryPriority }))}>
+              {#each memory.priorities as level (level)}<option value={level}>{level}</option>{/each}
+            </select>
+            <div class="os-mem-body">
+              {#if editing === note.id}
+                <textarea class="os-mem-edit" rows="3" maxlength={memory.maxText} aria-label="Edit memory" bind:value={draft}
+                  onkeydown={(event) => { if (event.key === 'Escape') editing = null; else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void saveEdit(note); }}></textarea>
+                <div class="os-mem-actions">
+                  <button type="button" class="ws-btn-tiny" disabled={busy || !draft.trim()} onclick={() => void saveEdit(note)}>Save</button>
+                  <button type="button" class="ws-btn-tiny" onclick={() => (editing = null)}>Cancel</button>
+                  <span class="ws-faint">Ctrl+Enter saves, Esc cancels</span>
+                </div>
+              {:else}
+                <button type="button" class="os-mem-text" title="Click to edit" onclick={() => edit(note)}>{note.text}</button>
+              {/if}
+              <div class="os-mem-meta">
+                <span class={`os-mem-by ${note.by}`}>{note.by === 'user' ? 'You' : 'Agent'}</span>
+                <span title={note.id}>updated {fmtTime(note.updatedAt)}</span>
+              </div>
+            </div>
+            <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this memory" aria-label={`Delete memory: ${note.text}`} disabled={busy}
+              onclick={() => void act(() => deleteMemory(scopeId, note.id))}>
+              <Icon name="trash" size={11} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="ws-faint small">Nothing yet. A session saves notes as you work with it, or add one below.</p>
+    {/if}
+
+    {#if memory}
+      <div class="os-mem-add mem-add" role="group" aria-label="Add a memory">
+        <textarea rows="2" maxlength={memory.maxText} aria-label="New memory" placeholder="Add a memory (a short fact or preference)" bind:value={text}></textarea>
+        <div class="os-mem-actions">
+          <span class="ws-faint small">{text.length}/{memory.maxText}</span>
+          <select aria-label="New memory priority" title="Priority" bind:value={priority}>
+            {#each memory.priorities as level (level)}<option value={level}>{level}</option>{/each}
+          </select>
+          <button type="button" class="ws-btn-small" disabled={busy || !text.trim()} onclick={() => void add()}><Icon name="plus" size={12} />Add</button>
+        </div>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .mem-page { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+  .mem-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
+    padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
+  .mem-intro { min-width: 0; max-width: 76ch; }
+  .mem-intro h2 { margin: 0 0 3px; font-size: 15px; font-weight: 700; }
+  .mem-intro p { margin: 0; }
+  .mem-intro code { font: 11.5px var(--mono); color: var(--accent); }
+  .mem-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mem-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
+  .mem-list { gap: 8px; }
+  .mem-add { padding-top: 6px; border-top: 1px solid var(--border); }
+  .mem-loading { display: flex; align-items: center; gap: 8px; }
+</style>

@@ -2,19 +2,20 @@ import type { AgentMemoryState, Scope, ShippedStageInfo } from '@howlness/protoc
 import { HttpError, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { OpenSpecDetector } from './detect.js';
-import type { OpenSpecMemory } from './memory.js';
+import type { ScopeMemory } from '../../memory.js';
 import type { OpenSpecState } from './state.js';
 
 /**
  * Phase 5 routes under `/api/scopes/:id/openspec`, kept apart from routes.ts:
- * the folder's agent memory (5.1) and the shipped stages it can turn on (5.4).
+ * the folder's agent memory (5.1, an alias of the core `/api/scopes/:id/memory`
+ * routes kept for older clients) and the shipped stages it can turn on (5.4).
  * Like every OpenSpec route they 404 when the scope is not an OpenSpec root.
  */
 export interface ParityRouteDeps {
   scopes: ScopeStore;
   detector: OpenSpecDetector;
   state: OpenSpecState;
-  memory: OpenSpecMemory;
+  memory: ScopeMemory;
   /** Something the panel shows changed (the memory, the stage list). */
   notify: (scopeId: string, change: string | null) => void;
 }

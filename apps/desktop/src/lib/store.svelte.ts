@@ -38,7 +38,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'reviews';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews';
 
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,
