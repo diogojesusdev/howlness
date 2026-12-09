@@ -1,0 +1,111 @@
+# Verify every change; when main is green, publish howlness-app to npm so installed copies update themselves.
+# Design: docs/DISTRIBUTION.md
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+# One release at a time: a second push waits instead of racing the first to the registry.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify (typecheck, unit, integration)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  # Real Chrome, real engine. Informational: it does not gate the release (one test is known to be flaky).
+  e2e:
+    name: e2e (informational)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-artifacts
+          path: .e2e-runs/**/artifacts
+          retention-days: 7
+
+  publish:
+    name: publish howlness-app
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: npm-publish # add required reviewers on this environment if you want a manual gate
+    permissions:
+      contents: write # push the vX.Y.Z tag
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+
+      - name: Is the packaging script in place yet?
+        id: ready
+        shell: bash
+        run: |
+          if [ -f scripts/package-npm.mjs ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::scripts/package-npm.mjs does not exist yet, skipping publish"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Compute version (major.minor from package.json, patch = run number)
+        if: steps.ready.outputs.ready == 'true'
+        id: version
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      # Writes dist/npm: bundled engine + page + shell + dependency list + npm-shrinkwrap.json, no sources.
+      - name: Build the package
+        if: steps.ready.outputs.ready == 'true'
+        run: node scripts/package-npm.mjs --version ${{ steps.version.outputs.version }} --out dist/npm
+
+      # Installs dist/npm into a temp folder with --ignore-scripts, refuses any install script in the tree,
+      # then boots the bundled engine on Electron's Node and waits for HOWLNESS_READY.
+      - name: Smoke-test the package
+        if: steps.ready.outputs.ready == 'true'
+        run: node scripts/package-npm.mjs --smoke dist/npm
+
+      - name: Publish
+        if: steps.ready.outputs.ready == 'true'
+        run: npm publish dist/npm --access public --tag latest
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Tag the release
+        if: steps.ready.outputs.ready == 'true'
+        shell: bash
+        run: |
+          git tag "v${{ steps.version.outputs.version }}"
+          git push origin "v${{ steps.version.outputs.version }}"
