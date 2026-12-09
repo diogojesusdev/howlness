@@ -23,9 +23,10 @@ an environmental `EPERM` flake, and a real conflict.
   1. Rebase onto current `main`. On conflict: abort the rebase, mark `needs-attention`, move on.
   2. Verify the rebased tree, scoped to the changed paths (docs-only: none; `apps/desktop` only: desktop checks;
      `apps/engine` only: engine checks; shared paths: full verify). One retry if the failure output mentions `EPERM`.
-  3. Advance `main` with a compare-and-swap `update-ref` from an integration checkout, so the primary checkout's
-     working tree is not required to be clean.
-  4. Sync the primary checkout with `merge --ff-only` only when it has no tracked changes. Otherwise note it.
+  3. Advance `main` with a compare-and-swap `update-ref`, so a `main` that moved during the checks is caught.
+     (Implementation note: no integration checkout was needed; `update-ref` does not touch any working tree.)
+  4. Sync the primary checkout with a two-tree `read-tree -m -u`, which refuses if local edits overlap. Refuse
+     before moving `main` when the primary checkout has edits to the same files.
   5. Push to `origin` if it exists, then tear down the branch worktree.
 - **Integration checkout** `.worktrees/_integration`, detached at `main`, never edited by hand.
 - **`land-status`** prints the queue.

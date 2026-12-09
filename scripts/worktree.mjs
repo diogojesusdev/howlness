@@ -17,7 +17,7 @@
  * Ports are allocated per slug and recorded in `.worktrees/ports.json`, so
  * several dev servers can run side by side without fighting over 8787/1420.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,11 @@ function git(args, cwd = root) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 }
 
+/** Set while the landing worker runs: a failure then stops one entry, not the whole process. */
+let failThrows = false;
+
 function fail(message) {
+  if (failThrows) throw new LandStop('failed', message);
   console.error(`worktree: ${message}`);
   process.exit(1);
 }
@@ -262,59 +266,322 @@ function teardown(slug, force) {
   }
 }
 
+/* ---- Landing queue -------------------------------------------------------
+ * `land <slug>` adds the branch to .worktrees/landing-queue.json and returns.
+ * Whichever process holds .worktrees/landing.lock works through the queue, so
+ * landings run one at a time without a session waiting on another's verify.
+ * A conflict or a failing check marks that entry and the queue moves on.
+ * See agents-todo/landing-queue/plan.md.
+ */
+
+const queueFile = path.join(worktrees, 'landing-queue.json');
+const lockDir = path.join(worktrees, 'landing.lock');
+const logsDir = path.join(worktrees, 'logs');
+const TERMINAL = new Set(['landed', 'failed', 'needs-attention']);
+
+/** A landing that stops one entry. `status` is what the queue records. */
+class LandStop extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function readQueue() {
+  try {
+    return JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+/** Writes through a temp file. Windows can refuse the rename while a reader has the file open, so retry. */
+function writeQueue(entries) {
+  fs.mkdirSync(worktrees, { recursive: true });
+  const tmp = `${queueFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(entries.slice(-100), null, 2)}\n`);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      fs.renameSync(tmp, queueFile);
+      return;
+    } catch (error) {
+      if (attempt >= 10) throw error;
+      sleep(100 * attempt);
+    }
+  }
+}
+
+function updateEntry(id, patch) {
+  const entries = readQueue();
+  const entry = entries.find((item) => item.id === id);
+  if (!entry) return;
+  Object.assign(entry, patch, { at: new Date().toISOString() });
+  writeQueue(entries);
+}
+
+/** Adds the branch to the queue unless it is already waiting or running. */
+function enqueue(slug) {
+  const entries = readQueue();
+  const open = entries.find((entry) => entry.slug === slug && (entry.status === 'queued' || entry.status === 'running'));
+  if (open) return open;
+  const entry = {
+    id: `${slug}-${Date.now()}`,
+    slug,
+    branch: branchOf(slug),
+    status: 'queued',
+    reason: '',
+    at: new Date().toISOString(),
+  };
+  entries.push(entry);
+  writeQueue(entries);
+  return entry;
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/** Takes the landing lock. A lock whose holder is gone is stale; a lock with no pid yet is held for 10 s. */
+function acquireLock() {
+  fs.mkdirSync(worktrees, { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      fs.mkdirSync(lockDir);
+      fs.writeFileSync(path.join(lockDir, 'pid'), String(process.pid));
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    let holder = 0;
+    try {
+      holder = Number(fs.readFileSync(path.join(lockDir, 'pid'), 'utf8'));
+    } catch {
+      holder = 0;
+    }
+    if (holder ? pidAlive(holder) : Date.now() - fs.statSync(lockDir).mtimeMs < 10_000) return false;
+    fs.rmSync(lockDir, { recursive: true, force: true });
+  }
+  return false;
+}
+
+function releaseLock() {
+  fs.rmSync(lockDir, { recursive: true, force: true });
+}
+
+/** Which checks a set of changed paths needs. Anything shared or unknown gets the full verify. */
+function checksFor(changed) {
+  const scopes = new Set(
+    changed.map((file) => {
+      if (file.startsWith('docs/') || /\.md$/i.test(file)) return 'docs';
+      if (file.startsWith('apps/desktop/')) return 'desktop';
+      if (file.startsWith('apps/engine/')) return 'engine';
+      return 'shared';
+    }),
+  );
+  scopes.delete('docs');
+  if (scopes.size === 0) return { label: 'no checks (docs only)', steps: [] };
+  if (scopes.has('shared') || scopes.size > 1) return { label: 'full verify', steps: [['run', 'verify']] };
+  if (scopes.has('desktop')) {
+    return { label: 'desktop checks', steps: [['run', 'check', '-w', '@howlness/desktop'], ['run', 'test:unit']] };
+  }
+  return { label: 'engine checks', steps: [['run', 'typecheck'], ['run', 'test:unit'], ['run', 'test:integration']] };
+}
+
+/** Runs one npm check, logs it, and retries once when the failure is the Windows EPERM rename flake. */
+function runStep(id, args, cwd) {
+  fs.mkdirSync(logsDir, { recursive: true });
+  const log = path.join(logsDir, `${id}.log`);
+  const label = `npm ${args.join(' ')}`;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const result = spawnSync(isWindows ? 'npm.cmd' : 'npm', args, {
+      cwd,
+      encoding: 'utf8',
+      shell: isWindows,
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+    fs.appendFileSync(log, `\n### ${label} (attempt ${attempt}, exit ${result.status})\n${output}`);
+    if (result.status === 0) return;
+    if (attempt === 1 && /EPERM/.test(output)) continue;
+    throw new LandStop('failed', `${label} failed; log: ${toPosix(path.relative(root, log))}`);
+  }
+}
+
 /**
- * Lands a session branch on main without a pull request, within the limits that
- * make that safe: rebase onto the current main, prove the rebased tree is green,
- * then fast-forward. Anything it cannot prove, it refuses.
+ * Rebases one branch on main, runs its checks, and moves main with a compare-and-swap,
+ * so a main that moved during the checks is caught instead of silently overwritten.
+ */
+function landOne(entry) {
+  const { slug, id } = entry;
+  const destination = worktreePathOf(slug);
+  const rel = toPosix(path.relative(root, destination));
+  if (!fs.existsSync(destination)) throw new LandStop('failed', `no worktree at ${rel}`);
+  if (git(['status', '--porcelain'], destination)) {
+    throw new LandStop('failed', `${slug} has uncommitted changes; commit them before landing`);
+  }
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const base = git(['rev-parse', 'main']);
+    const rebase = spawnSync('git', ['rebase', 'main'], { cwd: destination, encoding: 'utf8' });
+    if (rebase.status !== 0) {
+      const why = `${rebase.stderr ?? ''}${rebase.stdout ?? ''}`.split('\n').find((line) => /CONFLICT|error|fatal/i.test(line)) ?? '';
+      spawnSync('git', ['rebase', '--abort'], { cwd: destination });
+      throw new LandStop('needs-attention', `rebase onto main failed (${why.trim() || 'see git output'}); rebase ${rel} by hand, then land ${slug} again`);
+    }
+    const changed = git(['diff', '--name-only', `${base}...HEAD`], destination).split('\n').filter(Boolean);
+    const plan = checksFor(changed);
+    updateEntry(id, { reason: `checks: ${plan.label}` });
+    for (const args of plan.steps) runStep(id, args, destination);
+
+    const head = git(['rev-parse', 'HEAD'], destination);
+    // The primary checkout is synced to the new main afterwards. Refuse now if it has edits to the same files,
+    // so the sync can never half-apply.
+    if (git(['rev-parse', '--abbrev-ref', 'HEAD']) === 'main') {
+      const edited = new Set(git(['diff', '--name-only', 'HEAD']).split('\n').filter(Boolean));
+      const clash = changed.filter((file) => edited.has(file));
+      if (clash.length > 0) {
+        throw new LandStop('needs-attention', `primary checkout has local edits to ${clash.join(', ')}; commit or revert them, then land ${slug} again`);
+      }
+    }
+    const moved = spawnSync('git', ['update-ref', 'refs/heads/main', head, base], { cwd: root, encoding: 'utf8' });
+    if (moved.status === 0) return { base, head };
+    // main moved during the checks: rebase again on the new main and re-run them.
+  }
+  throw new LandStop('failed', 'main kept moving during verification; land it again');
+}
+
+/** After main has moved: sync the primary checkout, push, and tear down. Never throws. */
+function finishLanding(slug, base, head) {
+  const notes = [];
+  try {
+    if (git(['rev-parse', '--abbrev-ref', 'HEAD']) === 'main') {
+      const sync = spawnSync('git', ['read-tree', '-m', '-u', base, head], { cwd: root, encoding: 'utf8' });
+      if (sync.status !== 0) {
+        const reason = `${sync.stderr ?? ''}`.trim().split('\n')[0] || `exit ${sync.status}`;
+        notes.push(`primary checkout not updated (${reason}); run git read-tree -m -u ${base.slice(0, 7)} ${head.slice(0, 7)} once it is clean`);
+      }
+    } else {
+      notes.push('primary checkout is not on main, so it was not updated');
+    }
+  } catch (error) {
+    notes.push(`primary checkout not updated: ${error.message}`);
+  }
+  try {
+    if (git(['remote'], root).split('\n').includes('origin')) {
+      const push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8' });
+      if (push.status !== 0) notes.push('landed locally, but the push to origin failed; push main yourself');
+    }
+  } catch (error) {
+    notes.push(`push skipped: ${error.message}`);
+  }
+  try {
+    teardown(slug, true);
+  } catch (error) {
+    notes.push(`landed, but cleanup failed: ${error.message}`);
+  }
+  return notes;
+}
+
+/** Works through the queue until it is empty. Caller must hold the lock. */
+function drain() {
+  failThrows = true;
+  try {
+    for (;;) {
+      const next = readQueue().find((entry) => entry.status === 'queued');
+      if (!next) return;
+      updateEntry(next.id, { status: 'running' });
+      try {
+        const { base, head } = landOne(next);
+        const notes = finishLanding(next.slug, base, head);
+        updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7) });
+        console.log(`land: ${next.branch} is on main (${head.slice(0, 7)})${notes.length ? ` — ${notes.join('; ')}` : ''}`);
+      } catch (error) {
+        const status = error instanceof LandStop ? error.status : 'failed';
+        updateEntry(next.id, { status, reason: error.message });
+        console.error(`land: ${next.slug} ${status}: ${error.message}`);
+      }
+    }
+  } finally {
+    failThrows = false;
+  }
+}
+
+/** Becomes the worker if nobody else is, and keeps going while queued entries remain. */
+function work() {
+  while (acquireLock()) {
+    try {
+      drain();
+    } finally {
+      releaseLock();
+    }
+    // Something may have been queued after drain() saw an empty queue but before the lock was released.
+    if (!readQueue().some((entry) => entry.status === 'queued')) return;
+  }
+}
+
+/**
+ * Queues a landing. Returns at once unless --wait is given, in which case it works or waits
+ * until this branch reaches a final status.
  */
 function land(argv) {
   const slug = slugOf(argv);
-  const skipVerify = argv.includes('--no-verify');
+  const wait = argv.includes('--wait');
   const destination = worktreePathOf(slug);
-  const branch = branchOf(slug);
-
   if (!fs.existsSync(destination)) fail(`no worktree at ${toPosix(path.relative(root, destination))}`);
-  const current = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (current !== 'main') fail(`primary checkout is on "${current}", not main; switch it to main first`);
-  const primaryDirty = git(['status', '--porcelain']);
-  if (primaryDirty) {
-    console.error(primaryDirty);
-    fail('primary checkout has uncommitted changes; a session must never land over another session\'s work');
-  }
-  const worktreeDirty = git(['status', '--porcelain'], destination);
-  if (worktreeDirty) {
-    console.error(worktreeDirty);
-    fail(`${slug} has uncommitted changes; commit them before landing`);
-  }
 
-  console.log(`land: rebasing ${branch} onto main`);
-  const rebase = spawnSync('git', ['rebase', 'main'], { cwd: destination, stdio: 'inherit' });
-  if (rebase.status !== 0) fail('rebase stopped (conflict); resolve it in the worktree, then run land again');
+  const entry = enqueue(slug);
+  const line = readQueue().filter((item) => item.status === 'queued');
+  const position = line.findIndex((item) => item.id === entry.id) + 1;
+  console.log(position > 0 ? `land: ${slug} queued (position ${position})` : `land: ${slug} is already in the queue`);
 
-  if (skipVerify) {
-    console.log('land: skipping verification (--no-verify)');
-  } else {
-    console.log('land: verifying the rebased tree (npm run verify)');
-    const verify = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['run', 'verify'], {
-      cwd: destination,
-      stdio: 'inherit',
-      shell: isWindows,
+  if (!wait) {
+    // A detached worker lands the queue while this session carries on. It exits at once if one already runs.
+    const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), 'work'], {
+      cwd: root,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
     });
-    if (verify.status !== 0) fail('verification failed on the rebased tree; main stays untouched');
+    worker.unref();
+    console.log(`land: worker started; check progress with: node scripts/worktree.mjs land-status`);
+    return;
   }
-
-  console.log('land: fast-forwarding main');
-  const merge = spawnSync('git', ['merge', '--ff-only', branch], { cwd: root, stdio: 'inherit' });
-  if (merge.status !== 0) fail('main could not fast-forward; land again from a fresh rebase');
-
-  if (git(['remote']).split('\n').includes('origin')) {
-    console.log('land: pushing main to origin');
-    const push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, stdio: 'inherit' });
-    if (push.status !== 0) fail('main advanced locally but the push failed; push it yourself');
+  for (;;) {
+    work();
+    const current = readQueue().find((item) => item.id === entry.id);
+    if (current && TERMINAL.has(current.status)) {
+      finishReport(current);
+      return;
+    }
+    sleep(2000);
   }
+}
 
-  teardown(slug, true);
-  console.log(`land: ${branch} is on main (${git(['rev-parse', '--short', 'HEAD'])})`);
+/** The worker already printed the outcome; a waiting caller only needs the exit code. */
+function finishReport(entry) {
+  if (entry.status !== 'landed') process.exitCode = 1;
+}
+
+function landStatus() {
+  const entries = readQueue().slice(-20);
+  if (entries.length === 0) {
+    console.log('landing queue is empty');
+    return;
+  }
+  for (const entry of entries) {
+    const reason = entry.reason ? `  ${entry.reason}` : '';
+    console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${reason}`);
+  }
+  console.log(fs.existsSync(lockDir) ? '  worker: running' : '  worker: idle');
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -323,7 +590,9 @@ else if (command === 'list') list();
 else if (command === 'ports') portsFor(rest);
 else if (command === 'remove') remove(rest);
 else if (command === 'land') land(rest);
+else if (command === 'land-status') landStatus();
+else if (command === 'work') work();
 else {
-  console.error('usage: node scripts/worktree.mjs add|list|ports|land|remove <slug> [--install] [--force] [--no-verify] [--base <ref>]');
+  console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status');
   process.exit(1);
 }

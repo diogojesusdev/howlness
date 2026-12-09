@@ -156,19 +156,25 @@ There are no pull requests here: a finished session merges to `main` itself. Do 
 which enforces the conditions that make that safe.
 
 ```powershell
-node scripts/worktree.mjs land fix-scope-rail
+node scripts/worktree.mjs land fix-scope-rail             # queue it; a background worker lands it
+node scripts/worktree.mjs land fix-scope-rail --wait      # or block until it has landed
+node scripts/worktree.mjs land-status                     # the queue, and what needs attention
 ```
 
-It runs, in order, and stops at the first thing it cannot prove:
+`land` adds the branch to `.worktrees/landing-queue.json` and returns, so you can keep working. One worker lands
+the queue in order. For each entry it:
 
-1. **Rebase** onto current `main` — the branch must be on top of what everyone else landed.
-2. **Verify** the *rebased* tree (`npm run verify`). Green before the rebase proves nothing after it.
-3. **Fast-forward** `main`, then push it if an `origin` remote exists.
-4. **Remove** the worktree, the branch and its port reservation.
+1. **Rebases** onto current `main` — the branch must be on top of what everyone else landed.
+2. **Checks** the *rebased* tree, scoped to what changed: docs-only changes run no checks, desktop-only and
+   engine-only changes run their own checks, and anything shared (`packages/`, `scripts/`, `e2e/`, root files)
+   runs the full `npm run verify`. A check that fails with a Windows `EPERM` error is retried once.
+3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and
+   checks again.
+4. **Syncs** the primary checkout and pushes to `origin` if one exists, then removes the worktree and branch.
 
-It refuses when the primary checkout is not on `main`, when the primary checkout has uncommitted changes,
-when the worktree is dirty, when the rebase conflicts, or when verification fails. In every refusal, `main`
-is untouched.
+A refusal never stops the queue. An entry ends as `needs-attention` (a rebase conflict, or local edits in the
+primary checkout to the same files) or `failed` (a check, or a missing worktree). `main` is untouched by those, and
+the next entry goes on. Fix it in the worktree, or commit or revert the primary edits, then run `land` again.
 
 Rules that follow from this:
 
@@ -176,9 +182,10 @@ Rules that follow from this:
   app's own pre-push guard exists to prevent (`docs/PLAN.md`).
 - **A conflict is resolved in the worktree**, then `land` is run again. Do not resolve it by overwriting the
   other side.
-- **If `verify` fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that
+- **If a check fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that
   disagreement is real information.
-- `--no-verify` exists for documentation-only branches. Using it for code is a bug.
+- **Uncommitted local edits in the primary checkout** only block a landing that touches the same files. Leave
+  other sessions' edits alone.
 
 ### When the tree is dirty and it is not yours
 
