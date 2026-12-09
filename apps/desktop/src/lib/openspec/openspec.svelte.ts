@@ -1,12 +1,14 @@
 import type {
   ChangeDetail,
   ChangeLog,
+  ChangeRepos,
   ChecksReport,
   CustomStage,
   ChecksRunResult,
   EngineEvent,
   OpenSpecDoctorReport,
   OpenSpecOverview,
+  OpenSpecPrs,
   OpenSpecSaveResult,
   OpenSpecScopeSettings,
   OpenSpecSettingsPayload,
@@ -15,6 +17,7 @@ import type {
   OpenSpecUpdateResult,
   OpenSpecVersions,
   QuickArchiveResult,
+  PrepareReposResult,
   SessionSummary,
   SpecDetail,
   StagePreview,
@@ -212,6 +215,27 @@ export async function importStages(scopeId: string, json: string, target: 'scope
 
 /** Custom stages as a file to share (the engine's import reads it back). */
 export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringify({ howlness: 'openspec-stages', version: 1, stages }, null, 2);
+
+/** The change's code repos, its branch, their worktrees and pull requests (Phase 4.1). */
+export async function fetchRepos(scopeId: string, change: string): Promise<ChangeRepos> {
+  return api.get<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`);
+}
+
+/** Creates the change's missing worktrees on its branch. */
+export async function prepareRepos(scopeId: string, change: string): Promise<PrepareReposResult> {
+  return api.post<PrepareReposResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/prepare`, {});
+}
+
+/** The pull request of each active change's branch in the store's repo, for the change list. */
+export async function fetchChangePrs(scopeId: string): Promise<OpenSpecPrs> {
+  return api.get<OpenSpecPrs>(`${base(scopeId)}/prs`);
+}
+
+/** Adds a change's target repo as a howlness repo or folder, without leaving the scope the user is in. */
+export async function addTargetScope(input: { kind: 'folder'; path: string } | { kind: 'repo'; host: string; repo: string }): Promise<void> {
+  await api.post('/api/scopes', input);
+  await store.refreshState();
+}
 
 async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
   store.upsertSession(session);

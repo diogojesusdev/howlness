@@ -526,6 +526,7 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
 - **Verified** with Playwright against `dev:fake` and the e2e suite (browser only). The Tauri window was not checked:
   other howlness processes were running on this machine, and only one window may run at a time.
 
+
 ### 4.10 As built (Phase 4, items 4.4–4.9)
 
 Coordinated by the OpenSpec port session while the user was away; the decisions below were taken without asking.
@@ -621,6 +622,82 @@ archive" button sits in the Archive step's actions with an inline confirmation a
 **Not verified:** the Tauri window (only the browser, Playwright on `dev:fake` and the e2e suite); the npm/npx update
 paths against the real registry (unit tests use fakes); a real model following the Summary or the SonarQube/Local env
 templates; the custom-stage editor's "Open file" in WebView2.
+
+### 4.11 Target repos, Open PR and staleness per repo (as built, Phase 4.1-4.3)
+
+**Which repos** (`features/openspec/repos.ts`, ported from MAI's `pbiSetup.js`/`pbiRepos.js`): the first that names
+any, in order: the "Affected repos/Repositories" section of `proposal.md` (then `design.md`, then `clarify.md`),
+`clarify.md`'s one-line `Affected repos: a, b`, `ROUTING.md` lines that mention one of the change's delta
+capabilities (the known REPOS.md names on those lines, in the order written), the only repo of `REPOS.md`.
+`REPOS.local.md` overrides `REPOS.md` paths (the tdd-workflow schema's convention). Placeholders (`single repo`,
+`none`, `n/a`) are not names. **Nothing named means the store itself is the target** (openspec/ lives in the code
+repo): no worktree, no set-up, sessions work in the scope folder exactly as before. A name that resolves to the
+store (its folder, remote or name) also means the store. A change with no `proposal.md` yet is "not decided": the
+prompts keep the old "repos listed under Affected repos" wording.
+
+**Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
+(MAI's `validBranchName`), else `feat/<change>`.
+
+**Mapping to scopes** (`matchScopes`): REPOS.md's local path equals a scope path; else the GitHub repo
+(`host/owner/name`, `owner/name`, or the name part; repo scopes from `scope.repo`, folder scopes from `origin` in
+`.git/config`, read from disk); else a folder scope's folder name or label. Several hits are not a match (the
+row says to write `owner/name`). An unmapped repo shows "not in howlness" with **Add** when REPOS.md gives an
+existing folder (added as a folder scope) or a remote is known (added as a repo scope, cloned on first use).
+
+**Worktrees:** `<dataDir>/worktrees/<scopeId>/openspec-<change>` (the core's `ScopeStore.worktreePath`), on the
+change's branch: the local branch, else a tracking branch of `origin/<branch>`, else a new branch from the default
+branch (`origin/<default>` when it exists). A checkout of the repo that already has the branch (the user's own
+folder, or another worktree) is used instead of adding one. Never switches the branch of an existing checkout;
+serialized per repo; idempotent. Repo scopes are cloned through `ScopeStore.ensureCwd`. MAI's "branch must contain
+the PBI key" rule was dropped (there is no PBI). Worktrees are not removed by howlness yet (Archive leaves them; a
+later cleanup can use `removeWorktree`).
+
+**Prompts:** stages with `branch: true` get `{branch}` = the change's branch and `{target repos}` = per repo
+"`<repo>` in its worktree for this change, `<path>` (branch `<b>`)" plus "edit, commit and push only there"; a missing
+worktree or unknown repo is named as such (worded so the mock model's "ask me" trigger is not hit). When the store
+folder is a git repo on another branch, the branch line says to switch to the change's branch before committing
+there; when it is not a git repo, there is no branch line. **Apply prepares missing worktrees before it starts**
+(a failure is named in its prompt); Code review/Code quality only read them. Sessions keep the scope folder as
+their cwd and reach the worktrees by absolute path: PI tools take absolute paths, and the Copilot CLI's own
+directory rules are unchanged (no `--add-dir`; howlness has no generic hook for extra session directories yet, and
+the read-only policy only applies to review sessions).
+
+**Open PR (4.2):** unhidden, an `extra` of the Propose step. Its skill resolves as before and falls back to the
+new `bundled` stage field: the builtin **`pr-description`** skill (MAI's `pr-description-title-writer` + PR
+template, rewritten for `gh`, no Jira/SPRINT/BMW). Gated in the engine and the buttons by `openPrGate`: the store
+folder must be a git repo with a GitHub `origin` ("needs a GitHub remote…"). The prompt commits the change's
+OpenSpec files on the change's branch (switching to it first) and opens or updates the PR there.
+**PR chips** come from `GitHubHosts.prFor` (passed to `registerOpenSpec` as `prFor`; cached 30 s): the store's PR
+for the change's branch and each target repo's PR in the Repos row, and the store's PR per active change in the
+OpenSpec tab's change list (`GET …/openspec/prs`, at most 30 changes).
+
+**Staleness (4.3):** `RunnerDeps.repos` replaces the single-folder reading: one `CodeChange` per target repo that
+has a checkout for the change (named `owner/name`), plus the store folder while it is itself a target or no target
+repo is checked out yet. `CheckRun.sources` already carried the names; the strip now says
+"out of date · `<repo>` changed · `<time>`" when there are several places, and the tooltip names them.
+
+**API:** `GET …/changes/:change/repos` → `ChangeRepos` (`branch`, `branchSource`, `decided`, `store { current, host,
+repo, pr }`, `repos: TargetRepo[]` with `state` `ready | missing | no-scope | error`, `dir`, `worktree`, `current`,
+`changed`, `suggest`, `pr`; `missing`); `POST …/changes/:change/repos/prepare` → `PrepareReposResult`;
+`GET …/openspec/prs` → `OpenSpecPrs`. Routes live in `repo-routes.ts`.
+
+**Hooks for later work (5.2 Local env):** `TargetRepos.resolve(scope, root, changeRef(root, files))` gives every
+target repo's folder for the change (`dir`, on the change's branch) and its GitHub repo; `TargetRepos.prepare`
+makes them exist; `registerOpenSpec` returns `repos`. A Local env stage can take `{target repos}` as-is, or read
+`ChangeRepos` to run services per repo.
+
+**Core edits:** `main.ts` passes `prFor` to `registerOpenSpec` (one line). Nothing else in the core changed.
+**Fixed on the way:** the OpenSpec tab re-ran `openspec.attach()` whenever state it read changed, reloading the
+overview and the change in a loop (hundreds of requests a second while the tab was open); the effect now tracks only
+the scope id (`untrack`).
+
+**UI:** the Repos row sits in the Sessions-tab OpenSpec panel (and the tab's change detail) right after the
+orchestrator button, before the Checks strip: the change's branch, the store's PR chip (when the store is not a
+target itself), one line per repo ("this folder" for the store) with its state ("on the branch · N uncommitted",
+"no worktree yet", "not in howlness"), its PR chip and Add, and **Prepare N worktrees**. It polls every 15 s.
+Verified with Playwright on `dev:fake` and the e2e suite; the Tauri window was not checked (other howlness
+processes were running).
+
 
 ---
 

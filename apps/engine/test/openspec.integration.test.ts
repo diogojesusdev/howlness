@@ -192,7 +192,8 @@ describe('OpenSpec (engine)', () => {
       expect(await status('POST', `${base()}/changes/harden-auth/stages/Apply`, {})).toBe(409);
       // add-dark-mode has no tasks yet: its Apply gate is closed.
       expect(await status('POST', `${base()}/changes/add-dark-mode/stages/Apply`, {})).toBe(409);
-      expect(await status('POST', `${base()}/changes/harden-auth/stages/Open%20PR`, {})).toBe(404);
+      // Open PR is a stage now (whether it may start depends on the folder's GitHub remote).
+      expect(await status('POST', `${base()}/changes/harden-auth/stages/Open%20PR/preview`, {})).toBe(200);
     }, 60_000);
 
     it('ticks a task through the route, guarded by the etag', async () => {
@@ -216,7 +217,7 @@ describe('OpenSpec (engine)', () => {
 
       const settings = await harness.api<OpenSpecSettingsPayload>('PUT', `${base()}/settings`, { skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
       expect(settings.scope).toMatchObject({ skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
-      expect(settings.stages.map((stage) => stage.name)).not.toContain('Open PR');
+      expect(settings.stages.map((stage) => stage.name)).toContain('Open PR');
       expect(settings.variables).toContain('target repos');
       expect(await status('PUT', `${base()}/settings`, { skills: { Nope: 'x' } })).toBe(400);
       await harness.api('POST', `${base()}/changes/add-dark-mode/review-override`, { on: true });

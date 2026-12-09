@@ -217,7 +217,56 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   const later = `@${Math.floor(Date.now() / 1000) + 60} +0000`;
   git(['commit', '-q', '-am', 'fix'], later);
   await expect(reviewRow.locator('.os-check-mark.stale')).toHaveText('↻', { timeout: 30_000 });
-  await expect(reviewRow.locator('.os-check-name')).toHaveAttribute('title', /^Out of date: changed after the last run at/);
+  await expect(reviewRow.locator('.os-check-name')).toHaveAttribute('title', /^Out of date: openspec-orch-store changed after the last run at/);
   await expect(review).toBeChecked();
   await expect(checks.locator('.os-checks-stale')).toHaveText('1 out of date');
+});
+
+test('the panel shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }) => {
+  test.setTimeout(180_000);
+  // A store in its own git repo with a GitHub remote, and the code repo the change names, as a folder scope.
+  const reposDir = path.join(path.dirname(workspace), 'openspec-repos-store');
+  const appDir = path.join(path.dirname(workspace), 'openspec-repos-app');
+  const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
+  if (!fs.existsSync(appDir)) {
+    fs.mkdirSync(path.join(appDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(appDir, 'src', 'index.ts'), 'export const a = 1;\n');
+    git(appDir, ['init', '-q', '-b', 'main']);
+    git(appDir, ['add', '-A']);
+    git(appDir, ['commit', '-q', '-m', 'start']);
+  }
+  if (!fs.existsSync(reposDir)) {
+    fs.cpSync(fixture, reposDir, { recursive: true });
+    fs.writeFileSync(path.join(reposDir, 'REPOS.local.md'), `| Name | Local path |\n|---|---|\n| fixture-app | ${appDir} |\n`);
+    git(reposDir, ['init', '-q', '-b', 'main']);
+    git(reposDir, ['add', '-A']);
+    git(reposDir, ['commit', '-q', '-m', 'start']);
+    git(reposDir, ['remote', 'add', 'origin', 'https://h.example/acme/specs.git']);
+  }
+  await addScope(appDir);
+  await addScope(reposDir);
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, 'openspec-repos-store');
+
+  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  const repos = panel.getByRole('region', { name: 'Repos' });
+  await expect(repos.locator('.os-repos-branch')).toHaveText('feat/harden-auth');
+  // The fake gh has open pull request #5 for every branch.
+  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toBeVisible();
+  const row = repos.locator('.os-repo', { hasText: 'fixture-app' });
+  await expect(row.locator('.os-repo-state')).toHaveText('no worktree yet');
+
+  await repos.getByRole('button', { name: /Prepare 1 worktree/ }).click();
+  await expect(row.locator('.os-repo-state')).toHaveText('on the branch', { timeout: 30_000 });
+  await expect(repos.getByRole('button', { name: /Prepare/ })).toHaveCount(0);
+  expect(execFileSync('git', ['-C', appDir, 'branch', '--list', 'feat/harden-auth']).toString()).toContain('feat/harden-auth');
+
+  // Open PR is offered in the Propose step, and the change list of the tab carries the PR chip.
+  const openPr = panel.getByRole('group', { name: 'Propose actions' }).getByRole('button', { name: /Open PR/ });
+  await expect(openPr).toBeVisible();
+  await expect(openPr).toHaveAttribute('aria-disabled', 'false');
+  await openspecTab(page).click();
+  const list = page.getByRole('navigation', { name: 'OpenSpec changes' });
+  await expect(list.locator('.os-row', { hasText: 'harden-auth' }).locator('.os-row-pr')).toHaveText('#5');
 });

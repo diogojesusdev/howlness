@@ -8,6 +8,7 @@ import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
+import ChangeRepos from './ChangeRepos.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import ChangeLogView from './ChangeLogView.svelte';
@@ -130,6 +131,7 @@ const chipBadge = (id: string): string | null => {
     <div class="os-orch-row">
       <OrchestratorButton {scopeId} change={change.name} />
     </div>
+    <ChangeRepos {scopeId} change={change.name} />
   {/if}
   <ChecksStrip {scopeId} detail={change} />
   {#if extras}{@render extras(change)}{/if}

@@ -4,6 +4,7 @@ import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
+import ChangeRepos from './ChangeRepos.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
 import ChangeLogView from './ChangeLogView.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
@@ -95,7 +96,10 @@ async function toggleTask(line: number, done: boolean) {
   </header>
   <ChangeProgress {scopeId} change={detail.id} {detail} after={checks} />
 
-  {#snippet checks(change: ChangeDetail)}<ChecksStrip {scopeId} detail={change} />{/snippet}
+  {#snippet checks(change: ChangeDetail)}
+    {#if !change.archived}<ChangeRepos {scopeId} change={change.name} />{/if}
+    <ChecksStrip {scopeId} detail={change} />
+  {/snippet}
 
   <div class="os-arttabs" role="tablist" aria-label="Artifacts">
     {#each detail.artifacts as artifact (artifact.id)}

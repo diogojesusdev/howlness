@@ -25,8 +25,8 @@ import { MAI_ARTIFACTS } from './parse.js';
  * session: the change is judged without the context that wrote it. Code review
  * and Code quality run in the Apply step: Code review starts on the
  * `code-reviewer` preset and only reports; Code quality fixes what it finds,
- * uncommitted. Open PR is defined but hidden until Phase 4 (it needs a
- * PR-description skill shipped with howlness).
+ * uncommitted. Open PR runs on the `pr-description` skill that ships with
+ * howlness unless the folder has its own.
  */
 
 export interface StageDef {
@@ -37,13 +37,15 @@ export interface StageDef {
   words: string[];
   /** OpenSpec's own skill name for the stage. */
   own?: string;
+  /** A skill that ships with howlness, used when the folder has no skill for the stage. */
+  bundled?: string;
   /** Preset the session starts on (default: the user's default preset). */
   preset?: string;
   /** strong: the strongest model tier (settings `openspec.stageDefaults`). */
   tier: 'strong' | 'normal';
   /** The prompt tells the agent which branch the folder is on. */
   branch?: boolean;
-  /** Not offered yet (Open PR until Phase 4). */
+  /** Defined but not offered (listed nowhere, refused by the engine). */
   hidden?: boolean;
   /**
    * The stage checks the code: it goes out of date when the code changes after
@@ -81,10 +83,11 @@ export const STAGES: StageDef[] = [
     context: 'Its review.md and tasks.md are in openspec/changes/{change}.',
   },
   {
-    name: 'Open PR', step: 'Propose', kind: 'extra', words: ['open-pr'], tier: 'normal', branch: true, hidden: true, icon: '🔀',
-    task: 'Open the pull request of {change}. Commit the change\'s OpenSpec files and push the branch. Then create the pull request into the default branch, '
-      + 'with a title and description written from the real diff. Ask me for anything you cannot find; do not guess. Do not force-push. Finish with the pull request link.',
-    context: 'Its OpenSpec files are in openspec/changes/{change}. Check the branch for an open pull request first: update it instead of opening another.',
+    name: 'Open PR', step: 'Propose', kind: 'extra', words: ['open-pr', 'pr-description'], bundled: 'pr-description', tier: 'normal', branch: true, icon: '🔀',
+    task: 'Open the pull request of {change} from this folder, on branch {branch}. Check the branch for an open pull request first (`gh pr list --head {branch}`): update it instead of opening another.\n'
+      + 'Commit the change\'s OpenSpec files (openspec/changes/{change}) on {branch} and push it; when this folder is on another branch, switch to {branch} first (create it from the default branch when it does not exist) and never commit to the default branch. '
+      + 'Then create the pull request into the default branch with `gh`, with a title and description written from the real diff. Ask me for anything you cannot find; do not guess. Do not force-push. Finish with the pull request link.',
+    context: 'Its OpenSpec files are in openspec/changes/{change}, on branch {branch}. Check the branch for an open pull request first: update it instead of opening another.',
   },
   {
     name: 'Apply', step: 'Apply', kind: 'run', words: ['apply'], own: 'openspec-apply-change', tier: 'normal', branch: true,
@@ -463,7 +466,9 @@ export function resolveStageSkill<T extends SkillLike>(stage: StageDef, skills: 
     if (hit) return { skill: hit, matchedBy: `name has "${word}"`, plain: false };
   }
   const own = stage.own ? pool.find((skill) => skill.name === stage.own) : undefined;
-  return own ? { skill: own, matchedBy: 'OpenSpec name', plain: false } : { skill: null, matchedBy: null, plain: false };
+  if (own) return { skill: own, matchedBy: 'OpenSpec name', plain: false };
+  const bundled = stage.bundled ? enabled.find((skill) => skill.name === stage.bundled) : undefined;
+  return bundled ? { skill: bundled, matchedBy: 'ships with howlness', plain: false } : { skill: null, matchedBy: null, plain: false };
 }
 
 // ---------- prompts ----------
@@ -479,6 +484,12 @@ export function stageVariables(input: {
   title?: string | null;
   skill?: { name: string } | null;
   branch?: string | null;
+  /**
+   * The branch the store folder is on (target repos, Phase 4.1). Given (even
+   * empty) means `branch` is the change's own: the prompt then says whether
+   * the folder must switch to it, or nothing when the folder has no branch.
+   */
+  folderBranch?: string | null;
   targetRepos?: string | null;
   store?: string | null;
   /** A per-change folder under the data dir for files that must stay out of the repos (Local env, SonarQube). */
@@ -495,6 +506,7 @@ export function stageVariables(input: {
     'target repos': input.targetRepos?.trim() || DEFAULT_TARGET_REPOS,
     store: input.store ?? '',
     'env folder': input.envFolder ?? '',
+    ...(input.folderBranch !== undefined ? { 'folder branch': input.folderBranch ?? '' } : {}),
   };
 }
 
@@ -506,8 +518,15 @@ const promptHead = (skill: { name: string } | null | undefined, vars: StageVars,
   return skill && !picked ? `Use the ${skill.name} skill for ${subject}.` : `Work on ${subject}.`;
 };
 
-const branchLine = (stage: StageDef, vars: StageVars): string =>
-  (vars.branch && stage.branch ? `\nThis folder is on branch ${vars.branch}: work on that branch and do not create another one.` : '');
+const branchLine = (stage: StageDef, vars: StageVars): string => {
+  if (!vars.branch || !stage.branch) return '';
+  const here = vars['folder branch'];
+  // The folder is not on a branch (not a git repo, or detached): the target repos carry the branch.
+  if (here === '') return '';
+  if (!here || here === vars.branch) return `\nThis folder is on branch ${vars.branch}: work on that branch and do not create another one.`;
+  return `\nThe change's branch is ${vars.branch}; this folder is on ${here}. Before you commit here, switch to ${vars.branch} `
+    + '(create it from the default branch when it does not exist). Do not create another branch.';
+};
 
 /**
  * The full prompt of a stage: which change (and skill), then the stage's task.

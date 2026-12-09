@@ -407,6 +407,138 @@ Use VS Code's file URI scheme so a reader can open the artifact at the line:
 const OPENSPEC_HUMAN_SUMMARY_DESCRIPTION = 'Summarize an OpenSpec change into one concise, human-readable summary.md next to its artifacts, '
   + 'with VS Code source links for each material statement and Mermaid diagrams for its flows, states and interactions. '
   + 'Use when asked for an OpenSpec summary or to make a change easier to read.';
+/**
+ * Adapted from MAI Workstation's pr-description-title-writer skill and its
+ * PR-TEMPLATE.md; the OpenSpec Open PR stage uses it.
+ */
+const PR_DESCRIPTION = `# Write and open a pull request
+
+How a howlness session writes a pull request title and description and, when asked, opens or updates the pull request with \`gh\`. The text must be accurate, short, and describe the **final state** the pull request delivers, not the history of how it got there.
+
+## Invariants
+
+1. Describe the end state, never the process (no WIP, reverts, or "fixed review comments").
+2. Never guess an issue key, a branch or a pull request: ask the user.
+3. Drop empty optional sections instead of leaving them blank.
+4. Content comes from the actual diff and commits, not from the branch name alone.
+5. Never force-push, never push the default branch, never add a \`Co-authored-by\` trailer you were not asked for.
+
+## Step 1: Scope
+
+Identify the repository, the head branch and the base branch. Prefer the current checkout; otherwise use the repository and branch the user names. Never write a description for a branch with no diff against its base.
+
+## Step 2: Gather context
+
+Collect in parallel:
+1. The diff against the base: \`git fetch origin\`, then \`git diff origin/<base>...HEAD\` (never diff against a stale ref). Use \`gh pr diff <n>\` when the pull request already exists.
+2. The commit messages: \`git log origin/<base>..HEAD --format=%s%n%b\`.
+3. An issue key, if the work has one: from the branch name, the commits, the user's message, or an OpenSpec change's \`clarify.md\` / \`proposal.md\` (a \`Source:\` line such as \`PROJ-42\`).
+4. When the branch carries an OpenSpec change (\`openspec/changes/<id>/\`), its proposal and design: they say why the change exists, in the product's words.
+5. Related pull requests the user mentions, or that carry the same change in sibling repos (\`gh pr list --head <branch> --repo <owner>/<repo>\`).
+
+If a pull request already exists for the branch, read its title and description first and update them in place rather than rewriting from scratch.
+
+## Step 3: Title
+
+\`<ISSUE-KEY>: <short clear description>\` when there is an issue key, else just \`<short clear description>\`.
+
+- Imperative or neutral present tense, no trailing period, ideally under 72 characters.
+- Describe the outcome, not the mechanism (\`Recalculate prices when the base changes\`, not \`Add method to PriceService\`).
+
+## Step 4: Description
+
+Use the template below. Sections:
+
+- **Summary**: the issue link first when there is one, then one or two sentences on the final delivered state.
+- **Context** (always): what a reviewer needs to know *before* the Changes make sense, for a reader who does not know this area. See "Writing the Context".
+- **Changes**: bullets of key changes as end-state facts, grouped by component, service or layer. Call out contract changes (API, schema, config, events) explicitly.
+- **Diagrams** (only when relevant, inside Context or Changes): see "Drawing diagrams".
+- **Testing** (optional): what was verified and how (unit, integration, manual) and notable edge cases. Report only what was actually run.
+- **Notes / Risks** (optional): deployment order, feature flags, migrations, rollback, known limitations, follow-ups.
+- **Related PRs** (optional): one entry per pull request with a relationship label: \`same change\`, \`depends on\`, \`relates to\`.
+
+An OpenSpec store (a repository with \`openspec/\` and no deployed code, or named \`specs\` / \`*-specs\`) holds plans only: its pull request describes the change's proposal, design and specs, and has no deployment notes.
+
+### Writing the Context
+
+In plain language, in this order:
+1. **Before**: how this part of the system works today, in the product's own terms.
+2. **Why**: the problem or goal, in one or two sentences (link the issue instead of retelling it).
+3. **Key terms**: only the terms, rules or components a reader needs to follow the Changes, one short line each.
+
+Three to eight lines, about 120 words at most. It explains the world around the change, never the change itself, and never repeats Summary or Changes. Take the facts from the diff, the surrounding code, the issue and the OpenSpec change; if you cannot tell how the area worked before, read the code at the base branch. Never invent behaviour.
+
+### Drawing diagrams
+
+Add a diagram only when the change involves a flow, a lifecycle, interaction between components, or a data model, and a picture explains it faster than words. Use a fenced \`mermaid\` block (GitHub draws it); never images or ASCII art.
+
+| The change involves | Use |
+|---|---|
+| A user or process flow, decision logic, which layers or repositories are touched | \`flowchart TD\` (or \`LR\`) |
+| Calls between UI, APIs, services or jobs in time order | \`sequenceDiagram\` |
+| Statuses and transitions | \`stateDiagram-v2\` |
+| Entities and how they relate | \`erDiagram\` |
+
+Draw only what the diff, the code or the specs show; one to three diagrams of at most 12 nodes each, each with one sentence before it saying what it shows. Keep the syntax portable: quoted flowchart labels (\`A["Step"]\`), no quotes in sequence diagrams, no \`end\` as a node id, no HTML, styling, \`click\` or \`%%{init}\`.
+
+## Step 5: Self-check
+
+- The title has the right format, and the issue key (if any) matches the work.
+- Every Changes bullet traces to the diff; nothing is invented.
+- No process narration, no empty sections, no placeholder such as \`<...>\` left in.
+- Breaking changes, migrations and deployment order are visible.
+- The Context section is there, short, and does not repeat Summary or Changes.
+
+## Step 6: Deliver
+
+- **Write / draft**: print the title and description in Markdown. Create nothing on GitHub.
+- **Open / create**: push the branch first if it has no upstream (\`git push -u origin <branch>\`), then \`gh pr create --base <base> --head <branch> --title "<title>" --body-file <file>\` against the repository's host (\`GH_HOST=<host>\` for GitHub Enterprise). Write the body to a temporary file outside the repository so formatting survives. Open it as a draft only when the user asked for one. Finish with the pull request URL.
+- **Update**: \`gh pr edit <n> --title "<title>" --body-file <file>\`.
+
+## Description template
+
+\`\`\`markdown
+## Summary
+Issue: [PROJ-123](<issue link>)
+
+One or two sentences on the final state the pull request delivers.
+
+## Context
+- **Before:** how this area works today, in the product's own terms.
+- **Why:** the problem or goal, in one or two sentences.
+- **Key terms:** \`Term\`: one-line definition of each concept needed to follow the Changes.
+
+## Changes
+- Key changes as end-state facts, grouped by component or service
+
+## Testing
+- What was tested and how; notable edge cases
+
+## Notes / Risks
+- Deployment order, feature flags, rollback, known limitations
+
+## Related PRs
+- [repo#123](<link>): same change
+\`\`\`
+
+Drop the Issue line when there is no issue, and the optional sections (Testing, Notes / Risks, Related PRs) when they have nothing to say. Context is never dropped.
+
+| Kind of change | Summary says | Changes focus on |
+|---|---|---|
+| Feature | the new capability and who benefits | components touched; new or changed API, schema, config |
+| Bug fix | the wrong behaviour now corrected, and its cause in one clause | the fix, not the investigation |
+| Refactor | behaviour is unchanged; what is simpler | structural moves and renames |
+| Dependency bump | old → new version and why | versions; code adjusted for breaking changes |
+| Docs / specs only | what is now documented or planned | documents added or changed |
+| Multi-repo change | the end-to-end outcome | only this repository's part; Related PRs give the merge order |
+
+## Anti-patterns
+
+- Guessing an issue key or a link.
+- Pasting the commit log as the Changes list.
+- Narrating history ("first I tried…", "reverted…", "addressed review").
+- Claiming tests, deployments or verification that did not happen.
+- Describing changes that are not in the diff; if the diff has unrelated changes, tell the user instead.`;
 
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
@@ -480,6 +612,12 @@ Rules:
     name: 'openspec-human-summary',
     description: OPENSPEC_HUMAN_SUMMARY_DESCRIPTION,
     content: OPENSPEC_HUMAN_SUMMARY,
+  },
+  {
+    name: 'pr-description',
+    description:
+      'Write the title and description of a pull request from its real diff (Summary, Context, Changes, Testing, Notes, Related PRs, Mermaid diagrams where a flow or data model changes) and, when asked, open or update it with gh. Use when asked to create, open, draft or update a pull request, its title or its description; the OpenSpec Open PR stage uses it.',
+    content: PR_DESCRIPTION,
   },
 ];
 

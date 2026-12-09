@@ -39,8 +39,7 @@ import {
 } from '../../src/features/openspec/stages.js';
 
 // Ported from MAI Workstation test/openspecStages.test.js. Dropped with the
-// features they tested: SonarQube, Local env, Figma, PBI variables, credits,
-// code-check staleness (Phase 4) and the bundled Open PR skill (Phase 4).
+// features they tested: SonarQube, Local env, Figma, PBI variables and credits.
 
 const skill = (name: string, origin: SkillLike['origin'] = 'user', extra: Partial<SkillLike> = {}): SkillLike => ({ name, origin, ...extra });
 const skills = [
@@ -79,9 +78,14 @@ describe('stage definitions', () => {
     expect(stepState({ step: 5, allDone: true }, 2)).toBe('done');
   });
 
-  it('Open PR is defined but hidden until Phase 4; no MAI-only stage survives', () => {
-    expect(stageByName('Open PR')?.hidden).toBe(true);
-    expect(visibleStages().map((s) => s.name)).not.toContain('Open PR');
+  it('Open PR is offered and runs on the bundled pr-description skill; no MAI-only stage survives', () => {
+    expect(stageByName('Open PR')?.hidden).toBeUndefined();
+    expect(visibleStages().map((s) => s.name)).toContain('Open PR');
+    // The folder's own PR skill wins; else the one howlness ships (a builtin is not a stage candidate by name).
+    const bundled = [skill('pr-description', 'builtin'), skill('openspec-propose', 'project')];
+    expect(resolveStageSkill(stageByName('Open PR')!, bundled)).toMatchObject({ skill: { name: 'pr-description' }, matchedBy: 'ships with howlness' });
+    expect(resolveStageSkill(stageByName('Open PR')!, [...bundled, skill('team-pr-description-writer', 'project')]).skill?.name).toBe('team-pr-description-writer');
+    expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
     for (const stage of STAGES) expect(stage.task).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|review folder|env folder)\}|PBI|Jira|Figma|java/i);
   });
@@ -365,7 +369,8 @@ describe('stageView', () => {
       session('z', 'Apply', 'idle', '2026-12-03T10:00:00Z', { archivedAt: '2026-12-03T11:00:00Z' }),
     ]);
     const by = (name: string) => view.actions.find((action) => action.name === name)!;
-    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive']);
+    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive']);
+    expect(by('Open PR')).toMatchObject({ kind: 'extra', enabled: true, icon: '🔀' });
     expect(by('Apply')).toMatchObject({ enabled: true, waitText: null, followUp: null, lastRun: null });
     expect(by('Propose').followUp?.reason).toBe('Propose is already done for this change, and 1 earlier Propose session exists');
     expect(by('Propose').lastRun?.sessionId).toBe('a');

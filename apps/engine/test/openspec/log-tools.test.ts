@@ -155,8 +155,7 @@ describe('the bridge with custom stages', () => {
       runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'orch', change: 'harden-auth',
       stages: () => mergeStages([], parseCustomStages([sonar]), [SUMMARY_STAGE]),
     });
-    expect(tools.stages).toEqual(expect.arrayContaining(['Summary', 'SonarQube']));
-    expect(tools.stages).not.toContain('Open PR');
+    expect(tools.stages).toEqual(expect.arrayContaining(['Summary', 'SonarQube', 'Open PR']));
     expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: .*Archive, Summary, SonarQube\.$/);
   });
 

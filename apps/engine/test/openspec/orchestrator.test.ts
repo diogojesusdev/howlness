@@ -166,7 +166,7 @@ describe('openspec_run_stage', () => {
   it('starts one stage per turn, and asks for a name, a known stage and a known change', async () => {
     const { bridge: tools, turns } = bridge();
     expect(await tools.runStage({ stage: 'Code review', name: '' })).toMatch(/pass a short `name`/);
-    expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: Propose, Review, Apply/);
+    expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: Propose, Review, Open PR, Apply/);
     expect(await tools.runStage({ stage: 'Code review', name: 'x', change: 'nope' })).toMatch(/^Not started: No change named "nope"/);
     expect(await tools.runStage({ stage: 'Code review', name: 'Review the code' })).toMatch(/^Started/);
     expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toBe(SECOND_STAGE);

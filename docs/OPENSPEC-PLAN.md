@@ -185,9 +185,9 @@ Each item is its own small branch (`openspec-<item>`), so the user can stop at a
 
 | # | Item | Depends on | Notes |
 |---|---|---|---|
-| 4.1 | **Target repos** for Apply/Code review: read `REPOS.md`/`ROUTING.md` or the proposal's "Affected repos"; map to existing scopes or prompt to add them; per-change worktrees on the recorded branch | 2 | The largest item; replaces MAI's PBI setup and `{code repos}` |
-| 4.2 | **Open PR** stage + builtin `pr-description` skill (from MAI's bundled `pr-description-title-writer`); PR chip on the change via `hosts.prFor` | 2 | |
-| 4.3 | **Code-check staleness for target repos** (the scope-repo version moved to 3.8) | 4.1 | Needs code-repo change times |
+| 4.1 | **Target repos** for Apply/Code review: read `REPOS.md`/`ROUTING.md` or the proposal's "Affected repos"; map to existing scopes or prompt to add them; per-change worktrees on the recorded branch | 2 | Done: `repos.ts`, Repos row in the panel with Prepare/Add (design §4.11) |
+| 4.2 | **Open PR** stage + builtin `pr-description` skill (from MAI's bundled `pr-description-title-writer`); PR chip on the change via `hosts.prFor` | 2 | Done: gated on a GitHub remote; PR chips in the Repos row and the change list |
+| 4.3 | **Code-check staleness for target repos** (the scope-repo version moved to 3.8) | 4.1 | Done: one `CodeChange` per checked-out target repo; the strip names the repo that changed |
 | 4.4 | **Custom stages** in settings + import of MAI's SonarQube and Local env as examples | 2 | Templates are data already |
 | 4.5 | **Questions and decisions log** per step and **corrections/retro** (`questionsMarkdown`, `correctionsMarkdown`) | 2 | Needs `ask_user` history per tagged session; a `record_decision` tool |
 | 4.6 | **Human summary** document (port `humanSummary.js` minus Figma) | 2 | |

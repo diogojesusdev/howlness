@@ -1,6 +1,7 @@
 import type {
   ChangeDetail,
   ChangeFiles,
+  ChangeRepos,
   ChecksReport,
   ChecksRunResult,
   CodeChange,
@@ -20,6 +21,7 @@ import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
 import { checkNames, checkStates, orderChecks, readCodeChange } from './checks.js';
 import { changeCostSessions, creditsByStep } from './cost.js';
+import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
 import {
   actionClashes,
@@ -66,9 +68,24 @@ export interface RunnerDeps {
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
   envFolder?: (scopeId: string, change: string) => string;
-  /** When the code of a change last changed, per place (default: git in the scope's folder). */
+  /** When the code of a change last changed, per place (default: the target repos, else git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
+  /**
+   * The change's code repos and branch (Phase 4.1). Without it the prompts name
+   * the folder's own branch and the code checks read the scope's folder only.
+   */
+  repos?: Pick<TargetRepos, 'resolve' | 'prepare' | 'storeRemote'>;
 }
+
+/** The stages that read and write the code: they get the target repos' worktrees, and Apply prepares missing ones. */
+const PREPARES_REPOS = new Set(['Apply']);
+
+/** How the repo resolution sees a change. */
+export const changeRef = (root: string, files: ChangeFiles): ChangeRef => ({
+  name: files.name,
+  dir: path.join(root, ...files.path.split('/')),
+  capabilities: [...new Set(files.deltas.map((delta) => delta.capability))],
+});
 
 /** A `CodeChange` with its time in ms, for the staleness rule. */
 export type CodeReading = CodeChange & { ms: number | null };
@@ -141,14 +158,30 @@ export class StageRunner {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
     const all = this.#deps.sessions.summaries(scope.id);
+    const view = stageView(change, sessions, stages);
+    const gate = await this.#openPrGate(scope, root);
+    if (gate) {
+      view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
+    }
     return {
       ...files,
-      ...stageView(change, sessions, stages),
+      ...view,
       sessions,
       reviewOverride: override,
       cost: creditsByStep(changeCostSessions(all, files.name), (item) => item.stage, stages),
       humanSummary: summaryState(root, files),
     };
+  }
+
+  /** Why Open PR cannot start in this folder (no git, no GitHub remote), or null. */
+  async #openPrGate(scope: Scope, root: string): Promise<string | null> {
+    if (!this.#deps.repos) return null;
+    return openPrGate(await this.#deps.repos.storeRemote(scope, root));
+  }
+
+  /** The change's repos, without pull requests (they are not needed to start or check anything). */
+  async #repos(scope: Scope, root: string, files: ChangeFiles): Promise<ChangeRepos | null> {
+    return this.#deps.repos ? this.#deps.repos.resolve(scope, root, changeRef(root, files), { prs: false }) : null;
   }
 
   /** The folder `{env folder}` stands for. */
@@ -183,17 +216,21 @@ export class StageRunner {
     return null;
   }
 
-  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles): Promise<StagePreview> {
+  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path): Promise<StagePreview> {
     const saved = this.#deps.state.get(scope.id);
     const skills = this.#skills(scope.path);
     const choice = typeof input.skill === 'string' ? input.skill : saved.skills[stage.name];
     const resolved = resolveStageSkill(stage, skills, choice);
+    const folderBranch = stage.branch ? (repos ? repos.store.current : await this.#branch(scope.path)) : null;
     const vars = stageVariables({
       change,
       name: change.name ?? '',
       title: change.title,
       skill: resolved.skill,
-      branch: stage.branch ? await this.#branch(scope.path) : null,
+      // With target repos the branch is the change's own (clarify.md); the folder may be on another one.
+      branch: repos && stage.branch ? repos.branch : folderBranch,
+      folderBranch: repos ? (folderBranch ?? null) : undefined,
+      targetRepos: repos ? describeTargets(repos, root) : null,
       store: scope.openspec?.storeId ?? scope.label,
       envFolder: this.envFolder(scope.id, change.name ?? ''),
     });
@@ -206,7 +243,11 @@ export class StageRunner {
     const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
     const settings = this.#deps.settings.get();
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
-    const refusal = this.refusal(stage, change, sessions);
+    let refusal = this.refusal(stage, change, sessions);
+    if (!refusal && stage.name === OPEN_PR) {
+      const gate = await this.#openPrGate(scope, root);
+      if (gate) refusal = `${OPEN_PR} cannot start yet: ${gate}.`;
+    }
     return {
       change: change.name ?? '',
       stage: stage.name,
@@ -229,7 +270,7 @@ export class StageRunner {
   async preview(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, stageName: string, input: StageStartInput = {}): Promise<StagePreview> {
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
-    return this.#compose(scope, stage, change, sessions, input, files);
+    return this.#compose(scope, stage, change, sessions, input, files, stage.branch ? await this.#repos(scope, root, files) : null, root);
   }
 
   /** Starts a stage session, or throws 409 with the reason it cannot start. */
@@ -245,7 +286,14 @@ export class StageRunner {
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const refusal = this.refusal(stage, change, sessions, input.coordinated === true);
     if (refusal) throw fail(refusal, 409);
-    const plan = await this.#compose(scope, stage, change, sessions, input, files);
+    const gate = stage.name === OPEN_PR ? await this.#openPrGate(scope, root) : null;
+    if (gate) throw fail(`${OPEN_PR} cannot start yet: ${gate}.`, 409);
+    let repos = stage.branch ? await this.#repos(scope, root, files) : null;
+    // Apply works in the target repos: their worktrees are made on the way (a failure is named in the prompt).
+    if (repos?.missing && PREPARES_REPOS.has(stage.name) && this.#deps.repos) {
+      repos = (await this.#deps.repos.prepare(scope, root, changeRef(root, files)).catch(() => null))?.repos ?? repos;
+    }
+    const plan = await this.#compose(scope, stage, change, sessions, input, files, repos, root);
     const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
     const base = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim() : plan.prompt;
     const prompt = notes ? `${base}\n\n${notes}` : base;
@@ -298,9 +346,21 @@ export class StageRunner {
 
   // ---------- code checks ----------
 
-  async #codeChanges(scope: Scope, root: string): Promise<CodeReading[]> {
+  /**
+   * When the code last changed, per place: each target repo that has a
+   * checkout for the change, and the store itself when it is a target or no
+   * target repo is checked out yet (the single-repo case needs no set-up).
+   */
+  async #codeChanges(scope: Scope, root: string, files: ChangeFiles): Promise<CodeReading[]> {
     if (this.#deps.codeChanges) return this.#deps.codeChanges(scope, root);
-    return [await readCodeChange(root, scope.label || root)];
+    const own = scope.label || root;
+    const repos = await this.#repos(scope, root, files);
+    if (!repos) return [await readCodeChange(root, own)];
+    const places = repos.repos
+      .filter((target) => target.dir && target.state === 'ready')
+      .map((target) => ({ dir: target.dir!, name: target.self ? own : (target.repo ?? target.name) }));
+    if (!places.some((place) => place.dir === root) && !repos.repos.some((target) => !target.self && target.state === 'ready')) places.unshift({ dir: root, name: own });
+    return Promise.all(places.map((place) => readCodeChange(place.dir, place.name)));
   }
 
   /** Which checks never ran, are fresh or are out of date, and the order and mode the user saved. */
@@ -309,7 +369,7 @@ export class StageRunner {
     const saved = this.#deps.state.get(scope.id);
     const stages = this.#deps.state.stages(scope.id);
     const names = checkNames(stages);
-    const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root) : [];
+    const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root, files) : [];
     const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
     return {
       change: files.name,

@@ -89,7 +89,7 @@ describe('the stage view with custom stages', () => {
     const all = mergeStages([], custom, [SUMMARY_STAGE]);
     const view = stageView(at(3), [], all);
     expect(view.actions.map((action) => action.name)).toEqual([
-      'Propose', 'Review', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive',
+      'Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive',
       'Summary', 'SonarQube', 'Market fit', 'Release notes', 'Smoke test',
     ]);
     expect(view.actions.find((action) => action.name === 'SonarQube')).toMatchObject({ step: 'Apply', kind: 'run', icon: '📡', enabled: true, waitText: null });

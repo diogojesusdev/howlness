@@ -1,4 +1,4 @@
-import type { ChangeLog, Scope } from '@howlness/protocol';
+import type { ChangeLog, PullRequest, Scope } from '@howlness/protocol';
 import type { ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
@@ -11,6 +11,8 @@ import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
 import { openspecGuidance, openspecStoreNote, orchestratorInstruction } from './prompt.js';
+import { registerRepoRoutes } from './repo-routes.js';
+import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
 import { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
@@ -40,8 +42,10 @@ export function registerOpenSpec(
     hub: EventHub;
     settings: SettingsStore;
     sessions: FeatureSessions;
+    /** The pull request of a branch (`GitHubHosts.prFor`): PR chips of changes and their repos. */
+    prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
@@ -51,7 +55,14 @@ export function registerOpenSpec(
   const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
   const log = new OpenSpecLog();
   const versions = new OpenSpecVersionService(cli);
-  const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings });
+  // A change's code repos and its worktrees there (Phase 4.1), through the core's own scope machinery.
+  const repos = new TargetRepos({
+    scopes: () => deps.scopes.list(),
+    worktreePath: (scope, slug) => deps.scopes.worktreePath(scope, slug),
+    ensureCwd: (scope) => deps.scopes.ensureCwd(scope),
+    prFor: deps.prFor,
+  });
+  const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings, repos });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
     const files = await changeDetail(root, readSchema(root), change);
@@ -192,6 +203,7 @@ export function registerOpenSpec(
     versions,
     changeLog,
   });
+  registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
 
   const dispose = () => {
     if (timer) clearTimeout(timer);
@@ -202,5 +214,5 @@ export function registerOpenSpec(
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state, log };
+  return { dispose, runner, state, log, repos };
 }

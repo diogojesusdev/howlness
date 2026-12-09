@@ -1,12 +1,23 @@
 <script lang="ts">
-import type { ChangeSummary, OpenSpecOverview } from '@howlness/protocol';
+import type { ChangeSummary, OpenSpecOverview, OpenSpecPrs } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
-import type { OpenSpecView } from './openspec.svelte';
+import { fetchChangePrs, openspec, type OpenSpecView } from './openspec.svelte';
 
-/** Active changes with their stage and task progress, archived ones folded, then the specs. */
+/** Active changes with their stage, task progress and pull request, archived ones folded, then the specs. */
 let { overview, view, onOpen }: { overview: OpenSpecOverview; view: OpenSpecView; onOpen: (view: OpenSpecView) => void } = $props();
 
 let showArchived = $state(false);
+let prs = $state<OpenSpecPrs['changes']>({});
+
+// The pull request of each change's branch (asked after the list shows: gh can be slow); again whenever the list is read.
+$effect(() => {
+  const scopeId = openspec.scopeId;
+  void overview;
+  if (!scopeId) return;
+  let alive = true;
+  fetchChangePrs(scopeId).then((result) => { if (alive) prs = result.changes; }, () => { if (alive) prs = {}; });
+  return () => { alive = false; };
+});
 
 const isOn = (kind: 'change' | 'spec', id: string) => view?.kind === kind && view.id === id;
 const progress = (change: ChangeSummary) => (change.tasks ? `${change.tasks.done}/${change.tasks.total}` : null);
@@ -23,6 +34,12 @@ const progress = (change: ChangeSummary) => (change.tasks ? `${change.tasks.done
     {#if change.review && !change.archived}
       <span class={`os-verdict ${change.review.passed ? 'ok' : 'warn'}`} title={`Review: ${change.review.verdict ?? 'no verdict yet'}`}>
         <Icon name={change.review.passed ? 'shield-check' : 'shield-alert'} size={12} />
+      </span>
+    {/if}
+    {#if !change.archived && prs[change.id]?.pr}
+      {@const pr = prs[change.id]!.pr!}
+      <span class="hl-chip info os-row-pr" title={`#${pr.number} ${pr.title} (${pr.draft ? 'draft' : pr.state.toLowerCase()}) on ${prs[change.id]!.branch}`}>
+        <Icon name="git-pull-request" size={11} />#{pr.number}
       </span>
     {/if}
     {#if progress(change)}

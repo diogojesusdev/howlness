@@ -70,16 +70,19 @@ const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? nu
 function badge(check: CheckState): { mark: string; cls: string; text: string } {
   if (check.run.kind === 'never') return { mark: '○', cls: 'never', text: 'never run' };
   if (check.run.kind === 'fresh') return { mark: '✓', cls: 'fresh', text: `up to date · ${fmtClock(check.run.at)}` };
-  return { mark: '↻', cls: 'stale', text: `out of date · ${fmtClock(check.run.changedAt)}` };
+  // With several repos, say which one moved.
+  const where = (report?.code.length ?? 0) > 1 && check.run.sources.length ? `${check.run.sources.join(', ')} changed · ` : '';
+  return { mark: '↻', cls: 'stale', text: `out of date · ${where}${fmtClock(check.run.changedAt)}` };
 }
 
 function tooltip(check: CheckState): string {
   const run = check.run;
+  const places = report?.code.map((place) => place.name).join(', ') ?? '';
   const head = run.kind === 'never'
     ? 'Never run for this change'
     : run.kind === 'fresh'
-      ? `Up to date: nothing changed outside openspec/ since the run at ${new Date(run.at).toLocaleString()}`
-      : `Out of date: changed after the last run at ${new Date(run.at).toLocaleString()} (the code changed ${new Date(run.changedAt).toLocaleString()}${run.sources.length ? ` in ${run.sources.join(', ')}` : ''})`;
+      ? `Up to date: nothing changed outside openspec/${places ? ` in ${places}` : ''} since the run at ${new Date(run.at).toLocaleString()}`
+      : `Out of date: ${run.sources.length ? `${run.sources.join(', ')} changed` : 'changed'} after the last run at ${new Date(run.at).toLocaleString()} (the code changed ${new Date(run.changedAt).toLocaleString()})`;
   const now = check.running ? `\n${check.name} is ${check.running.state === 'needs' ? 'waiting for you' : 'running'}: click to open it` : '';
   const wait = !check.enabled && !check.running && check.waitText ? `\nCannot start: ${check.waitText}` : '';
   return `${head}${now}${wait}`;

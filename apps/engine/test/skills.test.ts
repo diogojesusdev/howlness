@@ -53,6 +53,15 @@ describe('skill library', () => {
     expect(forceSkillPrompt(cwd, ['pr-review'])).toContain('## Review template');
   });
 
+  it('ships pr-description for the OpenSpec Open PR stage, written for gh and without MAI specifics', () => {
+    const found = listSkills(cwd).find((entry) => entry.name === 'pr-description');
+    expect(found?.origin).toBe('builtin');
+    const body = fs.readFileSync(found!.path, 'utf8');
+    expect(body).toMatch(/gh pr create --base <base>/);
+    expect(body).toMatch(/## Description template/);
+    expect(body).not.toMatch(/MAI Workstation|bmw|SPRINT|Jira|atc\./i);
+  });
+
   it('finds project skills in the Copilot and Agent Skills folders', () => {
     write(path.join(cwd, '.github', 'skills', 'from-copilot', 'SKILL.md'), skill('from-copilot'));
     write(path.join(cwd, '.claude', 'skills', 'from-claude', 'SKILL.md'), skill('from-claude'));

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from 'svelte';
 import { readSize, writeSize } from '../layout';
 import Icon from '../components/Icon.svelte';
 import ResizeHandle from '../components/ResizeHandle.svelte';
@@ -20,7 +21,11 @@ let { scopeId }: { scopeId: string } = $props();
 let splitWidth = $state(readSize('openspec', 280, 200, 480));
 let creating = $state(false);
 
-$effect(() => openspec.attach(scopeId));
+// Only the scope id drives the attach: what attach reads (overview, view, detail) changes when its own loads land.
+$effect(() => {
+  const id = scopeId;
+  return untrack(() => openspec.attach(id));
+});
 
 const overview = $derived(openspec.scopeId === scopeId ? openspec.overview : null);
 const info = $derived(overview?.info ?? null);

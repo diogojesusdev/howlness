@@ -11,9 +11,9 @@ import { actionClashes, actionEnabled, actionWaitText, STAGES, stageByName, stag
  * last finished. Ported from MAI Workstation's `actionRunState`, `checkStates`,
  * `orderChecks`, `moveCheck` and `checksToRun`.
  *
- * "The code" is the scope's folder outside `openspec/`: the newest of the last
- * commit that touched it and the mtime of its uncommitted files. Phase 4.1
- * adds the change's target repos as more `CodeChange` sources.
+ * "The code" is a folder outside its `openspec/`: the newest of the last
+ * commit that touched it and the mtime of its uncommitted files. The runner
+ * reads one per target repo of the change (Phase 4.3, `repos.ts`).
  */
 
 /** A check's own last writes land a moment after its session went idle; they do not make it stale. */

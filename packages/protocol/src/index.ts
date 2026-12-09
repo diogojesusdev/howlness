@@ -387,12 +387,86 @@ export interface CheckState {
 
 /** When the code (outside `openspec/`) last changed, and where that was read. */
 export interface CodeChange {
-  /** A label for the place (the scope's folder; target repos in Phase 4). */
+  /** A label for the place: the scope's folder, or a target repo (`owner/name`). */
   name: string;
   changedAt: string | null;
   /** What changed last: `commit <sha>` or a file path. */
   what: string | null;
   error: string | null;
+}
+
+/** How a target repo of a change stands (features/openspec, Phase 4.1). */
+export type TargetRepoState =
+  /** `dir` is on the change's branch (a worktree, the repo's own folder, or the store itself). */
+  | 'ready'
+  /** The repo is a howlness scope, but the change has no worktree there yet: Prepare creates it. */
+  | 'missing'
+  /** No howlness repo or folder matches the name: add one (see `suggest`). */
+  | 'no-scope'
+  /** The matched folder is not a git repo, or git failed (see `note`). */
+  | 'error';
+
+/** One code repo a change targets, mapped to a howlness scope and its worktree for the change. */
+export interface TargetRepo {
+  /** The name the change uses (proposal, clarify.md, ROUTING.md or REPOS.md), or the store's folder name. */
+  name: string;
+  /** The store itself is the target: openspec/ lives in the code repo (no worktree, zero set-up). */
+  self: boolean;
+  /** Where the name came from. */
+  source: 'proposal' | 'clarify' | 'routing' | 'repos' | 'store';
+  scopeId: string | null;
+  scopeLabel: string | null;
+  host: string | null;
+  /** `owner/name` on `host`, when known. */
+  repo: string | null;
+  /** The folder sessions work in for this change (null until it exists). */
+  dir: string | null;
+  /** The change's worktree in this repo (existing or where Prepare puts it); null for the store itself. */
+  worktree: string | null;
+  state: TargetRepoState;
+  /** The branch `dir` is on now. */
+  current: string | null;
+  /** Uncommitted files in `dir`. */
+  changed: number;
+  note: string | null;
+  /** What to add as a howlness scope when none matches (`no-scope`). */
+  suggest: { kind: 'folder'; path: string } | { kind: 'repo'; host: string; repo: string } | null;
+  /** The pull request of the change's branch in this repo. */
+  pr: PullRequest | null;
+}
+
+/** The code repos of a change, its branch and the store's own pull request for it. */
+export interface ChangeRepos {
+  change: string;
+  /** The branch recorded in clarify.md, else `feat/<change>`. */
+  branch: string;
+  branchSource: 'clarify' | 'default';
+  /** False while nothing names the repos yet (no proposal): the store is only assumed. */
+  decided: boolean;
+  store: {
+    /** The branch the store folder is on now. */
+    current: string | null;
+    host: string | null;
+    repo: string | null;
+    /** The pull request of the change's branch in the store's repo. */
+    pr: PullRequest | null;
+  };
+  repos: TargetRepo[];
+  /** Repos whose worktree Prepare would create. */
+  missing: number;
+}
+
+/** POST …/repos/prepare: what was created, and the repos after it. */
+export interface PrepareReposResult {
+  repos: ChangeRepos;
+  results: Array<{ name: string; action: 'created' | 'checked-out' | 'already' | 'skipped' | 'failed'; dir: string | null; note: string | null }>;
+}
+
+/** GET …/openspec/prs: the store's GitHub repo and, per active change, its branch and pull request there. */
+export interface OpenSpecPrs {
+  host: string | null;
+  repo: string | null;
+  changes: Record<string, { branch: string; pr: PullRequest | null }>;
 }
 
 export interface ChecksReport {

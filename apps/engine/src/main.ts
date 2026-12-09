@@ -536,7 +536,7 @@ async function main(): Promise<void> {
     });
 
   registerSourceControl(server, { scopes, sessions, hosts });
-  registerOpenSpec(server, { scopes, hub, settings, sessions });
+  registerOpenSpec(server, { scopes, hub, settings, sessions, prFor: (host, repo, branch) => hosts.prFor(host, repo, branch) });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   stage('listen');
