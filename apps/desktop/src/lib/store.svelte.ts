@@ -12,6 +12,8 @@ import type {
   HarnessCheck,
   HarnessStatus,
   ModelInfo,
+  McpPresetInfo,
+  McpPresetInstallResult,
   McpServerInfo,
   Preset,
   QueuedMessage,
@@ -97,6 +99,8 @@ class Store {
   skills = $state<SkillInfo[]>([]);
   mcp = $state<McpServerInfo[]>([]);
   mcpErrors = $state<string[]>([]);
+  /** One-click MCP servers (`GET /api/mcp-presets`). */
+  mcpPresets = $state<McpPresetInfo[]>([]);
   picks = $state<{ presetId: string | null; model: string | null; thinking: string; skills: string[] }>({
     presetId: null,
     model: null,
@@ -1199,6 +1203,7 @@ class Store {
   }
 
   async loadMcp(cwd: string): Promise<void> {
+    void this.loadMcpPresets();
     try {
       const data = await api.get<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
       this.mcp = data.servers;
@@ -1207,6 +1212,21 @@ class Store {
       this.mcp = [];
       this.mcpErrors = [];
     }
+  }
+
+  async loadMcpPresets(): Promise<void> {
+    try {
+      this.mcpPresets = (await api.get<{ presets: McpPresetInfo[] }>('/api/mcp-presets')).presets;
+    } catch {
+      // Keep the last known list; the next refresh retries.
+    }
+  }
+
+  /** Installs a one-click MCP server (when missing) and saves its entry in the user's mcp.json. */
+  async installMcpPreset(id: string): Promise<McpPresetInstallResult> {
+    const result = await api.post<McpPresetInstallResult>(`/api/mcp-presets/${encodeURIComponent(id)}/install`, {});
+    this.mcpPresets = this.mcpPresets.map((preset) => (preset.id === result.preset.id ? result.preset : preset));
+    return result;
   }
 
   async refreshLibrary(): Promise<void> {

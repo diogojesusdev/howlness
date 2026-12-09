@@ -11,6 +11,8 @@ import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
+import ChangeReviewsSection from './ChangeReviewsSection.svelte';
+import LocalEnvSection from './LocalEnvSection.svelte';
 import ChangeLogView from './ChangeLogView.svelte';
 import StoreVersion from './StoreVersion.svelte';
 import { fmtUsd } from '../format';
@@ -142,6 +144,8 @@ const chipBadge = (id: string): string | null => {
   {/if}
   <ChecksStrip {scopeId} detail={change} />
   <ShippedStages {scopeId} compact />
+  <ChangeReviewsSection {scopeId} change={change.name} />
+  {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} />{/if}
   {#if extras}{@render extras(change)}{/if}
 {/snippet}
 

@@ -87,8 +87,11 @@ describe('stage definitions', () => {
     expect(resolveStageSkill(stageByName('Open PR')!, [...bundled, skill('team-pr-description-writer', 'project')]).skill?.name).toBe('team-pr-description-writer');
     expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
-    // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4).
-    for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|review folder|env folder)\}|PBI|Jira|Figma|java/i);
+    // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4);
+    // `{review folder}` is howlness's own now (Code review writes one file per repo there, Phase 5.5).
+    for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|env folder)\}|PBI|Jira|Figma|java/i);
+    expect(stageByName('Code review')!.task).toContain('{review folder}');
+    expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual(['Code review']);
   });
 });
 

@@ -8,6 +8,8 @@ import ChangeRepos from './ChangeRepos.svelte';
 import ChangeSessions from './ChangeSessions.svelte';
 import ChangeLogView from './ChangeLogView.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
+import ChangeReviewsSection from './ChangeReviewsSection.svelte';
+import LocalEnvSection from './LocalEnvSection.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
 import OrchestratorButton from './OrchestratorButton.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
@@ -99,6 +101,8 @@ async function toggleTask(line: number, done: boolean) {
   {#snippet checks(change: ChangeDetail)}
     {#if !change.archived}<ChangeRepos {scopeId} change={change.name} />{/if}
     <ChecksStrip {scopeId} detail={change} />
+    <ChangeReviewsSection {scopeId} change={change.name} />
+    {#if !change.archived}<LocalEnvSection {scopeId} change={change.name} />{/if}
   {/snippet}
 
   <div class="os-arttabs" role="tablist" aria-label="Artifacts">

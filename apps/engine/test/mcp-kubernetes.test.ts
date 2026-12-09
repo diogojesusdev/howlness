@@ -1,0 +1,111 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tempDir } from './helpers/tmp.js';
+import {
+  ensureKubernetesMcp,
+  installKubernetesPreset,
+  KUBERNETES_DISABLED_TOOLS,
+  kubeconfigFile,
+  kubernetesPresetInfo,
+  kubernetesServerConfig,
+  serverBinary,
+  type Runner,
+} from '../src/mcp-kubernetes.js';
+import { copilotMcpServers } from '../src/sessions.js';
+
+let root = '';
+let cwd = '';
+
+beforeEach(() => {
+  root = tempDir('mcp-kube-');
+  cwd = path.join(root, 'repo');
+  fs.mkdirSync(cwd, { recursive: true });
+  process.env.HOWLNESS_DATA_DIR = path.join(root, 'data');
+});
+
+afterEach(() => {
+  delete process.env.HOWLNESS_DATA_DIR;
+  delete process.env.HOWLNESS_KUBERNETES_MCP_BINARY;
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('Kubernetes MCP preset', () => {
+  it('finds the program the npm package ships for each platform', () => {
+    const dir = path.join('x', 'tools');
+    expect(serverBinary(dir, 'win32', 'x64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-windows-amd64', 'bin', 'kubernetes-mcp-server-windows-amd64.exe'));
+    expect(serverBinary(dir, 'darwin', 'arm64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-darwin-arm64', 'bin', 'kubernetes-mcp-server-darwin-arm64'));
+    expect(serverBinary(dir, 'linux', 'x64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64'));
+    expect(serverBinary(dir, 'linux', 'ia32')).toBeNull();
+    expect(serverBinary(dir, 'aix', 'x64')).toBeNull();
+  });
+
+  it('picks one kubeconfig: HOWLNESS_KUBECONFIG, then KUBECONFIG, then ~/.kube/config', () => {
+    const home = path.join('h');
+    const homeConfig = path.join(home, '.kube', 'config');
+    const exists = (file: string) => file === homeConfig;
+    const kubeconfig = ['a.yaml', 'b.yaml'].join(path.delimiter);
+    expect(kubeconfigFile({ HOWLNESS_KUBECONFIG: 'own.yaml', KUBECONFIG: kubeconfig }, home, exists)).toBe('own.yaml');
+    expect(kubeconfigFile({ KUBECONFIG: kubeconfig }, home, exists)).toBe('a.yaml');
+    expect(kubeconfigFile({}, home, exists)).toBe(homeConfig);
+    expect(kubeconfigFile({}, home, () => false)).toBeNull();
+  });
+
+  it('configures an on-request server with the destructive tools disabled', () => {
+    const config = kubernetesServerConfig({ binary: 'kube.exe', kubeconfig: 'k.yaml' });
+    expect(config).toMatchObject({ type: 'local', command: 'kube.exe', args: [], tools: ['*'], onRequest: true, env: { KUBECONFIG: 'k.yaml' } });
+    expect(config.disabledTools).toEqual(KUBERNETES_DISABLED_TOOLS);
+    expect(KUBERNETES_DISABLED_TOOLS).toEqual(['pods_delete', 'pods_exec', 'pods_run', 'resources_create_or_update', 'resources_delete', 'resources_scale']);
+    expect(kubernetesServerConfig({ binary: 'kube.exe', kubeconfig: null })).not.toHaveProperty('env');
+  });
+
+  it('installs the pinned package with the injected runner', async () => {
+    const dir = path.join(root, 'tools');
+    const binary = serverBinary(dir, 'linux', 'x64')!;
+    const run = vi.fn<Runner>(async () => {
+      fs.mkdirSync(path.dirname(binary), { recursive: true });
+      fs.writeFileSync(binary, '');
+      return { code: 0, stdout: '', stderr: '' };
+    });
+    expect(await ensureKubernetesMcp({ dir, run, platform: 'linux', arch: 'x64' })).toBe(binary);
+    expect(run).toHaveBeenCalledTimes(1);
+    const args = run.mock.calls[0]![1].join(' ');
+    expect(args).toContain(`install kubernetes-mcp-server@0.2.0 --prefix ${dir}`);
+
+    // Already installed: nothing runs.
+    expect(await ensureKubernetesMcp({ dir, run, platform: 'linux', arch: 'x64' })).toBe(binary);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns null when the install fails or leaves no program', async () => {
+    const dir = path.join(root, 'tools');
+    const logs: string[] = [];
+    const failing: Runner = async () => ({ code: 1, stdout: '', stderr: 'npm ERR! offline\nmore' });
+    expect(await ensureKubernetesMcp({ dir, run: failing, log: (text) => logs.push(text), platform: 'linux', arch: 'x64' })).toBeNull();
+    expect(logs.at(-1)).toContain('npm ERR! offline');
+    const silent: Runner = async () => ({ code: 0, stdout: '', stderr: '' });
+    expect(await ensureKubernetesMcp({ dir, run: silent, platform: 'linux', arch: 'x64' })).toBeNull();
+    const never = vi.fn<Runner>();
+    expect(await ensureKubernetesMcp({ dir, run: never, platform: 'aix', arch: 'x64' })).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it('reports install state and refuses an unsupported platform', () => {
+    const info = kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', env: {}, home: root });
+    expect(info).toMatchObject({ id: 'kubernetes', version: '0.2.0', installed: false, configured: false, unavailable: null, kubeconfig: null });
+    expect(kubernetesPresetInfo({ platform: 'aix', arch: 'x64' }).unavailable).toMatch(/aix/);
+  });
+
+  it('saves the user entry and attaches it only to sessions that ask for it', async () => {
+    const binary = path.join(root, 'kube-mcp.exe');
+    fs.writeFileSync(binary, '');
+    process.env.HOWLNESS_KUBERNETES_MCP_BINARY = binary;
+    const result = await installKubernetesPreset();
+    expect(result.preset).toMatchObject({ installed: true, configured: true, binary });
+    expect(result.server).toMatchObject({ name: 'kubernetes', origin: 'user', onRequest: true, disabledTools: KUBERNETES_DISABLED_TOOLS });
+
+    expect(copilotMcpServers(cwd).map((server) => server.name)).toEqual([]);
+    const asked = copilotMcpServers(cwd, ['kubernetes']);
+    expect(asked).toEqual([expect.objectContaining({ name: 'kubernetes', command: binary, args: [] })]);
+  });
+});

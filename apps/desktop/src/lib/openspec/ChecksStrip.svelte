@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from 'svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { fmtClock } from '../format';
 import { store } from '../store.svelte';
@@ -21,24 +22,28 @@ const POLL_MS = 8000;
 let report = $state<ChecksReport | null>(null);
 let error = $state<string | null>(null);
 let ticked = $state<Record<string, boolean>>({});
-let tickedFor = '';
 let running = $state(false);
 /** The change on screen; async results for another one (or after unmounting) are dropped. */
 let shown: string | null = null;
+/** Loads overlap (poll, events, after Run): only the newest one may land, so an older reading never undoes a newer one. */
+let seq = 0;
+/** Only the id: a reloaded `detail` of the same change must not reset the strip. */
+const changeId = $derived(detail.id);
 
 async function load(change: string): Promise<void> {
+  const mine = ++seq;
   try {
     const next = await fetchChecks(scopeId, change);
-    if (change !== shown) return;
+    if (change !== shown || mine !== seq) return;
     report = next;
     error = null;
   } catch (failure) {
-    if (change === shown) error = failure instanceof Error ? failure.message : String(failure);
+    if (change === shown && mine === seq) error = failure instanceof Error ? failure.message : String(failure);
   }
 }
 
 $effect(() => {
-  const change = detail.id;
+  const change = changeId;
   const id = scopeId;
   shown = change;
   report = null;
@@ -54,13 +59,29 @@ $effect(() => {
 
 const due = (check: CheckState) => check.enabled && !check.running && (check.run.kind === 'never' || check.run.kind === 'stale');
 
-// What is due is ticked; a new reading that changes what is due resets the ticks.
+/**
+ * What is due is ticked, per check: a check's tick is reset only when its own
+ * state changes (it ran, went out of date, started or stopped). A reading that
+ * only moved another check keeps the user's ticks: starting Code review must
+ * not tick an unticked Code quality again.
+ */
+let tickedFor: Record<string, string> = {};
+let tickedChange = '';
 $effect(() => {
   if (!report) return;
-  const signature = `${report.change}|${report.checks.map((check) => `${check.name}:${check.run.kind}:${due(check) ? 1 : 0}`).join(',')}`;
-  if (signature === tickedFor) return;
-  tickedFor = signature;
-  ticked = Object.fromEntries(report.checks.map((check) => [check.name, due(check)]));
+  if (report.change !== tickedChange) {
+    tickedChange = report.change;
+    tickedFor = {};
+  }
+  let next: Record<string, boolean> | null = null;
+  for (const check of report.checks) {
+    const state = `${check.run.kind}:${due(check) ? 1 : 0}`;
+    if (tickedFor[check.name] === state) continue;
+    tickedFor[check.name] = state;
+    next ??= { ...untrack(() => ticked) };
+    next[check.name] = due(check);
+  }
+  if (next) ticked = next;
 });
 
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);

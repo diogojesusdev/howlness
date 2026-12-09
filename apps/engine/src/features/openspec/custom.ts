@@ -1,4 +1,5 @@
 import type { CustomStage, CustomStageExport, OpenSpecStep } from '@howlness/protocol';
+import { FEATURE_ENV_EXAMPLE } from './feature-env.js';
 import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
 
 /**
@@ -17,10 +18,11 @@ import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
-export const CUSTOM_LIMITS = { name: 40, words: 8, word: 40, skill: 80, preset: 80, task: 20_000, context: 4000, icon: 8, stages: 50 };
+export const CUSTOM_LIMITS = { name: 40, words: 8, word: 40, skill: 80, preset: 80, task: 20_000, context: 4000, icon: 8, stages: 50, mcp: 5, mcpName: 64 };
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._+&-]*$/;
 const WORD = /^[a-z0-9][a-z0-9-]*$/;
 const SKILL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const MCP_NAME = /^[A-Za-z0-9_-]+$/;
 
 /** Stage names a custom stage cannot take (the built-ins, hidden ones included, and the feature's own extras). */
 export const RESERVED_STAGE_NAMES = new Set([...STAGES.map((stage) => stage.name.toLowerCase()), 'summary']);
@@ -64,6 +66,13 @@ export function validateCustomStage(raw: unknown): CustomStage {
   const icon = optionalText(input.icon, CUSTOM_LIMITS.icon, `${name}: icon`);
   if (input.check !== undefined && typeof input.check !== 'boolean') throw fail(`${name}: check must be true or false`);
   if (input.tier !== undefined && input.tier !== null && input.tier !== 'strong' && input.tier !== 'normal') throw fail(`${name}: tier must be strong or normal`);
+  const rawMcp = input.mcp === undefined || input.mcp === null ? [] : input.mcp;
+  if (!Array.isArray(rawMcp)) throw fail(`${name}: mcp must be a list of MCP server names`);
+  const mcp = [...new Set(rawMcp.map((server) => (typeof server === 'string' ? server.trim() : '')))].filter(Boolean);
+  for (const server of mcp) {
+    if (server.length > CUSTOM_LIMITS.mcpName || !MCP_NAME.test(server)) throw fail(`${name}: "${server}" is not an MCP server name (letters, digits, _ and -)`);
+  }
+  if (mcp.length > CUSTOM_LIMITS.mcp) throw fail(`${name}: at most ${CUSTOM_LIMITS.mcp} MCP servers`);
   return {
     name,
     step: step as OpenSpecStep,
@@ -75,6 +84,7 @@ export function validateCustomStage(raw: unknown): CustomStage {
     check: input.check === true,
     icon,
     tier: input.tier === 'strong' ? 'strong' : 'normal',
+    ...(mcp.length ? { mcp } : {}),
   };
 }
 
@@ -133,6 +143,7 @@ export function toStageDef(stage: CustomStage, origin: 'global' | 'scope'): Stag
     custom: origin,
     task: stage.task,
     context: stage.context ?? '',
+    ...(stage.mcp?.length ? { mcp: [...stage.mcp] } : {}),
   };
 }
 
@@ -230,7 +241,10 @@ const LOCAL_ENV_TASK = 'Set up a local environment where I, or another agent, ca
   + 'brings everything up in the right order, and touches the repos only to run their normal build.\n'
   + 'Also save env.json in {env folder}, so tools can read the set-up. Plain JSON, no comments: {"start":{"command":"<one command that runs the start script>"},'
   + '"services":[{"name":"<unique name>","repo":"<repo>","port":<number>,"url":"http://localhost:<port>/","health":"http://localhost:<port>/<health path>",'
-  + '"start":{"command":"<command that starts only this service>","cwd":"<absolute folder>"},"stop":{"command":"<command that stops only this service>"}}]}. '
+  + '"start":{"command":"<command that starts only this service>","cwd":"<absolute folder: one of the repo folders above, or {env folder}>"},"stop":{"command":"<command that stops only this service>"}}],'
+  + '"links":[{"from":"<service that calls>","to":"<service it calls>","setting":"<short description>","file":"<absolute path of a git-ignored settings file, or a file in {env folder}>",'
+  + '"key":"<setting name>","value":"<value that points it at the local service>","unlinkValue":"<the shared test or development value it uses otherwise>"}]}. '
+  + 'Add a link for each connection a setting carries, so the user can switch it in the Local env panel; the app only ever writes a link\'s file when git ignores it. '
   + 'Use absolute paths and localhost URLs, check that env.json is valid JSON and that the ports you wrote are the real ones.';
 
 /** MAI Workstation's SonarQube and Local env stages, generalised: import them from the settings. */
@@ -261,4 +275,5 @@ export const EXAMPLE_STAGES: CustomStage[] = [
     icon: '🧪',
     tier: 'normal',
   },
+  FEATURE_ENV_EXAMPLE,
 ];

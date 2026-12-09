@@ -68,6 +68,8 @@ export interface RunnerDeps {
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
   envFolder?: (scopeId: string, change: string) => string;
+  /** Where Code review writes one review file per repo: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
+  reviewFolder?: (scopeId: string, change: string) => string;
   /** When the code of a change last changed, per place (default: the target repos, else git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
   /**
@@ -102,6 +104,7 @@ const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
 const MAX_TITLE = 60;
 export const ORCHESTRATOR_PRESET = 'orchestrator';
+const CODE_REVIEW_STAGE = 'Code review';
 
 /** The change as the stage rules see it, from what its files say. */
 export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
@@ -189,6 +192,11 @@ export class StageRunner {
     return this.#deps.envFolder ? this.#deps.envFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'env', scopeId, change);
   }
 
+  /** The folder `{review folder}` stands for (Phase 5.5). */
+  reviewFolder(scopeId: string, change: string): string {
+    return this.#deps.reviewFolder ? this.#deps.reviewFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'reviews', scopeId, change);
+  }
+
   #stage(scope: Scope, name: string): StageDef {
     const stage = stageByName(name, this.#deps.state.stages(scope.id));
     if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
@@ -233,6 +241,7 @@ export class StageRunner {
       targetRepos: repos ? describeTargets(repos, root) : null,
       store: scope.openspec?.storeId ?? scope.label,
       envFolder: this.envFolder(scope.id, change.name ?? ''),
+      reviewFolder: this.reviewFolder(scope.id, change.name ?? ''),
     });
     vars['summary sources'] = summaryState(scope.openspec?.root ?? scope.path, files).sourceHash;
     const template = saved.templates[stage.name] ?? null;
@@ -299,6 +308,9 @@ export class StageRunner {
     const prompt = notes ? `${base}\n\n${notes}` : base;
     const env = this.envFolder(scope.id, plan.change);
     if (prompt.includes(env)) fs.mkdirSync(env, { recursive: true });
+    const reviews = this.reviewFolder(scope.id, plan.change);
+    const writesReviews = prompt.includes(reviews);
+    if (writesReviews) fs.mkdirSync(reviews, { recursive: true });
     const title = typeof input.title === 'string' ? input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
     const created = await this.#deps.sessions.create({
       scope,
@@ -311,6 +323,9 @@ export class StageRunner {
       skills: plan.skill ? [plan.skill] : [],
       openspec: { change: plan.change, stage: stage.name },
       launchedBy: input.launchedBy ?? null,
+      // Code review only reports: read-only by policy, writing nothing but its review files.
+      ...(stage.name === CODE_REVIEW_STAGE && writesReviews ? { writableDirs: [reviews] } : {}),
+      ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
     });
     return created.summary;
   }
@@ -352,6 +367,11 @@ export class StageRunner {
    * target repo is checked out yet (the single-repo case needs no set-up).
    */
   async #codeChanges(scope: Scope, root: string, files: ChangeFiles): Promise<CodeReading[]> {
+    return this.codeReadings(scope, root, files);
+  }
+
+  /** When the code of a change last changed, per place (public for the review documents of Phase 5.5). */
+  async codeReadings(scope: Scope, root: string, files: ChangeFiles): Promise<CodeReading[]> {
     if (this.#deps.codeChanges) return this.#deps.codeChanges(scope, root);
     const own = scope.label || root;
     const repos = await this.#repos(scope, root, files);

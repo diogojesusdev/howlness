@@ -299,6 +299,8 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
       settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
       skills: () => [],
       repos: new TargetRepos({ scopes: () => scopes, worktreePath: (scope, slug) => path.join(worktrees, scope.id, slug), ensureCwd: async (scope) => scope.path }),
+      envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
+      reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
     });
   });
 

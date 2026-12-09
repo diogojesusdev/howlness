@@ -116,8 +116,9 @@ export async function startEngine(port: number): Promise<Harness> {
     waitFor,
     stop: () => {
       child.kill();
-      fs.rmSync(dataDir, { recursive: true, force: true });
-      fs.rmSync(workspace, { recursive: true, force: true });
+      // The engine may still be writing while it exits: retry instead of failing the suite on ENOTEMPTY/EBUSY.
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }

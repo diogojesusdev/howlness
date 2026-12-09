@@ -58,6 +58,8 @@ export interface StageDef {
   task: string;
   /** Where the stage's earlier work lives, for the follow-up prompt. */
   context: string;
+  /** On-request MCP servers its sessions get (`McpServerConfig.onRequest`), such as `kubernetes`. */
+  mcp?: string[];
 }
 
 export const CODE_REVIEW_PRESET = 'code-reviewer';
@@ -111,10 +113,12 @@ export const STAGES: StageDef[] = [
     name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🔍',
     task: 'Review the code written for {change}. This session is a fresh context on purpose: judge the code only from what is on disk, not from the session that wrote it.\n'
       + 'The code is in {target repos}. Review its branch against the default branch, with commits and uncommitted changes. '
+      + 'Write your review of each repo to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; '
+      + 'the folder\'s own name when the code is in this folder), replacing an older file of the same name. That folder is outside every repo: it is the only place you write. '
       + 'Also check the code against the proposal, design, delta specs and tasks of {change}.\n'
       + 'Do not change any code. Report your findings, blocking ones first, each with its file and line, and say what you could not verify.\n'
       + `For Java code (.java files), also check the new code against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
-    context: 'The code is in {target repos}.',
+    context: 'The code is in {target repos}. Write the review of each repo to {review folder}/<repo short name>.md again, replacing the older file.',
   },
   {
     name: 'Code quality', step: 'Apply', kind: 'run', words: ['code-quality'], tier: 'normal', branch: true, check: true, icon: '✨',
@@ -146,7 +150,7 @@ export const STEPS: Array<{ name: OpenSpecStep; actions: string[]; extras: strin
 ];
 export const STEP_NAMES: OpenSpecStep[] = STEPS.map((step) => step.name);
 
-export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store', 'env folder'];
+export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store', 'env folder', 'review folder'];
 
 /** The task checklist matters while one of these runs. */
 export const TASK_STAGES = ['Apply', 'Update change'];
@@ -499,6 +503,8 @@ export function stageVariables(input: {
   store?: string | null;
   /** A per-change folder under the data dir for files that must stay out of the repos (Local env, SonarQube). */
   envFolder?: string | null;
+  /** The per-change folder the Code review stage writes one review file per repo into (Phase 5.5). */
+  reviewFolder?: string | null;
 }): StageVars {
   const tasks = input.change?.tasks;
   const left = tasks ? tasks.total - tasks.done : 0;
@@ -511,6 +517,7 @@ export function stageVariables(input: {
     'target repos': input.targetRepos?.trim() || DEFAULT_TARGET_REPOS,
     store: input.store ?? '',
     'env folder': input.envFolder ?? '',
+    'review folder': input.reviewFolder ?? '',
     ...(input.folderBranch !== undefined ? { 'folder branch': input.folderBranch ?? '' } : {}),
   };
 }

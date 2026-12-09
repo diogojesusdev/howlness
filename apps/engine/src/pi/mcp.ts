@@ -15,14 +15,15 @@ import { paths, VERSION } from '../paths.js';
 /**
  * PI's CLI loads codemode, tool_search and MCP as built-in extensions. SDK sessions
  * do not, so every session that should see MCP tools gets these factories.
+ * `requested` names the on-request servers this session asked for (see `sessionMcpConfig`).
  */
-export function mcpExtensionFactories(cwd: string): ExtensionFactory[] {
+export function mcpExtensionFactories(cwd: string, requested: string[] = []): ExtensionFactory[] {
   return [
     createCodemodeExtension(),
     createToolSearchExtension(),
     createMcpExtension({
       loadConfig: (): LoadedMcpConfig => {
-        const loaded = sessionMcpConfig(cwd);
+        const loaded = sessionMcpConfig(cwd, requested);
         return {
           servers: loaded.servers.map((server) => ({
             name: server.name,

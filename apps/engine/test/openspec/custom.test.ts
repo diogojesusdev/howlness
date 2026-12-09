@@ -194,3 +194,28 @@ describe('the example stages', () => {
     expect(prompt).toMatch(/This folder is on branch feature\/x: work on that branch/);
   });
 });
+
+describe('MCP servers of a custom stage (Phase 5.3)', () => {
+  const base = { name: 'Cluster', task: 'Look at {change}' };
+  it('keeps valid server names, once, and only when there are some', () => {
+    expect(validateCustomStage({ ...base, mcp: ['kubernetes', 'kubernetes', ' grafana '] }).mcp).toEqual(['kubernetes', 'grafana']);
+    expect(validateCustomStage(base)).not.toHaveProperty('mcp');
+    expect(validateCustomStage({ ...base, mcp: [] })).not.toHaveProperty('mcp');
+    expect(toStageDef(validateCustomStage({ ...base, mcp: ['kubernetes'] }), 'scope').mcp).toEqual(['kubernetes']);
+  });
+
+  it('refuses names an MCP config could not have, and too many', () => {
+    expect(statusOf(() => validateCustomStage({ ...base, mcp: 'kubernetes' }))).toBe(400);
+    expect(statusOf(() => validateCustomStage({ ...base, mcp: ['kube rnetes'] }))).toBe(400);
+    expect(statusOf(() => validateCustomStage({ ...base, mcp: ['a', 'b', 'c', 'd', 'e', 'f'] }))).toBe(400);
+  });
+
+  it('the Feature env example asks for the Kubernetes MCP and only reads the cluster unless told otherwise', () => {
+    const feature = EXAMPLE_STAGES.find((stage) => stage.name === 'Feature env')!;
+    expect(validateCustomStage(feature)).toEqual(feature);
+    expect(feature.mcp).toEqual(['kubernetes']);
+    expect(feature.task).toMatch(/This task only reads the cluster: change nothing in it/);
+    expect(feature.task).toMatch(/Never touch production/);
+    expect(feature.task).toContain('"type":"configmap"');
+  });
+});

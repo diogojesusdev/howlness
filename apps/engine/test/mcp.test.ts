@@ -3,13 +3,16 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import {
+  cleanMcpRequest,
   deleteMcpServer,
+  disabledMcpToolDenial,
   expandMcpEnv,
   getMcpServer,
   importMcpServers,
   listMcpServers,
   normalizeMcpServer,
   saveMcpServer,
+  sessionDisabledMcpTools,
   sessionMcpConfig,
   toggleMcpServer,
   trustMcpServer,
@@ -160,5 +163,60 @@ describe('MCP configuration', () => {
     const after = JSON.parse(fs.readFileSync(file, 'utf8'));
     expect(after.mcpServers).toEqual({});
     expect(after.bare).toBeUndefined();
+  });
+});
+
+describe('on-request MCP servers', () => {
+  const kube = { type: 'local', command: 'kube-mcp', tools: ['*'], onRequest: true, disabledTools: ['pods_delete', 'pods_exec'] };
+
+  it('keeps onRequest and disabledTools and reports them', () => {
+    write(path.join(root, 'data', 'mcp.json'), { mcpServers: { kubernetes: kube, plain: { command: 'plain' } } });
+    const [kubernetes, plain] = listMcpServers(cwd);
+    expect(kubernetes).toMatchObject({ name: 'kubernetes', onRequest: true, disabledTools: ['pods_delete', 'pods_exec'] });
+    expect(plain!.onRequest).toBeUndefined();
+    expect(normalizeMcpServer('x', { command: 'x', onRequest: false, disabledTools: [] })).not.toHaveProperty('onRequest');
+  });
+
+  it('connects an on-request server only for a session that asks for it', () => {
+    write(path.join(root, 'data', 'mcp.json'), { mcpServers: { kubernetes: kube, plain: { command: 'plain' } } });
+    expect(sessionMcpConfig(cwd).servers.map((server) => server.name)).toEqual(['plain']);
+    expect(sessionMcpConfig(cwd, ['other']).servers.map((server) => server.name)).toEqual(['plain']);
+    const asked = sessionMcpConfig(cwd, ['kubernetes']).servers;
+    expect(asked.map((server) => server.name)).toEqual(['kubernetes', 'plain']);
+    expect(asked[0]!.config).toMatchObject({
+      exposure: 'direct',
+      toolExposure: { pods_delete: 'hidden', pods_exec: 'hidden' },
+    });
+    expect(asked[0]!.disabledTools).toEqual(['pods_delete', 'pods_exec']);
+    expect(asked[1]!.config.toolExposure).toBeUndefined();
+    expect(sessionDisabledMcpTools(cwd, ['kubernetes'])).toEqual([{ name: 'kubernetes', disabledTools: ['pods_delete', 'pods_exec'] }]);
+    expect(sessionDisabledMcpTools(cwd)).toEqual([]);
+  });
+
+  it('merges disabled tools into an allow list', () => {
+    write(path.join(root, 'data', 'mcp.json'), {
+      mcpServers: { gh: { command: 'gh-mcp', tools: ['get_file', 'delete_file'], disabledTools: ['delete_file'] } },
+    });
+    expect(sessionMcpConfig(cwd).servers[0]!.config.toolExposure).toEqual({ get_file: 'direct', delete_file: 'hidden' });
+  });
+
+  it('cleans a session request', () => {
+    expect(cleanMcpRequest(['kubernetes', 'kubernetes', 'bad name', '', 'gh'])).toEqual(['kubernetes', 'gh']);
+    expect(cleanMcpRequest('a, b')).toEqual(['a', 'b']);
+    expect(cleanMcpRequest(null)).toEqual([]);
+    expect(cleanMcpRequest(Array.from({ length: 20 }, (_, index) => `s${index}`))).toHaveLength(10);
+  });
+
+  it('refuses a disabled tool under every name the backends give it', () => {
+    const servers = [{ name: 'kubernetes', disabledTools: ['pods_delete', 'resources_scale'] }];
+    for (const name of ['mcp__kubernetes__pods_delete', 'kubernetes-pods_delete', 'kubernetes(pods_delete)', 'kubernetes/resources_scale', 'MCP__Kubernetes__Pods_Delete']) {
+      expect(disabledMcpToolDenial(name, '', servers)).toMatch(/is disabled/);
+    }
+    expect(disabledMcpToolDenial('tool', 'Calling pods_delete on default/web', servers)).toContain('pods_delete');
+    expect(disabledMcpToolDenial('tool', 'kubernetes: resources_scale', servers)).toContain('resources_scale');
+    expect(disabledMcpToolDenial('mcp__kubernetes__pods_list', 'pods_list', servers)).toBeNull();
+    expect(disabledMcpToolDenial('mcp__other__pods_delete', '', servers)).toBeNull();
+    expect(disabledMcpToolDenial('tool', 'pods_delete_all is a different tool', servers)).toBeNull();
+    expect(disabledMcpToolDenial('mcp__kubernetes__pods_delete', '', [])).toBeNull();
   });
 });

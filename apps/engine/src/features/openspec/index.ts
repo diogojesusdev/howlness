@@ -4,9 +4,12 @@ import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
 import type { SessionHost } from '../../sessions.js';
 import type { EventHub } from '../../ws.js';
+import type { PrCommentsService } from '../../source-control.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
 import { changeDetail } from './changes.js';
+import { registerEnvRoutes } from './env-routes.js';
+import { LocalEnvs } from './localenv.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
@@ -46,8 +49,10 @@ export function registerOpenSpec(
     sessions: FeatureSessions;
     /** The pull request of a branch (`GitHubHosts.prFor`): PR chips of changes and their repos. */
     prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
+    /** The Source control tab's PR-comment reading and triage, for the change's pull requests (Phase 5.5). */
+    prComments?: PrCommentsService;
   },
-): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; memory: OpenSpecMemory } {
+): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; memory: OpenSpecMemory; envs: LocalEnvs } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
   const publish = (scopeId: string, change: string | null) => {
     const scope = deps.scopes.get(scopeId);
@@ -228,6 +233,9 @@ export function registerOpenSpec(
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory, notify: publish });
+  // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
+  const envs = new LocalEnvs();
+  registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
 
   const dispose = () => {
     if (timer) clearTimeout(timer);
@@ -240,5 +248,5 @@ export function registerOpenSpec(
     detector.dispose();
   };
   process.once('exit', dispose);
-  return { dispose, runner, state, log, repos, memory };
+  return { dispose, runner, state, log, repos, memory, envs };
 }

@@ -26,6 +26,8 @@ export function permissionExtension(options: {
   notesDir?: string | null;
   /** Set for read-only sessions (PR reviews): writes outside these folders, pushes and posts are refused. */
   readOnly?: ReadOnlyScope | null;
+  /** Why a tool may not run whatever the policy (a disabled MCP tool), or null. */
+  deny?: (toolName: string, input: Record<string, unknown>) => string | null;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
@@ -36,6 +38,8 @@ export function permissionExtension(options: {
       if (notesDenial) return { block: true, reason: notesDenial };
       const readOnly = readOnlyDenial(toolName, input, options.readOnly);
       if (readOnly) return { block: true, reason: readOnly };
+      const denied = options.deny?.(toolName, input);
+      if (denied) return { block: true, reason: denied };
       const decision = options.classify(toolName, input);
       if (decision !== 'ask') {
         return decision === 'deny'

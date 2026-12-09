@@ -11,6 +11,8 @@ import type { StageDef } from './stages.js';
  * token. The choice is per folder (`OpenSpecScopeSettings.shippedStages`);
  * a custom stage of the same name (an imported, edited copy) runs instead.
  * Code quality is a built-in check (stages.ts), so it is not listed here.
+ * Phase 5.2 adds MAI's Local env and its Feature env sessions the same way
+ * (off by default: they start processes or reach a cluster).
  */
 
 export interface ShippedStage {
@@ -32,6 +34,20 @@ export const SHIPPED_STAGES: ShippedStage[] = [
     description: 'Analyse the change\'s new code with a local SonarQube Community server in Docker (127.0.0.1:9099, default rules) and report the Quality Gate and new issues. '
       + 'Never a shared or remote server; changes no tracked file.',
     needs: 'Docker',
+    defaultOn: false,
+  },
+  {
+    stage: example('Local env'),
+    description: 'Start the services the change touches on this machine, from its worktrees, and describe them in env.json and RUNBOOK.md in the change\'s env folder; '
+      + 'the panel\'s Local env section then starts, stops and links them. Changes no tracked file; secrets stay out of the repos.',
+    needs: null,
+    defaultOn: false,
+  },
+  {
+    stage: example('Feature env'),
+    description: 'Find the change\'s feature-branch deployment in a Kubernetes cluster and record its services and ConfigMap links in env.json (shown read-only in the panel). '
+      + 'Its sessions get the Kubernetes MCP server, destructive tools disabled; it reads the cluster unless you ask for one change.',
+    needs: 'the Kubernetes MCP preset (Settings → MCP)',
     defaultOn: false,
   },
 ];

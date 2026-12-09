@@ -525,6 +525,137 @@ export interface CustomStage {
   check?: boolean;
   icon?: string | null;
   tier?: 'strong' | 'normal';
+  /** On-request MCP servers its sessions get (`McpServerConfig.onRequest`), such as `kubernetes`. */
+  mcp?: string[] | null;
+}
+
+// ---------- OpenSpec Phase 5 parity (5.2 local env, 5.5 code reviews) ----------
+
+export type LocalServiceStatus = 'running' | 'unhealthy' | 'starting' | 'stopped' | 'unknown';
+
+/** One service of a change's environment (`<env folder>/env.json`), probed now. */
+export interface LocalEnvService {
+  name: string;
+  repo: string | null;
+  /** A feature-branch deployment in a cluster: shown and probed, never started or stopped by the app. */
+  remote: boolean;
+  port: number | null;
+  url: string;
+  status: LocalServiceStatus;
+  detail: string;
+  canStart: boolean;
+  canStop: boolean;
+  /** Stop ends what listens on the port (env.json gives no stop command). */
+  stopsByPort: boolean;
+  /** The log file a Start writes, when one exists. */
+  log: string | null;
+  namespace: string | null;
+  deployment: string | null;
+  feature: string | null;
+}
+
+/** A setting that makes one service call another: a git-ignored file key, or a ConfigMap key in a cluster. */
+export interface LocalEnvLink {
+  /** Its index in env.json's `links`. */
+  id: number;
+  type: 'file' | 'configmap';
+  from: string;
+  to: string;
+  setting: string;
+  key: string;
+  value: string;
+  unlinkValue: string | null;
+  file: string | null;
+  repo: string | null;
+  status: 'linked' | 'unlinked' | 'unknown';
+  detail: string;
+  /** The app can flip it (a file link); a cluster link only changes inside an agent session. */
+  canToggle: boolean;
+  canUnlink: boolean;
+  toRemote: boolean;
+  namespace: string | null;
+  configmap: string | null;
+  checkedAt: string | null;
+}
+
+/** `GET …/changes/:change/env`: the change's environment as env.json describes it, probed now. */
+export interface LocalEnvStatus {
+  change: string;
+  /** `{env folder}`: env.json, RUNBOOK.md, the start scripts and the logs live here. */
+  dir: string;
+  /** env.json exists and is valid. */
+  manifest: boolean;
+  error: string | null;
+  runbook: boolean;
+  canStartAll: boolean;
+  services: LocalEnvService[];
+  links: LocalEnvLink[];
+}
+
+export interface LocalEnvActionInput {
+  action: 'start' | 'stop' | 'link' | 'unlink';
+  /** A service name; empty with `start` = everything (env.json's `start`). */
+  service?: string | null;
+  /** A link's `id`, with its `from` and `to` (refused when env.json changed meanwhile). */
+  link?: number;
+  from?: string;
+  to?: string;
+}
+
+export interface LocalEnvActionResult {
+  ok: true;
+  /** The service to restart so it reads a changed link. */
+  restart: string | null;
+  status: LocalEnvStatus;
+}
+
+/** One code-review document of a change (`{review folder}/<repo>.md`). */
+export interface ChangeReviewDoc {
+  name: string;
+  /** The repo it reviews, from the file name. */
+  repo: string;
+  at: string;
+  size: number;
+  /** The code of that repo (or of the change) changed after the review was written. */
+  stale: boolean;
+  changedAt: string | null;
+  /** Where the code changed, when stale. */
+  sources: string[];
+}
+
+/** `GET …/changes/:change/reviews`: the review folder and its documents, newest first. */
+export interface ChangeReviews {
+  change: string;
+  folder: string;
+  reviews: ChangeReviewDoc[];
+}
+
+export interface ChangeReviewText {
+  name: string;
+  at: string;
+  text: string;
+}
+
+/** The review comments of one pull request of a change (a target repo's, or the store's). */
+export interface ChangePrCommentsEntry {
+  /** The target repo's name, or the store's folder name. */
+  name: string;
+  /** The store itself (its PR carries the change's OpenSpec files). */
+  store: boolean;
+  host: string | null;
+  repo: string | null;
+  dir: string | null;
+  pr: PullRequest | null;
+  comments: PrComments | null;
+  /** Comments not handled on GitHub yet. */
+  open: number;
+  error: string | null;
+}
+
+/** `GET …/changes/:change/pr-comments`. */
+export interface ChangePrComments {
+  change: string;
+  prs: ChangePrCommentsEntry[];
 }
 
 /** The file format of exported custom stages. */
@@ -911,6 +1042,8 @@ export interface SessionSummary {
   lastResult?: string | null;
   /** Orchestrators: when the user last wrote to it, so its launched list shows that request's sessions. */
   requestAt?: string | null;
+  /** On-request MCP servers attached to this session (`McpServerConfig.onRequest`). */
+  mcp?: string[];
 }
 
 export interface ModelInfo {
@@ -956,6 +1089,8 @@ export interface Preset {
   editable?: boolean;
   /** True when a user copy replaces the howlness version of the same id. */
   overridesBuiltin?: boolean;
+  /** On-request MCP servers (`McpServerConfig.onRequest`) its sessions get, by name. */
+  mcp?: string[];
 }
 
 export interface SkillInfo {
@@ -1042,6 +1177,13 @@ export interface McpServerConfig {
   toolExposure?: Record<string, McpExposure>;
   oauth?: Record<string, unknown>;
   auth?: Record<string, unknown>;
+  /**
+   * Attached only to sessions that ask for it by name (a preset's or an
+   * OpenSpec stage's `mcp` list), never to every session.
+   */
+  onRequest?: boolean;
+  /** Tools of this server no session may call: hidden from PI sessions, refused for Copilot CLI sessions. */
+  disabledTools?: string[];
   [key: string]: unknown;
 }
 
@@ -1060,6 +1202,34 @@ export interface McpServerInfo {
   tools: string[];
   exposure: McpExposure;
   config: McpServerConfig;
+  /** Only sessions that ask for it get it (`McpServerConfig.onRequest`). */
+  onRequest?: boolean;
+  disabledTools?: string[];
+}
+
+/** A one-click MCP server howlness can install and configure (`GET /api/mcp-presets`). */
+export interface McpPresetInfo {
+  id: string;
+  name: string;
+  description: string;
+  /** The pinned version it installs. */
+  version: string;
+  /** The program is on disk. */
+  installed: boolean;
+  /** The user's mcp.json has the entry. */
+  configured: boolean;
+  binary: string | null;
+  /** Tools it never lets a session call. */
+  disabledTools: string[];
+  /** The kubeconfig file it is given, when one is picked. */
+  kubeconfig: string | null;
+  /** Why it cannot be installed here (unsupported platform), or null. */
+  unavailable: string | null;
+}
+
+export interface McpPresetInstallResult {
+  preset: McpPresetInfo;
+  server: McpServerInfo;
 }
 
 export interface McpServerInput {

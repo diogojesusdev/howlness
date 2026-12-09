@@ -21,6 +21,8 @@ export interface SourceControlDeps {
 }
 
 export const TRIAGE_SKILL = 'pr-comment-triage';
+/** What reading a pull request's comments needs: the PR of a branch. */
+type HostsDep = { hosts: Pick<GitHubHosts, 'prFor'> };
 const MAX_PAGES = 5;
 
 interface Checkout {
@@ -259,7 +261,7 @@ async function checkoutFor(deps: SourceControlDeps, scope: Scope, key: string | 
 }
 
 /** The checkout's pull request; 409 with the reason when there is none. */
-async function prOf(deps: SourceControlDeps, checkout: Checkout): Promise<{ checkout: Checkout & { host: string; repo: string }; branch: string | null; pr: PullRequest }> {
+async function prOf(deps: HostsDep, checkout: Checkout): Promise<{ checkout: Checkout & { host: string; repo: string }; branch: string | null; pr: PullRequest }> {
   if (!checkout.host || !checkout.repo) throw new HttpError(409, 'This checkout has no GitHub remote.');
   const status = await repoStatus(checkout.path, { defaultBranch: null }).catch(() => null);
   const branch = status?.branch ?? null;
@@ -268,7 +270,7 @@ async function prOf(deps: SourceControlDeps, checkout: Checkout): Promise<{ chec
   return { checkout: { ...checkout, host: checkout.host, repo: checkout.repo }, branch, pr };
 }
 
-async function loadComments(deps: SourceControlDeps, checkout: Checkout): Promise<{ comments: PrComments; branch: string | null }> {
+async function loadComments(deps: HostsDep, checkout: Checkout): Promise<{ comments: PrComments; branch: string | null }> {
   const { checkout: target, branch, pr } = await prOf(deps, checkout);
   const graphql: Graphql = (query, variables) => github.ghGraphql({ host: target.host, query, variables });
   let fetched: Awaited<ReturnType<typeof fetchPrComments>>;
@@ -294,6 +296,64 @@ async function loadComments(deps: SourceControlDeps, checkout: Checkout): Promis
       items: prCommentItems(fetched.pr),
       complete: fetched.complete,
     },
+  };
+}
+
+/**
+ * Starts the read-only triage session of a checkout's PR comments (the open
+ * ones, or `ids`). Shared by the Source control tab and features that know a
+ * checkout of their own (OpenSpec's target repos, Phase 5.5) through
+ * `prCommentsService`; `extra` tags the session (`openspec`) or names it.
+ */
+async function startTriage(
+  deps: HostsDep & { sessions: Pick<SessionHost, 'create'> },
+  scope: Scope,
+  checkout: Checkout,
+  ids?: string[] | null,
+  extra: { openspec?: { change: string; stage: string | null } | null; title?: string } = {},
+): Promise<SessionSummary> {
+  const { comments, branch } = await loadComments(deps, checkout);
+  const open = comments.items.filter((item) => !item.handledBy);
+  const picked = ids?.length ? comments.items.filter((item) => ids.includes(item.id)) : open;
+  if (!picked.length) throw new HttpError(409, 'There are no open comments to triage.');
+  const created = await deps.sessions.create({
+    scope,
+    cwd: checkout.path,
+    title: extra.title ?? `Triage PR #${comments.pr.number} comments`,
+    prompt: triagePrompt({ host: comments.pr.host, repo: comments.pr.repo, pr: comments.pr, branch, cwd: checkout.path, items: picked, all: comments.items }),
+    skills: [TRIAGE_SKILL],
+    // Read-only by policy: triage reads and recommends, it never writes the code or GitHub.
+    writableDirs: [],
+    launchedBy: checkout.sessionId,
+    ...(extra.openspec ? { openspec: extra.openspec } : {}),
+  });
+  return created.summary;
+}
+
+/** A checkout a feature knows by its folder (and GitHub repo when known; else read from `origin`). */
+export interface KnownCheckout {
+  path: string;
+  host?: string | null;
+  repo?: string | null;
+}
+
+/** The PR-comment reading and triage of the Source control tab, for any checkout (used by OpenSpec's change panel). */
+export interface PrCommentsService {
+  /** The review comments of the checkout's branch's pull request; throws 409 when it has none. */
+  comments(checkout: KnownCheckout): Promise<PrComments>;
+  /** Starts the read-only `pr-comment-triage` session in the checkout. */
+  triage(scope: Scope, checkout: KnownCheckout, ids?: string[] | null, extra?: { openspec?: { change: string; stage: string | null } | null; title?: string }): Promise<SessionSummary>;
+}
+
+export function prCommentsService(deps: { hosts: Pick<GitHubHosts, 'prFor'>; sessions: Pick<SessionHost, 'create'> }): PrCommentsService {
+  const known = async (checkout: KnownCheckout): Promise<Checkout> => {
+    if (!fs.existsSync(checkout.path)) throw new HttpError(404, 'That checkout is gone.');
+    return withRemote({ sessionId: null, path: checkout.path, host: checkout.host ?? null, repo: checkout.repo ?? null });
+  };
+  const hostDeps: HostsDep = { hosts: deps.hosts };
+  return {
+    comments: async (checkout) => (await loadComments(hostDeps, await known(checkout))).comments,
+    triage: async (scope, checkout, ids, extra) => startTriage({ ...hostDeps, sessions: deps.sessions }, scope, await known(checkout), ids, extra),
   };
 }
 
@@ -327,21 +387,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const scope = scopeOf(deps, params.id);
       const input = jsonBody<{ checkout?: string | null; ids?: string[] }>(body);
       const checkout = await checkoutFor(deps, scope, input.checkout);
-      const { comments, branch } = await loadComments(deps, checkout);
-      const open = comments.items.filter((item) => !item.handledBy);
-      const picked = input.ids?.length ? comments.items.filter((item) => input.ids!.includes(item.id)) : open;
-      if (!picked.length) throw new HttpError(409, 'There are no open comments to triage.');
-      const created = await deps.sessions.create({
-        scope,
-        cwd: checkout.path,
-        title: `Triage PR #${comments.pr.number} comments`,
-        prompt: triagePrompt({ host: comments.pr.host, repo: comments.pr.repo, pr: comments.pr, branch, cwd: checkout.path, items: picked, all: comments.items }),
-        skills: [TRIAGE_SKILL],
-        // Read-only by policy: triage reads and recommends, it never writes the code or GitHub.
-        writableDirs: [],
-        launchedBy: checkout.sessionId,
-      });
-      return created.summary;
+      return startTriage(deps, scope, checkout, input.ids);
     })
     .post('/api/scopes/:id/git/reply', async ({ params, body }) => {
       const scope = scopeOf(deps, params.id);

@@ -157,6 +157,11 @@ export function normalizeMcpServer(name: string, raw: unknown): McpServerConfig 
   if (timeout) config.timeout = timeout;
   else delete config.timeout;
   if (typeof value.description === 'string' && value.description.trim()) config.description = value.description.trim();
+  if (value.onRequest === true || value.onRequest === 'true') config.onRequest = true;
+  else delete config.onRequest;
+  const disabledTools = [...new Set(stringList(value.disabledTools) ?? [])];
+  if (disabledTools.length) config.disabledTools = disabledTools;
+  else delete config.disabledTools;
   if (exposure.toolExposure) config.toolExposure = exposure.toolExposure;
   config.exposure = exposure.exposure;
   config.enabled = config.enabled !== false;
@@ -275,6 +280,8 @@ function infoFor(entry: RawEntry): McpServerInfo {
     tools,
     exposure,
     config,
+    ...(config.onRequest ? { onRequest: true } : {}),
+    ...(config.disabledTools?.length ? { disabledTools: config.disabledTools } : {}),
   };
 }
 
@@ -296,17 +303,47 @@ export function getMcpServer(cwd: string, name: string): McpServerInfo {
   return server;
 }
 
-/** The entries PI's MCP extension should connect in a session. */
-export function sessionMcpConfig(cwd: string): {
-  servers: Array<{ name: string; source: string; scope: McpOrigin; enabled: boolean; config: Record<string, unknown> }>;
+/** The most on-request servers one session may ask for. */
+const MAX_REQUESTED = 10;
+
+/** A session's `mcp` request, cleaned: valid server names, no duplicates, at most ten. */
+export function cleanMcpRequest(value: unknown): string[] {
+  const list = stringList(value) ?? [];
+  return [...new Set(list.filter((name) => SERVER_NAME.test(name)))].slice(0, MAX_REQUESTED);
+}
+
+/**
+ * The entries a session should connect (PI's MCP extension, and the Copilot
+ * CLI's `session/new` list).
+ *
+ * Per-session hook: an entry with `onRequest: true` is included only when its
+ * name is in `requested` (the session's `mcp` list, from its preset or its
+ * OpenSpec stage); every other entry is included as before. An entry's
+ * `disabledTools` become `toolExposure: { <tool>: 'hidden' }`, so PI never
+ * registers them, and are returned as `disabledTools` for the tool gate.
+ */
+export function sessionMcpConfig(cwd: string, requested: string[] = []): {
+  servers: Array<{
+    name: string;
+    source: string;
+    scope: McpOrigin;
+    enabled: boolean;
+    config: Record<string, unknown>;
+    disabledTools: string[];
+  }>;
   errors: string[];
 } {
   const loaded = loadEntries(cwd);
-  const servers = loaded.entries.map((entry) => {
+  const wanted = new Set(requested);
+  const servers = loaded.entries.filter((entry) => !entry.config.onRequest || wanted.has(entry.name)).map((entry) => {
     const info = infoFor(entry);
     const config = info.config;
     const tools = config.tools ?? ['*'];
     const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure);
+    const disabledTools = config.disabledTools ?? [];
+    const toolExposure: Record<string, McpExposure> | undefined = disabledTools.length
+      ? { ...(exposure.toolExposure ?? {}), ...Object.fromEntries(disabledTools.map((tool) => [tool, 'hidden' as const])) }
+      : exposure.toolExposure;
     const result: Record<string, unknown> = {
       type: info.transport === 'stdio' ? 'stdio' : 'http',
       enabled: info.enabled,
@@ -322,7 +359,7 @@ export function sessionMcpConfig(cwd: string): {
       result.headers = config.headers;
       if (entry.origin === 'user') result.auth = config.auth;
     }
-    if (exposure.toolExposure) result.toolExposure = exposure.toolExposure;
+    if (toolExposure) result.toolExposure = toolExposure;
     if (config.timeout) result.timeout = config.timeout;
     if (config.description) result.description = config.description;
     if (config.oauth) result.oauth = config.oauth;
@@ -333,9 +370,58 @@ export function sessionMcpConfig(cwd: string): {
       scope: entry.origin,
       enabled: info.enabled,
       config: Object.fromEntries(Object.entries(result).filter(([, value]) => value !== undefined)),
+      disabledTools,
     };
   });
   return { servers, errors: loaded.errors };
+}
+
+/** The disabled tools of the enabled servers a session connects (see `sessionMcpConfig`). */
+export function sessionDisabledMcpTools(cwd: string, requested: string[] = []): Array<{ name: string; disabledTools: string[] }> {
+  try {
+    return sessionMcpConfig(cwd, requested).servers
+      .filter((server) => server.enabled && server.disabledTools.length)
+      .map((server) => ({ name: server.name, disabledTools: server.disabledTools }));
+  } catch {
+    return [];
+  }
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const namespaceOf = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+
+/**
+ * Why a tool call may not run because it targets a disabled tool of one of the
+ * session's servers, or null. It knows the names PI and the Copilot CLI give an
+ * MCP tool (`mcp__<server>__<tool>`, `<server>-<tool>`, `<server>(<tool>)`,
+ * `<server>/<tool>`) and a call title that names the tool.
+ */
+export function disabledMcpToolDenial(
+  toolName: string,
+  title: string,
+  servers: Array<{ name: string; disabledTools: string[] }>,
+): string | null {
+  const name = toolName.trim().toLowerCase();
+  for (const server of servers) {
+    const prefix = server.name.toLowerCase();
+    for (const tool of server.disabledTools) {
+      const lower = tool.toLowerCase();
+      const forms = [
+        `mcp__${prefix}__${lower}`,
+        `mcp__${namespaceOf(server.name)}__${namespaceOf(tool)}`,
+        `${prefix}-${lower}`,
+        `${prefix}(${lower})`,
+        `${prefix}/${lower}`,
+      ];
+      const named = forms.includes(name)
+        || (!!title && new RegExp(`(?:^|[^A-Za-z0-9_])${escapeRegExp(tool)}(?:$|[^A-Za-z0-9_])`, 'i').test(title));
+      if (named) {
+        return `The ${server.name} MCP tool ${tool} is disabled in howlness's MCP settings: no session may call it. `
+          + 'Do not retry it; use a read-only tool, or tell the user what you would need.';
+      }
+    }
+  }
+  return null;
 }
 
 function readRoot(file: string): Record<string, unknown> {

@@ -66,7 +66,7 @@ describe('OpenSpec extras (engine)', () => {
     });
     expect(saved.scope.customStages.map((stage) => stage.name)).toEqual(['Lint check']);
     expect(saved.stages.find((stage) => stage.name === 'Lint check')).toMatchObject({ custom: 'scope', check: true, step: 'Apply' });
-    expect(saved.examples.map((stage) => stage.name)).toEqual(['SonarQube', 'Local env']);
+    expect(saved.examples.map((stage) => stage.name)).toEqual(['SonarQube', 'Local env', 'Feature env']);
 
     await expect(harness.api('PUT', `${base()}/settings`, { customStages: [{ name: 'Apply', task: 'x' }] })).rejects.toThrow(/400.*built-in stage/);
 

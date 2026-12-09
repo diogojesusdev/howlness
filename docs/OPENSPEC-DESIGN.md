@@ -760,6 +760,104 @@ skill), `pi/mock.ts` (a `[system <text>]` trigger that quotes the system prompt'
 the title text is unit-tested); a real model following the memory rules or the SonarQube template against a real
 Docker SonarQube; the java-conventions skill on a real Java repo.
 
+### 4.13 As built (Phase 5, items 5.2, 5.3, 5.5)
+
+Coordinated by the OpenSpec port session while the user was away; the decisions below were taken without asking.
+New code is in new files (engine: `features/openspec/localenv.ts`, `feature-env.ts`, `reviews.ts`, `env-routes.ts`,
+`src/mcp-kubernetes.ts`; UI: `LocalEnvSection`, `ChangeReviewsSection`, `TextOverlay`, `envApi.ts`, `parity-env.css`).
+Everything shows in the **Sessions-tab OpenSpec panel** right after the Checks strip (and in the OpenSpec tab's change
+detail): Code reviews, PR comments, then Local env.
+
+**5.2 Local env / Feature env** (port of MAI's `src/localEnv.js`, `LocalEnvSection.js`, `public/js/remoteEnv.js`).
+- **Stages:** Local env (MAI's template, generalised in 4.4; env.json now also asks for file `links`, and each `cwd` must
+  be a repo folder of the change or `{env folder}`) and a new **Feature env** stage (`feature-env.ts`, MAI's
+  `featureEnvStep` prompts) are **shipped stages** (5.4's `SHIPPED_STAGES`), Apply-step extras, **off by default** in
+  every folder (they start processes or reach a cluster); turned on with the same toggle as SonarQube. Feature env
+  finds the change's deployment by the change id or the last part of its branch (no PBI number in howlness), asks when
+  nothing matches, only reads the cluster unless the user's notes ask for one change, and records `remote: true`
+  services and `type: "configmap"` links (`state`, `current`, `checkedAt`) in env.json. MAI's per-link Link/Unlink/
+  Refresh cluster prompts are folded into that stage's follow-up ("say which link"); MAI's check scripts (the app ran
+  `kubectl` itself to read a ConfigMap) were **dropped**: howlness never reaches a cluster on its own.
+- **Engine** (`localenv.ts`, `LocalEnvs`): `cleanManifest`/`readManifest` (MAI's schema: `start`, `services[{name, repo,
+  port, url, health, start{command,cwd}, stop{command}, remote, namespace, deployment, feature}]`, `links[{from, to,
+  setting, file, key, value, unlinkValue, type?}]`; health and URLs of local services must be on localhost),
+  `status` (port probe on 127.0.0.1/::1, health URL < 500, "starting" for 120 s after a Start, remote services probed by
+  URL only, file links read with MAI's `readSetting`, cluster links as recorded) and `act`. **Safety:** commands only
+  from env.json in the env folder; `cwd` and link files must resolve inside the env folder or a target-repo checkout
+  of the change on its branch (`ChangeRepos` `ready` dirs, the store itself when it is the target); a Start runs with a
+  shell in the background, output appended to `<env folder>/<service>.log`; Stop runs the declared stop command, else
+  ends what listens on the port (`netstat`/`taskkill` on Windows, `lsof` elsewhere); a link writes only a file of the
+  env folder or one git ignores in a checkout (`git check-ignore`), never env.json; remote services and cluster links
+  are refused. Process, network and git calls are injected (`LocalEnvDeps`) so unit tests touch nothing.
+  **Windows finding:** a `detached` `cmd.exe` (DETACHED_PROCESS) started console programs such as `node.exe` without
+  running them, so on Windows the service shell is attached and `unref`'d (Windows does not end a child with its
+  parent); elsewhere it is detached (own process group).
+- **Not ported:** MAI's links guessed by scanning the code (`scanReferences`), and `localEnvText` is ported but not yet
+  fed to the agents (the env is visible in the panel; the Local env stage reads env.json itself).
+- **Routes** (`env-routes.ts`): `GET/POST …/changes/:change/env` (`LocalEnvStatus`, `LocalEnvActionInput` →
+  `LocalEnvActionResult` with the new status and the service to restart after a link), `GET …/env/runbook`,
+  `GET …/env/log?service=` (last 16 KB).
+- **UI** (`LocalEnvSection`): hidden until env.json, its error or RUNBOOK.md exists; services with a status dot, port,
+  open link, log, Start/Stop; **Start all** when env.json has `start`; Runbook in an overlay; a "Feature deployment"
+  list (read-only) and Links with Link/Unlink for file links ("cluster" for ConfigMap links). Polls every 10 s.
+
+**5.3 Kubernetes MCP, opt-in** (port of MAI's `src/copilot/kubernetesMcp.js`).
+- **Generic per-session MCP allowlist (core hook):** an MCP server entry may say `onRequest: true`; it is then attached
+  only to sessions that ask for it by name. A session asks through `SessionHost.create({ mcp })`, else its preset's
+  `mcp` (`.agent.md` frontmatter `mcp:` list, kept on save), stored as `SessionRecord.mcp` and shown as
+  `SessionSummary.mcp`; `sessionMcpConfig(cwd, requested)` filters for PI and `copilotMcpServers(cwd, requested)` for the
+  Copilot CLI. `POST /api/scopes/:id/sessions` accepts `mcp` too. Every other server behaves as before.
+- **Tool restrictions:** `McpServerConfig.disabledTools` become `toolExposure: hidden` for PI (not registered) and are
+  refused in both permission paths (`disabledMcpToolDenial`, matching `mcp__s__t`, `s-t`, `s(t)`, `s/t` and a generic
+  Copilot tool whose title names the tool) — MAI's `--deny-tool` flags.
+- **Preset** (`mcp-kubernetes.ts`): `GET /api/mcp-presets`, `POST /api/mcp-presets/kubernetes/install` installs
+  `kubernetes-mcp-server@0.2.0` with Node's own npm into `<dataDir>/tools/kubernetes-mcp-server` (once) and writes the
+  user-level `kubernetes` entry: the platform binary, `onRequest: true`, MAI's six destructive tools disabled
+  (`pods_delete`, `pods_exec`, `pods_run`, `resources_create_or_update`, `resources_delete`, `resources_scale`), and
+  `KUBECONFIG` = `HOWLNESS_KUBECONFIG`, else the first `KUBECONFIG` path, else `~/.kube/config` when present (MAI's team
+  kubeconfig name dropped). `HOWLNESS_KUBERNETES_MCP_BINARY` skips the install (tests). The MCP servers screen has a
+  Presets row with Install and an "on request" badge.
+- **Who gets it:** a custom or shipped stage may list `mcp` (`CustomStage.mcp`, validated names, at most 5); the
+  runner passes it to `create`. Feature env lists `kubernetes`; nothing else does, and no session gets it globally.
+- **Gaps:** `start_session` does not pass `mcp` (an orchestrator's children get their preset's list only); clicking
+  Install again overwrites a hand-edited `kubernetes` entry; the exact MCP tool names the Copilot CLI reports are
+  inferred, not observed.
+
+**5.5 Code-review documents and PR-comment triage** (port of MAI's `src/codeReviews.js`, `CodeReviewDoc.js`,
+`ReviewComments.js`).
+- **`{review folder}`** = `<dataDir>/openspec/reviews/<scopeId>/<change>` (a template variable, `StageRunner.reviewFolder`).
+  Code review's template now writes one Markdown file per repo there, named after the repo's short name
+  (`widgets.md` for `acme/widgets`), replacing older ones; its follow-up context says so too. The runner creates the
+  folder when the prompt names it and starts Code review **read-only by policy** (`writableDirs: [review folder]`, the
+  PR-review guard): until now it was read-only by prompt only.
+- **Staleness:** `reviews.ts` lists the folder (newest first, at most 50) and marks a review out of date when the code of
+  its repo (matched by name to the Checks strip's `CodeChange` places, `StageRunner.codeReadings`; any place when none
+  matches) changed more than `CHANGE_SLACK_MS` after the file was written. Routes: `GET …/changes/:change/reviews`
+  (`ChangeReviews`), `GET …/reviews/:name` (validated `*.md` names only, 2 MB max).
+- **PR comments:** the Source control tab's code (5.8) is reused, not copied: `source-control.ts` now exports
+  `prCommentsService({ hosts, sessions })` (`comments(checkout)`, `triage(scope, checkout, ids, { openspec, title })`),
+  passed to `registerOpenSpec` as `prComments` (one line in `main.ts`). `GET …/changes/:change/pr-comments` lists each
+  target repo's PR and the store's own (when the store is not a target), reading comments only in a folder that is on the
+  change's branch (else it says why); `POST …/pr-comments/triage { name }` starts the read-only `pr-comment-triage`
+  session in that checkout, tagged `{ change, stage: 'PR triage' }` (a tag no stage rule knows: it lists with the change
+  and its cost counts as "other"). Replies and resolving stay in the Source control tab.
+- **UI** (`ChangeReviewsSection`): "Code reviews" (✓/↻ like the Checks strip, opens the rendered document in an
+  overlay) and "PR comments" (PR chip, "N open" expands the open comments, **Triage**; gh is asked every 60 s).
+
+**Checks strip flake (Phase 4.1-4.3 report):** an unticked check was re-ticked because any reading that changed
+*another* check's state (Code review starting) reset every tick, and overlapping loads (poll, event, after Run) could
+land out of order. Ticks are now reset per check, only when that check's own state changes; only the newest load lands;
+and the strip keys on the change id, so a reloaded `detail` object no longer blanks and refetches it.
+
+**Core edits (beyond §4.1's list):** `mcp.ts`, `pi/mcp.ts`, `pi/permissions.ts`, `sessions.ts`, `agents.ts` (the MCP
+allowlist and disabled tools, generic), new `mcp-kubernetes.ts` and its routes in `main.ts`, `source-control.ts`
+(`prCommentsService`, a refactor of the triage route), `main.ts` (`prComments` for `registerOpenSpec`),
+`McpServers.svelte`/`store.svelte.ts` (presets), `test/helpers/engine.ts` (cleanup retries).
+
+**Not verified:** the Tauri window (browser only: Playwright e2e and `dev:fake`); a real `npm install` of the
+Kubernetes server and a real cluster (runners are injected); a real model following the Local env, Feature env or new
+Code review templates; Linux/macOS process handling (`lsof`, detached shells).
+
 ---
 
 ## 5. Parity map (MAI feature → howlness phase)
@@ -785,7 +883,10 @@ Docker SonarQube; the java-conventions skill on a real Java repo.
 | Questions & decisions log, corrections/retro | 4 | Needs `ask_user` history per stage |
 | Cost per step | 4 | `costUsd` instead of credits |
 | Store/CLI version and skill update | 4 | Port of `openspecCli.js` |
-| SonarQube, Local env stages | 4, 5.4 | Importable custom stages (4.4); SonarQube also ships as an optional check (5.4) |
+| SonarQube, Local env stages | 4, 5.4, 5.2 | Importable custom stages (4.4); SonarQube (5.4), Local env and Feature env (5.2) also ship as optional stages |
+| Local env panel, feature-branch deployments | 5.2 | env.json status/start/stop/link in the panel; cluster state read-only |
+| Kubernetes MCP | 5.3 | Opt-in preset, attached only to sessions that ask (`onRequest`) |
+| Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |
 | Memory panel | 5.1 | One memory per OpenSpec folder, for tagged sessions |
 

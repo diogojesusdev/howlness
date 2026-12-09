@@ -63,6 +63,8 @@ beforeEach(() => {
     skills: () => [],
     branch: async () => 'main',
     codeChanges: async () => code,
+    envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
+    reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
   });
 });
 

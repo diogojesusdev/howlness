@@ -1,0 +1,33 @@
+/* OpenSpec Phase 5.2/5.5: local env, code reviews and PR comments in the panel. */
+
+.os-env, .os-reviews, .os-prc { display: flex; flex-direction: column; gap: 4px; }
+.os-env-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.os-env-sub { font-size: 10.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
+.os-env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.os-env-svc, .os-env-link { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; color: var(--muted); }
+.os-env-name { font-family: var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.os-env-port { font: 11px var(--mono); color: var(--faint); }
+.os-env-state { font-size: 11.5px; white-space: nowrap; }
+.os-env-state.running { color: var(--ok); }
+.os-env-state.unhealthy, .os-env-state.starting { color: var(--warn); }
+.os-env-state.stopped, .os-env-state.unknown { color: var(--faint); }
+.os-env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
+.os-env-dot.running { background: var(--ok); }
+.os-env-dot.unhealthy { background: var(--warn); }
+.os-env-dot.starting { background: var(--warn); animation: os-env-pulse 1.2s ease-in-out infinite; }
+@keyframes os-env-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .os-env-dot.starting { animation: none; } }
+
+.os-review-doc { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; font-size: 12px; text-align: left; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+.os-review-doc:hover { border-color: var(--border); }
+.os-review-doc.stale .os-env-name { color: var(--warn); }
+
+.os-prc-pr { display: flex; flex-direction: column; gap: 2px; }
+.os-prc-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; }
+.os-prc-count { font: 11px var(--mono); padding: 0 5px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); cursor: pointer; }
+.os-prc-list { list-style: none; margin: 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
+.os-prc-item { display: flex; flex-direction: column; gap: 1px; font-size: 12px; border-left: 2px solid var(--border); padding-left: 6px; }
+.os-prc-where { font: 11px var(--mono); color: var(--faint); }
+.os-prc-body { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.os-log-text { font: 11.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }

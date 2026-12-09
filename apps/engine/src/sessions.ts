@@ -56,7 +56,7 @@ import {
   type ReportContributor,
 } from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
-import { sessionMcpConfig } from './mcp.js';
+import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
@@ -117,6 +117,8 @@ export interface SessionRecord {
   openspec?: OpenSpecSessionTag | null;
   /** Read-only sessions (PR reviews) may write only in these folders; see readOnlyDenial. */
   writableDirs?: string[] | null;
+  /** On-request MCP servers attached to this session, by name (see sessionMcpConfig). */
+  mcp?: string[] | null;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
   depth: number;
@@ -497,6 +499,7 @@ export class SessionHost {
       ...(record.messagedBy ? { messagedBy: record.messagedBy, messagedAt: record.messagedAt ?? null } : {}),
       ...(record.lastResult ? { lastResult: record.lastResult } : {}),
       ...(record.requestAt ? { requestAt: record.requestAt } : {}),
+      ...(record.mcp?.length ? { mcp: record.mcp } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       temporary: record.temporary === true,
       subagentsRunning,
@@ -588,6 +591,11 @@ export class SessionHost {
     openspec?: OpenSpecSessionTag | null;
     /** Makes the session read-only by policy: it may write only in these folders. */
     writableDirs?: string[] | null;
+    /**
+     * On-request MCP servers (`McpServerConfig.onRequest`) this session connects, by
+     * name; defaults to the preset's `mcp`. Other sessions never get them.
+     */
+    mcp?: string[] | null;
     depth?: number;
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
@@ -646,6 +654,7 @@ export class SessionHost {
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
     const thinkingRaw = input.thinking ?? this.#settings.get().defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
+    const mcp = cleanMcpRequest(input.mcp ?? preset.mcp ?? []);
 
     const record: SessionRecord = {
       id: uuid(),
@@ -669,6 +678,7 @@ export class SessionHost {
       reviewId: input.reviewId ?? null,
       ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
       writableDirs: input.writableDirs ?? null,
+      mcp: mcp.length ? mcp : null,
       depth: input.depth ?? 0,
       temporary: kind === 'temporary',
       createdAt: nowIso(),
@@ -745,8 +755,11 @@ export class SessionHost {
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
           readOnly: readOnlyScope(record),
+          deny: (toolName) => toolName.startsWith('mcp__')
+            ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
+            : null,
         }),
-        ...mcpExtensionFactories(record.cwd),
+        ...mcpExtensionFactories(record.cwd, record.mcp ?? []),
       ],
     });
     await loader.reload();
@@ -821,7 +834,7 @@ export class SessionHost {
       sessionId: record.copilotSessionId ?? null,
       model: model?.id ?? null,
       thinking: record.thinking,
-      mcpServers: copilotMcpServers(record.cwd),
+      mcpServers: copilotMcpServers(record.cwd, record.mcp ?? []),
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -1649,7 +1662,13 @@ export class SessionHost {
     const toolName = mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
-      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '');
+      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '')
+      // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
+      ?? disabledMcpToolDenial(
+        request.toolCall.name ?? '',
+        toolName === 'tool' ? request.toolCall.title ?? '' : '',
+        sessionDisabledMcpTools(live.record.cwd, live.record.mcp ?? []),
+      );
     if (denial) {
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
@@ -2440,11 +2459,12 @@ const secretsGuidance = (names: string[]): string =>
 /**
  * The user's enabled MCP servers in the ACP `session/new` shape. Copilot CLI
  * versions before ~1.0.120 ignore this list (they load their own config); newer
- * ones start the servers for the session.
+ * ones start the servers for the session. On-request servers come only when
+ * `requested` names them (see sessionMcpConfig).
  */
-function copilotMcpServers(cwd: string): Array<Record<string, unknown>> {
+export function copilotMcpServers(cwd: string, requested: string[] = []): Array<Record<string, unknown>> {
   try {
-    const { servers } = sessionMcpConfig(cwd);
+    const { servers } = sessionMcpConfig(cwd, requested);
     const out: Array<Record<string, unknown>> = [];
     for (const server of servers.filter((entry) => entry.enabled)) {
       const config = server.config as Record<string, unknown>;

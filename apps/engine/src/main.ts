@@ -27,8 +27,9 @@ import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, 
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
+import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
 import { registerOpenSpec } from './features/openspec/index.js';
-import { registerSourceControl } from './source-control.js';
+import { prCommentsService, registerSourceControl } from './source-control.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -242,6 +243,9 @@ async function main(): Promise<void> {
       if (!input.json?.trim()) throw new HttpError(400, 'paste the MCP JSON to import');
       return { servers: importMcpServers({ cwd: input.cwd ?? '', json: input.json, target: input.target }) };
     })
+    // one-click MCP servers (`/api/mcp/:name` would swallow `/api/mcp/presets`)
+    .get('/api/mcp-presets', () => ({ presets: mcpPresets() }))
+    .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
@@ -326,6 +330,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
+        mcp?: string[] | null;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
       const created = await sessions.create({
@@ -339,6 +344,7 @@ async function main(): Promise<void> {
         skills: input.skills ?? [],
         attachments: input.attachments ?? [],
         quotes: input.quotes ?? [],
+        mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
         worktree: input.worktree === true && !scope.self,
       });
       return created.summary;
@@ -536,7 +542,14 @@ async function main(): Promise<void> {
     });
 
   registerSourceControl(server, { scopes, sessions, hosts });
-  registerOpenSpec(server, { scopes, hub, settings, sessions, prFor: (host, repo, branch) => hosts.prFor(host, repo, branch) });
+  registerOpenSpec(server, {
+    scopes,
+    hub,
+    settings,
+    sessions,
+    prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
+    prComments: prCommentsService({ hosts, sessions }),
+  });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   stage('listen');

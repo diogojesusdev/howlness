@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { McpExposure, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
+import type { McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -48,6 +48,20 @@ let importOpen = $state(false);
 let importJson = $state('');
 let importTarget = $state<'user' | 'project'>('user');
 let importing = $state(false);
+let installingPreset = $state('');
+
+async function installPreset(preset: McpPresetInfo): Promise<void> {
+  installingPreset = preset.id;
+  try {
+    const result = await store.installMcpPreset(preset.id);
+    store.toast('info', `${result.preset.name} MCP server installed and configured`);
+    await onChanged();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    installingPreset = '';
+  }
+}
 
 function lines(value: string): string[] {
   return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -262,6 +276,34 @@ async function runImport(): Promise<void> {
     <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> {errors.join(' · ')}</div>
   {/if}
 
+  {#if store.mcpPresets.length}
+    <div class="mcp-group">
+      <div class="mcp-group-head"><span class="mcp-group-name">Presets</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
+      <div class="mcp-items">
+        {#each store.mcpPresets as preset (preset.id)}
+          <div class="mcp-item mcp-preset">
+            <div class="mcp-item-main">
+              <span class="mcp-item-name">
+                {preset.name}
+                <span class="origin-badge">{preset.version}</span>
+                {#if preset.configured}<span class="origin-badge">configured</span>{:else if preset.installed}<span class="origin-badge">installed</span>{/if}
+              </span>
+              <span class="mcp-item-meta">{preset.unavailable ?? preset.description}</span>
+              <span class="mcp-item-meta">Disabled tools: <code>{preset.disabledTools.join(', ')}</code></span>
+              <span class="mcp-item-meta">Attached only to sessions whose preset or OpenSpec stage lists <code>{preset.id}</code>.</span>
+            </div>
+            <div class="mcp-item-actions">
+              <button type="button" class="ws-btn-tiny" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
+                {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
+                {preset.configured ? 'Reinstall' : 'Install and configure'}
+              </button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
   {#each groups as group (group.origin)}
     <div class="mcp-group">
       <div class="mcp-group-head"><span class="mcp-group-name">{group.label}</span><span class="ws-faint small">{group.note}</span></div>
@@ -273,6 +315,7 @@ async function runImport(): Promise<void> {
                 {server.name}
                 <span class="origin-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
                 {#if server.origin === 'project' && !server.trusted}<span class="origin-badge warn">not trusted</span>{/if}
+                {#if server.onRequest}<span class="origin-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
               </span>
               <span class="mcp-item-summary" title={server.summary}>{server.summary}</span>
               <span class="mcp-item-meta">{server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · {server.exposure}</span>
@@ -464,6 +507,7 @@ async function runImport(): Promise<void> {
   .mcp-item-summary { color: var(--muted); font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mcp-item-meta { color: var(--faint); font-size: 11px; }
   .mcp-item-actions { display: flex; gap: 4px; align-items: center; }
+  .mcp-preset .mcp-item-main { cursor: default; }
   .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
   .origin-badge.warn { color: var(--warn); border-color: rgba(201, 150, 46, 0.6); }
   .mcp-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }

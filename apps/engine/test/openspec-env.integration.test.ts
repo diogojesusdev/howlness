@@ -1,0 +1,139 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ChangeReviews, ChangeReviewText, LocalEnvActionResult, LocalEnvStatus, Scope, SessionSummary } from '@howlness/protocol';
+import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
+import { copyFixture } from './openspec/fixtures.js';
+
+/**
+ * Phase 5.2/5.3/5.5 on a booted engine with the mock model: the Local env
+ * stage hears its env folder and the change's code repos; the env route
+ * reports a service env.json describes (a tiny local Node server) running
+ * after Start and stopped after Stop; Code review writes into the change's
+ * review folder, which the reviews route lists and reads; and the Feature env
+ * stage is the only one whose session asks for the Kubernetes MCP server.
+ */
+let harness: Harness;
+let store = '';
+let scope: Scope;
+let envDir = '';
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const base = () => `/api/scopes/${scope.id}/openspec`;
+const env = () => harness.api<LocalEnvStatus>('GET', `${base()}/changes/harden-auth/env`);
+
+/** Ends the fake service if a test failed half-way (it runs detached from the engine). */
+function killService(): void {
+  const pidFile = path.join(envDir, 'server.pid');
+  if (!envDir || !fs.existsSync(pidFile)) return;
+  try {
+    process.kill(Number(fs.readFileSync(pidFile, 'utf8')));
+  } catch {
+    // already gone
+  }
+}
+
+describe('OpenSpec local env, review documents and per-stage MCP (engine)', () => {
+  beforeAll(async () => {
+    harness = await startEngine(await freePort());
+    store = copyFixture('tdd-store');
+    scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    envDir = path.join(harness.dataDir, 'openspec', 'env', scope.id, 'harden-auth');
+    // Both ship with howlness, off by default: turn them on for this folder.
+    await harness.api('PUT', `${base()}/shipped-stages`, { name: 'Local env', enabled: true });
+    await harness.api('PUT', `${base()}/shipped-stages`, { name: 'Feature env', enabled: true });
+  }, 90_000);
+
+  afterAll(() => {
+    killService();
+    harness?.stop();
+    if (store) fs.rmSync(store, { recursive: true, force: true });
+  });
+
+  it('starts the Local env stage with its env folder and the change\'s code repos, without the Kubernetes MCP', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Local env`, {});
+    expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Local env' } });
+    expect(session.mcp).toBeUndefined();
+    const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+    expect(prompt.text).toContain(`Save RUNBOOK.md in ${envDir}`);
+    expect(prompt.text).toContain(`Also save env.json in ${envDir}`);
+    expect(prompt.text).toMatch(/The code is in .+: run the services from there/);
+    expect(prompt.text).not.toMatch(/\{(env folder|target repos)\}/);
+    expect(fs.statSync(envDir).isDirectory()).toBe(true);
+  }, 120_000);
+
+  it('reports a service env.json describes as running after Start, and stopped after Stop', async () => {
+    const port = await freePort();
+    fs.mkdirSync(envDir, { recursive: true });
+    fs.writeFileSync(path.join(envDir, 'server.cjs'), [
+      "const fs = require('node:fs');",
+      "fs.writeFileSync('server.pid', String(process.pid));",
+      `require('node:http').createServer((req, res) => res.end('ok')).listen(${port}, '127.0.0.1', () => console.log('listening'));`,
+    ].join('\n'));
+    fs.writeFileSync(path.join(envDir, 'stop.cjs'), "process.kill(Number(require('node:fs').readFileSync('server.pid', 'utf8')));\n");
+    const node = `"${process.execPath}"`;
+    fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
+      services: [{
+        name: 'api', repo: 'acme/api', port, health: `http://127.0.0.1:${port}/health`,
+        start: { command: `${node} server.cjs` }, stop: { command: `${node} stop.cjs` },
+      }],
+      links: [{ from: 'ui', to: 'api', file: 'ui.env', key: 'API_URL', value: `http://localhost:${port}`, unlinkValue: 'https://dev.example' }],
+    }));
+
+    const before = await env();
+    expect(before).toMatchObject({ change: 'harden-auth', dir: envDir, manifest: true, runbook: false });
+    expect(before.services[0]).toMatchObject({ name: 'api', status: 'stopped', canStart: true, canStop: true, stopsByPort: false });
+
+    const started = await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api' });
+    expect(started.status.services[0]!.status).toMatch(/starting|running/);
+    await harness.waitFor(async () => ((await env()).services[0]!.status === 'running' ? true : null), 60_000);
+    expect(fs.readFileSync(path.join(envDir, 'api.log'), 'utf8')).toContain('listening');
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api' })).rejects.toThrow(/409: api already runs/);
+
+    const linked = await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'link', link: 0, from: 'ui', to: 'api' });
+    expect(linked).toMatchObject({ restart: 'ui' });
+    expect(linked.status.links[0]).toMatchObject({ status: 'linked', canToggle: true });
+
+    await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'stop', service: 'api' });
+    await harness.waitFor(async () => ((await env()).services[0]!.status === 'stopped' ? true : null), 30_000);
+  }, 150_000);
+
+  it('Code review gets the change\'s review folder; the reviews route lists and reads what it wrote', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code review`, {});
+    const folder = path.join(harness.dataDir, 'openspec', 'reviews', scope.id, 'harden-auth');
+    const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+    expect(prompt.text).toContain(`Markdown file in ${folder}`);
+    expect(fs.statSync(folder).isDirectory()).toBe(true);
+    expect((await harness.api<ChangeReviews>('GET', `${base()}/changes/harden-auth/reviews`)).reviews).toEqual([]);
+
+    fs.writeFileSync(path.join(folder, 'store.md'), '# Review\n\nVERDICT: APPROVE\n');
+    const listed = await harness.api<ChangeReviews>('GET', `${base()}/changes/harden-auth/reviews`);
+    expect(listed).toMatchObject({ change: 'harden-auth', folder });
+    expect(listed.reviews.map((review) => [review.name, review.repo, review.stale])).toEqual([['store.md', 'store', false]]);
+    const text = await harness.api<ChangeReviewText>('GET', `${base()}/changes/harden-auth/reviews/store.md`);
+    expect(text.text).toContain('VERDICT: APPROVE');
+    await expect(harness.api('GET', `${base()}/changes/harden-auth/reviews/..%2Fsecret.md`)).rejects.toThrow(/400/);
+  }, 120_000);
+
+  it('attaches the Kubernetes MCP only to the Feature env stage session', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Feature env`, {});
+    expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Feature env' }, mcp: ['kubernetes'] });
+    const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
+    expect(prompt.text).toContain(`${envDir}/env.json`);
+    const { sessions } = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+    const asking = sessions.filter((item) => item.scopeId === scope.id && item.mcp?.includes('kubernetes')).map((item) => item.openspec?.stage);
+    expect(asking).toEqual(['Feature env']);
+  }, 120_000);
+});

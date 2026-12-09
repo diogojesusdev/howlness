@@ -72,6 +72,7 @@ beforeEach(() => {
     branch: async () => 'main',
     codeChanges: async () => [],
     envFolder: (scopeId, change) => path.join(data, 'env', scopeId, change),
+    reviewFolder: (scopeId, change) => path.join(data, 'reviews', scopeId, change),
   });
 });
 

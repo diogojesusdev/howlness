@@ -76,7 +76,7 @@ describe('OpenSpec parity (engine)', () => {
 
   it('puts SonarQube in the Checks strip once it is turned on for the folder', async () => {
     const shipped = await harness.api<ShippedStageInfo[]>('GET', `${base()}/shipped-stages`);
-    expect(shipped).toEqual([expect.objectContaining({ name: 'SonarQube', enabled: false, needs: 'Docker', check: true })]);
+    expect(shipped[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, needs: 'Docker', check: true }));
     const before = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
     expect(before.checks.map((check) => check.name)).toEqual(['Code review', 'Code quality']);
 

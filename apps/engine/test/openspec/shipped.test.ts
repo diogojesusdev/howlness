@@ -33,7 +33,7 @@ describe('shipped stages (5.4)', () => {
   it('runs SonarQube only where it is turned on, as a check of the Checks strip', () => {
     const state = new OpenSpecState({ dir: () => path.join(dir, 'state-a') });
     expect(checkNames(state, 'scope_a')).toEqual(['Code review', 'Code quality']);
-    expect(state.shipped('scope_a')).toEqual([expect.objectContaining({ name: 'SonarQube', enabled: false, defaultOn: false, replaced: false, check: true })]);
+    expect(state.shipped('scope_a')[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, defaultOn: false, replaced: false, check: true }));
 
     state.setShipped('scope_a', 'SonarQube', true);
     expect(checkNames(state, 'scope_a')).toEqual(['Code review', 'Code quality', 'SonarQube']);
@@ -91,5 +91,21 @@ describe('java-conventions (5.4)', () => {
     }
     expect(STAGES.find((stage) => stage.name === 'Code quality')).toMatchObject({ check: true });
     for (const name of ['Propose', 'Review', 'Sync', 'Archive']) expect(STAGES.find((stage) => stage.name === name)!.task).not.toMatch(/java/i);
+  });
+});
+
+describe('shipped stages (5.2): Local env and Feature env', () => {
+  it('ships both off by default, as Apply extras (not checks); Feature env asks for the Kubernetes MCP', () => {
+    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-env') });
+    expect(state.shipped('scope_e').filter((item) => item.name !== 'SonarQube').map((item) => [item.name, item.enabled, item.check])).toEqual([
+      ['Local env', false, false], ['Feature env', false, false],
+    ]);
+    expect(stageByName('Local env', state.stages('scope_e'))).toBeNull();
+    state.setShipped('scope_e', 'Local env', true);
+    state.setShipped('scope_e', 'Feature env', true);
+    expect(stageByName('Local env', state.stages('scope_e'))).toMatchObject({ kind: 'extra', step: 'Apply', branch: true });
+    expect(stageByName('Feature env', state.stages('scope_e'))).toMatchObject({ kind: 'extra', mcp: ['kubernetes'] });
+    expect(stageByName('Local env', state.stages('scope_e'))!.mcp).toBeUndefined();
+    expect(checkNames(state, 'scope_e')).toEqual(['Code review', 'Code quality']);
   });
 });

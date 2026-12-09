@@ -1,0 +1,581 @@
+import { exec as execShell, spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
+import type {
+  LocalEnvActionInput,
+  LocalEnvLink,
+  LocalEnvService,
+  LocalEnvStatus,
+  LocalServiceStatus,
+} from '@howlness/protocol';
+import { exec } from '../../exec.js';
+
+/**
+ * The local environment of a change (Phase 5.2, port of MAI Workstation's
+ * `localEnv.js`): the services of its target repos that run on this machine,
+ * and the links between them. The "Local env" stage session describes them in
+ * `env.json` in `{env folder}`, next to its RUNBOOK.md. The app never guesses:
+ * whether a service runs is probed (its port, its health URL) and whether a
+ * link is set is read from the setting file the link names.
+ *
+ * Safety rules, enforced here and not only in the UI:
+ * - commands come only from env.json in the env folder (never from a request);
+ * - a command's cwd and a link's file must be inside the env folder or one of
+ *   the change's target-repo checkouts;
+ * - a Start runs detached, its output in `<env folder>/<service>.log`;
+ * - a link writes only a file of the env folder or a file git ignores in a
+ *   checkout, so no tracked file of a repo ever changes.
+ *
+ * Feature-branch deployments in a cluster are `remote: true` services and
+ * `type: "configmap"` links: the app only probes their URL and shows the state
+ * an agent session recorded. Cluster changes happen only inside agent
+ * sessions (the Feature env stage, with the Kubernetes MCP).
+ *
+ * Not ported from MAI: links guessed by scanning the code (`scanReferences`),
+ * and check scripts the app ran itself to read a ConfigMap (the app does not
+ * reach a cluster on its own).
+ */
+
+export const MANIFEST = 'env.json';
+export const RUNBOOK = 'RUNBOOK.md';
+const MAX_BYTES = 256 * 1024;
+const START_GRACE_MS = 120_000;
+const STOP_TIMEOUT_MS = 60_000;
+const LOCAL_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+const REMOTE_URL = /^https?:\/\/[^\s/]+(\/\S*)?$/i;
+
+const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const line = (value: unknown): string => text(value).replace(/\s+/g, ' ').slice(0, 500);
+const portOf = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536 ? value : null);
+
+export interface EnvCommand {
+  command: string;
+  cwd: string | null;
+}
+
+const commandOf = (value: unknown): EnvCommand | null => {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const command = text(raw.command);
+  return command ? { command, cwd: text(raw.cwd) || null } : null;
+};
+
+export interface ManifestService {
+  name: string;
+  repo: string | null;
+  remote: boolean;
+  port: number | null;
+  url: string;
+  health: string;
+  start: EnvCommand | null;
+  stop: EnvCommand | null;
+  namespace: string;
+  deployment: string;
+  feature: string;
+}
+
+export interface ManifestLink {
+  type: 'file' | 'configmap';
+  from: string;
+  to: string;
+  setting: string;
+  file: string;
+  key: string;
+  value: string;
+  unlinkValue: string;
+  namespace: string;
+  configmap: string;
+  restart: string;
+  state: '' | 'linked' | 'unlinked';
+  current: string;
+  checkedAt: string;
+}
+
+export interface EnvManifest {
+  start: EnvCommand | null;
+  services: ManifestService[];
+  links: ManifestLink[];
+}
+
+/** env.json, cleaned: throws with the reason when it is not usable. */
+export function cleanManifest(data: unknown): EnvManifest {
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { services?: unknown }).services)) throw new Error('it needs a "services" list');
+  const raw = data as { services: unknown[]; links?: unknown; start?: unknown };
+  const names = new Set<string>();
+  const services = raw.services.map((item, index): ManifestService => {
+    const s = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = text(s.name);
+    if (!name) throw new Error(`service ${index + 1} has no name`);
+    if (names.has(name.toLowerCase())) throw new Error(`two services are named "${name}"`);
+    names.add(name.toLowerCase());
+    const health = text(s.health);
+    const url = text(s.url);
+    const base = { name, repo: text(s.repo) || null, namespace: line(s.namespace), deployment: line(s.deployment), feature: line(s.feature) };
+    if (s.remote === true) {
+      if (health && !REMOTE_URL.test(health)) throw new Error(`the health URL of "${name}" must be an http(s) URL`);
+      if (url && !REMOTE_URL.test(url)) throw new Error(`the URL of "${name}" must be an http(s) URL`);
+      return { ...base, remote: true, port: null, url: url || health, health: health || url, start: null, stop: null };
+    }
+    if (health && !LOCAL_URL.test(health)) throw new Error(`the health URL of "${name}" must be on localhost`);
+    return {
+      ...base,
+      remote: false,
+      port: portOf(s.port),
+      url: LOCAL_URL.test(url) ? url : '',
+      health,
+      start: commandOf(s.start),
+      stop: commandOf(s.stop),
+    };
+  });
+  const links = (Array.isArray(raw.links) ? raw.links : []).map((item, index): ManifestLink => {
+    const l = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const state = text(l.state);
+    const common = {
+      from: text(l.from), to: text(l.to), setting: line(l.setting), key: line(l.key), value: line(l.value), unlinkValue: line(l.unlinkValue),
+      namespace: '', configmap: '', restart: '', state: '' as const, current: '', checkedAt: '', file: '',
+    };
+    if (text(l.type) === 'configmap') {
+      const link: ManifestLink = {
+        ...common,
+        type: 'configmap',
+        namespace: line(l.namespace),
+        configmap: line(l.configmap),
+        restart: line(l.restart),
+        state: state === 'linked' || state === 'unlinked' ? state : '',
+        current: line(l.current),
+        checkedAt: line(l.checkedAt),
+      };
+      if (!link.from || !link.to || !link.namespace || !link.configmap || !link.key || !link.value) {
+        throw new Error(`link ${index + 1} needs from, to, namespace, configmap, key and value`);
+      }
+      return link;
+    }
+    const link: ManifestLink = { ...common, type: 'file', file: text(l.file), key: text(l.key), value: text(l.value), unlinkValue: text(l.unlinkValue) };
+    if (!link.from || !link.to || !link.file || !link.key || !link.value) throw new Error(`link ${index + 1} needs from, to, file, key and value`);
+    return link;
+  });
+  return { start: commandOf(raw.start), services, links };
+}
+
+/** env.json and RUNBOOK.md of an env folder: the cleaned manifest, or why there is none. */
+export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean }> {
+  const runbook = await fs.stat(path.join(dir, RUNBOOK)).then((stat) => stat.isFile(), () => false);
+  let raw: string;
+  try {
+    const stat = await fs.stat(path.join(dir, MANIFEST));
+    if (stat.size > MAX_BYTES) return { manifest: null, error: `${MANIFEST} is too large`, runbook };
+    raw = await fs.readFile(path.join(dir, MANIFEST), 'utf8');
+  } catch {
+    return { manifest: null, error: null, runbook };
+  }
+  try {
+    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook };
+  } catch (error) {
+    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook };
+  }
+}
+
+/** Does the declared repo ("owner/name", "host/owner/name", "name" or a worktree path) belong to this repo? */
+export function sameRepo(declared: string | null | undefined, repo: string | null | undefined): boolean {
+  const a = String(declared ?? '').toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/, '');
+  const b = String(repo ?? '').toLowerCase();
+  return !!a && !!b && (a === b || b.endsWith(`/${a}`) || a.endsWith(`/${b}`) || a.endsWith(`/${b.split('/').pop()}`));
+}
+
+/** A checkout of the change: a target repo's folder on the change's branch. */
+export interface EnvCheckout {
+  dir: string;
+  repo: string;
+}
+
+const inside = (root: string, file: string) => {
+  const rel = path.relative(root, file);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/**
+ * The file a link or a command names: relative to the env folder unless
+ * absolute, and always inside the env folder or one of the change's
+ * checkouts. Returns the checkout that holds it (null: the env folder).
+ */
+export function resolveInside(dir: string, checkouts: Array<{ dir: string }>, file: string): { full: string; checkout: string | null } {
+  const full = path.resolve(dir, file);
+  if (inside(dir, full)) return { full, checkout: null };
+  const checkout = checkouts.find((item) => inside(item.dir, full));
+  if (!checkout) throw fail(`"${file}" is outside the environment folder and the checkouts of this change`);
+  return { full, checkout: checkout.dir };
+}
+
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const keyLine = (key: string) => new RegExp(`^(\\s*(?:export\\s+)?)${escape(key)}(\\s*[=:]\\s*)(.*)$`);
+/** A quoted value, with the comma or semicolon that ends it in code (`'http://x',`), loses both. */
+const unquote = (value: string) => {
+  const trimmed = value.trim();
+  const quoted = /^(['"`])(.*?)\1\s*[,;]?$/.exec(trimmed);
+  return (quoted ? quoted[2]! : trimmed).trim();
+};
+const tidy = (value: string) => unquote(value).replace(/\/+$/, '').toLowerCase();
+const QUOTED_LINE = /^\s*['"`]/;
+
+/** Where the value of `key` is: its line (the last when repeated), and the next line when a formatter moved a quoted value there. */
+function locate(lines: string[], key: string): { at: number; value: number; onNext: boolean } | null {
+  const re = keyLine(key);
+  let at = -1;
+  lines.forEach((entry, index) => {
+    if (!/^\s*[#!;]/.test(entry) && re.test(entry)) at = index;
+  });
+  if (at < 0) return null;
+  const onNext = !re.exec(lines[at]!)![3]!.trim() && QUOTED_LINE.test(lines[at + 1] ?? '');
+  return { at, value: onNext ? at + 1 : at, onNext };
+}
+
+/** The value of a `key=value` (dotenv, properties), `key: value` (flat yaml) or `key: 'value',` (a TS object) line, or null. */
+export function readSetting(content: string, key: string): string | null {
+  const lines = content.split(/\r?\n/);
+  const found = locate(lines, key);
+  if (!found) return null;
+  return unquote(found.onNext ? lines[found.value]! : keyLine(key).exec(lines[found.at]!)![3]!);
+}
+
+/** The content with `key` set to `value`, keeping its quotes and closing comma; a new `key=value` line when absent. */
+export function writeSetting(content: string, key: string, value: string): string {
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(/\r?\n/);
+  const found = locate(lines, key);
+  if (found) {
+    const match = keyLine(key).exec(lines[found.at]!)!;
+    const old = found.onNext ? lines[found.value]! : match[3]!;
+    const quote = /^\s*(['"`])/.exec(old)?.[1] ?? '';
+    const tail = quote ? (/[,;]\s*$/.exec(old)?.[0].trim() ?? '') : '';
+    const next = `${quote}${value}${quote}${tail}`;
+    if (found.onNext) lines[found.value] = `${/^\s*/.exec(old)![0]}${next}`;
+    else lines[found.at] = `${match[1]}${key}${match[2]}${next}`;
+    return lines.join(eol);
+  }
+  const body = content.replace(/(\r?\n)*$/, '');
+  return `${body}${body ? eol : ''}${key}=${value}${eol}`;
+}
+
+/** Whether a file link is set: the key's value is the linked value. */
+export function linkState(content: string | null, link: { key: string; value: string }): { status: 'linked' | 'unlinked'; detail: string } {
+  if (content === null) return { status: 'unlinked', detail: 'the setting file does not exist yet' };
+  const current = readSetting(content, link.key);
+  if (current === null) return { status: 'unlinked', detail: `${link.key} is not set` };
+  return tidy(current) === tidy(link.value)
+    ? { status: 'linked', detail: `${link.key} = ${link.value}` }
+    : { status: 'unlinked', detail: `${link.key} = ${current}` };
+}
+
+/** The process ids listening on a port, from `netstat -ano -p TCP` (any Windows language: a listener's foreign address ends in ":0"). */
+export function netstatPids(output: string, port: number): number[] {
+  const pids = new Set<number>();
+  for (const entry of String(output).split(/\r?\n/)) {
+    const match = /^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)\s*$/i.exec(entry);
+    if (match && Number(match[1]) === port && Number(match[2]) > 0) pids.add(Number(match[2]));
+  }
+  return [...pids];
+}
+
+const logName = (name: string) => `${name.replace(/[^\w.-]+/g, '_')}.log`;
+
+/** What the env needs from the machine; tests replace the parts that touch processes and the network. */
+export interface LocalEnvDeps {
+  portOpen: (port: number) => Promise<boolean>;
+  healthy: (url: string) => Promise<boolean>;
+  /** Starts a shell command detached, its output appended to `log`. */
+  spawnDetached: (command: string, cwd: string, log: string) => Promise<void>;
+  /** Runs a shell command to its end (a declared stop command). */
+  runCommand: (command: string, cwd: string) => Promise<{ code: number; output: string }>;
+  /** Ends what listens on a port (no stop command declared). */
+  killPort: (port: number) => Promise<void>;
+  /** Whether git ignores the file in the checkout (only then may a link write it). */
+  gitIgnored: (file: string, checkout: string) => Promise<boolean>;
+  now: () => number;
+}
+
+function tcpOpen(port: number, host: string, timeoutMs = 800): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+export const portOpen = async (port: number): Promise<boolean> => (await tcpOpen(port, '127.0.0.1')) || (await tcpOpen(port, '::1'));
+
+async function healthy(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
+    return response.status < 500;
+  } catch {
+    return false;
+  }
+}
+
+async function spawnDetached(command: string, cwd: string, log: string): Promise<void> {
+  const handle = await fs.open(log, 'a');
+  try {
+    await handle.write(`\n--- ${new Date().toISOString()} ${command}\n`);
+    // On Windows a detached cmd.exe (DETACHED_PROCESS) starts console programs such as node.exe without
+    // running them: keep it attached and unref it. Windows does not end a child with its parent.
+    const detached = process.platform !== 'win32';
+    const child = spawn(command, { cwd, shell: true, detached, windowsHide: true, stdio: ['ignore', handle.fd, handle.fd] });
+    child.on('error', () => undefined);
+    child.unref();
+  } finally {
+    await handle.close();
+  }
+}
+
+function runCommand(command: string, cwd: string): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    execShell(command, { cwd, timeout: STOP_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+      const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+      resolve({ code, output: String(stderr || stdout || error?.message || '').trim() });
+    });
+  });
+}
+
+async function killPort(port: number): Promise<void> {
+  let pids: number[];
+  if (process.platform === 'win32') {
+    pids = netstatPids((await exec('netstat', ['-ano', '-p', 'TCP'], { timeoutMs: 15_000 })).stdout, port);
+  } else {
+    const out = await exec('lsof', ['-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { timeoutMs: 15_000 });
+    pids = [...new Set(out.stdout.split(/\s+/).map(Number).filter((pid) => pid > 0))];
+  }
+  pids = pids.filter((pid) => pid !== process.pid);
+  for (const pid of pids) {
+    if (process.platform === 'win32') await exec('taskkill', ['/PID', String(pid), '/T', '/F'], { timeoutMs: 15_000 });
+    else {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        // already gone
+      }
+    }
+  }
+  for (let attempt = 0; attempt < 10 && pids.length > 0 && (await portOpen(port)); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+async function gitIgnored(file: string, checkout: string): Promise<boolean> {
+  const result = await exec('git', ['check-ignore', '-q', '--', file], { cwd: checkout, timeoutMs: 15_000 });
+  return result.code === 0;
+}
+
+export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, now: () => Date.now() };
+
+/** The state of an environment as short text for an agent (a snapshot). Empty when there is nothing to say. */
+export function localEnvText(status: LocalEnvStatus | null): string {
+  if (!status) return '';
+  if (!status.manifest) {
+    return status.error ? `Local environment: ${status.error}` : 'Local environment: not set up yet (the "Local env" stage writes env.json).';
+  }
+  const one = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const services = status.services.map((service) => `- ${[
+    service.name,
+    service.remote ? `remote${service.feature ? ` (${service.feature})` : ''}` : service.repo,
+    service.port ? `port ${service.port}` : null,
+    service.status,
+    service.url,
+  ].filter(Boolean).join(' · ')}`);
+  const links = status.links.map((link) => `- ${link.from} → ${link.to}${link.setting ? ` (${one(link.setting)})` : ''}${link.type === 'configmap' ? ' [cluster setting]' : ''}: `
+    + `${link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}${link.detail ? ` · ${one(link.detail)}` : ''}`);
+  return [
+    'Local environment (the services of this change\'s repos that run on this machine; a snapshot, so it may have changed since):',
+    services.length ? services.join('\n') : '- no services described',
+    links.length ? `Links between services:\n${links.join('\n')}` : null,
+    `Files: ${path.join(status.dir, MANIFEST)}${status.runbook ? `, ${path.join(status.dir, RUNBOOK)} (how to start, stop and link them)` : ''}. `
+      + 'The user starts, stops and links services in the OpenSpec panel\'s Local env section.',
+  ].filter(Boolean).join('\n');
+}
+
+/** Probes and acts on the environments of changes. One instance per engine: it remembers what it started. */
+export class LocalEnvs {
+  #deps: LocalEnvDeps;
+  /** When a service was started, by `<key>|<service>`: it shows "starting" until it answers or the grace ends. */
+  #starting = new Map<string, number>();
+
+  constructor(deps: Partial<LocalEnvDeps> = {}) {
+    this.#deps = { ...DEFAULT_LOCAL_ENV_DEPS, ...deps };
+  }
+
+  async #running(service: ManifestService): Promise<boolean> {
+    if (service.port && !(await this.#deps.portOpen(service.port))) return false;
+    return service.health ? this.#deps.healthy(service.health) : !!service.port;
+  }
+
+  async #service(key: string, dir: string, manifest: EnvManifest, service: ManifestService, checkouts: EnvCheckout[]): Promise<LocalEnvService> {
+    const base = {
+      name: service.name,
+      namespace: service.namespace || null,
+      deployment: service.deployment || null,
+      feature: service.feature || null,
+    };
+    if (service.remote) {
+      let status: LocalServiceStatus = 'unknown';
+      let detail = 'no URL to check';
+      if (service.health) {
+        status = (await this.#deps.healthy(service.health)) ? 'running' : 'stopped';
+        detail = status === 'running' ? `${service.health} answers` : `${service.health} does not answer`;
+      }
+      return { ...base, repo: service.repo, remote: true, port: null, url: service.url, status, detail, canStart: false, canStop: false, stopsByPort: false, log: null };
+    }
+    let status: LocalServiceStatus = 'unknown';
+    let detail = 'no port or health URL to check';
+    if (service.port || service.health) {
+      const open = service.port ? await this.#deps.portOpen(service.port) : true;
+      if (!open) {
+        status = 'stopped';
+        detail = `nothing listens on port ${service.port}`;
+      } else if (service.health) {
+        status = (await this.#deps.healthy(service.health)) ? 'running' : 'unhealthy';
+        detail = status === 'running' ? `${service.health} answers` : `${service.health} does not answer well`;
+      } else {
+        status = 'running';
+        detail = `port ${service.port} is open`;
+      }
+    }
+    const startKey = `${key}|${service.name}`;
+    if (status === 'running' || status === 'unhealthy') this.#starting.delete(startKey);
+    else if (status === 'stopped' && this.#deps.now() - (this.#starting.get(startKey) ?? 0) < START_GRACE_MS) {
+      status = 'starting';
+      detail = 'started, not answering yet';
+    }
+    const log = path.join(dir, logName(service.name));
+    const hasLog = await fs.stat(log).then((stat) => stat.isFile(), () => false);
+    return {
+      ...base,
+      repo: checkouts.find((checkout) => sameRepo(service.repo, checkout.repo))?.repo ?? service.repo,
+      remote: false,
+      port: service.port,
+      url: service.url || (service.port ? `http://localhost:${service.port}` : ''),
+      status,
+      detail,
+      canStart: !!(service.start ?? manifest.start),
+      canStop: !!(service.stop || service.port),
+      stopsByPort: !service.stop && !!service.port,
+      log: hasLog ? log : null,
+    };
+  }
+
+  async #link(dir: string, checkouts: EnvCheckout[], link: ManifestLink, id: number, services: LocalEnvService[]): Promise<LocalEnvLink> {
+    const from = services.find((service) => service.name.toLowerCase() === link.from.toLowerCase());
+    const to = services.find((service) => service.name.toLowerCase() === link.to.toLowerCase());
+    const item = {
+      id,
+      type: link.type,
+      from: link.from,
+      to: link.to,
+      setting: link.setting || link.key,
+      key: link.key,
+      value: link.value,
+      unlinkValue: link.unlinkValue || null,
+      repo: from?.repo ?? null,
+      canUnlink: !!link.unlinkValue,
+      toRemote: !!to?.remote,
+      namespace: link.namespace || null,
+      configmap: link.configmap || null,
+      checkedAt: link.checkedAt || null,
+    };
+    if (link.type === 'configmap') {
+      const detail = link.state
+        ? `${link.key} = ${link.current || (link.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${link.checkedAt ? ` (read ${link.checkedAt})` : ''}`
+        : 'not read from the cluster yet: run the Feature env stage';
+      return { ...item, file: null, status: link.state || 'unknown', detail, canToggle: false };
+    }
+    try {
+      const { full } = resolveInside(dir, checkouts, link.file);
+      const content = await fs.readFile(full, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+      return { ...item, file: full, ...linkState(content, link), canToggle: true };
+    } catch (error) {
+      return { ...item, file: link.file, status: 'unknown', detail: error instanceof Error ? error.message : String(error), canToggle: false };
+    }
+  }
+
+  /**
+   * The environment of a change: its services (probed now) and its links (read
+   * from their files). `key` names the change (scope and change), `dir` is its
+   * env folder, `checkouts` its target repos' folders on the change's branch.
+   */
+  async status(key: string, change: string, dir: string, checkouts: EnvCheckout[]): Promise<LocalEnvStatus> {
+    const { manifest, error, runbook } = await readManifest(dir);
+    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, canStartAll: false, services: [], links: [] };
+    if (!manifest) return base;
+    base.canStartAll = !!manifest.start;
+    base.services = await Promise.all(manifest.services.map((service) => this.#service(key, dir, manifest, service, checkouts)));
+    base.links = await Promise.all(manifest.links.map((link, id) => this.#link(dir, checkouts, link, id, base.services)));
+    return base;
+  }
+
+  /** Start, stop, link or unlink, only as env.json says. Throws 400/404/409 with the reason. */
+  async act(key: string, dir: string, checkouts: EnvCheckout[], body: Partial<LocalEnvActionInput>): Promise<{ restart: string | null }> {
+    const { manifest, error } = await readManifest(dir);
+    if (!manifest) throw fail(error ?? 'There is no environment description (env.json) yet: run the Local env stage', 409);
+    const action = String(body.action ?? '');
+    if (action === 'start' || action === 'stop') {
+      await this.#startStop(key, dir, checkouts, manifest, action, body.service);
+      return { restart: null };
+    }
+    if (action === 'link' || action === 'unlink') return this.#setLink(dir, checkouts, manifest, action, body);
+    throw fail('Unknown action');
+  }
+
+  async #startStop(key: string, dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, action: 'start' | 'stop', name: unknown): Promise<void> {
+    const all = name === undefined || name === null || name === '';
+    const service = all ? null : manifest.services.find((item) => item.name.toLowerCase() === String(name).toLowerCase()) ?? null;
+    if (!all && !service) throw fail(`There is no service "${String(name)}"`, 404);
+    if (action === 'stop' && !service) throw fail('Stop one service at a time');
+    if (service?.remote) throw fail(`${service.name} is a remote deployment: the app does not start or stop it`);
+    if (action === 'start' && service && (await this.#running(service))) throw fail(`${service.name} already runs`, 409);
+    const spec = action === 'start' ? (service?.start ?? manifest.start) : service?.stop ?? null;
+    if (action === 'stop' && !spec && service?.port) {
+      await this.#deps.killPort(service.port);
+      this.#starting.delete(`${key}|${service.name}`);
+      return;
+    }
+    if (!spec) throw fail(action === 'start' ? 'env.json says nothing about how to start it' : 'env.json says nothing about how to stop it');
+    const cwd = spec.cwd ? resolveInside(dir, checkouts, spec.cwd).full : dir;
+    const isDir = await fs.stat(cwd).then((stat) => stat.isDirectory(), () => false);
+    if (!isDir) throw fail(`The folder ${cwd} does not exist`, 409);
+    if (action === 'stop') {
+      const result = await this.#deps.runCommand(spec.command, cwd);
+      if (result.code !== 0) throw fail(`Stop failed: ${result.output.slice(-300) || `exit ${result.code}`}`, 500);
+      this.#starting.delete(`${key}|${service!.name}`);
+      return;
+    }
+    await fs.mkdir(dir, { recursive: true });
+    await this.#deps.spawnDetached(spec.command, cwd, path.join(dir, logName(service?.name ?? 'start')));
+    const now = this.#deps.now();
+    for (const item of service ? [service] : manifest.services.filter((entry) => !entry.remote)) this.#starting.set(`${key}|${item.name}`, now);
+  }
+
+  async #setLink(dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, action: 'link' | 'unlink', body: Partial<LocalEnvActionInput>): Promise<{ restart: string | null }> {
+    const link = manifest.links[Number(body.link)];
+    if (!link || link.from.toLowerCase() !== String(body.from ?? '').toLowerCase() || link.to.toLowerCase() !== String(body.to ?? '').toLowerCase()) {
+      throw fail('That link changed: reload the environment', 409);
+    }
+    if (link.type === 'configmap') throw fail('This link is a setting in the cluster: only an agent session (the Feature env stage) changes it');
+    if (action === 'unlink' && !link.unlinkValue) throw fail('This link has no value to go back to');
+    const { full, checkout } = resolveInside(dir, checkouts, link.file);
+    if (path.resolve(full) === path.resolve(dir, MANIFEST)) throw fail(`A link cannot write ${MANIFEST} itself`);
+    if (checkout) {
+      // Only a file git ignores: a link never changes a tracked file of a repo.
+      if (!(await this.#deps.gitIgnored(full, checkout))) {
+        throw fail(`${path.relative(checkout, full) || link.file} is not ignored by git: linking would change a file of the repo. `
+          + 'Add it to the repo\'s local ignore file (git rev-parse --git-path info/exclude) or keep the setting in the environment folder', 409);
+      }
+    }
+    const content = await fs.readFile(full, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : Promise.reject(error)));
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, writeSetting(content, link.key, action === 'link' ? link.value : link.unlinkValue), 'utf8');
+    return { restart: link.from };
+  }
+}
