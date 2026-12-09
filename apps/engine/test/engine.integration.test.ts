@@ -416,6 +416,57 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(parent.id);
   }, 90_000);
 
+  it('holds an orchestrator to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
+    type Summary = { id: string; title: string; launchedBy?: string | null; messagedBy?: string | null; lastResult?: string | null; hasQuestions?: boolean; requestAt?: string | null };
+    const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    // One session waits for the user's answer, one is idle.
+    const waiting = await createSession('[ask] pick one', { title: 'Needs an answer' });
+    await harness.waitFor(async () => ((await sessions()).find((item) => item.id === waiting.id)?.hasQuestions ? true : null), 45_000);
+    const idle = await createSession('Look around', { title: 'Idle helper' });
+    await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
+    await harness.waitFor(async () => ((await sessions()).find((item) => item.id === idle.id)?.lastResult ? true : null), 30_000);
+
+    const orchestrator = await createSession([
+      'Coordinate.',
+      call('message_session', { session_id: waiting.id, text: 'Use the focused change.' }),
+      call('message_session', { session_id: idle.id, text: 'Summarise the folder please [slow]' }),
+      call('message_session', { session_id: idle.id, text: 'And one more thing' }),
+      call('start_session', { prompt: 'Write the release notes', title: 'Release notes' }),
+      call('start_session', { prompt: 'Write the changelog', title: 'Changelog' }),
+    ].join(' '), { kind: 'orchestrator', title: 'Coordinator' });
+
+    const coordinationTools = (items: TimelineLike[]) => items
+      .filter((item) => item.kind === 'tool' && (item.name === 'message_session' || item.name === 'start_session') && item.resultText !== undefined);
+    const texts = (await harness.waitFor(async () => {
+      const found = coordinationTools((await chat(orchestrator.id)).items);
+      return found.length >= 5 ? found : null;
+    }, 90_000)).map((item) => item.resultText ?? '');
+    expect(texts[0]).toBe('Could not message that session: that session waits for the user\'s answer to "Which approach should I take for the change?". '
+      + 'Only the user answers it: tell them to answer it in that session. Do not retry it blindly: tell the user, or fix what this says.');
+    expect(texts[1]).toMatch(/^Message sent\. When that session finishes/);
+    expect(texts[2]).toMatch(/^Could not message that session: that session is working right now\./);
+    expect(texts[3]).toMatch(/^Started session \S+\. It works on its own\. End your turn now/);
+    expect(texts[4]).toBe('Not started: A session was already started in this turn, so this one was not. Start one session per turn: end your turn now '
+      + 'without calling any other tool, and start the next one when the result of the first arrives.');
+
+    const list = await sessions();
+    expect(list.filter((item) => item.launchedBy === orchestrator.id).map((item) => item.title)).toEqual(['Release notes']);
+    expect(list.find((item) => item.id === idle.id)?.messagedBy).toBe(orchestrator.id);
+    expect(list.find((item) => item.id === orchestrator.id)?.requestAt).toBeTruthy();
+
+    // Both the started and the messaged session report back, from the app.
+    const started = list.find((item) => item.launchedBy === orchestrator.id)!;
+    const fromStarted = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user'
+      && (item.text ?? '').startsWith(`howlness: The session "Release notes" (\`${started.id}\`) finished its turn.`), 90_000);
+    expect((fromStarted as TimelineLike & { from?: string }).from).toBe('app');
+    expect(fromStarted.text).toContain('Its last message:\n> You said: “Write the release notes”');
+    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user'
+      && (item.text ?? '').startsWith(`howlness: The session "Idle helper" (\`${idle.id}\`) finished its turn.`), 90_000);
+    const done = await harness.waitFor(async () => (await sessions()).find((item) => item.id === started.id && item.lastResult) ?? null, 30_000);
+    expect(done.lastResult).toMatch(/^You said: “Write the release notes”/);
+  }, 240_000);
+
   it('lists, edits and reverts the agent and skill library over HTTP', async () => {
     const cwd = encodeURIComponent(harness.workspace);
     const agents = await harness.api<{ agents: Array<{ id: string; origin: string }> }>('GET', `/api/agents?cwd=${cwd}`);

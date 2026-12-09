@@ -1,8 +1,8 @@
-import type { ChangeLog, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeLog, Scope } from '@howlness/protocol';
 import type { ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
-import type { SessionHost, SessionRecord } from '../../sessions.js';
+import type { SessionHost } from '../../sessions.js';
 import type { EventHub } from '../../ws.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
@@ -15,28 +15,16 @@ import { registerRoutes } from './routes.js';
 import { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { OpenSpecState } from './state.js';
-import { childReport, lastAskedByOrchestrator, lastAssistantText, openspecBridge, TurnTracker, turnItems } from './tools.js';
-
-/** A tagged session's turn as it was when it ended. */
-interface TurnEnd {
-  askedByOrchestrator: boolean;
-  summary: SessionSummary;
-  /** Transcript length at the end of the turn. */
-  upTo: number;
-}
+import { openspecBridge, reportContribution, TurnTracker } from './tools.js';
 
 const SESSION_EVENT_DEBOUNCE_MS = 250;
-/** The final assistant item lands right around `run.end`: read the transcript a moment later. */
+/** The final assistant item lands right around `run.end`: look for the next check a moment later. */
 const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'addPromptContributor' | 'addToolHostContributor'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor'
 >;
-
-const isOrchestratorOf = (record: SessionRecord | null, scopeId: string, change: string): record is SessionRecord =>
-  !!record && record.kind === 'orchestrator' && record.scopeId === scopeId && !record.archivedAt
-  && !!record.openspec && record.openspec.stage === null && record.openspec.change === change;
 
 /**
  * The OpenSpec feature. Core code never imports anything from this folder
@@ -129,25 +117,14 @@ export function registerOpenSpec(
   });
 
   /**
-   * A tagged session ended its turn: tell the change's orchestrator when it
-   * started that session or asked for that turn, with the session's last
-   * message and the change's state (MAI's "a session you started finished").
-   * `turn` is captured when the turn ended, before a queued message can start
-   * the next one; only the final text is read again a moment later.
+   * The core tells an orchestrator when a session it started or messaged ends
+   * a turn (coordination.ts); for a tagged session the report names its stage
+   * and change and carries the change's state.
    */
-  const report = async (sessionId: string, reason: 'done' | 'error' | 'aborted', error: string | null, turn: TurnEnd) => {
-    const record = deps.sessions.record(sessionId);
-    const tag = record?.openspec;
-    if (!record || !tag || (tag.stage === null && record.kind === 'orchestrator')) return;
-    const launcher = record.launchedBy ? deps.sessions.record(record.launchedBy) : null;
-    let target: SessionRecord | null = isOrchestratorOf(launcher, record.scopeId, tag.change) ? launcher : null;
-    if (!target && turn.askedByOrchestrator) {
-      const found = runner.orchestratorOf(record.scopeId, tag.change);
-      target = found ? deps.sessions.record(found.id) : null;
-    }
-    if (!target || target.id === sessionId) return;
-    const items = turnItems(deps.sessions.chat(sessionId).items, turn.upTo);
-    const scope = deps.scopes.get(record.scopeId);
+  const dropReports = deps.sessions.addReportContributor(async ({ child, coordinator }) => {
+    const tag = child.openspec;
+    if (!tag) return null;
+    const scope = deps.scopes.get(child.scopeId);
     const root = scope?.openspec?.root;
     let digest = '';
     if (scope && root) {
@@ -156,17 +133,13 @@ export function registerOpenSpec(
         const detail = await runner.detail(scope, root, schema, tag.change);
         const checks = await runner.checks(scope, root, schema, tag.change);
         const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
-        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: target.id, log: changeLogged });
+        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged });
       } catch {
         // The change was archived or removed meanwhile: the report still goes out.
       }
     }
-    const text = childReport({ child: turn.summary, change: tag.change, reason, error, last: lastAssistantText(items), digest });
-    await deps.sessions.message(target.id, text, [], { from: 'app' });
-  };
-
-  /** Who asked for each running turn, read when it started (the user message is in the transcript by then). */
-  const askedBy = new Map<string, boolean>();
+    return reportContribution(child, digest);
+  });
 
   // A tagged session that starts, stops or asks something changes its change's
   // activity and buttons: tell the tab, once per burst.
@@ -181,28 +154,14 @@ export function registerOpenSpec(
   const unsubscribe = deps.hub.subscribe((event) => {
     if (event.type === 'run.start') {
       turns.started(event.sessionId, event.runId);
-      if (deps.sessions.record(event.sessionId)?.openspec) {
-        askedBy.set(event.sessionId, lastAskedByOrchestrator(deps.sessions.chat(event.sessionId).items));
-      }
       return;
     }
     if (event.type === 'run.end') {
       const { sessionId, reason } = event;
-      const error = event.error ?? null;
-      // Captured now: the next queued message starts a new turn right after this event.
-      const record = deps.sessions.record(sessionId);
-      const turn: TurnEnd | null = record?.openspec
-        ? { askedByOrchestrator: askedBy.get(sessionId) ?? false, summary: deps.sessions.summary(record), upTo: deps.sessions.chat(sessionId).items.length }
-        : null;
-      askedBy.delete(sessionId);
       const late = setTimeout(() => {
         void runner.checkFinished(sessionId, reason === 'done')
           .then((result) => { if (result) publish(result.scopeId, result.change); })
           .catch((failure: unknown) => console.error(`[openspec] next check did not start: ${failure instanceof Error ? failure.message : String(failure)}`));
-        if (turn) {
-          void report(sessionId, reason, error, turn)
-            .catch((failure: unknown) => console.error(`[openspec] could not report to the orchestrator: ${failure instanceof Error ? failure.message : String(failure)}`));
-        }
       }, REPORT_DELAY_MS);
       late.unref?.();
       return;
@@ -239,6 +198,7 @@ export function registerOpenSpec(
     unsubscribe();
     dropContributor();
     dropTools();
+    dropReports();
     detector.dispose();
   };
   process.once('exit', dispose);

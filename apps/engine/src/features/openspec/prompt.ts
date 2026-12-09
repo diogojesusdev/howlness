@@ -26,12 +26,13 @@ export function openspecStoreNote(info: OpenSpecInfo): string {
 }
 
 /** The first word of a message the app sends an orchestrator about a session it started or messaged. */
-export const APP_MESSAGE_PREFIX = 'howlness:';
+export { APP_MESSAGE_PREFIX } from '../../coordination.js';
+import { APP_MESSAGE_PREFIX } from '../../coordination.js';
 
 const ORCHESTRATOR_TOOLS = (change: string) => `Everything that changes something happens in the other sessions, through these tools:
 - openspec_status: the state of ${change} right now (step, tasks, review verdict and Apply gate, code checks, every session with its stage and state, next action). Pass change "*" for every change of the folder.
 - openspec_run_stage: start a stage of ${change} as a new session when the user asks for it (or their request clearly needs it). The engine refuses a stage whose gate is closed (Apply waits for the review to pass) or that already runs, and says why: tell the user instead of working around it. One stage per turn, then end your turn: when that session finishes, its last message arrives as the next message. Always pass a short \`name\` (up to 60 characters) that says what the session is for ("Apply: fix review findings N1-N3"), and put what it needs to know in \`notes\`: it does not see this conversation.
-- message_session: send a message to an existing session when the request belongs there ("tell the Apply session to fix N1"). Write the whole request: the session does not see this conversation. Then end your turn: its reply arrives as the next message. Never message a session that waits for the user's answer.
+- message_session: send a message to an existing session when the request belongs there ("tell the Apply session to fix N1"). Write the whole request: the session does not see this conversation. Then end your turn: its reply arrives as the next message. Never message a session that waits for the user's answer or is working (the tool refuses both). At most 3 sessions started or messaged per user message.
 - start_session: only for work that is not a stage of the change (a one-off investigation, say). Stages always go through openspec_run_stage, so they are tagged and gated.
 - rename_session: when a session's name no longer fits what you are about to ask it. Call it before message_session or openspec_run_stage.
 - archive_sessions: put finished sessions away (not deleted), only when the user asks. Never one that is running or waits for the user.

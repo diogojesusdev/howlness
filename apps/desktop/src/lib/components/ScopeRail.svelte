@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Scope, SessionSkills, SessionSummary, SkillInfo, SkillUse } from '@howlness/protocol';
 import { fmtClock, fmtTime } from '../format';
+import { nestLaunched, waitingFor } from '../orchestration';
 import { railGroups } from '../railGroups';
 import { splitRepoInput, pickFolder } from '../shell';
 import { store } from '../store.svelte';
@@ -378,12 +379,13 @@ async function drop(targetId: string) {
   </span>
 {/snippet}
 
-{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false)}
+{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
+  {@const driving = !archived && session.kind === 'orchestrator' ? waitingFor(session, store.app?.sessions ?? []).length : 0}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
-    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting}>
+    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}>
     {#if selecting}
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={session.title}
         onclick={() => toggleSelected(session.id)}>
@@ -419,6 +421,9 @@ async function drop(targetId: string) {
             {/if}
             {#if (session.queued ?? 0) > 0}
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
+            {/if}
+            {#if driving > 0}
+              <span class="hz-orch-badge" title={`Waiting for ${driving} session${driving === 1 ? '' : 's'} it started or messaged`}><Icon name="orbit" size={9} />{driving}</span>
             {/if}
           </span>
           {#if session.presetName}
@@ -663,8 +668,8 @@ async function drop(targetId: string) {
                 {/if}
               {/each}
             {:else}
-              {#each sessions as session (session.id)}
-                {@render sessionRow(scope.id, session, false)}
+              {#each nestLaunched(sessions) as row (row.session.id)}
+                {@render sessionRow(scope.id, row.session, false, row.nested)}
               {/each}
             {/if}
             {#if archived.length > 0}
@@ -749,6 +754,8 @@ async function drop(targetId: string) {
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
+  .hz-orch-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid rgba(164, 192, 74, 0.45); color: #a4c04a; font: 9.5px var(--mono); line-height: 14px; }
+  .hz-sess-nested { margin-left: 12px; border-left: 1px solid var(--border-strong); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-skills { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; border: 0; background: transparent; color: var(--faint); font: 9.5px var(--mono); cursor: pointer; }
   .hz-sess-skills:hover, .hz-sess-skills[aria-expanded="true"] { color: #edd9b7; background: rgba(217, 164, 65, 0.18); }

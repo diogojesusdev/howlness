@@ -1,8 +1,8 @@
-import type { ChangeLog, Question, Scope, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { ChangeLog, Question, Scope, SessionSummary } from '@howlness/protocol';
 import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
-import { APP_MESSAGE_PREFIX } from './prompt.js';
+import type { ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
@@ -219,55 +219,16 @@ function logTools(
   };
 }
 
-/** The text of the last thing a session said. */
-export function lastAssistantText(items: TimelineItem[]): string {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index]!;
-    if (item.kind === 'assistant' && item.text.trim()) return item.text.trim();
-  }
-  return '';
-}
-
-/** Whether the turn that just ended was asked for by an orchestrator (its last user message came from one). */
-export function lastAskedByOrchestrator(items: TimelineItem[]): boolean {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index]!;
-    if (item.kind === 'user') return item.from === 'orchestrator';
-  }
-  return false;
-}
-
 /**
- * The items of the turn that ended when the transcript had `upTo` items, read
- * again a moment later: what landed since then counts until the next user
- * message (a queued message may already have started the next turn).
+ * How a tagged session is named in the report its orchestrator gets when it
+ * ends a turn (the core writes the report: coordination.ts `childReport`).
  */
-export function turnItems(fresh: TimelineItem[], upTo: number): TimelineItem[] {
-  const later = fresh.slice(upTo);
-  const next = later.findIndex((item) => item.kind === 'user');
-  return [...fresh.slice(0, upTo), ...(next < 0 ? later : later.slice(0, next))];
-}
-
-const REPORT_TEXT_MAX = 2500;
-
-/** What the orchestrator hears when a session it started or messaged ends its turn. */
-export function childReport(input: {
-  child: SessionSummary;
-  change: string;
-  reason: 'done' | 'error' | 'aborted';
-  error?: string | null;
-  last: string;
-  digest: string;
-}): string {
-  const { child } = input;
-  const what = child.openspec?.stage ? `The ${child.openspec.stage} session` : 'The session';
-  const how = input.reason === 'done'
-    ? (child.hasQuestions ? 'stopped and waits for the user\'s answer' : 'finished its turn')
-    : input.reason === 'aborted' ? 'was stopped by the user' : `failed: ${oneLine(input.error ?? 'unknown error', 300)}`;
-  const last = input.last ? input.last.slice(0, REPORT_TEXT_MAX) + (input.last.length > REPORT_TEXT_MAX ? '…' : '') : '(it wrote no final message)';
-  return [
-    `${APP_MESSAGE_PREFIX} ${what} "${child.title}" (\`${child.id}\`) of change ${input.change} ${how}.`,
-    `Its last message:\n${last.split('\n').map((line) => `> ${line}`).join('\n')}`,
-    input.digest,
-  ].join('\n\n');
+export function reportContribution(child: SessionSummary, digest: string): ReportContribution | null {
+  const tag = child.openspec;
+  if (!tag) return null;
+  return {
+    label: tag.stage ? `The ${tag.stage} session` : 'The session',
+    context: `of change ${tag.change}`,
+    extra: digest,
+  };
 }

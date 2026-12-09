@@ -786,6 +786,13 @@ export interface SessionSummary {
   openspec?: OpenSpecSessionTag | null;
   /** When the last turn ended (done, stopped or failed); `updatedAt` also moves on a rename or an archive. */
   lastTurnEndedAt?: string | null;
+  /** The orchestrator that last sent this session a message (`message_session`), and when. */
+  messagedBy?: string | null;
+  messagedAt?: string | null;
+  /** The final message of the last finished turn, on one line and cut short ("Finished · …"). */
+  lastResult?: string | null;
+  /** Orchestrators: when the user last wrote to it, so its launched list shows that request's sessions. */
+  requestAt?: string | null;
 }
 
 export interface ModelInfo {

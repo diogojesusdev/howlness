@@ -8,7 +8,8 @@ import { APP_MESSAGE_PREFIX, orchestratorInstruction } from '../../src/features/
 import { StageRunner, type CodeReading, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
-import { childReport, lastAskedByOrchestrator, lastAssistantText, openspecBridge, SECOND_STAGE, TurnTracker, turnItems } from '../../src/features/openspec/tools.js';
+import { openspecBridge, reportContribution, SECOND_STAGE, TurnTracker } from '../../src/features/openspec/tools.js';
+import { childReport, lastAssistantText, turnItems } from '../../src/coordination.js';
 import { listChanges } from '../../src/features/openspec/changes.js';
 import { tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
@@ -252,12 +253,10 @@ describe('the change orchestrator', () => {
       { kind: 'assistant', id: 'a2', at: NOW, text: '  ' },
     ] as const;
     expect(lastAssistantText([...items])).toBe('Found 2 issues.\nN1 and N2.');
-    expect(lastAskedByOrchestrator([...items])).toBe(true);
-    expect(lastAskedByOrchestrator([{ kind: 'user', id: 'u2', at: NOW, text: 'me' }])).toBe(false);
     const child = summary({ id: 'cr1', title: 'Code review: pass 1', openspec: { change: 'harden-auth', stage: 'Code review' } });
-    const text = childReport({ child, change: 'harden-auth', reason: 'done', last: lastAssistantText([...items]), digest: 'DIGEST' });
+    const text = childReport({ child, reason: 'done', last: lastAssistantText([...items]), ...reportContribution(child, 'DIGEST') });
     expect(text).toBe('howlness: The Code review session "Code review: pass 1" (`cr1`) of change harden-auth finished its turn.\n\nIts last message:\n> Found 2 issues.\n> N1 and N2.\n\nDIGEST');
-    expect(childReport({ child, change: 'harden-auth', reason: 'error', error: 'boom', last: '', digest: '' })).toMatch(/failed: boom\.\n\nIts last message:\n> \(it wrote no final message\)/);
+    expect(childReport({ child, reason: 'error', error: 'boom', last: '', ...reportContribution(child, '') })).toMatch(/failed: boom\.\n\nIts last message:\n> \(it wrote no final message\)$/);
   });
 
   it('reads the ended turn only, even when a queued message already started the next one', () => {
@@ -274,7 +273,6 @@ describe('the change orchestrator', () => {
     ] as const;
     const items = turnItems([...fresh], ended.length);
     expect(lastAssistantText(items)).toBe('Review done: 2 findings.');
-    expect(lastAskedByOrchestrator(items)).toBe(true);
     expect(turnItems([...fresh], fresh.length)).toHaveLength(fresh.length);
   });
 });

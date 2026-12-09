@@ -1,5 +1,11 @@
 import type { GoalStatus, SessionPlan, TodoStatus } from '@howlness/protocol';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
+import { MAX_SESSION_LINKS, MAX_TURN_ARCHIVES, MAX_TURN_MESSAGES, MAX_TURN_RENAMES, MAX_COORDINATED_SESSIONS, SESSION_NAME_MAX, oneLine, type CoordinationAction } from '../coordination.js';
+
+export interface ArchiveOutcome {
+  archived: string[];
+  refused: Array<{ id: string; reason: string }>;
+}
 
 export interface NextStep {
   label: string;
@@ -21,8 +27,17 @@ export interface SubagentResult {
   text: string;
 }
 
-/** What a session can do to the other sessions of its scope. */
+/**
+ * What a session can do to the other sessions of its scope. The methods throw
+ * an Error whose message says why an action was refused; the tools turn it
+ * into the tool result.
+ */
 export interface SessionBridge {
+  /**
+   * An orchestrator: it starts one session per turn and hears when the
+   * sessions it started or messaged end a turn (see coordination.ts).
+   */
+  coordinator?: boolean;
   startSession(input: {
     prompt: string;
     title?: string;
@@ -33,8 +48,13 @@ export interface SessionBridge {
     skills?: string[];
   }): Promise<string>;
   messageSession(input: { sessionId: string; text: string }): Promise<void>;
-  renameSession(input: { sessionId: string; title: string }): void;
-  archiveSessions(input: { sessionIds: string[] }): void;
+  renameSession(input: { sessionId: string; title: string }): Promise<void> | void;
+  /** Archives what it may; the rest comes back with the reason. */
+  archiveSessions(input: { sessionIds: string[] }): Promise<ArchiveOutcome> | ArchiveOutcome | void;
+  /** MAI's limits: claims room for an action, or returns the refusal text (coordination.ts). */
+  claim?(action: CoordinationAction, count?: number): string | null;
+  /** The claimed action did not happen: give its room back. */
+  release?(action: CoordinationAction, count?: number): void;
   sessionRoster(): Array<{ id: string; title: string; state: string; branch?: string | null }>;
   /** The presets and skills a new session can be started with. */
   sessionCatalog(): {
@@ -191,14 +211,19 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     {
       name: 'link_sessions',
       label: 'Link sessions',
-      description: 'Show buttons that open other sessions of this scope. Use the exact session ids from your state.',
+      description: `Show buttons that open other sessions of this scope (1 to ${MAX_SESSION_LINKS}). Use the exact session ids from your state.`,
       promptSnippet: 'link_sessions: turn session ids into openable buttons.',
       parameters: schema({
-        session_ids: { type: 'array', items: { type: 'string' } },
+        session_ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_SESSION_LINKS },
         note: { type: 'string' },
       }, ['session_ids']),
       async execute(_callId: string, params: any) {
-        const ids = Array.isArray(params.session_ids) ? params.session_ids.map(String).slice(0, 6) : [];
+        const ids = Array.isArray(params.session_ids)
+          ? [...new Set(params.session_ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean) as string[])]
+          : [];
+        if (!ids.length || ids.length > MAX_SESSION_LINKS) {
+          return text(`Not linked: give 1 to ${MAX_SESSION_LINKS} session_ids (full session ids from your state). Call link_sessions again.`);
+        }
         host.linkSessions(ids, typeof params.note === 'string' ? params.note : undefined);
         return text(`Linked ${ids.length} session${ids.length === 1 ? '' : 's'}.`);
       },
@@ -417,7 +442,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + `Stages: ${openspec.stages.join(', ')}. The engine refuses a stage whose gate is closed (for example Apply before the `
           + 'review passes) or that is already running, and the result says why. One stage per turn: after a stage started, end your '
           + 'turn; the session\'s result arrives as the next message. The new session does not see this conversation, so put '
-          + 'what it needs to know in `notes`.',
+          + `what it needs to know in \`notes\`. At most ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
         promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn).',
         promptGuidelines: [
           'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
@@ -430,12 +455,18 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
         }, ['stage', 'name']),
         async execute(_callId: string, params: any) {
-          return text(await openspec.runStage({
+          // MAI's per-request cap covers stages too; the bridge already allows one stage per turn.
+          const refused = host.sessions?.claim?.('stage') ?? null;
+          if (refused) return text(`Not started: ${refused}`);
+          const result = await openspec.runStage({
             stage: String(params.stage ?? ''),
             change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
             name: typeof params.name === 'string' ? params.name : '',
             notes: typeof params.notes === 'string' ? params.notes : undefined,
-          }));
+          });
+          // Every refusal of runStage starts otherwise ("Not started: …", "A stage was already started …").
+          if (!/^Started /.test(result)) host.sessions?.release?.('stage');
+          return text(result);
         },
       },
     );
@@ -499,6 +530,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
 
   if (host.sessions) {
     const bridge = host.sessions;
+    const coordinator = bridge.coordinator === true;
+    const failure = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
     tools.push(
       {
         name: 'start_session',
@@ -507,31 +540,46 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Start a new session in this repo/folder that works in the background on its own, and return its id without '
           + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
-          + 'constraints and definition of done. Use task instead when you need the result inside this turn.',
-        promptSnippet: 'start_session: start a background session with the right preset and skills, and get its id.',
+          + 'constraints and definition of done. Use task instead when you need the result inside this turn. '
+          + (coordinator
+            ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message. '
+            : '')
+          + `At most ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+        promptSnippet: coordinator
+          ? 'start_session: start a background session with the right preset and skills (one per turn; its result comes back).'
+          : 'start_session: start a background session with the right preset and skills, and get its id.',
         promptGuidelines: [
           'Delegate work that is independent and does not fit in this conversation; keep decisions and verification here.',
           'Never invent preset or skill names: list_sessions returns the ones this scope offers.',
         ],
         parameters: schema({
           prompt: { type: 'string', description: 'Full instructions for the new session.' },
-          title: { type: 'string', description: 'Short title for the session card.' },
+          title: { type: 'string', description: `Short name for the session card (up to ${SESSION_NAME_MAX} characters) that says what it is for.` },
           preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer, harness…).' },
           skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {
+          const prompt = String(params.prompt ?? '').trim();
+          if (!prompt) return text('Not started: give the session a prompt with the whole request, then call start_session again.');
+          const refused = bridge.claim?.('start') ?? null;
+          if (refused) return text(`Not started: ${refused}`);
           try {
+            const title = typeof params.title === 'string' ? oneLine(params.title, SESSION_NAME_MAX) : '';
             const id = await bridge.startSession({
-              prompt: String(params.prompt ?? ''),
-              title: typeof params.title === 'string' ? params.title : undefined,
+              prompt,
+              title: title || undefined,
               preset: typeof params.preset === 'string' ? params.preset : undefined,
               skills: Array.isArray(params.skills) ? params.skills.map(String) : undefined,
               worktree: params.worktree === true,
             });
-            return text(`Started session ${id}. It works in the background; list_sessions shows its state.`);
+            return text(coordinator
+              ? `Started session ${id}. It works on its own. End your turn now without calling any other tool and without writing more than `
+                + 'a short note to the user: when that session finishes, its last message arrives as the next message.'
+              : `Started session ${id}. It works in the background; list_sessions shows its state.`);
           } catch (error) {
-            return text(`Could not start that session: ${error instanceof Error ? error.message : String(error)}`);
+            bridge.release?.('start');
+            return text(`Could not start that session: ${failure(error)}.`);
           }
         },
       },
@@ -539,41 +587,96 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'message_session',
         label: 'Message a session',
         description:
-          'Send a message to another session of this scope; it continues that session. The call returns immediately and '
-          + 'does not wait for an answer; a message that arrives mid-turn is queued and sent when that turn ends. Say who '
-          + 'you are and what you need in the text itself: the other session gets the message, not your conversation.',
-        promptSnippet: 'message_session: hand work or context to another session (async, no reply).',
+          'Send a message to another session of this scope, as the user would type it; it continues that session. The call '
+          + 'returns immediately and does not wait for an answer. Never for a session that is working or waits for the user\'s '
+          + 'answer (the tool refuses both and says why), and never to answer a question for the user. The other session does not '
+          + 'see your conversation: write the whole request. '
+          + (coordinator ? 'Then end your turn: when that session finishes, its last message arrives as the next message. ' : '')
+          + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+        promptSnippet: 'message_session: hand work or context to another idle session (async, no reply).',
         parameters: schema({
-          session_id: { type: 'string' },
-          text: { type: 'string' },
+          session_id: { type: 'string', description: 'The id of the session, exactly as in your state.' },
+          text: { type: 'string', description: 'The whole request, as the user would write it.' },
         }, ['session_id', 'text']),
         async execute(_callId: string, params: any) {
+          const sessionId = String(params.session_id ?? '').trim();
+          const body = String(params.text ?? '').trim();
+          if (!sessionId || !body) return text('Not sent: give the session_id (from your state) and the text of the message, then call message_session again.');
+          const refused = bridge.claim?.('message') ?? null;
+          if (refused) return text(`Not sent: ${refused}`);
           try {
-            await bridge.messageSession({ sessionId: String(params.session_id ?? ''), text: String(params.text ?? '') });
-            return text('Message sent.');
+            await bridge.messageSession({ sessionId, text: body });
+            return text(coordinator
+              ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
+                + 'turn needs, then end your turn without calling other tools.'
+              : 'Message sent.');
           } catch (error) {
-            return text(`Could not message that session: ${error instanceof Error ? error.message : String(error)}`);
+            bridge.release?.('message');
+            return text(`Could not message that session: ${failure(error)}. Do not retry it blindly: tell the user, or fix what this says.`);
           }
         },
       },
       {
         name: 'rename_session',
         label: 'Rename a session',
-        description: 'Rename a session of this scope.',
-        parameters: schema({ session_id: { type: 'string' }, title: { type: 'string' } }, ['session_id', 'title']),
+        description:
+          'Rename a session of this scope so its name says what it does now: when you are about to give it new work (call it '
+          + 'before message_session), or when it has no good name. Only sessions you started or messaged, or when the user asked. '
+          + `Names are short and never an id. At most ${MAX_TURN_RENAMES} per turn.`,
+        parameters: schema({
+          session_id: { type: 'string' },
+          title: { type: 'string', description: `The new name, up to ${SESSION_NAME_MAX} characters.` },
+        }, ['session_id', 'title']),
         async execute(_callId: string, params: any) {
-          bridge.renameSession({ sessionId: String(params.session_id ?? ''), title: String(params.title ?? '') });
-          return text('Renamed.');
+          const sessionId = String(params.session_id ?? '').trim();
+          const title = oneLine(params.title, SESSION_NAME_MAX);
+          if (!sessionId || !title) return text('Not renamed: give the session_id and a non-empty title, then call rename_session again.');
+          const refused = bridge.claim?.('rename') ?? null;
+          if (refused) return text(`Not renamed: ${refused}`);
+          try {
+            await bridge.renameSession({ sessionId, title });
+            return text(`Renamed to "${title}".`);
+          } catch (error) {
+            bridge.release?.('rename');
+            return text(`Could not rename that session: ${failure(error)}.`);
+          }
         },
       },
       {
         name: 'archive_sessions',
         label: 'Archive sessions',
-        description: 'Archive one or more sessions of this scope.',
-        parameters: schema({ session_ids: { type: 'array', items: { type: 'string' } } }, ['session_ids']),
+        description:
+          'Archive sessions of this scope so they leave the list (nothing is deleted; the user can restore them). Only when the '
+          + 'user asked for it, never on your own initiative, and never a session that is working or waits for the user\'s answer. '
+          + `At most ${MAX_TURN_ARCHIVES} per turn.`,
+        parameters: schema({
+          session_ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_TURN_ARCHIVES },
+        }, ['session_ids']),
         async execute(_callId: string, params: any) {
-          bridge.archiveSessions({ sessionIds: Array.isArray(params.session_ids) ? params.session_ids.map(String) : [] });
-          return text('Archived.');
+          const ids = Array.isArray(params.session_ids)
+            ? [...new Set(params.session_ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean) as string[])]
+            : [];
+          if (!ids.length) return text('Not archived: give 1 or more session_ids (from your state), then call archive_sessions again.');
+          const refused = bridge.claim?.('archive', ids.length) ?? null;
+          if (refused) return text(`Not archived: ${refused}`);
+          let outcome: ArchiveOutcome;
+          try {
+            outcome = (await bridge.archiveSessions({ sessionIds: ids })) ?? { archived: ids, refused: [] };
+          } catch (error) {
+            bridge.release?.('archive', ids.length);
+            return text(`Could not archive those sessions: ${failure(error)}.`);
+          }
+          if (outcome.refused.length) bridge.release?.('archive', outcome.refused.length);
+          const lines = [
+            outcome.archived.length
+              ? `Archived ${outcome.archived.length} session${outcome.archived.length === 1 ? '' : 's'}; the user can restore them.`
+              : 'Nothing was archived.',
+          ];
+          if (outcome.refused.length) {
+            lines.push(`Not archived:\n${outcome.refused.map((entry) => `- ${entry.id}: ${entry.reason}`).join('\n')}`);
+            lines.push('Tell the user what was not archived and why; do not retry blindly.');
+          }
+          return text(lines.join('\n'));
         },
       },
       {

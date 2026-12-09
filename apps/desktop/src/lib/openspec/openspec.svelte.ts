@@ -23,6 +23,7 @@ import type {
   ValidationReport,
 } from '@howlness/protocol';
 import { api } from '../api';
+import { waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 
 const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
@@ -154,9 +155,9 @@ export const liveState = (session: SessionSummary): 'running' | 'needs' | null =
   return session.state === 'running' ? 'running' : null;
 };
 
-/** The sessions an orchestrator started that still work or wait for the user. */
+/** The sessions an orchestrator started or messaged that still work or wait for the user. */
 export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummary[] {
-  return (store.app?.sessions ?? []).filter((session) => session.launchedBy === orchestrator.id && liveState(session));
+  return waitingFor(orchestrator, store.app?.sessions ?? []);
 }
 
 /** Which code checks of a change are fresh, out of date or never ran. */

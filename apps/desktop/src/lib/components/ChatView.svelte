@@ -9,6 +9,7 @@ import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
+import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
 import Pickers from './Pickers.svelte';
 import PlanPanel from './PlanPanel.svelte';
@@ -362,8 +363,9 @@ const kindLabel = $derived(session
         {#if session.state === 'interrupted'}<span class="ws-tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</span>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
-          {#if session.launchedBy}
-            <button type="button" class="ws-btn-tiny" title="Back to the session that started this" onclick={() => store.selectSession(session.launchedBy ?? null)}>
+          {#if session.launchedBy || session.messagedBy}
+            <button type="button" class="ws-btn-tiny" title={session.launchedBy ? 'Back to the session that started this' : 'Back to the orchestrator that messaged this'}
+              onclick={() => store.selectSession(session.launchedBy ?? session.messagedBy ?? null)}>
               <Icon name="workflow" size={12} />Back
             </button>
           {/if}
@@ -399,6 +401,7 @@ const kindLabel = $derived(session
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
       </div>
       {#if head}{@render head(session)}{/if}
+      {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
       <PlanPanel />
     {:else}
       <div class="hz-id"><h2>No session selected</h2></div>

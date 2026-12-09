@@ -1,0 +1,97 @@
+import type { SessionSummary } from '@howlness/protocol';
+
+/**
+ * What an orchestrator drives: the sessions it started (`launchedBy`) or
+ * messaged (`messagedBy`), as MAI Workstation shows them under its
+ * orchestrator card (`orchestratedSessions` in pbiBoard.js).
+ */
+
+export type LaunchedState = 'needs' | 'running' | 'error' | 'idle';
+
+/** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */
+export function launchedState(session: SessionSummary): LaunchedState {
+  if (session.state === 'needs' || (session.hasQuestions && session.state === 'running')) return 'needs';
+  if (session.state === 'running') return 'running';
+  if (session.state === 'error' || session.state === 'interrupted') return 'error';
+  return 'idle';
+}
+
+const pending = (session: SessionSummary) => {
+  const state = launchedState(session);
+  return state === 'needs' || state === 'running';
+};
+
+/** Whether `orchestrator` started or messaged `session`. */
+export const drivenBy = (session: SessionSummary, orchestratorId: string): boolean =>
+  session.id !== orchestratorId && (session.launchedBy === orchestratorId || session.messagedBy === orchestratorId);
+
+const time = (value: string | null | undefined) => Date.parse(value ?? '') || 0;
+
+/** When the orchestrator last started or messaged it. */
+const launchedAt = (session: SessionSummary, orchestratorId: string) => Math.max(
+  session.launchedBy === orchestratorId ? time(session.createdAt) : 0,
+  session.messagedBy === orchestratorId ? time(session.messagedAt) : 0,
+);
+
+const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, idle: 3 };
+
+/**
+ * The sessions to show under an orchestrator: every one it started or
+ * messaged that still works or waits for the user, plus the ones of the
+ * user's last request (`requestAt`) that already finished; `all` keeps the
+ * earlier ones too. Needs-you first, then running, failed, the rest; newest
+ * first within each. Archived, temporary and sub-agent sessions are left out.
+ */
+export function launchedSessions(orchestrator: SessionSummary, sessions: SessionSummary[], options: { all?: boolean } = {}): SessionSummary[] {
+  const since = time(orchestrator.requestAt ?? orchestrator.createdAt);
+  return sessions
+    .filter((session) => drivenBy(session, orchestrator.id) && !session.archivedAt && !session.parentId
+      && session.kind !== 'temporary' && session.kind !== 'orchestrator')
+    .filter((session) => options.all || pending(session) || launchedAt(session, orchestrator.id) >= since)
+    .sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)]
+      || time(b.lastTurnEndedAt ?? b.updatedAt) - time(a.lastTurnEndedAt ?? a.updatedAt));
+}
+
+/** The sessions it started or messaged that still work or wait for the user ("Orchestrating… waiting for …"). */
+export function waitingFor(orchestrator: SessionSummary, sessions: SessionSummary[]): SessionSummary[] {
+  return launchedSessions(orchestrator, sessions, { all: true }).filter(pending);
+}
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** The line under a launched session's name (MAI's `subtitleOf`). */
+export function launchedLine(session: SessionSummary): { text: string; tone: '' | 'amber' | 'green' | 'red' } {
+  switch (launchedState(session)) {
+    case 'needs': return { text: 'Waiting for your answer', tone: 'amber' };
+    case 'running': return { text: 'Working…', tone: 'green' };
+    case 'error': return { text: session.state === 'interrupted' ? 'Stopped' : 'Failed · see the session', tone: 'red' };
+    default: return session.lastResult
+      ? { text: `Finished · “${clip(session.lastResult.replace(/\s+/g, ' '), 90)}”`, tone: '' }
+      : { text: 'Idle', tone: '' };
+  }
+}
+
+/**
+ * The rail's order with each orchestrator's own sessions (`launchedBy`)
+ * right under it, marked `nested`. Sessions it only messaged stay where they
+ * are; everything else keeps its order.
+ */
+export function nestLaunched(sessions: SessionSummary[]): Array<{ session: SessionSummary; nested: boolean }> {
+  const orchestrators = new Set(sessions.filter((session) => session.kind === 'orchestrator').map((session) => session.id));
+  const childrenOf = new Map<string, SessionSummary[]>();
+  for (const session of sessions) {
+    const by = session.launchedBy;
+    if (!by || !orchestrators.has(by) || by === session.id) continue;
+    const list = childrenOf.get(by) ?? [];
+    list.push(session);
+    childrenOf.set(by, list);
+  }
+  const nested = new Set([...childrenOf.values()].flat().map((session) => session.id));
+  const out: Array<{ session: SessionSummary; nested: boolean }> = [];
+  for (const session of sessions) {
+    if (nested.has(session.id)) continue;
+    out.push({ session, nested: false });
+    for (const child of childrenOf.get(session.id) ?? []) out.push({ session: child, nested: true });
+  }
+  return out;
+}

@@ -237,7 +237,7 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 |---|---|---|
 | 5.7 | Chat: tool images, attachment/document extraction, next-step buttons, session links, metrics/context line | Done: tool images from PI, MCP and Copilot results with full-screen view; extraction, next steps and links already shipped; metrics line gained context used/window and skills ([PLAN.md](PLAN.md) §13 H1–H2) |
 | 5.8 | Source control: PR-comment triage, commit/push handoff, safe worktree removal at parity | Done: review comments of a checkout's PR with reply/resolve, read-only triage session (`pr-comment-triage`), hand-off/edit/discuss; MAI's commit-and-push request and next action; removal refuses unpushed work ([PLAN.md](PLAN.md) §13 H3–H7) |
-| 5.9 | Orchestrator: launched-session UI and limits | |
+| 5.9 | Orchestrator: launched-session UI and limits | Done: MAI's per-turn and per-request limits with refusals (never a session that works or waits for the user), child-finished `howlness:` reports for every orchestrator (OpenSpec adds its digest through a hook), launched list and "Orchestrating… waiting for" under the orchestrator's header, nested rows and a badge in the rail ([PLAN.md](PLAN.md) §13 C1–C6) |
 | — | Accepted as dropped: importing Copilot desktop app projects, show/hide in the Copilot app |
 
 **PR Reviews — beyond the shipped first cut ([PLAN.md](PLAN.md) §11.10)**

@@ -365,7 +365,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] fork/clone a session (P1 — new capability)
 - [ ] rename, archive/restore, delete, clear (P1)
 - [ ] temporary sessions in their own group (P5)
-- [ ] orchestrator card, launched sessions, work sessions, archived view (P4/P1)
+- [ ] orchestrator card, launched sessions, work sessions, archived view (P4/P1) — launched sessions done (OPENSPEC-PLAN 5.9): a list under the orchestrator's chat header, nested rows and a "waiting for" badge in the rail
 - [ ] session auto-selection and stickiness (P1)
 - [ ] "show/hide in Copilot app" — **dropped** (not applicable)
 
@@ -385,7 +385,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] prompt rail / jump to latest (P1)
 - [x] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3) — `attachments.ts` (pdfjs, mammoth, xlsx, pptx XML)
 - [x] secret guard (P3)
-- [ ] orchestrator/app message markers (P4)
+- [x] orchestrator/app message markers (P4) — "from orchestrator" / "from howlness" on the bubble; the app's child-finished reports start with `howlness:` (§13 C3)
 - [x] session links as buttons (P4) — `link_sessions` (PI sessions; no ACP equivalent)
 - [x] suggested next steps as buttons (P3) — `suggest_next_steps`: here / new session / open link
 - [ ] rich markdown chips (Jira/Figma) — **dropped**; generic links only
@@ -408,8 +408,8 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 ### 11.7 Orchestrator
 - [ ] one per scope, canned openers (P4)
 - [ ] knowledge of sessions, branches, git, PRs via digest (P4)
-- [ ] start/message/rename/archive/link tools with limits (P4)
-- [ ] launched list, back-to-orchestrator, clear (P4)
+- [x] start/message/rename/archive/link tools with limits (P4) — MAI's limits and refusals (§13 C1–C2), child-finished reports for every orchestrator (C3)
+- [x] launched list, back-to-orchestrator, clear (P4) — launched list and "Orchestrating… waiting for" (C4), rail nesting (C5), Back also from a messaged session; MAI's "clear" is not ported: archive the orchestrator and start a new one
 
 ### 11.8 Models, presets, skills, auth
 - [ ] OpenRouter model list with prices/context (P1)
@@ -498,6 +498,17 @@ Harness parity (OPENSPEC-PLAN.md 5.7–5.8), decided while the user was away:
 | H5 | Safe worktree removal | MAI's rule: refuse uncommitted files, and commits of HEAD on no `origin` branch (`rev-list HEAD --not --remotes=origin`), so an unpublished branch with no commits of its own can go. Also refused while its session runs. The branch and the chat stay; the session can be read but not continued (messages answer 409). Archiving a worktree session offers removal. Folder-scope worktrees can now be removed too (only repo scopes could). |
 | H6 | Commit & push | MAI's `shipRequest`: a message to the owning session (or a new session in the clone/folder), never a direct git action from the UI. Off on a default branch, while the owning session works, or with nothing to commit/push and no open PR; label switches to "Rewrite the PR description" when only that is left. |
 | H7 | PR of a folder scope | A folder's GitHub repository is read from its `origin` URL (https, ssh, scp forms), so folders get PR chips and comments like app clones. |
+
+Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
+
+| # | Question | Decision |
+|---|---|---|
+| C1 | Which limits, for whom? | MAI's numbers (`askServer.js`), in `apps/engine/src/coordination.ts`: at most 3 sessions started or messaged per user message (`openspec_run_stage` counts too), 3 messages, 10 renames and 10 archived sessions per turn, 1 to 5 `link_sessions` ids. They apply to every session that uses the tools; the one-start-per-turn rule applies only to orchestrators, because only they hear back (a developer session may still start several background sessions in one turn). Only a turn the user asked for (`from` empty or `resend`) resets the per-request cap: the app's reports and messages from other sessions never do, so two sessions cannot keep each other going. A refused call returns MAI's text as the tool result and gives its room back. |
+| C2 | Messaging a busy session | Refused, as in MAI, not queued: a session that waits for the user's answer (the question is quoted) or an approval, one that is working, an archived one, one of another scope, and the caller itself. The queue stays for the user. `archive_sessions` refuses running or waiting sessions and lists what it did not archive; `rename_session` refuses other scopes and itself and cuts names to 60 characters. |
+| C3 | Who hears when a session finishes? | Orchestrator sessions only (`kind: 'orchestrator'`), via a core `CoordinatorReports`: every turn of a session they launched (Phase 3's OpenSpec rule, kept) and the one turn they asked for with `message_session`. MAI reported only the turn asked for; keeping one rule for both avoids two report paths. The message starts with `howlness:` and is sent `from: 'app'`; OpenSpec adds the stage, change and digest through `addReportContributor`. Work sessions that start sessions get no reports, as before. |
+| C4 | The launched list | Under any orchestrator's chat header: the sessions it started (`launchedBy`) or messaged (new `messagedBy`/`messagedAt`), MAI's `orchestratedSessions` order (needs you, running, failed, rest; newest first), showing those still at work plus those of the user's last request (new `requestAt`), with "Show earlier" for the rest. Each row: state dot, name, "Waiting for your answer" / "Working…" / "Failed" / "Finished · “last message”" (new `lastResult`, the final message of the last turn on one line), time; a click opens it. Above it, while the orchestrator is idle, "Orchestrating… waiting for …" with links; the OpenSpec chat line no longer repeats that part. |
+| C5 | The rail | In an ungrouped scope, a session an orchestrator launched is nested right under it; the orchestrator's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its orchestrator cards already lead each change). |
+| C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 
 ## 14. Implementation status (0.1)
 

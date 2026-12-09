@@ -44,7 +44,17 @@ import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
+import { createCustomTools, type ArchiveOutcome, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
+import {
+  archiveRefusal,
+  CoordinationLimits,
+  CoordinatorReports,
+  messageRefusal,
+  oneLine,
+  renameRefusal,
+  type CoordinatedSession,
+  type ReportContributor,
+} from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
@@ -95,6 +105,13 @@ export interface SessionRecord {
   skillUses?: SkillUse[];
   parentId?: string | null;
   launchedBy?: string | null;
+  /** The session that last sent this one a message with message_session, and when. */
+  messagedBy?: string | null;
+  messagedAt?: string | null;
+  /** The final message of the last finished turn, on one line (the "Finished · …" line). */
+  lastResult?: string | null;
+  /** Orchestrators: when the user last wrote to it. */
+  requestAt?: string | null;
   reviewId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
@@ -256,6 +273,12 @@ export class SessionHost {
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
   #saveTimer: NodeJS.Timeout | null = null;
+  /** MAI's orchestrator limits, per turn and per user message (coordination.ts). */
+  #limits = new CoordinationLimits();
+  /** Tells orchestrators when a session they started or messaged ends a turn. */
+  #reports: CoordinatorReports;
+  /** Sessions whose next turn another session asked for (message_session): not a request of the user. */
+  #sentBySession = new Set<string>();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -270,6 +293,20 @@ export class SessionHost {
     this.#harness = options.harness;
     this.#onSettled = options.onSettled;
     this.#load();
+    this.#reports = new CoordinatorReports({
+      record: (id) => this.#records.get(id) ?? null,
+      summary: (id) => {
+        const record = this.#records.get(id);
+        return record ? this.summary(record) : null;
+      },
+      items: (id) => this.chat(id).items,
+      send: async (id, text) => {
+        await this.message(id, text, [], { from: 'app' });
+      },
+    });
+    this.#hub.subscribe((event) => {
+      if (event.type === 'run.end') this.#reports.ended(event.sessionId, event.reason, event.error ?? null);
+    });
   }
 
   // ---------- persistence ----------
@@ -386,6 +423,14 @@ export class SessionHost {
     };
   }
 
+  /**
+   * Adds to the report an orchestrator gets when a session it started or
+   * messaged ends a turn (OpenSpec names the stage and adds the change's digest).
+   */
+  addReportContributor(contributor: ReportContributor): () => void {
+    return this.#reports.addContributor(contributor);
+  }
+
   #contributedTools(record: SessionRecord): ToolHostExtensions {
     if (!this.#toolHostContributors.length) return {};
     return collectToolHostExtensions(this.#toolHostContributors, { record, scope: this.#scopes.get(record.scopeId) });
@@ -448,6 +493,9 @@ export class SessionHost {
       reviewId: record.reviewId ?? null,
       ...(record.openspec ? { openspec: record.openspec } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
+      ...(record.messagedBy ? { messagedBy: record.messagedBy, messagedAt: record.messagedAt ?? null } : {}),
+      ...(record.lastResult ? { lastResult: record.lastResult } : {}),
+      ...(record.requestAt ? { requestAt: record.requestAt } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       temporary: record.temporary === true,
       subagentsRunning,
@@ -1090,6 +1138,11 @@ export class SessionHost {
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
     this.#appendUser(live, text, attachments, from, quotes);
+    // Only the user's own message starts a new request with fresh limits; the app's reports do not.
+    const bySession = this.#sentBySession.delete(record.id);
+    const byUser = !bySession && (!from || from === 'resend');
+    this.#limits.begin(record.id, byUser);
+    if (byUser && record.kind === 'orchestrator') record.requestAt = nowIso();
     if (record.kind === 'orchestrator') {
       const digest = await this.#digest(record);
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
@@ -1160,6 +1213,7 @@ export class SessionHost {
     live.record.state = aborted ? 'interrupted' : 'idle';
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;
+    if (!aborted) live.record.lastResult = oneLine(live.lastText, 240) || null;
     this.#save();
     this.#hub.publish({
       type: 'run.end',
@@ -2216,18 +2270,51 @@ export class SessionHost {
           return created.record.id;
         },
         messageSession: async ({ sessionId, text }) => {
-          if (sessionId === record.id) throw new Error('that is this session; just answer here');
-          await this.message(sessionId, text, [], { from: record.kind === 'orchestrator' ? 'orchestrator' : undefined });
+          const refused = messageRefusal(record, this.#coordinated(sessionId));
+          if (refused) throw new Error(refused);
+          const target = this.#records.get(sessionId)!;
+          this.#reports.asked(sessionId, record.id);
+          this.#sentBySession.add(sessionId);
+          try {
+            await this.message(sessionId, text, [], { from: record.kind === 'orchestrator' ? 'orchestrator' : undefined });
+          } catch (error) {
+            this.#reports.unask(sessionId, record.id);
+            this.#sentBySession.delete(sessionId);
+            throw error;
+          }
+          target.messagedBy = record.id;
+          target.messagedAt = nowIso();
+          this.#save();
+          this.#publishSummary(target);
         },
-        renameSession: ({ sessionId, title }) => {
-          void this.rename(sessionId, title);
+        renameSession: async ({ sessionId, title }) => {
+          const refused = renameRefusal(record, this.#coordinated(sessionId));
+          if (refused) throw new Error(refused);
+          await this.rename(sessionId, title);
         },
-        archiveSessions: ({ sessionIds }) => {
-          for (const id of sessionIds) void this.archive(id, true);
+        archiveSessions: async ({ sessionIds }) => {
+          const outcome: ArchiveOutcome = { archived: [], refused: [] };
+          for (const id of sessionIds) {
+            const reason = archiveRefusal(record, this.#coordinated(id));
+            if (reason) {
+              outcome.refused.push({ id, reason });
+              continue;
+            }
+            await this.archive(id, true);
+            outcome.archived.push(id);
+          }
+          return outcome;
         },
+        coordinator: record.kind === 'orchestrator',
+        claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'orchestrator' }),
+        release: (action, count) => this.#limits.release(record.id, action, count),
         sessionRoster: () => this.records()
           .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
-          .map((item) => ({ id: item.id, title: item.title, state: item.state, branch: item.branch })),
+          .map((item) => {
+            const coordinated = this.#coordinated(item.id);
+            const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : item.state;
+            return { id: item.id, title: item.title, state, branch: item.branch };
+          }),
         sessionCatalog: () => ({
           presets: listAgents(record.cwd)
             .filter((item) => !item.hidden)
@@ -2235,6 +2322,23 @@ export class SessionHost {
           skills: listSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
         }),
       },
+    };
+  }
+
+  /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
+  #coordinated(id: string): CoordinatedSession | null {
+    const record = this.#records.get(id);
+    if (!record) return null;
+    const meta = this.#live.get(id)?.meta ?? this.#meta(record);
+    const question = meta.questions.find((item) => !item.answeredAt);
+    const approval = meta.approvals.find((item) => !item.decision);
+    return {
+      id: record.id,
+      scopeId: record.scopeId,
+      kind: record.kind,
+      archivedAt: record.archivedAt ?? null,
+      running: this.#live.get(id)?.running ?? false,
+      waitingOn: question?.question ?? (approval ? `approval of ${approval.title ?? 'a tool call'}` : null),
     };
   }
 

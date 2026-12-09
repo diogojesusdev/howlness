@@ -390,6 +390,12 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   `run.end`, both synchronously, because a queued message starts the next turn right after `run.end`; only the
   final text is read 150 ms later, cut at the next user message. Untagged children of the Harness orchestrator are
   unchanged.
+  *Since 5.9:* the report moved to the core (`apps/engine/src/coordination.ts`, `CoordinatorReports`) so every
+  orchestrator gets it, tagged child or not: an orchestrator hears every turn of a session it launched and the one
+  turn it asked for with `message_session` (tracked exactly, not inferred from `from: 'orchestrator'`). The feature
+  only adds its part through `SessionHost.addReportContributor` (`reportContribution` in `tools.ts`: "The
+  <stage> session", "of change <c>" and the digest), so the text above is unchanged. Core edit beyond §4.1's list:
+  that one hook, plus `openspec_run_stage` counting towards the per-request cap of `pi/tools.ts`.
 - **Copilot CLI backend gap.** howlness's custom tools (`start_session`, `ask_user`, `openspec_*`, …) are PI tools;
   the Copilot CLI backend only gets MCP servers from `mcp.json` and no howlness tool server exists yet. So on that
   backend the orchestrator cannot call the tools: the contributor still adds the instruction (before the first

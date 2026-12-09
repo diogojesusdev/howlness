@@ -2,23 +2,24 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
-import { liveState, orchestratorWaiting } from './openspec.svelte';
+import { drivenBy } from '../orchestration';
+import { liveState } from './openspec.svelte';
 
 /**
  * The OpenSpec line of a tagged session's chat header. A change's
- * orchestrator shows which stage sessions it waits for ("Orchestrating
- * harden-auth · waiting for Review"), each a link; a stage session shows its
- * change and stage, and the orchestrator that started it.
+ * orchestrator shows the change it coordinates and the other stage sessions
+ * at work (what it waits for is in the generic launched list under it,
+ * LaunchedSessions.svelte); a stage session shows its change and stage, and
+ * the orchestrator that started it.
  */
 let { session }: { session: SessionSummary } = $props();
 
 const tag = $derived(session.openspec ?? null);
 const isOrchestrator = $derived(!!tag && !tag.stage && session.kind === 'orchestrator');
-const waiting = $derived(isOrchestrator ? orchestratorWaiting(session) : []);
-/** Other stage sessions of the change at work, which the orchestrator did not start. */
+/** Other stage sessions of the change at work, which the orchestrator did not start or message. */
 const others = $derived(isOrchestrator && tag
   ? (store.app?.sessions ?? []).filter((item) => item.scopeId === session.scopeId && item.openspec?.change === tag.change && item.openspec.stage
-    && item.launchedBy !== session.id && liveState(item))
+    && !drivenBy(item, session.id) && liveState(item))
   : []);
 const launcher = $derived(!isOrchestrator && session.launchedBy ? store.session(session.launchedBy) : null);
 
@@ -31,15 +32,6 @@ const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${
     <Icon name={isOrchestrator ? 'workflow' : 'layers'} size={12} />
     {#if isOrchestrator}
       <span>Orchestrating <strong>{tag.change}</strong></span>
-      {#if waiting.length}
-        <span class="os-chat-sep">·</span><span class="os-chat-wait">waiting for</span>
-        {#each waiting as item, index (item.id)}
-          <button type="button" class="os-link" title={`Open ${item.title}`} onclick={() => open(item.id)}>
-            <span class={`ws-status ${liveState(item)}`}></span>{label(item)}</button>{index < waiting.length - 1 ? ',' : ''}
-        {/each}
-      {:else}
-        <span class="os-chat-sep">·</span><span class="ws-faint">no stage it started is running</span>
-      {/if}
       {#if others.length}
         <span class="os-chat-sep">·</span><span class="ws-faint">also running:</span>
         {#each others as item (item.id)}

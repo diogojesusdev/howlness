@@ -116,7 +116,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   });
 
   const last = [...messages].reverse().find((message) => message.role === 'user');
-  const text = textOf(last?.content) ?? '';
+  // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
+  const text = (textOf(last?.content) ?? '').replace(/<session_state>[\s\S]*?<\/session_state>/g, '');
   const lastMessage = messages[messages.length - 1];
   const hasToolResult = lastMessage?.role === 'tool';
   const toolResults = messages.filter((message) => message.role === 'tool').length;
@@ -137,8 +138,11 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   // [image] <path>: read a picture, so the tool result carries an image.
   const imagePath = /\[image\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
-  // [call <tool> <json args>]: call any tool once, then answer (scripted tool calls in tests).
-  const scripted = !hasToolResult ? /\[call\s+([a-z_][a-z0-9_]*)\s*(\{[\s\S]*?\})?\]/i.exec(text) : null;
+  // [call <tool> <json args>] …: call the tools one after another (one per step), then answer (scripted tool calls in tests).
+  const scriptedCalls = [...text.matchAll(/\[call\s+([a-z_][a-z0-9_]*)\s*(\{[\s\S]*?\})?\]/gi)];
+  const lastUserAt = messages.map((message) => message.role).lastIndexOf('user');
+  const callsDone = messages.slice(lastUserAt + 1).filter((message) => message.role === 'tool').length;
+  const scripted = scriptedCalls[callsDone] ?? null;
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
     res.write(`data: ${JSON.stringify({
