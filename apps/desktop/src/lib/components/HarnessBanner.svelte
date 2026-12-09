@@ -25,21 +25,19 @@ function later() {
 
 {#if store.harnessVisible && harness}
   <div
-    class="hz-update banner"
-    class:banner-info={!harness.requiresRebuild || harness.requiresRestart}
-    class:banner-warn={harness.requiresRebuild && !harness.requiresRestart}
+    class="hz-update banner banner-info"
     role="status"
     aria-live="polite">
     <span class="hz-update-icon" aria-hidden="true">
-      {#if store.harnessRestarting}<Spinner size={14} />{:else}<Icon name={harness.requiresRebuild && !harness.requiresRestart ? 'triangle-alert' : 'wrench'} size={15} />{/if}
+      {#if store.harnessRestarting}<Spinner size={14} />{:else}<Icon name="wrench" size={15} />{/if}
     </span>
 
     <div class="hz-update-text">
       {#if store.harnessRestarting}
         <strong>Restarting the harness to apply the change…</strong>
         <span class="small ws-faint">The engine comes back on its own; this window reloads onto it. Sessions interrupted by the restart stay listed and can be resumed.</span>
-      {:else if harness.requiresRestart}
-        <strong>{changed.length} file{changed.length === 1 ? '' : 's'} changed — restart the harness to apply</strong>
+      {:else if harness.requiresRestart || harness.requiresRelaunch}
+        <strong>{changed.length} file{changed.length === 1 ? '' : 's'} changed — {harness.requiresRestart ? 'restart the harness' : 'relaunch the app'} to apply</strong>
         <span class="small ws-faint hz-update-sub">
           {areas.join(' · ')} · {harness.root}
           {#if harness.check}
@@ -59,9 +57,6 @@ function later() {
             Restarting automatically in {secondsLeft}s because every session is idle.
           </span>
         {/if}
-      {:else if harness.requiresRebuild}
-        <strong>The Rust shell changed — this needs a rebuild, not a restart</strong>
-        <span class="small ws-faint">Stop the app and run <code>npm run tauri dev</code> to rebuild the window. Engine and UI changes are still applied by a restart.</span>
       {:else if harness.scheduledAt}
         <strong>A restart is requested and waiting for the sessions to go idle</strong>
         <span class="small ws-faint">{pending.length > 0 ? `${pending.length} still working.` : 'Starting…'}</span>
@@ -69,10 +64,10 @@ function later() {
     </div>
 
     <div class="hz-update-actions">
-      {#if !store.harnessRestarting && harness.requiresRestart}
+      {#if !store.harnessRestarting && (harness.requiresRestart || harness.requiresRelaunch)}
         <button type="button" class="ws-btn-small ws-btn-apply" disabled={store.harnessBusy} onclick={() => void store.applyHarness()}>
           {#if store.harnessBusy}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
-          {store.harnessBusy ? 'Checking…' : 'Restart & apply'}
+          {store.harnessBusy ? 'Checking…' : harness.requiresRestart ? 'Restart & apply' : 'Relaunch & apply'}
         </button>
         <button type="button" class="ws-btn-small" disabled={store.harnessBusy} title="Boot the new code in a throwaway data folder without restarting" onclick={() => void store.checkHarness()}>
           <Icon name="shield-check" size={13} />Check
@@ -106,7 +101,6 @@ function later() {
   .hz-update-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .hz-update-text strong { font-size: 12.5px; font-weight: 600; }
   .hz-update-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hz-update-text code { font: 11px var(--mono); }
   .hz-update-warn { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--warn); }
   .hz-update-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .ws-btn-apply { color: #1f1b18; font-weight: 700; border-color: var(--primary); background: var(--primary); }

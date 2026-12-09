@@ -1,3 +1,5 @@
+import type { DesktopBridge } from '@howlness/protocol';
+
 export interface EngineInfo {
   port: number;
   token: string;
@@ -8,22 +10,29 @@ export interface EngineInfo {
 
 declare global {
   interface Window {
-    __TAURI_INTERNALS__?: unknown;
+    /** The desktop shell's bridge (Electron preload). Absent in a plain browser. */
+    howlness?: DesktopBridge;
     /** Tests can point the SPA at an engine without rebuilding it. */
     __HOWLNESS_ENGINE__?: { port: number; token: string };
   }
 }
 
+/** The desktop shell's bridge, or null in a plain browser (dev server, Playwright). */
+export function desktop(): DesktopBridge | null {
+  return typeof window !== 'undefined' && window.howlness ? window.howlness : null;
+}
+
+export function isDesktop(): boolean {
+  return desktop() !== null;
+}
+
 /**
- * In the Tauri shell the Rust side starts the engine and hands us its port and
- * token. In a plain browser (dev) the port/token come from Vite env vars.
+ * In the desktop shell the main process starts the engine and hands us its port
+ * and token. In a plain browser (dev) the port/token come from Vite env vars.
  */
 export async function engineInfo(): Promise<EngineInfo> {
-  if (typeof window !== 'undefined' && window.__TAURI_INTERNALS__) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    const info = await invoke<{ port: number; token: string; dataDir: string; version: string; node: string }>('engine_info');
-    return info;
-  }
+  const bridge = desktop();
+  if (bridge) return bridge.engineInfo();
   const injected = window.__HOWLNESS_ENGINE__;
   if (injected?.port) return { port: injected.port, token: injected.token };
   const env = import.meta.env as Record<string, string | undefined>;
@@ -31,10 +40,6 @@ export async function engineInfo(): Promise<EngineInfo> {
     port: Number(env.VITE_ENGINE_PORT ?? 8787),
     token: env.VITE_ENGINE_TOKEN ?? 'dev-token',
   };
-}
-
-export async function isTauri(): Promise<boolean> {
-  return typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
 }
 
 export interface NodeStatus {
@@ -45,12 +50,12 @@ export interface NodeStatus {
   error: string | null;
 }
 
-/** What the Rust shell found on this machine (null in a plain browser). */
+/** The Node the shell runs the engine on (null in a plain browser). */
 export async function nodeStatus(): Promise<NodeStatus | null> {
-  if (!(await isTauri())) return null;
+  const bridge = desktop();
+  if (!bridge) return null;
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<NodeStatus>('node_status');
+    return await bridge.nodeStatus();
   } catch {
     return null;
   }
@@ -58,22 +63,10 @@ export async function nodeStatus(): Promise<NodeStatus | null> {
 
 /** The shell reports a spawn failure here so the UI can explain it. */
 export async function onEngineFailed(callback: (message: string) => void): Promise<void> {
-  if (!(await isTauri())) return;
-  try {
-    const { listen } = await import('@tauri-apps/api/event');
-    await listen<string>('engine-failed', (event) => callback(String(event.payload)));
-  } catch {
-    // listener is best effort
-  }
+  desktop()?.onEngineFailed(callback);
 }
 
 /** Fires when the shell (re)started the engine, e.g. from the tray. */
 export async function onEngineReady(callback: () => void): Promise<void> {
-  if (!(await isTauri())) return;
-  try {
-    const { listen } = await import('@tauri-apps/api/event');
-    await listen('engine-ready', () => callback());
-  } catch {
-    // listener is best effort
-  }
+  desktop()?.onEngineReady(callback);
 }

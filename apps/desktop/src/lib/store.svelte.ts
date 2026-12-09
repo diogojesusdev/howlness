@@ -33,7 +33,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
-import { engineInfo, isTauri, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
+import { desktop, engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
@@ -149,7 +149,7 @@ class Store {
       await this.loadState();
       this.connect();
       // A tray restart replaces the engine (new port and token): reload the UI onto it.
-      if (await isTauri()) {
+      if (isDesktop()) {
         await onEngineReady(() => {
           if (this.#booted) window.location.reload();
           this.#booted = true;
@@ -163,7 +163,7 @@ class Store {
     } catch (error) {
       this.loading = false;
       this.error = error instanceof Error ? error.message : String(error);
-      if (await isTauri()) {
+      if (isDesktop()) {
         this.node = await nodeStatus();
         await onEngineFailed(async (message) => {
           this.error = message;
@@ -467,10 +467,10 @@ class Store {
       }
       case 'harness.restart': {
         this.harnessRestarting = true;
-        // One invoke per request, whichever path (agent, auto, banner) asked for it.
+        // One request to the shell, whichever path (agent, auto, banner) asked for it.
         if (!this.#restartRequested) {
           this.#restartRequested = true;
-          void this.restartShell();
+          void this.restartShell(event.relaunch === true);
         }
         return;
       }
@@ -1051,7 +1051,7 @@ class Store {
   get harnessKey(): string {
     const harness = this.harness;
     if (!harness) return '';
-    return `${harness.changed.map((file) => file.path).join(',')}|${harness.requiresRestart}|${harness.requiresRebuild}`;
+    return `${harness.changed.map((file) => file.path).join(',')}|${harness.requiresRestart}|${harness.requiresRelaunch}`;
   }
 
   get harnessVisible(): boolean {
@@ -1059,7 +1059,7 @@ class Store {
     if (!harness?.available) return false;
     if (this.harnessRestarting || harness.restarting) return true;
     if (this.harnessDismissed === this.harnessKey) return false;
-    return harness.requiresRestart || harness.requiresRebuild || !!harness.scheduledAt;
+    return harness.requiresRestart || harness.requiresRelaunch || !!harness.scheduledAt;
   }
 
   dismissHarness(): void {
@@ -1143,14 +1143,16 @@ class Store {
   }
 
   /**
-   * Ask the desktop shell to restart the engine. In a browser the engine exits
-   * itself (the dev launcher starts it again) and this is only a notice.
+   * Ask the desktop shell to restart the engine, or to start the whole app again
+   * when the shell itself changed. In a browser the engine exits itself (the dev
+   * launcher starts it again) and this is only a notice.
    */
-  async restartShell(): Promise<void> {
-    if (await isTauri()) {
+  async restartShell(relaunch = false): Promise<void> {
+    const bridge = desktop();
+    if (bridge) {
       try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('restart_engine');
+        if (relaunch) await bridge.relaunchApp();
+        else await bridge.restartEngine();
       } catch (error) {
         this.#restartRequested = false;
         this.harnessRestarting = false;

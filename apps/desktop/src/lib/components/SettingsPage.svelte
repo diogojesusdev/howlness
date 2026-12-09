@@ -1,6 +1,6 @@
 <script lang="ts">
 import { api } from '../api';
-import { isTauri } from '../boot';
+import { desktop } from '../boot';
 import { fmtUsd, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -85,14 +85,11 @@ async function saveKey() {
   if (!key.trim()) return;
   keyBusy = true;
   try {
-    // The desktop shell keeps it in Windows Credential Manager for the next launch.
-    if (await isTauri()) {
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('set_api_key', { key: key.trim() });
-      } catch {
-        // the engine still gets it for this run
-      }
+    // The desktop shell keeps it, encrypted by the OS, for the next launch.
+    try {
+      await desktop()?.setApiKey(key.trim());
+    } catch {
+      // the engine still gets it for this run
     }
     await store.saveSettings({ openrouterKey: key.trim() } as never);
     key = '';

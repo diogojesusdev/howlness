@@ -1,12 +1,11 @@
-import { isTauri } from './boot';
+import { desktop } from './boot';
 
 /** Native folder picker in the desktop shell; null in a plain browser. */
 export async function pickFolder(): Promise<string | null> {
-  if (!(await isTauri())) return null;
+  const bridge = desktop();
+  if (!bridge) return null;
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const picked = await open({ directory: true, multiple: false, title: 'Choose a folder' });
-    return typeof picked === 'string' ? picked : null;
+    return await bridge.pickFolder();
   } catch {
     return null;
   }
@@ -14,10 +13,10 @@ export async function pickFolder(): Promise<string | null> {
 
 export async function openExternal(url: string): Promise<void> {
   if (!url) return;
-  if (await isTauri()) {
+  const bridge = desktop();
+  if (bridge) {
     try {
-      const { openUrl } = await import('@tauri-apps/plugin-opener');
-      await openUrl(url);
+      await bridge.openExternal(url);
       return;
     } catch {
       // fall through to window.open
