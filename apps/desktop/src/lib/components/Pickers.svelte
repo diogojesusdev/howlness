@@ -104,7 +104,7 @@ async function chooseModel(item: ModelInfo) {
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
             onclick={() => chooseModel(item)}>
             <span>{item.name}</span>
-            <small>{item.id} · {item.contextWindow ? `${Math.round(item.contextWindow / 1000)}k ctx` : 'ctx ?'}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
+            <small>{item.id}{item.contextWindow ? ` · ${Math.round(item.contextWindow / 1000)}k ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
           </button>
         {/each}
         {#if models.length === 0}<div class="hl-picker-item"><small>No models. Finish the backend setup in Settings and reload.</small></div>{/if}

@@ -31,7 +31,7 @@ const modelOptions = $derived([
   ...store.models.map((model) => ({
     value: `${model.provider}/${model.id}`,
     label: model.name,
-    hint: model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : 'ctx ?',
+    hint: model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : undefined,
     keywords: `${model.provider}/${model.id}`,
   })),
 ]);
