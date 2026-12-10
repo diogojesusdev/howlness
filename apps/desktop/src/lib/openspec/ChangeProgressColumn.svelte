@@ -189,7 +189,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {#if othersNeeding.length}
                   <div class="os-needs-row" role="group" aria-label="Other changes that need you">
                     {#each othersNeeding as change (change)}
-                      <button type="button" class="ws-tag warn ws-tag-button" title={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
+                      <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${change} needs you`} title={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
                         <span class="ws-ask-icon" aria-hidden="true">?</span>{change}
                       </button>
                     {/each}

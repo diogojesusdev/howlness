@@ -93,5 +93,5 @@ test('the Change progress column shows a custom stage, the cost per step and the
   await expect(log).toContainText('The focused change (recommended)');
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' }).click();
   await expect(panel.locator('.os-stage', { hasText: 'Apply' }).locator('.os-cost')).toHaveText(/^\$/);
-  await expect(panel.locator('.os-cost-total')).toHaveText(/^\$/);
+  await expect(panel.locator('.os-change-title .ws-credits')).toHaveText(/^\$/);
 });
