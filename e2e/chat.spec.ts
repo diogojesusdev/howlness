@@ -158,7 +158,7 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await waitForAssistant(page, 'tool call finished');
 });
 
-test('folds the steps of older turns, keeps the latest open, and the header button toggles all', async ({ page }) => {
+test('folds the steps of older turns, keeps the latest open, and the density button opens or folds all', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[tool] run something folded');
   await page.getByRole('button', { name: 'Allow for this session' }).click();
@@ -177,13 +177,16 @@ test('folds the steps of older turns, keeps the latest open, and the header butt
   await expect(page.locator('.hl-tool')).toHaveCount(0);
   await expect(page.locator('.hl-msg-copilot', { hasText: 'tool call finished' })).toBeVisible();
 
-  // One row opens on its own; the header button opens and folds them all.
+  // One row opens on its own; the density button (normal -> detailed -> quiet) opens and folds them all.
   await heads.first().click();
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  await page.getByRole('button', { name: 'Collapse steps' }).click();
-  await expect(page.locator('.hl-tool')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand steps' }).click();
+  const density = page.locator('.hl-verbose');
+  await density.click();
+  await expect(density).toContainText('detailed');
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
+  await density.click();
+  await expect(density).toContainText('quiet');
+  await expect(page.locator('.hl-tool')).toHaveCount(0);
 });
 
 test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {

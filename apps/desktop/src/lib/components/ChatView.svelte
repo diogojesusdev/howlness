@@ -98,21 +98,47 @@ $effect(() => {
 const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt));
 
 /**
- * Verbose, off by default: the thread keeps the conversation and drops the noise a
- * reader rarely needs — reasoning, successful read-only lookups, context compaction
- * and the optional "next steps" / "linked sessions" rows. Anything that asks the
- * user something, failed or still-running tool calls, subagents and errors always
- * stay. Kept in this browser, like the cleared view: it is a reading preference.
+ * View density, one reading preference with three levels (cycled from the footer):
+ * - quiet: drops the noise (reasoning, successful read-only lookups, context compaction, the optional "next steps" /
+ *   "linked sessions" rows) and folds every step group;
+ * - normal: same noise filter, groups folded except the latest turn;
+ * - detailed: nothing dropped, every group open.
+ * Anything that asks the user something, failed or still-running tool calls, subagents and errors always stay.
+ * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> detailed, off -> normal.
  */
-const verboseKey = 'howlness.verbose';
-let verbose = $state(localStorage.getItem(verboseKey) === '1');
-$effect(() => localStorage.setItem(verboseKey, verbose ? '1' : '0'));
+type Density = 'quiet' | 'normal' | 'detailed';
+const DENSITIES: Density[] = ['quiet', 'normal', 'detailed'];
+const densityKey = 'howlness.density';
+const legacyVerboseKey = 'howlness.verbose';
+
+function loadDensity(): Density {
+  const stored = localStorage.getItem(densityKey);
+  if (stored === 'quiet' || stored === 'normal' || stored === 'detailed') return stored;
+  return localStorage.getItem(legacyVerboseKey) === '1' ? 'detailed' : 'normal';
+}
+
+let density = $state<Density>(loadDensity());
+$effect(() => {
+  localStorage.setItem(densityKey, density);
+  localStorage.removeItem(legacyVerboseKey);
+});
+
+function cycleDensity() {
+  density = DENSITIES[(DENSITIES.indexOf(density) + 1) % DENSITIES.length];
+  foldOverride = {};
+}
+
+const DENSITY_HELP: Record<Density, string> = {
+  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and steps are folded. Click for normal.',
+  normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open. Click for detailed.',
+  detailed: 'Detailed: everything is shown and every step is expanded. Click for quiet.'
+};
 
 /** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
 const QUIET_TOOLS = /^(read|grep|find|ls|glob)|_read|_search|_list/;
 
 function isQuiet(item: TimelineItem): boolean {
-  if (verbose) return false;
+  if (density === 'detailed') return false;
   switch (item.kind) {
     case 'thinking':
     case 'compaction':
@@ -142,19 +168,16 @@ const visibleTimeline = $derived.by(() => {
 // "all" (the header button) and a click on one row each override that, the click winning.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline));
-const processEntries = $derived(entries.filter((entry): entry is ProcessEntry => entry.kind === 'process'));
-let foldAll = $state<'default' | 'folded' | 'open'>('default');
 let foldOverride = $state<Record<string, boolean>>({});
 $effect(() => {
   void store.sessionId;
-  foldAll = 'default';
   foldOverride = {};
 });
 
 function isFolded(entry: ProcessEntry): boolean {
   const own = foldOverride[entry.id];
   if (own !== undefined) return own;
-  if (foldAll !== 'default') return foldAll === 'folded';
+  if (density !== 'normal') return density === 'quiet';
   return !entry.latest;
 }
 
@@ -162,14 +185,7 @@ function toggleFold(entry: ProcessEntry) {
   foldOverride = { ...foldOverride, [entry.id]: !isFolded(entry) };
 }
 
-const allFolded = $derived(processEntries.every(isFolded));
-
-function toggleAllFolds() {
-  foldAll = allFolded ? 'open' : 'folded';
-  foldOverride = {};
-}
-
-/** How many rows the verbose filter is holding back, so the toggle can say so. */
+/** How many rows the density filter is holding back, so the toggle can say so. */
 const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
 
 /**
@@ -265,7 +281,7 @@ $effect(() => {
   const box = scroller;
   // folding a group moves every prompt below it
   void entries;
-  void foldAll;
+  void density;
   void foldOverride;
   if (!box || marks.length < 2) {
     markOffsets = [];
@@ -628,11 +644,6 @@ const kindLabel = $derived(session && !orchestrator
               {/if}
             </span>
           {/if}
-          {#if processEntries.length > 0}
-            <button type="button" class="ws-btn-tiny" title={allFolded ? 'Show the thinking and tool calls between prompts' : 'Hide the thinking and tool calls between prompts'} onclick={toggleAllFolds}>
-              <Icon name={allFolded ? 'chevron-down' : 'chevron-up'} size={12} />{allFolded ? 'Expand steps' : 'Collapse steps'}
-            </button>
-          {/if}
           <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>
             {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
           </button>
@@ -826,7 +837,7 @@ const kindLabel = $derived(session && !orchestrator
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking && verbose}<Thinking text={rendered.thinking} streaming />{/if}
+            {#if rendered.thinking && density === 'detailed'}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={liveText} streaming />{/if}
             <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
@@ -926,11 +937,9 @@ const kindLabel = $derived(session && !orchestrator
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
-      <button type="button" class="hl-verbose" class:on={verbose} title={verbose
-          ? 'Verbose: reasoning, file reads and next steps are shown'
-          : 'Quiet: reasoning, successful file reads, compactions and next steps are hidden'} onclick={() => (verbose = !verbose)}>
+      <button type="button" class="hl-verbose" class:on={density === 'detailed'} title={DENSITY_HELP[density]} onclick={cycleDensity}>
         <Icon name="eye" size={11} />
-        {verbose ? 'verbose' : hiddenCount > 0 ? `quiet · ${hiddenCount} hidden` : 'quiet'}
+        {density !== 'detailed' && hiddenCount > 0 ? `${density} · ${hiddenCount} hidden` : density}
       </button>
     </div>
   </div>
