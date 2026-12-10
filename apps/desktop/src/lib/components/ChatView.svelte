@@ -949,6 +949,7 @@ const kindLabel = $derived(session && !orchestrator
   /* An orchestrator's header: an accent edge and tint, and a badge next to the title. */
   .ws-chat-head.hl-head-orch {
     box-shadow: inset 3px 0 0 var(--primary);
+    padding-left: 12px;
     background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 13%, transparent), transparent 70%);
   }
   .hl-orch-badge {
