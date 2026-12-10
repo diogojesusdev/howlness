@@ -1,4 +1,4 @@
-import type { DiffFile, PullRequest } from '@howlness/protocol';
+import type { DiffFile, PullRequest, RepoSuggestion } from '@howlness/protocol';
 import { exec } from './exec.js';
 
 export interface GhPr {
@@ -46,6 +46,40 @@ export async function listHosts(): Promise<string[]> {
   for (const match of text.matchAll(/Logged in to (\S+) account/g)) hosts.add(match[1]!);
   for (const match of text.matchAll(/account (\S+) \(/g)) hosts.add(match[1]!);
   return [...hosts];
+}
+
+interface GhRepo {
+  full_name?: string;
+  description?: string | null;
+  private?: boolean;
+}
+
+const toSuggestion = (host: string) => (repo: GhRepo): RepoSuggestion | null =>
+  repo.full_name && /^[\w.-]+\/[\w.-]+$/.test(repo.full_name)
+    ? { host, repo: repo.full_name, ...(repo.description ? { description: repo.description } : {}), ...(repo.private ? { private: true } : {}) }
+    : null;
+
+/**
+ * Repos on `host` that the signed-in account can see, for the Add form's select box.
+ * No text: the account's most recently pushed repos. Text: GitHub search by name, where
+ * `owner/part` narrows the search to that owner. Throws the gh error when the host fails.
+ */
+export async function suggestRepos({ host, query, limit = 30 }: { host: string; query: string; limit?: number }): Promise<RepoSuggestion[]> {
+  const text = query.trim().replace(/\.git$/, '');
+  const pick = toSuggestion(host);
+  if (!text) {
+    const list = await ghJson<GhRepo[]>(['api', '-X', 'GET', 'user/repos', '-f', `per_page=${limit}`, '-f', 'sort=pushed', '-f', 'affiliation=owner,collaborator,organization_member'], { host });
+    return list.map(pick).filter((item): item is RepoSuggestion => !!item);
+  }
+  const slash = text.indexOf('/');
+  const owner = slash >= 0 ? text.slice(0, slash) : '';
+  const name = slash >= 0 ? text.slice(slash + 1) : text;
+  // Keep the search to characters a repo name or owner can have, so the text cannot add qualifiers.
+  const clean = (value: string) => value.replace(/[^\w.-]/g, '');
+  const q = [clean(name) ? `${clean(name)} in:name` : '', clean(owner) ? `user:${clean(owner)}` : ''].filter(Boolean).join(' ');
+  if (!q) return [];
+  const found = await ghJson<{ items?: GhRepo[] }>(['api', '-X', 'GET', 'search/repositories', '-f', `q=${q}`, '-f', `per_page=${limit}`], { host });
+  return (found.items ?? []).map(pick).filter((item): item is RepoSuggestion => !!item);
 }
 
 export async function ghAvailable(): Promise<boolean> {

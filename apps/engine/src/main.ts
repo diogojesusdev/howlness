@@ -296,6 +296,7 @@ async function main(): Promise<void> {
       return saved;
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+    .get('/api/repos', ({ url }) => hosts.repos(url.searchParams.get('q') ?? '', (url.searchParams.get('host') ?? '').trim().toLowerCase()))
 
     // secrets the user gives their sessions by name: the value goes straight to
     // the engine, never into the chat, and the API only ever lists names

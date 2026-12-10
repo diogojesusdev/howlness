@@ -73,6 +73,22 @@ export interface Scope {
   openspec?: OpenSpecInfo | null;
 }
 
+/** A repository the signed-in `gh` account can see, offered while adding a repo. */
+export interface RepoSuggestion {
+  host: string;
+  /** `owner/name`. */
+  repo: string;
+  description?: string;
+  private?: boolean;
+}
+
+/** `GET /api/repos`: suggestions for the Add form, from every host `gh` is signed in to (or the one asked for). */
+export interface RepoSuggestions {
+  repos: RepoSuggestion[];
+  /** Why the list may be incomplete or empty: `gh` missing, not signed in, a host that failed. */
+  note: string | null;
+}
+
 // ---------- OpenSpec (features/openspec) ----------
 
 /** The OpenSpec CLI as found on this machine. */

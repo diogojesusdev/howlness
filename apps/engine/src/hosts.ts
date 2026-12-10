@@ -1,6 +1,6 @@
-import type { PullRequest } from '@howlness/protocol';
+import type { PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, listHosts, prForBranch } from './github.js';
+import { ghAvailable, listHosts, prForBranch, suggestRepos } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -14,6 +14,8 @@ export class GitHubHosts {
   #hosts: string[] = [];
   #prCache = new Map<string, CacheEntry>();
   #prTtl = 30_000;
+  #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
+  #repoTtl = 60_000;
 
   constructor(settings: SettingsStore) {
     this.#settings = settings;
@@ -38,6 +40,29 @@ export class GitHubHosts {
 
   available(): { gh: boolean; hosts: string[] } {
     return { gh: this.#gh, hosts: this.#hosts };
+  }
+
+  /**
+   * Repos to offer in the Add form: from `host` when one is given (the user typed it), otherwise from every
+   * host `gh` knows. One host failing only leaves a note, so a stale GHE login never empties the others.
+   */
+  async repos(query: string, host = ''): Promise<RepoSuggestions> {
+    const key = `${host}\n${query.trim().toLowerCase()}`;
+    const cached = this.#repoCache.get(key);
+    if (cached && Date.now() - cached.at < this.#repoTtl) return cached.value;
+    const hostList = host ? [host] : [...new Set([...this.#settings.get().hosts, ...this.#hosts])];
+    if (hostList.length === 0) {
+      return { repos: [], note: this.#gh ? 'gh is not signed in to any host.' : 'Install the GitHub CLI (gh) to list repos here.' };
+    }
+    const notes: string[] = [];
+    const settled = await Promise.all(hostList.map((name) => suggestRepos({ host: name, query }).catch((error) => {
+      notes.push(`${name}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      return [];
+    })));
+    const value: RepoSuggestions = { repos: settled.flat(), note: notes.length ? notes.join('; ') : null };
+    // A failure is not worth remembering: the user may sign in a moment later.
+    if (!value.note) this.#repoCache.set(key, { at: Date.now(), value });
+    return value;
   }
 
   async prFor(host: string, repo: string, branch: string): Promise<PullRequest | null> {

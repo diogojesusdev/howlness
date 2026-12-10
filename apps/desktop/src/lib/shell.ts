@@ -25,11 +25,45 @@ export async function openExternal(url: string): Promise<void> {
   window.open(url, '_blank', 'noreferrer');
 }
 
+const NAME = /^[\w.-]+$/;
+
+/**
+ * The host and `owner/name` in what a user pastes or types for a repo: a web or clone URL
+ * (`https://host/owner/name`, `.git`, `/tree/main`, `/pull/5`), `ssh://git@host/owner/name`,
+ * `git@host:owner/name.git`, `host/owner/name`, or `owner/name` (host: empty, the caller picks one).
+ */
 export function splitRepoInput(value: string): { host: string; repo: string } | null {
-  const text = value.trim().replace(/\.git$/, '');
-  const full = /^([\w.-]+(:\d+)?)\/([\w.-]+\/[\w.-]+)$/.exec(text);
-  if (full) return { host: full[1]!, repo: full[3]! };
-  const short = /^([\w.-]+\/[\w.-]+)$/.exec(text);
-  if (short) return { host: '', repo: short[1]! };
-  return null;
+  let text = value.trim().replace(/^git clone\s+/i, '').replace(/^["'<]+|["'>]+$/g, '').trim();
+  let host = '';
+  let parts: string[];
+  const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/.exec(text);
+  if (scp) {
+    host = scp[1]!;
+    parts = scp[2]!.split('/');
+    if (parts.length !== 2) return null;
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    let url: URL;
+    try {
+      url = new URL(text);
+    } catch {
+      return null;
+    }
+    // The port of a web URL is the host's; the port of an ssh URL is only ssh's.
+    host = /^https?:$/.test(url.protocol) ? url.host : url.hostname;
+    try {
+      parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    } catch {
+      return null;
+    }
+    if (parts.length < 2) return null;
+    parts = parts.slice(0, 2);
+  } else {
+    parts = text.replace(/\/+$/, '').split('/');
+    if (parts.length === 3) host = parts.shift()!;
+    else if (parts.length !== 2) return null;
+    if (host && !/^[\w.-]+(:\d+)?$/.test(host)) return null;
+  }
+  const [owner, name] = [parts[0]!, parts[1]!.replace(/\.git$/i, '')];
+  if (!NAME.test(owner) || !NAME.test(name)) return null;
+  return { host: host.toLowerCase(), repo: `${owner}/${name}` };
 }
