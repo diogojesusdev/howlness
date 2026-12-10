@@ -44,6 +44,9 @@ import { notifyTitle } from './notifyText';
 /** `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'openspec' | 'retro';
 
+/** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
+export const MAX_QUOTES = 10;
+
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,
   contextWindow: null,
@@ -850,11 +853,19 @@ class Store {
     this.timeline = this.timeline.filter((item) => item.id !== itemId);
   }
 
-  addQuote(text: string): void {
+  /**
+   * Adds a quote for the next message. `limit` is the longest text kept: a passage of the conversation is clipped at
+   * 600 characters, a file snippet from the Artifacts tab is allowed more. Returns false when nothing was added
+   * because the list is full (it is already there, or empty, counts as added).
+   */
+  addQuote(text: string, limit = 600): boolean {
     const value = text.replace(/\s+$/, '').trim();
-    if (!value) return;
-    const clipped = value.length > 600 ? `${value.slice(0, 600)}…` : value;
-    if (!this.quotes.includes(clipped)) this.quotes = [...this.quotes, clipped].slice(0, 5);
+    if (!value) return true;
+    const clipped = value.length > limit ? `${value.slice(0, limit)}…` : value;
+    if (this.quotes.includes(clipped)) return true;
+    if (this.quotes.length >= MAX_QUOTES) return false;
+    this.quotes = [...this.quotes, clipped];
+    return true;
   }
 
   removeQuote(index: number): void {

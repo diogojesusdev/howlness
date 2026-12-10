@@ -252,7 +252,7 @@ function captureSelection() {
 }
 
 function takeQuote() {
-  if (pendingQuote) store.addQuote(pendingQuote);
+  if (pendingQuote && !store.addQuote(pendingQuote)) store.toast('error', 'This message already carries 10 quotes: remove one first.');
   window.getSelection()?.removeAllRanges();
   quotePos = null;
   pendingQuote = '';

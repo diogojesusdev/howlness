@@ -197,6 +197,9 @@ body { overflow: hidden; }
 .hl-split { display: grid; grid-template-columns: clamp(180px, var(--split-rail, 260px), 55%) 1px minmax(0, 1fr); min-height: 0; border: 1px solid var(--border); }
 .hl-split-rail { overflow: auto; padding: 6px; display: grid; align-content: start; gap: 6px; }
 .hl-split-div { background: var(--border); }
+/* Narrow windows hide the layout dividers (workspace.css); this one is a grid column of its own, and without it the main
+   panel would fall into the 1px divider column. */
+.hl-split > .hl-split-div { display: block; }
 .hl-split-main { overflow: auto; padding: 10px; min-width: 0; }
 .hl-git-card { border: 1px solid var(--border); background: #201c19; padding: 8px; display: grid; gap: 6px; cursor: pointer; }
 .hl-git-card.on { border-color: var(--primary); background: #2a2413; }

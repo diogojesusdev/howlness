@@ -1355,10 +1355,11 @@ export class SessionHost {
       const quoted = quotes
         .map((quote) => quote.trim())
         .filter(Boolean)
-        .slice(0, 5)
+        .slice(0, 10)
         .map((quote) => `> ${quote.replace(/\r?\n/g, '\n> ')}`)
         .join('\n\n');
-      if (quoted) parts.push(`The user quoted these parts of the conversation:\n\n${quoted}`);
+      // A quote is a passage of the conversation, or a file (`File \`path\``, maybe with lines) from the working folder.
+      if (quoted) parts.push(`The user quoted these parts of the conversation or files in the working folder:\n\n${quoted}`);
     }
     if (note) parts.push(note);
     // The names are composed per turn, so a secret the user adds mid-session is

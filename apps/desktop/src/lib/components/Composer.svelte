@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
+import { quoteLabel } from '../fileQuote';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -135,11 +136,12 @@ function stored(name: string) {
     if (files.length) { event.preventDefault(); void upload(files); }
   }}>
   {#if store.quotes.length > 0}
-    <div class="hl-quotes" aria-label="Quoted from the conversation">
+    <div class="hl-quotes" aria-label="Quoted from the conversation and files">
       {#each store.quotes as quote, index (quote)}
-        <div class="hl-quote">
-          <span class="hl-quote-mark"><Icon name="quote" size={12} /></span>
-          <span class="hl-quote-text" title={quote}>{quote.length > 160 ? `${quote.slice(0, 160)}…` : quote}</span>
+        {@const shown = quoteLabel(quote)}
+        <div class="hl-quote" class:is-file={shown.file}>
+          <span class="hl-quote-mark"><Icon name={shown.file ? 'file-code' : 'quote'} size={12} /></span>
+          <span class="hl-quote-text" title={quote}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</span>
           <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => store.removeQuote(index)}>
             <Icon name="x" size={12} />
           </button>
@@ -216,4 +218,6 @@ function stored(name: string) {
   }
   .hl-quote-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 56ch; }
   .hl-quote-mark { color: var(--primary); }
+  .hl-quote.is-file { border-left-color: var(--info); }
+  .hl-quote.is-file .hl-quote-mark { color: var(--info); }
 </style>

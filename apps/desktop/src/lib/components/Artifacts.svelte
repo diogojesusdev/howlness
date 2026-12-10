@@ -1,8 +1,9 @@
 <script lang="ts">
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
+import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
-import { store } from '../store.svelte';
+import { MAX_QUOTES, store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -48,6 +49,15 @@ let filter = $state('');
 /** Which folders are open. Empty on purpose: the tree starts fully collapsed. */
 let expanded = $state<Record<string, boolean>>({});
 
+/** The changes list folds away; the choice is kept. */
+let changesOpen = $state(localStorage.getItem('howlness.artifacts.changes') !== 'closed');
+/** Lines selected in the open file, from the editor or the rendered preview. */
+let picked = $state<{ start: number; end: number } | null>(null);
+/** Text selected in the preview that could not be placed on lines (the rendering changed it). */
+let pickedText = $state('');
+let editor = $state<HTMLTextAreaElement | null>(null);
+let previewBox = $state<HTMLDivElement | null>(null);
+
 let termOpen = $state(false);
 let termOutput = $state('');
 let termRunning = $state(false);
@@ -58,6 +68,8 @@ let termOut = $state<HTMLDivElement | null>(null);
 let termAbort: AbortController | null = null;
 
 const dirty = $derived(content !== original);
+/** The session "Add to prompt" feeds: the one open for this repo or folder, or the new-session draft. */
+const target = $derived(store.activeSession?.title || (store.draft ? 'the new session' : null));
 const scope = $derived(store.activeScope);
 
 const rows = $derived.by<Row[]>(() => {
@@ -146,6 +158,8 @@ async function open(path: string) {
   try {
     const data = await api.get<{ content: string; truncated: boolean; binary: boolean }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
     selected = path;
+    picked = null;
+    pickedText = '';
     binary = data.binary;
     content = data.binary ? '' : data.content;
     original = content;
@@ -155,6 +169,73 @@ async function open(path: string) {
   } finally {
     opening = null;
   }
+}
+
+function toggleChanges(): void {
+  changesOpen = !changesOpen;
+  localStorage.setItem('howlness.artifacts.changes', changesOpen ? 'open' : 'closed');
+}
+
+/** `src/lib/a.ts` → name `a.ts`, folder `src/lib`. */
+function splitPath(path: string): { name: string; dir: string } {
+  const cut = path.lastIndexOf('/');
+  return cut < 0 ? { name: path, dir: '' } : { name: path.slice(cut + 1), dir: path.slice(0, cut) };
+}
+
+/** Git's porcelain status as one letter: M, A, D, R, C, U (untracked). */
+function statusLetter(status: string): string {
+  const code = status.trim();
+  if (code === '??') return 'U';
+  return (code.replace(/\s/g, '')[0] ?? '?').toUpperCase();
+}
+
+function addQuote(quote: string, what: string): void {
+  if (!store.addQuote(quote, SNIPPET_LIMIT + 400)) {
+    store.toast('error', `The prompt already carries ${MAX_QUOTES} items: send or remove some first.`);
+    return;
+  }
+  store.toast('info', target ? `Added ${what} to the prompt of “${target}”` : `Added ${what}: it goes with the next message you send`);
+}
+
+function addFile(path: string): void {
+  addQuote(fileQuote(path), path);
+}
+
+function addPicked(): void {
+  if (!selected) return;
+  if (picked) {
+    const range = picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`;
+    addQuote(linesQuote(selected, content, picked.start, picked.end), `${splitPath(selected).name}, ${range}`);
+  } else if (pickedText) {
+    addQuote(`${fileQuote(selected)}, this passage:\n${pickedText}`, `a passage of ${splitPath(selected).name}`);
+  }
+  picked = null;
+  pickedText = '';
+}
+
+/** The editor's selection, as lines. */
+function readEditorSelection(): void {
+  const node = editor;
+  if (!node || node.selectionStart === node.selectionEnd) {
+    picked = null;
+    return;
+  }
+  picked = lineRange(node.value, node.selectionStart, node.selectionEnd);
+  pickedText = '';
+}
+
+/** The preview's selection, placed on the source's lines when it can be. */
+function readPreviewSelection(): void {
+  const box = previewBox;
+  const selection = window.getSelection();
+  const text = selection?.toString().trim() ?? '';
+  if (!box || !selection || !text || !selection.anchorNode || !box.contains(selection.anchorNode)) {
+    picked = null;
+    pickedText = '';
+    return;
+  }
+  picked = findLines(content, text);
+  pickedText = picked ? '' : text;
 }
 
 async function save() {
@@ -251,6 +332,21 @@ $effect(() => {
 });
 
 $effect(() => {
+  // The preview's selection is the document's: follow it while the preview is showing.
+  if (!preview || !selected) return;
+  const onChange = () => readPreviewSelection();
+  document.addEventListener('selectionchange', onChange);
+  return () => document.removeEventListener('selectionchange', onChange);
+});
+
+$effect(() => {
+  // Switching between preview and editor drops the old selection.
+  void preview;
+  picked = null;
+  pickedText = '';
+});
+
+$effect(() => {
   void termOutput;
   const node = termOut;
   if (node) node.scrollTop = node.scrollHeight;
@@ -277,8 +373,15 @@ $effect(() => {
 <div class="hl-artifacts">
   <div class="hl-split" style={`--split-rail:${splitWidth}px`}>
     <div class="hl-split-rail">
-      <div class="hl-row" style="justify-content:space-between">
+      <div class="hl-rail-head">
         <span class="hl-git-name">Files</span>
+        <span class="grow"></span>
+        {#if store.quotes.length > 0}
+          <button type="button" class="hl-chip hl-in-prompt" title={target ? `Go to “${target}” to send them` : 'Go to the session to send them'}
+            onclick={() => (store.scopeView = 'sessions')}>
+            <Icon name="message-square-plus" size={11} />In prompt · {store.quotes.length}
+          </button>
+        {/if}
         <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => load()}>
           {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         </button>
@@ -293,16 +396,36 @@ $effect(() => {
         {/if}
       </div>
       {#if changes.length > 0}
-        <div class="hl-git-card" style="cursor:default">
-          <span class="hl-git-name">Changed · {changes.length}</span>
-          {#each changes as change (change.path)}
-            <button type="button" class="hl-file-row" onclick={() => open(change.path)} disabled={opening !== null}>
-              <span class="hl-chip info">{change.status}</span>
-              <span class="hl-file-path">{change.path}</span>
-              {#if opening === change.path}<Spinner size={11} />{/if}
-            </button>
-          {/each}
-        </div>
+        <section class="hl-changes" aria-label="Changed files">
+          <button type="button" class="hl-changes-head" aria-expanded={changesOpen} onclick={toggleChanges}>
+            <Icon name={changesOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+            <span>Changes</span>
+            <span class="hl-changes-count">{changes.length}</span>
+          </button>
+          {#if changesOpen}
+            <div class="hl-changes-list">
+              {#each changes as change (change.path)}
+                {@const part = splitPath(change.path)}
+                {@const letter = statusLetter(change.status)}
+                <div class="hl-item">
+                  <button type="button" class="hl-change-row" class:on={selected === change.path} title={`${change.path} · ${change.status.trim()}`}
+                    onclick={() => open(change.path)} disabled={opening !== null}>
+                    {#if opening === change.path}<Spinner size={11} />{/if}
+                    <span class="hl-change-name">{part.name}</span>
+                    <span class="hl-change-dir">{part.dir}</span>
+                    <span class={`hl-change-status s-${letter}`}>{letter}</span>
+                  </button>
+                  {#if letter !== 'D'}
+                    <button type="button" class="hl-add" title={`Add ${change.path} to the prompt`} aria-label={`Add ${change.path} to the prompt`}
+                      onclick={() => addFile(change.path)}>
+                      <Icon name="message-square-plus" size={12} />
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
       {/if}
       <div class="hl-scroll">
         {#if loading && rootEntries.length === 0}
@@ -311,6 +434,7 @@ $effect(() => {
         {#if rows.length > 0}
           <div class="hl-tree">
             {#each rows as row (row.entry.path)}
+              <div class="hl-item">
               <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path}
                 style={`--depth:${row.depth}`} disabled={opening !== null}
                 onclick={() => (row.entry.dir ? (row.matched ? void revealDir(row.entry) : void toggleDir(row.entry)) : open(row.entry.path))}>
@@ -326,6 +450,13 @@ $effect(() => {
                 </span>
                 {#if !row.entry.dir}<span class="hl-tree-size">{row.entry.size > 1024 ? `${Math.round(row.entry.size / 1024)}k` : row.entry.size}</span>{/if}
               </button>
+              {#if !row.entry.dir}
+                <button type="button" class="hl-add" title={`Add ${row.entry.path} to the prompt`} aria-label={`Add ${row.entry.path} to the prompt`}
+                  onclick={() => addFile(row.entry.path)}>
+                  <Icon name="message-square-plus" size={12} />
+                </button>
+              {/if}
+              </div>
             {/each}
           </div>
         {:else if !loading && !searching}
@@ -339,9 +470,20 @@ $effect(() => {
       {#if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
       {:else if selected}
-        <div class="hl-row" style="justify-content:space-between;margin-bottom:8px">
-          <span class="hl-git-name">{selected}{dirty ? ' · unsaved' : ''}</span>
-          <div class="hl-row">
+        <div class="hl-file-head">
+          <span class="hl-git-name" title={selected}>{selected}{dirty ? ' · unsaved' : ''}</span>
+          <div class="hl-row hl-file-actions">
+            {#if picked || pickedText}
+              <button type="button" class="ws-btn-small hl-add-picked" onmousedown={(event) => event.preventDefault()} onclick={addPicked}
+                title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
+                <Icon name="quote" size={13} />
+                {#if picked}Add {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}{:else}Add selection{/if}
+              </button>
+            {/if}
+            <button type="button" class="ws-btn-small" onclick={() => selected && addFile(selected)}
+              title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
+              <Icon name="message-square-plus" size={13} />Add file
+            </button>
             {#if !binary}
               <button type="button" class="ws-btn-small" onclick={() => (preview = !preview)} title={preview ? 'Edit the file as text' : 'Show it rendered'}>
                 <Icon name={preview ? 'pencil' : 'eye'} size={13} />{preview ? 'Edit' : 'Preview'}
@@ -356,9 +498,11 @@ $effect(() => {
         {#if binary}
           <p class="ws-faint small">Binary file: {selected}</p>
         {:else if preview}
-          <Markdown text={content} />
+          <div bind:this={previewBox}><Markdown text={content} /></div>
         {:else}
-          <textarea class="hl-file-editor" bind:value={content} spellcheck="false"></textarea>
+          <textarea class="hl-file-editor" bind:this={editor} bind:value={content} spellcheck="false"
+            onselect={readEditorSelection} onmouseup={readEditorSelection} onkeyup={readEditorSelection}></textarea>
+          <p class="hl-file-hint">Select lines to add them to the prompt.</p>
         {/if}
       {:else}
         <div class="hl-empty" style="height:auto">
@@ -409,6 +553,47 @@ $effect(() => {
 
 <style>
   .hl-artifacts { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; }
+  /* The rail is a column that never scrolls sideways: long paths truncate, the tree scrolls on its own below the changes. */
+  .hl-artifacts :global(.hl-split-rail) { display: flex; flex-direction: column; gap: 6px; overflow: hidden; min-width: 0; }
+  .hl-artifacts .hl-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  .hl-rail-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hl-rail-head .grow { flex: 1; }
+  .hl-in-prompt { line-height: 16px; padding: 0 6px; color: var(--info); border-color: var(--info); }
+  .hl-item { position: relative; min-width: 0; }
+  .hl-add {
+    position: absolute; top: 50%; right: 3px; transform: translateY(-50%);
+    display: none; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0;
+    border: 1px solid var(--border-strong); background: #241f1b; color: var(--muted); cursor: pointer;
+  }
+  .hl-add:hover { color: var(--primary); border-color: var(--primary); }
+  .hl-item:hover .hl-add, .hl-add:focus-visible { display: inline-flex; }
+  .hl-changes { flex: none; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: #1d1916; }
+  .hl-changes-head {
+    display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 0; background: transparent; cursor: pointer;
+    color: var(--muted); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; text-align: left;
+  }
+  .hl-changes-head:hover { color: var(--text); }
+  .hl-changes-count { margin-left: auto; padding: 0 6px; border: 1px solid var(--border-strong); color: var(--muted); font-size: 10.5px; line-height: 16px; letter-spacing: 0; }
+  .hl-changes-list { display: flex; flex-direction: column; max-height: min(30vh, 240px); overflow-x: hidden; overflow-y: auto; padding: 0 0 3px; }
+  .hl-change-row {
+    display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0;
+    padding: 3px 8px 3px 22px; border: 1px solid transparent; background: transparent; color: var(--text);
+    font: 12px var(--mono); text-align: left; cursor: pointer;
+  }
+  .hl-change-row:hover { background: var(--surface-hover); }
+  .hl-change-row.on { border-color: var(--primary); background: #2a2413; }
+  .hl-change-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-change-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
+  .hl-change-status { flex: none; width: 12px; text-align: center; font: 700 11px var(--mono); color: var(--muted); }
+  .hl-change-status.s-M { color: var(--warn); }
+  .hl-change-status.s-A, .hl-change-status.s-U { color: var(--ok); }
+  .hl-change-status.s-D { color: var(--error); }
+  .hl-change-status.s-R, .hl-change-status.s-C { color: var(--info); }
+  .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
+  .hl-file-head .hl-git-name { flex: 1; min-width: 0; }
+  .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
+  .hl-add-picked { border-color: var(--primary); color: var(--primary); }
+  .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: 10.5px var(--mono); }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
   .hl-filter input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
   .hl-filter input:focus { outline: none; box-shadow: none; background: transparent; }
@@ -419,7 +604,7 @@ $effect(() => {
     background: transparent; border: 1px solid transparent; color: var(--text);
     font: 12.5px var(--mono); text-align: left; cursor: pointer;
   }
-  .hl-tree-row:hover { background: var(--surface-hover); }
+  .hl-tree-row:hover, .hl-item:hover > .hl-tree-row { background: var(--surface-hover); }
   .hl-tree-row.on { border-color: var(--primary); background: #2a2413; }
   .hl-tree-chevron { flex: none; width: 12px; height: 12px; color: var(--faint); }
   .hl-tree-row .hl-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
