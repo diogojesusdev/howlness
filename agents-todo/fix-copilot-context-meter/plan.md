@@ -16,9 +16,10 @@ compaction marker or count `metrics.compactions`.
 
 1. `packages/protocol`: add a `context` event `{ used, size }`.
 2. Engine: `#copilotUsage` no longer writes `contextTokens`; the `context` handler publishes the new event.
-3. Engine: map ACP `compaction_update` to the existing `compaction` event (start/end) and count it.
+3. (dropped) Map ACP `compaction_update` to the `compaction` event. The payload shape could not be verified
+   (not found in the CLI binary), so it stays a follow-up rather than a guess.
 4. Desktop store: `usage` events stop setting `contextTokens`; a `context` event sets `contextTokens`/`contextWindow`.
-   OpenRouter/PI sessions keep deriving context from their usage (a PI usage event is per call, so it is correct).
+   PI sessions publish a `context` event from each usage record (one record is one call, so it is correct).
 5. Tests: unit test for the update mapping; integration test that the fake ACP's `usage_update` survives the
    turn-end usage total.
 
@@ -26,5 +27,4 @@ compaction marker or count `metrics.compactions`.
 
 - After a long tool-looping turn, `contextTokens` equals the last `usage_update.used`, not the turn total.
 - The meter updates live while the turn runs.
-- A Copilot compaction shows the compaction marker and increments `compactions`.
 - `npm run verify` passes; checked in the desktop window (Electron) with the mock/fake backend.

@@ -1656,11 +1656,7 @@ export class SessionHost {
         return;
       }
       case 'context': {
-        record.contextTokens = event.used;
-        record.contextWindow = event.size;
-        record.updatedAt = nowIso();
-        this.#save();
-        this.#publishSummary(record);
+        this.#setContext(record, event.used, event.size);
         return;
       }
       case 'notice': {
@@ -1672,9 +1668,22 @@ export class SessionHost {
     }
   }
 
+  /** Record what the model holds in its window right now and tell the open chat. */
+  #setContext(record: SessionRecord, used: number, size: number | null): void {
+    record.contextTokens = used;
+    if (size) record.contextWindow = size;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#hub.publish({ type: 'context', sessionId: record.id, used, size: size || null });
+    this.#publishSummary(record);
+  }
+
   /**
    * Copilot token usage is reported as prompt/response token counts; there is no
    * USD price over ACP, so the ledger stays in tokens and the UI says so.
+   *
+   * The prompt result sums every model call of the turn, so its `input` is not the
+   * context size; that comes only from the ACP `usage_update` (`#setContext`).
    */
   #copilotUsage(live: LiveSession, usage: CopilotUsage): void {
     const record = live.record;
@@ -1685,7 +1694,6 @@ export class SessionHost {
     record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + usage.cacheWrite;
     record.tokens += uncachedInput + cacheRead + usage.output;
-    record.contextTokens = usage.input;
     record.updatedAt = nowIso();
     this.#save();
     this.#hub.publish({
@@ -1852,7 +1860,6 @@ export class SessionHost {
     record.outputTokens = (record.outputTokens ?? 0) + output;
     record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + cacheWrite;
-    record.contextTokens = input + cacheRead;
     record.updatedAt = nowIso();
     this.#save();
     this.#hub.publish({
@@ -1865,6 +1872,8 @@ export class SessionHost {
       cacheWrite,
       costUsd,
     });
+    // One PI usage record is one model call, so its prompt size is the context size.
+    this.#setContext(record, input + cacheRead, null);
   }
 
   #updateItem(sessionId: string, itemId: string, update: (item: TimelineItem) => TimelineItem): void {

@@ -348,7 +348,6 @@ class Store {
           outputTokens: this.metrics.outputTokens + event.output,
           cacheReadTokens: this.metrics.cacheReadTokens + event.cacheRead,
           cacheWriteTokens: this.metrics.cacheWriteTokens + event.cacheWrite,
-          contextTokens: event.input + event.cacheRead,
           costUsd: this.metrics.costUsd + (event.costUsd || 0),
         };
         const session = this.session(event.sessionId);
@@ -356,6 +355,15 @@ class Store {
           session.costUsd = Number((session.costUsd + (event.costUsd || 0)).toFixed(6));
           session.tokens += event.input + event.output + event.cacheRead;
         }
+        return;
+      }
+      case 'context': {
+        if (event.sessionId !== this.sessionId) return;
+        this.metrics = {
+          ...this.metrics,
+          contextTokens: event.used,
+          contextWindow: event.size ?? this.metrics.contextWindow,
+        };
         return;
       }
       case 'question.asked': {

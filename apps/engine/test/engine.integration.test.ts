@@ -665,7 +665,7 @@ rl.on('line', (line) => {
     };
     type CopilotChat = {
       items: TimelineLike[];
-      metrics: { costUsd: number; contextTokens: number };
+      metrics: { costUsd: number; contextTokens: number; contextWindow: number | null };
       questions: Array<{ id: string; question: string; choices: Array<{ label: string }>; answeredAt?: string | null }>;
       approvals: Array<{ id: string; toolName: string; title: string; decision?: string | null }>;
       capabilities?: { costUnit: string; steering: boolean; approvals: boolean; questions: boolean };
@@ -701,7 +701,10 @@ rl.on('line', (line) => {
       expect(assistant.text).toContain('fake Copilot backend');
       const data = await copilotChat(session.id);
       expect(data.metrics.costUsd).toBe(0);
-      expect(data.metrics.contextTokens).toBeGreaterThan(0);
+      // The context is the CLI's `usage_update` (1500 of 128000). The turn's usage total (200 input) sums
+      // every model call, so it must not replace it.
+      expect(data.metrics.contextTokens).toBe(1500);
+      expect(data.metrics.contextWindow).toBe(128_000);
       expect(data.capabilities?.costUnit).toBe('credits');
       expect(data.capabilities?.steering).toBe(false);
       expect(data.capabilities?.approvals).toBe(true);
