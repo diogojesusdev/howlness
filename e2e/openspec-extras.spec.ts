@@ -92,6 +92,10 @@ test('the Change progress column shows a custom stage, the cost per step and the
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' }).click();
-  await expect(panel.locator('.os-stage', { hasText: 'Apply' }).locator('.os-cost')).toHaveText(/^\$/);
-  await expect(panel.locator('.os-change-title .ws-credits')).toHaveText(/^\$/);
+  // The cost is not in the stage list: it is in the Credits tab, per step and in total.
+  await expect(panel.locator('.os-stage .os-cost')).toHaveCount(0);
+  await panel.getByRole('tab', { name: /Credits/ }).click();
+  const credits = panel.getByRole('region', { name: 'Credits' });
+  await expect(credits.locator('li', { hasText: 'Apply' }).first().locator('.ws-credits')).toHaveText(/^\$/);
+  await panel.getByRole('tab', { name: 'Progress' }).click();
 });

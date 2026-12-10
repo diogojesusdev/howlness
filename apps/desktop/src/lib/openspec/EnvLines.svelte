@@ -12,12 +12,23 @@ import type { EnvGroup } from './repoGroups';
  * with Link / Unlink. Under a repo the service name is left out unless the repo
  * has two of a kind; under "Other services" (`named`) every line names it.
  */
-let { env, group, featureEnv = null, named = false }: {
+let { env, group: all, featureEnv = null, named = false, mode = null }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
   named?: boolean;
+  /** Only this environment's rows ('local' or 'feature'); null shows both. */
+  mode?: 'local' | 'feature' | null;
 } = $props();
+
+const remoteNames = $derived(new Set(all.services.filter((service) => service.remote).map((service) => service.name)));
+/** A link shows with the environment it starts from; a cluster setting always belongs to the feature env. */
+const linkIsFeature = (link: LocalEnvLink) => link.type === 'configmap' || remoteNames.has(link.from);
+const group = $derived(mode ? {
+  ...all,
+  services: all.services.filter((service) => !!service.remote === (mode === 'feature')),
+  links: all.links.filter((link) => linkIsFeature(link) === (mode === 'feature')),
+} : all);
 
 const statusText: Record<LocalEnvService['status'], string> = {
   running: 'running', unhealthy: 'not healthy', starting: 'starting', stopped: 'stopped', unknown: 'unknown',
@@ -55,9 +66,11 @@ const linkTip = (link: LocalEnvLink) => [
       {@const live = service.status === 'running' || service.status === 'unhealthy' || service.status === 'starting'}
       <li class="os-env-svc" data-service={service.name} data-status={service.status} title={serviceTip(service)}>
         <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
-        <span class="os-env-kind" class:feature={service.remote}>
-          {#if service.remote}<Icon name="globe" size={10} />feature{:else}local{/if}
-        </span>
+        {#if !mode}
+          <span class="os-env-kind" class:feature={service.remote}>
+            {#if service.remote}<Icon name="globe" size={10} />feature{:else}local{/if}
+          </span>
+        {/if}
         {#if showName(service)}<span class="os-env-name">{service.name}</span>{/if}
         <span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}

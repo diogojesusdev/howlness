@@ -61,6 +61,14 @@ $effect(() => {
 });
 
 const env = new ChangeEnv();
+/** Local or Feature env: which environment's rows the Code section shows (remembered per change). */
+const modeKey = (name: string) => `howlness.openspec.env-mode.${scopeId}.${name}`;
+let mode = $state<'local' | 'feature'>('local');
+$effect(() => { mode = localStorage.getItem(modeKey(change)) === 'feature' ? 'feature' : 'local'; });
+function pickMode(next: 'local' | 'feature') {
+  mode = next;
+  localStorage.setItem(modeKey(change), next);
+}
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));
 $effect(() => prs.attach(scopeId, change));
@@ -77,6 +85,13 @@ const storeTarget = $derived.by((): TargetRepo | null => {
   };
 });
 const groups = $derived(groupEnv([...(repos?.repos ?? []), ...(storeTarget ? [storeTarget] : [])], envShown ? env.env!.services : [], envShown ? env.env!.links : []));
+/** Per environment: how many services, and one dot for all of them (all running, some, none). */
+const kinds = $derived.by(() => {
+  const services = envShown ? env.env!.services : [];
+  const of = (remote: boolean) => services.filter((service) => !!service.remote === remote);
+  const health = (list: typeof services) => (list.length === 0 ? '' : list.every((s) => s.status === 'running') ? 'running' : list.some((s) => s.status === 'running' || s.status === 'unhealthy' || s.status === 'starting') ? 'unhealthy' : 'stopped');
+  return { local: { count: of(false).length, health: health(of(false)) }, feature: { count: of(true).length, health: health(of(true)) } };
+});
 const storeGroup = $derived(groups.byRepo.get(STORE) ?? null);
 const entries = $derived(prs.prs?.prs ?? []);
 const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
@@ -171,6 +186,17 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </button>
       {/if}
     </div>
+    {#if envShown}
+      <div class="os-envtabs" role="tablist" aria-label="Environment">
+        {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
+          {@const k = kinds[key as 'local' | 'feature']}
+          <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
+            title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
+            {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#each repos.repos as target (target.name)}
       {@const mark = status(target, repos.branch)}
       <div class="os-repo" data-state={target.state}>
@@ -193,7 +219,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </div>
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} />{/if}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} />{/if}
         {/if}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
@@ -202,7 +228,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {#if storeShown}
         <div class="os-repo">
           <div class="ws-env-repo" title="This folder: the change's OpenSpec files"><span class="ws-env-repo-name">this folder</span></div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} />{/if}
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
       {/if}
@@ -213,7 +239,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 
 {#if envShown || (env.error && !env.env)}
-  <EnvBar {env} other={groups.other} {featureEnv} />
+  <EnvBar {env} other={groups.other} {featureEnv} {mode} />
 {/if}
 {#if prs.error && !prs.prs}
   <div class="ws-faint small os-prs-error" title={prs.error}>PR comments: {prs.error}</div>
@@ -223,10 +249,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .os-repos .ws-env-head { min-width: 0; }
   .os-repos-branch { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 8px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
+  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
   .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
   .os-repo-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-repo-state.ok { color: var(--ok); }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
+  .os-envtabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+  .os-envtab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+  .os-envtab:hover { color: var(--text); }
+  .os-envtab.on { color: var(--text); background: rgba(217, 164, 65, 0.16); border-color: rgba(217, 164, 65, 0.5); }
+  .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); border-color: rgba(127, 180, 255, 0.5); }
+  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: rgba(214, 196, 172, 0.15); color: var(--muted); }
 </style>

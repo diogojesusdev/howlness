@@ -2,11 +2,12 @@
 import type { ChangeLog, OpenSpecOverview, OpenSpecStep } from '@howlness/protocol';
 import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
-import { fmtCredits, fmtUsd } from '../format';
+import { fmtCredits } from '../format';
 import Icon from '../components/Icon.svelte';
 import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
+import ChangeCredits from './ChangeCredits.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
@@ -39,6 +40,8 @@ let width = $state(330);
 let creating = $state(false);
 let artifact = $state<string | null>(null);
 let log = $state<ChangeLog | null>(null);
+/** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
+let tab = $state<'progress' | 'credits'>('progress');
 const watch = new ChangeWatch();
 
 async function loadOverview(id: string) {
@@ -182,11 +185,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 </label>
                 {#if detail}
                   <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
-                    {#if (detail.cost?.credits ?? 0) > 0}
-                      <span class="ws-credits" title={detail.cost && detail.cost.total > 0 ? `What this change's Copilot sessions spent so far (${fmtUsd(detail.cost.total)} elsewhere)` : `AI credits spent by this change's Copilot sessions so far`}>{fmtCredits(detail.cost?.credits)}</span>
-                    {:else if detail.cost && detail.cost.total > 0}
-                      <span class="ws-credits" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>
-                    {/if}
                   </div>
                 {/if}
                 {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
@@ -199,18 +197,26 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                     {/each}
                   </div>
                 {/if}
+                {#if detail}
+                  <div class="os-tabs" role="tablist" aria-label="Change side bar">
+                    <button type="button" role="tab" class="os-tab" class:on={tab === 'progress'} aria-selected={tab === 'progress'} onclick={() => (tab = 'progress')}>Progress</button>
+                    <button type="button" role="tab" class="os-tab" class:on={tab === 'credits'} aria-selected={tab === 'credits'} onclick={() => (tab = 'credits')}
+                      title="What this change's Copilot sessions spent">Credits{#if (detail.cost?.credits ?? 0) > 0}<span class="os-tab-count">{fmtCredits(detail.cost?.credits)}</span>{/if}</button>
+                  </div>
+                {/if}
+                {#if detail && tab === 'credits'}
+                  <ChangeCredits {scopeId} {detail} />
+                {:else}
                 {#if selected}
                   <ChangeProgress {scopeId} change={selected} {detail} compact qa={answered} {qaStep}
                     onQa={(step) => detail && progressView.toggleQa(scopeId, detail.id, step)} />
                 {/if}
                 {#if detail}
                   {#if !detail.archived}
-                    <div class="ws-row ws-env-row" role="group" aria-label="Code">
-                      <span class="ws-row-label">Code</span>
-                      <div class="ws-env-body os-code-body">
-                        <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} />
-                      </div>
-                    </div>
+                    <section class="os-code" aria-label="Code and environments">
+                      <div class="ws-row-label os-code-label">Code</div>
+                      <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} />
+                    </section>
                   {/if}
                   <ChecksStrip {scopeId} {detail} />
                   <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
@@ -219,6 +225,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   {/if}
                 {:else if selected && !watch.error}
                   <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+                {/if}
                 {/if}
               </div>
             {/if}

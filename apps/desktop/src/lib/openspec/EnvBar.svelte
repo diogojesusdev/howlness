@@ -14,13 +14,18 @@ import TextOverlay from './TextOverlay.svelte';
  * one click), the services and links that match no repo, and the env.json
  * problems. The services themselves are listed under their repo.
  */
-let { env, other, featureEnv = null }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null } = $props();
+let { env, other, featureEnv = null, mode = null }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null } = $props();
 
 const status = $derived(env.env);
 const remote = $derived(status?.services.filter((service) => service.remote) ?? []);
 const clusterLinks = $derived(status?.links.filter((link) => link.type === 'configmap') ?? []);
 const unchecked = $derived(clusterLinks.filter((link) => !link.hasCheck));
 const featureWorking = $derived(!!featureEnv?.running);
+/** What "Other services" lists in the environment on show (the same split as EnvLines). */
+const remoteNames = $derived(new Set(other.services.filter((service) => service.remote).map((service) => service.name)));
+const otherCount = $derived(!mode ? other.services.length + other.links.length
+  : other.services.filter((service) => !!service.remote === (mode === 'feature')).length
+    + other.links.filter((link) => (link.type === 'configmap' || remoteNames.has(link.from)) === (mode === 'feature')).length);
 
 /** Read the cluster settings: the app runs the check scripts itself; the links without one are read by a session. */
 function readCluster() {
@@ -45,24 +50,24 @@ function startPair() {
   <section class="os-env" aria-label="Environment">
     <div class="os-env-head">
       <span class="os-step-label">Env{#if featureWorking} <Spinner size={9} />{/if}</span>
-      {#if status.runbook}
+      {#if status.runbook && mode !== 'feature'}
         <button type="button" class="ws-btn-tiny" title="How to start, stop and link the services (RUNBOOK.md)" onclick={() => env.openRunbook()}>
           <Icon name="file-text" size={11} />Runbook
         </button>
       {/if}
-      {#if status.canStartAll}
+      {#if status.canStartAll && mode !== 'feature'}
         <button type="button" class="ws-btn-tiny" disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => void env.start(null)}>
           {#if env.busy === 'start:*'}<Spinner size={10} />{:else}<Icon name="play" size={11} />{/if}Start all
         </button>
       {/if}
-      {#if featureEnv}
+      {#if featureEnv && mode !== 'local'}
         <button type="button" class="ws-btn-tiny" disabled={!!env.busy || featureWorking}
           title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json"
           onclick={() => void env.session('find', { kind: 'find' })}>
           {#if env.busy === 'find'}<Spinner size={10} />{:else}<Icon name="search" size={11} />{/if}{remote.length ? 'Find again' : 'Find deployment'}
         </button>
       {/if}
-      {#if clusterLinks.length > 0}
+      {#if clusterLinks.length > 0 && mode !== 'local'}
         <button type="button" class="ws-btn-tiny" disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))}
           title={unchecked.length === 0
             ? 'Run the check scripts of the cluster links now: they read the settings without a session (they only read)'
@@ -98,14 +103,14 @@ function startPair() {
     {#if status.error}
       <div class="os-banner err small" role="alert">{status.error}</div>
     {/if}
-    {#if other.services.length || other.links.length}
+    {#if otherCount > 0}
       <div class="os-env-sub">Other services</div>
-      <EnvLines {env} group={other} {featureEnv} named />
+      <EnvLines {env} group={other} {featureEnv} named {mode} />
     {/if}
-    {#if featureEnv && !remote.length}
+    {#if featureEnv && !remote.length && mode !== 'local'}
       <p class="ws-faint small os-env-hint">No feature deployment recorded yet: <strong>Find deployment</strong> looks for it in the cluster (it only reads).</p>
     {/if}
-    {#if status.manifest && !status.services.length}
+    {#if status.manifest && !status.services.length && mode !== 'feature'}
       <p class="ws-faint small os-env-hint">env.json lists no services.</p>
     {/if}
   </section>

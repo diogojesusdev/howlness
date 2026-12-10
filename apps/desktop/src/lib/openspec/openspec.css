@@ -290,3 +290,11 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-checklist-btn { width: 100%; background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--muted); }
 .os-progress-col .ws-files-row > .ws-btn-tiny { justify-content: flex-start; text-align: left; }
 .os-progress-col .ws-progress-title > span:first-child { white-space: nowrap; }
+/* The Progress | Credits switch of the change side bar, and the full-width Code section. */
+.os-tabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+.os-tab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+.os-tab:hover { color: var(--text); }
+.os-tab.on { color: var(--text); background: rgba(217, 164, 65, 0.16); border-color: rgba(217, 164, 65, 0.5); }
+.os-tab-count { font: 10.5px var(--mono); color: var(--muted); }
+.os-code { display: grid; gap: 6px; min-width: 0; }
+.os-code-label { width: auto; }

@@ -124,6 +124,7 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(services.getByRole('button', { name: 'Start api' })).toBeVisible();
 
   // The feature deployment and the cluster link match no repo: they are under Other services, the link read live by its check script.
+  await repos.getByRole('tab', { name: /Feature env/ }).click();
   const other = envBar.getByRole('list', { name: 'Other services' });
   const cluster = other.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
   await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
