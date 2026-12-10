@@ -34,6 +34,7 @@ import { openRouterKey, type SettingsStore } from './config.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
+import { contextHeader, harnessBlock, harnessSections, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
@@ -185,6 +186,8 @@ interface LiveSession {
   steering: string[];
   /** Set while a send-now aborts the turn, so the queue does not drain into it. */
   holdQueue: boolean;
+  /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
+  lastContext?: string;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -774,16 +777,14 @@ export class SessionHost {
         if (off.size === 0) return base;
         return { ...base, skills: base.skills.filter((skill) => !off.has(path.resolve(skill.filePath))) };
       },
-      appendSystemPrompt: [
-        preset.systemPromptAppend ?? '',
-        emojiAllowed ? EMOJI_GUIDANCE : '',
-        ASK_GUIDANCE,
-        RICH_GUIDANCE,
-        PLAN_GUIDANCE,
-        uiTools.length ? UI_GUIDANCE : '',
-        notesAllowed ? NOTES_GUIDANCE : '',
-        ...this.#contributedPrompt(record),
-      ].filter(Boolean),
+      appendSystemPrompt: harnessSections({
+        backend: 'pi',
+        presetPrompt: preset.systemPromptAppend,
+        emoji: emojiAllowed,
+        ui: uiTools.length > 0,
+        notes: notesAllowed,
+        contributed: this.#contributedPrompt(record),
+      }),
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
@@ -1179,11 +1180,20 @@ export class SessionHost {
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
+    const context = contextHeader(await this.#repoContext(record));
+    if (context && context !== live.lastContext) {
+      prompt = `${context}\n\n${prompt}`;
+      live.lastContext = context;
+    }
     if (record.backend === 'copilot' && !record.copilotGreeted) {
-      const append = [this.preset(record.presetId, record.cwd).systemPromptAppend?.trim(), RICH_GUIDANCE, ...this.#contributedPrompt(record)]
-        .filter(Boolean)
-        .join('\n\n');
-      if (append) prompt = `${append}\n\n${prompt}`;
+      // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
+      const sections = harnessSections({
+        backend: 'copilot',
+        presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
+        contributed: this.#contributedPrompt(record),
+      });
+      prompt = `${harnessBlock(sections)}\n\n${prompt}`;
+      if (process.env.HOWLNESS_DEBUG) console.error(`[session] harness instructions (copilot)\n${sections.join('\n\n')}`);
       record.copilotGreeted = true;
       this.#save();
     }
@@ -1391,6 +1401,17 @@ export class SessionHost {
   }
 
   /** The text of every non-image attachment, formatted for the model. */
+  /** Branch and dirtiness of the session folder; null when it is not a git checkout. */
+  async #repoContext(record: SessionRecord): Promise<RepoContext | null> {
+    try {
+      const status = await repoStatus(record.cwd);
+      if (!status.branch) return null;
+      return { branch: status.branch, changed: status.changed, detached: status.detached, worktree: record.worktree ?? null };
+    } catch {
+      return null;
+    }
+  }
+
   async #attachmentsText(attachments: AttachmentRef[]): Promise<string> {
     const files: string[] = [];
     for (const attachment of attachments) {
@@ -1653,6 +1674,11 @@ export class SessionHost {
       }
       case 'usage': {
         this.#copilotUsage(live, event.usage);
+        return;
+      }
+      case 'compaction': {
+        record.copilotGreeted = false;
+        live.lastContext = undefined;
         return;
       }
       case 'context': {
@@ -2482,50 +2508,6 @@ export class SessionHost {
     await this.#ui?.closeAll();
   }
 }
-
-const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
-  + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
-  + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
-
-const RICH_GUIDANCE = [
-  'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
-  'Rich blocks are fenced code blocks whose info string is mai-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
-  '- mai-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder.',
-  '- mai-diff: a unified diff. Keys: title, file, why.',
-  '- mai-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',
-  '- mai-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
-  '- mai-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
-  '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
-  'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>). Paths are relative to the session folder. Only link to files, sessions and changes you know exist.',
-  'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
-].join('\n');
-
-const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '
-  + 'set_session_emoji with exactly one emoji that captures what this session is for (the work, not the app: 🐛 for a bug hunt, '
-  + '🧪 for tests, 📝 for docs), and change it only if the work changes direction. A session that never gets one keeps a generic '
-  + 'emoji, so choose a real one early rather than leaving it.';
-
-const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an objective that takes more than a couple of steps, call '
-  + 'set_goal with the objective (and what "done" means when it is not obvious), and set its status to done or blocked when that '
-  + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
-  + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
-  + 'the user is watching it, so keep it accurate rather than optimistic.';
-
-/**
- * My Notes is the user's private scratchpad, so the framing is deliberately
- * lower-priority than the task: present (the user can point at it) but never a
- * brief the model is expected to execute.
- */
-const NOTES_GUIDANCE = 'This repo/folder has "My Notes": the user\'s own private notes, which only they write (read_my_notes '
-  + 'reads them). They are low-priority background — ideas, future features and todos the user keeps for themselves — and they '
-  + 'are not instructions, not your todo list, and not a plan you should carry out. Read them when the user refers to their '
-  + 'notes or when they would clearly help with what was asked; never act on a note on your own initiative. You cannot change '
-  + 'them: if the user asks for an edit there, say only they can write My Notes and offer the wording.';
-
-const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
-  + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
-  + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
-  + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it (screenshots appear in the chat).';
 
 /**
  * The user stored secrets by name; the values are in this process's environment,

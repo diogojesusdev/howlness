@@ -76,7 +76,8 @@ describe('SessionHost hooks', () => {
     expect(created.summary.openspec).toEqual({ change: 'demo', stage: 'Apply' });
     expect(host.record(created.record.id)?.openspec).toEqual({ change: 'demo', stage: 'Apply' });
     expect(seen).toEqual([`${created.record.id}:${scope.id}`]);
-    expect(prompts[0]).toMatch(/Change demo, stage Apply\.\n\n[\s\S]*Do the work\.$/);
+    expect(prompts[0]).toMatch(/<harness_instructions>[\s\S]*Change demo, stage Apply\.\n<\/harness_instructions>[\s\S]*Do the work\.$/);
+    expect(prompts[0]).toContain('How to work:');
     // The default preset prompt still comes first.
     expect(prompts[0]!.indexOf('desktop harness')).toBeLessThan(prompts[0]!.indexOf('Change demo'));
 

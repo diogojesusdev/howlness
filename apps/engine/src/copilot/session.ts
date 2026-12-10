@@ -314,8 +314,11 @@ export class CopilotSession {
       case 'plan_update':
       case 'plan_removed':
       case 'current_mode_update':
-      case 'compaction_update':
       case 'compaction_summary_chunk':
+        return;
+      case 'compaction_update':
+        // The summary replaces the first prompt, so the host must send its instructions again.
+        if (!replaying) this.#emit({ type: 'compaction' });
         return;
       default:
         return;

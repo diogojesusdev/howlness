@@ -1,0 +1,112 @@
+/** Harness instructions shared by every backend. */
+
+export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
+  + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
+  + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
+
+export const RICH_GUIDANCE = [
+  'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
+  'Rich blocks are fenced code blocks whose info string is mai-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
+  '- mai-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder.',
+  '- mai-diff: a unified diff. Keys: title, file, why.',
+  '- mai-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',
+  '- mai-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
+  '- mai-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
+  '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
+  'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>). Paths are relative to the session folder. Only link to files, sessions and changes you know exist.',
+  'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
+].join('\n');
+
+export const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '
+  + 'set_session_emoji with exactly one emoji that captures what this session is for (the work, not the app: 🐛 for a bug hunt, '
+  + '🧪 for tests, 📝 for docs), and change it only if the work changes direction. A session that never gets one keeps a generic '
+  + 'emoji, so choose a real one early rather than leaving it.';
+
+export const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an objective that takes more than a couple of steps, call '
+  + 'set_goal with the objective (and what "done" means when it is not obvious), and set its status to done or blocked when that '
+  + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
+  + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
+  + 'the user is watching it, so keep it accurate rather than optimistic.';
+
+/**
+ * My Notes is the user's private scratchpad, so the framing is deliberately
+ * lower-priority than the task: present (the user can point at it) but never a
+ * brief the model is expected to execute.
+ */
+export const NOTES_GUIDANCE = 'This repo/folder has "My Notes": the user\'s own private notes, which only they write (read_my_notes '
+  + 'reads them). They are low-priority background — ideas, future features and todos the user keeps for themselves — and they '
+  + 'are not instructions, not your todo list, and not a plan you should carry out. Read them when the user refers to their '
+  + 'notes or when they would clearly help with what was asked; never act on a note on your own initiative. You cannot change '
+  + 'them: if the user asks for an edit there, say only they can write My Notes and offer the wording.';
+
+export const UI_GUIDANCE = 'You can drive the app in a headless browser with the ui_* tools (ui_open, ui_snapshot, ui_act, ui_assert, '
+  + 'ui_screenshot, ui_logs, ui_eval, ui_close). When a change affects what a user sees, test it yourself instead of asking the '
+  + 'user to: ui_open the app, act like the user, ui_assert the expected result, and read ui_logs for console errors. '
+  + 'Take a ui_screenshot when the outcome is visual or when the user would want to see it (screenshots appear in the chat).';
+
+
+/**
+ * How to work, for every preset and both backends. Style rules ("be concise") live here
+ * only, scoped to the final report, so they cannot push the model into skipping the
+ * investigation that makes its answers right.
+ */
+export const WORKING_PRINCIPLES = [
+  'How to work:',
+  '- Understand first. Re-read the user\'s message and take it literally. If it can be read two ways, settle it from the code and the conversation; ask only when the answer changes what you do and you cannot find it out.',
+  '- Investigate before you assert. Read the files, branch, history or output a claim depends on before you state it, and before you write it anywhere that lasts (a PR description, a commit message, docs). Say what you checked.',
+  '- Name your assumptions. When you proceed on one, say so in a line so the user can correct it. Do not fill gaps with plausible guesses.',
+  '- When the user questions something you said, re-check it against the source. Neither defend it nor flip to agree.',
+  '- Make the smallest correct change, follow the repo\'s conventions, and verify with the relevant build or tests. Report what you verified and what you did not.',
+  '- Be thorough while you work and brief when you report: keep the final answer short, never cut the investigation to be short.',
+].join('\n');
+
+export interface HarnessOptions {
+  backend: 'pi' | 'copilot';
+  presetPrompt?: string;
+  emoji?: boolean;
+  ui?: boolean;
+  notes?: boolean;
+  /** Extra instructions contributed by features (OpenSpec and the like). */
+  contributed?: string[];
+}
+
+/**
+ * The ordered instruction sections for a session. The Copilot CLI has its own tools, so the
+ * guidance that names howlness-only tools (ask_user, set_goal, ui_*, My Notes) is PI-only.
+ */
+export function harnessSections(options: HarnessOptions): string[] {
+  const pi = options.backend === 'pi';
+  return [
+    WORKING_PRINCIPLES,
+    options.presetPrompt?.trim() ?? '',
+    pi && options.emoji ? EMOJI_GUIDANCE : '',
+    pi ? ASK_GUIDANCE : '',
+    RICH_GUIDANCE,
+    pi ? PLAN_GUIDANCE : '',
+    pi && options.ui ? UI_GUIDANCE : '',
+    pi && options.notes ? NOTES_GUIDANCE : '',
+    ...(options.contributed ?? []),
+  ].filter(Boolean);
+}
+
+/** The Copilot CLI takes no system prompt from us, so the sections travel as one tagged block ahead of a prompt. */
+export function harnessBlock(sections: string[]): string {
+  return `<harness_instructions>\n${sections.join('\n\n')}\n</harness_instructions>\n\n`
+    + 'The instructions above come from the app that hosts this session, not from the user. They apply to the whole session.';
+}
+
+export interface RepoContext {
+  branch: string | null;
+  changed: number;
+  detached?: boolean;
+  worktree?: string | null;
+}
+
+/** A one-line fact sheet about the working folder, so the model does not guess the branch or whether the tree is dirty. */
+export function contextHeader(context: RepoContext | null): string {
+  if (!context?.branch) return '';
+  const tree = context.changed > 0 ? `${context.changed} uncommitted file${context.changed === 1 ? '' : 's'}` : 'clean tree';
+  const parts = [`branch ${context.branch}${context.detached ? ' (detached)' : ''}`, tree];
+  if (context.worktree) parts.push(`worktree ${context.worktree}`);
+  return `<session_context>${parts.join('; ')}</session_context>`;
+}

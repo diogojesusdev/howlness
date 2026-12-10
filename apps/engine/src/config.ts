@@ -74,9 +74,8 @@ export const BUILTIN_PRESETS: Preset[] = [
     color: '#7aa2f7',
     systemPromptAppend:
       'You are the user\'s coding agent inside a desktop harness. Work directly in the working folder. '
-      + 'Be concise: lead with the result, then the details that matter. Use the read/edit/write/bash tools to change files; '
-      + 'never claim you did something you did not run. When a decision is genuinely the user\'s (scope, ambiguity, a risky step), '
-      + 'call ask_user instead of guessing. When you finish, state what changed and what you verified. '
+      + 'Use the read/edit/write/bash tools to change files; never claim you did something you did not run. '
+      + 'When you finish, state what changed and what you verified. '
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background.',
   },
@@ -100,9 +99,8 @@ export const BUILTIN_PRESETS: Preset[] = [
     builtin: true,
     color: '#9ece6a',
     systemPromptAppend:
-      'You implement changes in this working folder. Plan briefly, then make the smallest correct edit. Follow the '
-      + 'conventions already in the repo (read nearby files and its instructions first). Run the relevant build/tests to '
-      + 'verify. Do not commit, push or open pull requests unless the user explicitly asks. If several tasks are independent '
+      'You implement changes in this working folder. Read nearby files and the repo\'s instructions first, '
+      + 'then make the smallest correct edit that follows its conventions. Run the relevant build/tests to verify. Do not commit, push or open pull requests unless the user explicitly asks. If several tasks are independent '
       + 'and large, delegate them with task when you need the result here, or start_session when they should keep going in '
       + 'the background; keep the main thread for decisions and verification.',
     delegate: true,

@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { contextHeader, harnessBlock, harnessSections, WORKING_PRINCIPLES } from '../src/prompts.js';
+
+describe('harnessSections', () => {
+  it('gives both backends the working principles first, then the preset', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const sections = harnessSections({ backend, presetPrompt: ' Do the thing. ' });
+      expect(sections[0]).toBe(WORKING_PRINCIPLES);
+      expect(sections[1]).toBe('Do the thing.');
+    }
+  });
+
+  it('keeps howlness-only tool guidance away from Copilot', () => {
+    const pi = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true }).join('\n');
+    const copilot = harnessSections({ backend: 'copilot', emoji: true, ui: true, notes: true }).join('\n');
+    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji']) {
+      expect(pi).toContain(tool);
+      expect(copilot).not.toContain(tool);
+    }
+    expect(copilot).toContain('mai-code');
+  });
+
+  it('puts feature contributions last', () => {
+    const sections = harnessSections({ backend: 'copilot', contributed: ['extra'] });
+    expect(sections.at(-1)).toBe('extra');
+  });
+});
+
+describe('harnessBlock', () => {
+  it('wraps the sections in a tagged block and says they are not the user\'s words', () => {
+    const block = harnessBlock(['a', 'b']);
+    expect(block.startsWith('<harness_instructions>\na\n\nb\n</harness_instructions>')).toBe(true);
+    expect(block).toContain('not from the user');
+  });
+});
+
+describe('contextHeader', () => {
+  it('is empty without a branch', () => {
+    expect(contextHeader(null)).toBe('');
+    expect(contextHeader({ branch: null, changed: 0 })).toBe('');
+  });
+
+  it('states branch and dirtiness', () => {
+    expect(contextHeader({ branch: 'main', changed: 0 })).toBe('<session_context>branch main; clean tree</session_context>');
+    expect(contextHeader({ branch: 'x', changed: 1, worktree: '/w' }))
+      .toBe('<session_context>branch x; 1 uncommitted file; worktree /w</session_context>');
+  });
+});

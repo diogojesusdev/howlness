@@ -67,6 +67,7 @@ export type CopilotEvent =
   | { type: 'tool.end'; callId: string; ok: boolean; resultText: string; durationMs: number; images?: Array<{ data: string; mimeType: string }> }
   | { type: 'usage'; usage: CopilotUsage }
   | { type: 'context'; used: number; size: number }
+  | { type: 'compaction' }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string };
 
 export const FALLBACK_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];

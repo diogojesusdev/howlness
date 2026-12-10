@@ -408,7 +408,11 @@ describe('engine and chat flows (mock provider)', () => {
       const state = await harness.api<{ sessions: Array<{ id: string; parentId?: string | null }> }>('GET', '/api/state');
       return state.sessions.find((item) => item.parentId === session.id) ?? null;
     }, 45_000);
-    const items = (await chat(session.id)).items;
+    // The child exists before the parent records its card, so wait for the card.
+    const items = await harness.waitFor(async () => {
+      const found = (await chat(session.id)).items;
+      return found.some((item) => item.kind === 'subagent') ? found : null;
+    }, 15_000);
     expect(items.some((item) => item.kind === 'subagent')).toBe(true);
   }, 90_000);
 

@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Scope } from '@howlness/protocol';
+import { tempDir } from './helpers/tmp.js';
+
+/**
+ * The Copilot CLI takes no system prompt from us, so the harness instructions travel with a prompt:
+ * the first one, and the first one after the CLI compacts the conversation. Never on any other turn.
+ */
+let dataDir = '';
+let previous: string | undefined;
+
+beforeAll(() => {
+  dataDir = tempDir('prompt-delivery-');
+  previous = process.env.HOWLNESS_DATA_DIR;
+  process.env.HOWLNESS_DATA_DIR = dataDir;
+});
+
+afterAll(() => {
+  if (previous === undefined) delete process.env.HOWLNESS_DATA_DIR;
+  else process.env.HOWLNESS_DATA_DIR = previous;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+describe('Copilot prompt delivery', () => {
+  it('sends the instructions first and again after a compaction', async () => {
+    const { SessionHost } = await import('../src/sessions.js');
+    const { EventHub } = await import('../src/ws.js');
+    const scope: Scope = { id: 'scope_delivery', kind: 'folder', label: 'delivery', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
+    const prompts: string[] = [];
+    let emit: (event: unknown) => void = () => undefined;
+    const fakeSession = {
+      id: 'copilot-session-2',
+      currentModelId: () => 'fake-model',
+      catalog: () => ({ models: [] }),
+      prompt: async (text: string) => {
+        prompts.push(text);
+        return { stopReason: 'end_turn' };
+      },
+      cancel: () => undefined,
+      whenIdle: async () => undefined,
+      close: () => undefined,
+      dispose: () => undefined,
+    };
+    const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
+    const host = new SessionHost({
+      hub: new EventHub(),
+      timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
+      scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
+      settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }) } as never,
+      models: {} as never,
+      copilot: {
+        ready: async () => true,
+        cachedStatus: () => null,
+        findModel: () => model,
+        defaultModelReference: () => 'copilot/fake-model',
+        reopenSession: async (options: { onEvent: (event: unknown) => void }) => {
+          emit = options.onEvent;
+          return fakeSession;
+        },
+        closeSession: async () => undefined,
+        deleteSession: async () => undefined,
+      } as never,
+      attachments: { textOf: async () => null } as never,
+      secrets: { names: () => [] } as never,
+    });
+
+    const created = await host.create({ scope, title: 'delivery', prompt: 'One.', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    await created.settled;
+    expect(prompts[0]).toContain('<harness_instructions>');
+    expect(prompts[0]).toContain('How to work:');
+    expect(prompts[0]).not.toContain('ask_user');
+
+    await host.message(created.record.id, 'Two.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(prompts[1]).not.toContain('<harness_instructions>');
+
+    emit({ type: 'compaction' });
+    await host.message(created.record.id, 'Three.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(prompts[2]).toContain('<harness_instructions>');
+    expect(prompts[2]).toMatch(/Three\.$/);
+
+    await host.message(created.record.id, 'Four.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(prompts[3]).not.toContain('<harness_instructions>');
+  }, 30_000);
+});
