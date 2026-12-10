@@ -529,7 +529,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-orch-intro p { margin: 0; }
 
 /* chat */
-.ws-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; padding: 10px; gap: 6px; }
+.ws-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; padding: 4px 10px; gap: 4px; }
 .ws-chat-empty { place-items: center; }
 .ws-chat-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .ws-chat-head > .grow { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
@@ -703,7 +703,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-radio.on { border-color: var(--primary); background: radial-gradient(circle, var(--primary) 0 45%, transparent 50%); }
 
 /* composer and pickers */
-.ws-composer { display: grid; gap: 4px; padding: 6px 10px; border-radius: 0; border: 1px solid var(--border-strong); background: #201c19; }
+.ws-composer { display: grid; gap: 2px; padding: 4px 10px; border-radius: 0; border: 1px solid var(--border-strong); background: #201c19; }
 .ws-composer-row { display: flex; align-items: flex-end; gap: 8px; }
 /* secrets: the 🔑 button, its popover and the warning under the message box */
 .ws-secrets { position: relative; }
@@ -721,7 +721,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-secret-warn > span { flex: 1 1 100%; }
 .ws-secret-warn input { width: 180px; }
 .ws-secret-warn .banner { flex: 1 1 100%; }
-.ws-composer textarea { flex: 1; min-width: 0; max-height: 70dvh; min-height: 36px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: none; padding: 2px 0; }
+.ws-composer textarea { flex: 1; min-width: 0; max-height: 70dvh; min-height: 28px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: none; padding: 2px 0; }
 .ws-pills { display: flex; gap: 4px; flex-wrap: wrap; }
 .ws-pop { position: relative; }
 .ws-pill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 0; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
@@ -1340,13 +1340,13 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
   .hz-layout.rail-collapsed { grid-template-columns: 34px 1px minmax(0, 1fr); }
   .hz-layout.rail-collapsed > .hz-rail { padding: 0; }
 }
-/* Narrow windows stack everything and let the page scroll, so the chat keeps a usable height */
+/* Narrow windows stack the workspace rail while keeping the chat inside the window. */
 @media (max-width: 1100px) {
-  .hz-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; overflow-y: auto; }
+  .hz-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .hz-layout > .ws-divider { display: none; }
-  .hz-rail { max-height: 30dvh; }
-  .hz-main { grid-template-rows: auto auto minmax(560px, auto); }
-  .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(420px, 1fr); }
+  .hz-rail { max-height: 18dvh; }
+  .hz-main { grid-template-rows: auto auto minmax(0, 1fr); }
+  .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .hz-strip-label { writing-mode: horizontal-tb; }
   .hz-strip-btn { flex-direction: row; }
 }

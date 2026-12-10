@@ -154,6 +154,65 @@ test('renders compact prompts and readable responses in the desktop window', asy
   await page.screenshot({ path: testInfo.outputPath('chat-readability.png') });
 });
 
+test('compact spacing leaves room for chat and OpenSpec in the desktop window', async () => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+  const fixture = path.join(process.cwd(), 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
+  const storeDir = path.join(userData, 'spacing-store');
+  fs.cpSync(fixture, storeDir, { recursive: true });
+  const response = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: storeDir }),
+  });
+  expect(response.ok).toBe(true);
+  await page.reload();
+  const row = page.locator('.hz-scope-row', { hasText: 'spacing-store' }).first();
+  await expect(row).toBeVisible();
+  await row.locator('.hz-scope-new').click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'OpenSpec' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Change', exact: true })).toBeVisible();
+  await expect(page.locator('.os-change-title')).toBeVisible();
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
+    await page.setViewportSize(size);
+    const layout = await page.evaluate(() => {
+      const height = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().height;
+      return {
+        top: height('.hl-top'),
+        tabs: height('.hz-main > .ws-tabs'),
+        composer: height('.ws-composer'),
+        conversation: height('.ws-messages'),
+        sidebar: height('.os-progress-col'),
+        chat: height('.ws-chat'),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        bottom: window.innerHeight - document.querySelector('.ws-chat')!.getBoundingClientRect().bottom,
+      };
+    });
+    expect(layout.top).toBeLessThanOrEqual(44);
+    expect(layout.tabs).toBeLessThanOrEqual(32);
+    expect(layout.composer).toBeLessThanOrEqual(72);
+    expect(layout.conversation).toBeGreaterThan(size.height * (size.width > 1100 ? 0.45 : 0.3));
+    expect(Math.abs(layout.sidebar - layout.chat)).toBeLessThanOrEqual(2);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    expect(layout.bottom).toBeLessThanOrEqual(12);
+    expect(layout.bottom).toBeGreaterThanOrEqual(0);
+    const screenshot = test.info().outputPath(`compact-${size.width}.png`);
+    await page.screenshot({ path: screenshot });
+    await test.info().attach(`Compact desktop ${size.width}`, { path: screenshot, contentType: 'image/png' });
+  }
+  await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line\nThird line');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('First line\nSecond line\nThird line');
+  expect(errors).toEqual([]);
+});
+
 test('closing the window hides it to the tray and keeps the engine running', async () => {
   const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });

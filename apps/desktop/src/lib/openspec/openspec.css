@@ -198,17 +198,17 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-panel-expand { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0; background: transparent; border: 0; color: var(--muted); cursor: pointer; }
 .os-panel-expand span { writing-mode: vertical-rl; font: 12px var(--mono); }
 .os-panel-expand:hover { color: var(--text); background: var(--surface-hover); }
-.os-panel-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.os-panel-head { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); }
 .os-panel-title { font: 600 12.5px var(--mono); }
 .os-panel-tabs { flex: none; padding: 0 4px; overflow-x: auto; }
 .os-panel-tabs .ws-tab { padding-inline: 10px; }
 .os-store { display: flex; flex-direction: column; gap: 10px; }
 .os-store-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .os-store-back { align-self: flex-start; }
-.os-panel-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+.os-panel-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 10px; }
 .os-panel-title-line { font-weight: 600; font-size: 13.5px; }
-.os-panel-section { font-size: 12px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--border); padding-top: 8px; }
-.os-progress-block { display: flex; flex-direction: column; gap: 8px; }
+.os-panel-section { font-size: 12px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--border); padding-top: 4px; }
+.os-progress-block { display: flex; flex-direction: column; gap: 4px; }
 .os-verdict-line { display: flex; align-items: center; gap: 6px; font: 11.5px var(--mono); }
 .os-verdict-line.ok { color: var(--ok); }
 .os-verdict-line.warn { color: var(--warn); }
@@ -234,7 +234,7 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-orch-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: var(--muted); }
 
 /* The Checks strip: ○ never run · ✓ up to date · ↻ out of date. */
-.os-checks { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); }
+.os-checks { display: flex; flex-direction: column; gap: 4px; padding: 4px 10px; border: 1px solid var(--border); }
 .os-checks-head { display: flex; align-items: center; gap: 8px; }
 .os-checks-stale { font: 600 11px var(--mono); color: var(--warn); }
 .os-seg { display: inline-flex; border: 1px solid var(--border-strong); }
@@ -269,14 +269,15 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-chat-sep { color: var(--faint); }
 
 /* ---------- MAI Workstation's OpenSpec progress column (ChangeProgressColumn), on the right of the chat ---------- */
-.os-progress-col { flex: none; min-width: 0; min-height: 0; border: 1px solid var(--border); border-left: 0; background: var(--bg); padding-bottom: 10px; }
+.os-progress-col { flex: none; min-width: 0; min-height: 0; border: 1px solid var(--border); border-left: 0; background: var(--bg); padding-bottom: 4px; }
+.ws-rail.os-progress-col { max-height: none; }
 .os-progress-col.collapsed { width: 34px; display: flex; flex-direction: column; }
-.os-progress-col .ws-top { padding: 4px 8px 0; }
-.os-progress-col .ws-panel-head { padding: 6px 8px 2px; }
+.os-progress-col .ws-top { padding: 2px 8px 0; }
+.os-progress-col .ws-panel-head { padding: 3px 8px 2px; }
 .os-progress-col .ws-progress { display: block; padding: 0; border: 0; background: transparent; }
 .os-progress-col .ws-progress-main { min-width: 0; }
 .os-progress-actions { display: flex; justify-content: flex-end; margin-bottom: 4px; }
-.os-progress-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.os-progress-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .os-change-pick { display: block; min-width: 0; }
 .os-change-pick select { width: 100%; min-width: 0; font-size: 12.5px; text-overflow: ellipsis; }
 .os-change-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 13px; line-height: 1.3; }

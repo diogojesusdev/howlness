@@ -229,11 +229,11 @@ function stored(name: string) {
     outline: none;
     color: var(--text);
     font: 13.5px/1.5 var(--sans);
-    padding: 6px 2px;
+    padding: 2px;
     max-height: 70vh;
     overflow-y: hidden;
   }
-  .hl-composer-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
+  .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
   .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .ws-composer.drag { border-color: var(--primary); }
   .ws-composer.is-disabled { opacity: .4; filter: grayscale(.4); cursor: not-allowed; }

@@ -973,9 +973,9 @@ const kindLabel = $derived(session && !orchestrator
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
-  .ws-chat-head { display: grid; gap: 4px; padding: 4px 2px 6px; border-bottom: 1px solid var(--border); }
+  .ws-chat-head { display: grid; gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
-  .hl-composer-wrap { display: grid; gap: 4px; }
+  .hl-composer-wrap { display: grid; gap: 2px; }
   .hl-pickers-line { display: flex; gap: 6px; min-width: 0; }
   .hl-verbose { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: transparent; border: 1px solid transparent; color: var(--muted); font: 10.5px var(--mono); cursor: pointer; }
   .hl-verbose:hover { color: var(--text); border-color: var(--border-strong); }
