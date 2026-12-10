@@ -1,14 +1,13 @@
 <script lang="ts">
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
-import { isConflict } from '../editing';
-import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote } from '../fileQuote';
+import { fileKind } from '../fileTypes';
+import { SNIPPET_LIMIT, fileQuote, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
 import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
-import CodeEditor from './CodeEditor.svelte';
+import ArtifactDoc from '../openspec/ArtifactDoc.svelte';
 import Icon from './Icon.svelte';
-import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -119,19 +118,16 @@ let matches = $state<Entry[]>([]);
 let searching = $state(false);
 let selected = $state<string | null>(null);
 let content = $state('');
-let original = $state('');
+/** Unsaved edits in the open file (reported by its editor). */
+let dirty = $state(false);
 let binary = $state(false);
 /** The file was too big to read whole: saving it from here would cut it, so it is read-only. */
 let truncated = $state(false);
 /** The version of the file on disk the edit started from; a save quoting a stale one is refused (409). */
 let etag = $state('');
-/** A save was refused because the file changed on disk since it was opened. */
-let conflict = $state<string | null>(null);
 let loading = $state(false);
-let saving = $state(false);
 /** The file whose content is on its way: opening a big file is not instant. */
 let opening = $state<string | null>(null);
-let preview = $state(true);
 let filter = $state('');
 /** Which folders are open. Empty on purpose: the tree starts fully collapsed. */
 let expanded = $state<Record<string, boolean>>({});
@@ -140,10 +136,8 @@ let expanded = $state<Record<string, boolean>>({});
 let changesOpen = $state(localStorage.getItem('howlness.artifacts.changes') !== 'closed');
 /** Lines selected in the open file, from the editor or the rendered preview. */
 let picked = $state<{ start: number; end: number } | null>(null);
-/** Text selected in the preview that could not be placed on lines (the rendering changed it). */
+/** The text the lines in `picked` were read from. */
 let pickedText = $state('');
-let editor = $state<HTMLTextAreaElement | null>(null);
-let previewBox = $state<HTMLDivElement | null>(null);
 
 let termOpen = $state(false);
 let termOutput = $state('');
@@ -154,7 +148,6 @@ let termHistoryIndex = $state(0);
 let termOut = $state<HTMLDivElement | null>(null);
 let termAbort: AbortController | null = null;
 
-const dirty = $derived(content !== original);
 /** The session "Add to prompt" feeds: the one open for this repo or folder, or the new-session draft. */
 const target = $derived(store.activeSession?.title || (store.draft ? 'the new session' : null));
 const scope = $derived(store.activeScope);
@@ -249,14 +242,11 @@ async function open(path: string, keepView = false) {
     const same = selected === path;
     selected = path;
     picked = null;
-    pickedText = '';
     binary = data.binary;
     truncated = data.truncated;
     etag = data.etag ?? '';
-    conflict = null;
     content = data.binary ? '' : data.content;
-    original = content;
-    if (!(keepView && same)) preview = /\.(md|markdown)$/i.test(path);
+    if (!(keepView && same)) dirty = false;
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -307,56 +297,18 @@ function addPicked(): void {
   if (!selected) return;
   if (picked) {
     const range = picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`;
-    addQuote(linesQuote(selected, content, picked.start, picked.end), `${splitPath(selected).name}, ${range}`);
-  } else if (pickedText) {
-    addQuote(`${fileQuote(selected)}, this passage:\n${pickedText}`, `a passage of ${splitPath(selected).name}`);
+    addQuote(linesQuote(selected, pickedText || content, picked.start, picked.end), `${splitPath(selected).name}, ${range}`);
   }
   picked = null;
-  pickedText = '';
 }
 
-/** The editor's selection, as lines. */
-function readEditorSelection(): void {
-  const node = editor;
-  if (!node || node.selectionStart === node.selectionEnd) {
-    picked = null;
-    return;
-  }
-  picked = lineRange(node.value, node.selectionStart, node.selectionEnd);
-  pickedText = '';
-}
-
-/** The preview's selection, placed on the source's lines when it can be. */
-function readPreviewSelection(): void {
-  const box = previewBox;
-  const selection = window.getSelection();
-  const text = selection?.toString().trim() ?? '';
-  if (!box || !selection || !text || !selection.anchorNode || !box.contains(selection.anchorNode)) {
-    picked = null;
-    pickedText = '';
-    return;
-  }
-  picked = findLines(content, text);
-  pickedText = picked ? '' : text;
-}
-
-async function save(force = false) {
-  if (!selected || binary || truncated || saving || (!force && !dirty)) return;
-  saving = true;
-  try {
-    const result = await api.put<{ etag?: string }>(`/api/scopes/${scopeId}/file`, { path: selected, content, etag, force });
-    original = content;
-    etag = result.etag ?? '';
-    conflict = null;
-    store.toast('info', 'Saved');
-    await loadChanges();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (isConflict(message)) conflict = message;
-    else store.toast('error', message);
-  } finally {
-    saving = false;
-  }
+/** Saves the open file; the editor quotes the version it started from, the engine refuses a stale one (409). */
+async function saveFile(text: string, quoted: string, force: boolean): Promise<{ etag: string }> {
+  if (!selected) throw new Error('No file is open');
+  const result = await api.put<{ etag?: string }>(`/api/scopes/${scopeId}/file`, { path: selected, content: text, etag: quoted, force });
+  store.toast('info', 'Saved');
+  void loadChanges();
+  return { etag: result.etag ?? '' };
 }
 
 function appendTerm(text: string): void {
@@ -438,21 +390,6 @@ $effect(() => {
 });
 
 $effect(() => {
-  // The preview's selection is the document's: follow it while the preview is showing.
-  if (!preview || !selected) return;
-  const onChange = () => readPreviewSelection();
-  document.addEventListener('selectionchange', onChange);
-  return () => document.removeEventListener('selectionchange', onChange);
-});
-
-$effect(() => {
-  // Switching between preview and editor drops the old selection.
-  void preview;
-  picked = null;
-  pickedText = '';
-});
-
-$effect(() => {
   void termOutput;
   const node = termOut;
   if (node) node.scrollTop = node.scrollHeight;
@@ -462,7 +399,7 @@ $effect(() => {
   void scopeId;
   selected = null;
   content = '';
-  original = '';
+  dirty = false;
   filter = '';
   expanded = {};
   children = {};
@@ -547,7 +484,7 @@ $effect(() => {
           <div class="hl-tree">
             {#each rows as row (row.entry.path)}
               <div class="hl-item">
-              <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path}
+              <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path} data-ft={row.entry.dir ? undefined : fileKind(row.entry.path)}
                 class:m-M={row.mark === 'M'} class:m-A={row.mark === 'A'} class:m-D={row.mark === 'D'}
                 style={`--depth:${row.depth}`} disabled={opening !== null || row.mark === 'D'}
                 title={row.mark === 'D' ? `${row.entry.path} · deleted on this branch` : undefined}
@@ -558,7 +495,7 @@ $effect(() => {
                   {#if loadingDirs[row.entry.path]}<Spinner size={11} />{:else}<Icon name={isOpen ? 'folder-open' : 'folder'} size={12} />{/if}
                 {:else}
                   <span class="hl-tree-chevron"></span>
-                  {#if opening === row.entry.path}<Spinner size={11} />{:else}<Icon name="file-text" size={12} />{/if}
+                  {#if opening === row.entry.path}<Spinner size={11} />{:else}<Icon name={fileKind(row.entry.path) === 'other' ? 'file-text' : 'file-code'} size={12} class="hl-ft-icon" />{/if}
                 {/if}
                 <span class="hl-file-path" title={row.entry.path}>
                   {row.entry.name}{#if row.matched}<span class="hl-tree-dir"> {row.entry.path.slice(0, Math.max(0, row.entry.path.length - row.entry.name.length - 1))}</span>{/if}
@@ -589,50 +526,29 @@ $effect(() => {
       {:else if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
       {:else if selected}
-        <div class="hl-file-head">
-          <span class="hl-git-name" title={selected}>{selected}{#if dirty}<span class="hl-file-dirty"> ● unsaved</span>{/if}</span>
-          <div class="hl-row hl-file-actions">
-            {#if picked || pickedText}
-              <button type="button" class="ws-btn-small hl-add-picked" onmousedown={(event) => event.preventDefault()} onclick={addPicked}
-                title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
-                <Icon name="quote" size={13} />
-                {#if picked}Add {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}{:else}Add selection{/if}
-              </button>
-            {/if}
-            <button type="button" class="ws-btn-small" onclick={() => selected && addFile(selected)}
-              title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
-              <Icon name="message-square-plus" size={13} />Add file
-            </button>
-            {#if !binary}
-              <button type="button" class="ws-btn-small" onclick={() => (preview = !preview)} title={preview ? 'Edit the file as text' : 'Show it rendered'}>
-                <Icon name={preview ? 'pencil' : 'eye'} size={13} />{preview ? 'Edit' : 'Preview'}
-              </button>
-            {/if}
-            <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={saving || !dirty || binary || truncated} onclick={() => void save()}
-              title={truncated ? 'Too large to save from here: only the start of the file was read' : 'Save (Ctrl+S)'}>
-              {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={13} />{/if}
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </div>
-        {#if conflict}
-          <div class="hl-file-conflict" role="alert">
-            <span>{conflict}</span>
-            <button type="button" class="ws-btn-tiny" onclick={() => selected && void open(selected, true)}>Discard mine and load theirs</button>
-            <button type="button" class="ws-btn-tiny" disabled={saving} onclick={() => void save(true)}>Overwrite with mine</button>
-          </div>
-        {/if}
-        {#if truncated && !binary}
-          <p class="hl-file-hint">This file is large: only its start is shown, and it cannot be saved from here.</p>
-        {/if}
         {#if binary}
-          <p class="ws-faint small">Binary file: {selected}</p>
-        {:else if preview}
-          <div bind:this={previewBox}><Markdown text={content} /></div>
+          <p class="hl-git-name">{selected}</p>
+          <p class="ws-faint small">Binary file: it cannot be shown.</p>
         {:else}
-          <CodeEditor class="hl-code" bind:value={content} bind:element={editor} label={`Edit ${selected}`} readonly={truncated}
-            onselect={readEditorSelection} onsave={() => void save()} />
-          <p class="hl-file-hint">{dirty ? 'Unsaved · Ctrl+S saves. ' : ''}Select lines to add them to the prompt.</p>
+          {#key selected}
+            <ArtifactDoc doc={{ path: selected, text: content, etag, editable: !truncated }} saver={saveFile}
+              onConflict={() => selected ? open(selected, true) : undefined} onDirty={(value) => (dirty = value)}
+              onPick={(range, text) => { picked = range; pickedText = text; }}>
+              {#snippet actions()}
+                {#if picked}
+                  <button type="button" class="ws-btn-small hl-add-picked" onmousedown={(event) => event.preventDefault()} onclick={addPicked}
+                    title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
+                    <Icon name="quote" size={13} />Add {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}
+                  </button>
+                {/if}
+                <button type="button" class="ws-btn-small" onclick={() => selected && addFile(selected)}
+                  title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
+                  <Icon name="message-square-plus" size={13} />Add file
+                </button>
+              {/snippet}
+            </ArtifactDoc>
+          {/key}
+          {#if truncated}<p class="hl-file-hint">This file is large: only its start is shown, and it cannot be saved from here.</p>{/if}
         {/if}
       {:else}
         <div class="hl-empty" style="height:auto">
@@ -722,6 +638,12 @@ $effect(() => {
   .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: #1d1916; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
   .hl-pin-tools:hover, .hl-pin-tools.on { color: var(--text); border-color: var(--primary); }
   .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-tree-row[data-ft] :global(.hl-ft-icon) { color: var(--ft); }
+  .hl-tree-row[data-ft] .hl-file-path { color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
+  .hl-tree-row[data-ft='java'] { --ft: #e58a4b; } .hl-tree-row[data-ft='json'] { --ft: #e5c07b; } .hl-tree-row[data-ft='yaml'] { --ft: #d5688a; }
+  .hl-tree-row[data-ft='script'] { --ft: #5aa9e6; } .hl-tree-row[data-ft='web'] { --ft: #c678dd; } .hl-tree-row[data-ft='markdown'] { --ft: #7fb7a4; }
+  .hl-tree-row[data-ft='shell'] { --ft: #98c379; } .hl-tree-row[data-ft='xml'] { --ft: #d9a35b; } .hl-tree-row[data-ft='config'] { --ft: #9aa5b1; }
+  .hl-tree-row[data-ft='sql'] { --ft: #56b6c2; }
   .hl-tree-row.m-M .hl-file-path { color: var(--warn); }
   .hl-tree-row.m-A .hl-file-path { color: var(--ok); }
   .hl-tree-row.m-D .hl-file-path { color: var(--error); text-decoration: line-through; }
@@ -732,17 +654,11 @@ $effect(() => {
   .hl-tree-mark.k-D { color: var(--error); }
   .hl-tree-touched { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); opacity: .7; }
   .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
-  .hl-file-head .hl-git-name { flex: 1; min-width: 0; }
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
   .hl-add-picked { border-color: var(--primary); color: var(--primary); }
   .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: 10.5px var(--mono); }
   .hl-artifacts :global(.hl-code) { height: max(460px, calc(100% - 64px)); }
-  .hl-file-conflict {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 8px;
-    border: 1px solid var(--warn); color: var(--warn); font: 12px/1.45 var(--sans);
-  }
   .hl-file-dirty { color: var(--warn); }
-  .hl-file-conflict span { flex: 1; min-width: 200px; }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
   .hl-filter input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
   .hl-filter input:focus { outline: none; box-shadow: none; background: transparent; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+import hljs from 'highlight.js/lib/common';
 import { indent, lineCount } from '../editing';
 
 /**
@@ -15,6 +16,8 @@ let {
   onsave,
   oncancel,
   onselect,
+  oninput,
+  lang = null,
   class: extra = '',
 }: {
   value?: string;
@@ -28,10 +31,22 @@ let {
   oncancel?: () => void;
   /** The selection may have changed (mouse up, key up, select). */
   onselect?: () => void;
+  /** The text changed by typing. */
+  oninput?: (value: string) => void;
+  /** highlight.js language: the text is coloured behind the caret. */
+  lang?: string | null;
   class?: string;
 } = $props();
 
 let gutter = $state<HTMLDivElement | null>(null);
+let layer = $state<HTMLPreElement | null>(null);
+const HIGHLIGHT_MAX = 300_000;
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** The coloured copy of the text. A trailing newline keeps the last empty line the same height as in the text area. */
+const html = $derived.by(() => {
+  if (!lang || value.length > HIGHLIGHT_MAX || !hljs.getLanguage(lang)) return null;
+  try { return `${hljs.highlight(value, { language: lang, ignoreIllegals: true }).value}\n`; } catch { return `${escape(value)}\n`; }
+});
 const lines = $derived(lineCount(value));
 
 $effect(() => {
@@ -40,6 +55,7 @@ $effect(() => {
 
 function syncScroll(): void {
   if (gutter && element) gutter.scrollTop = element.scrollTop;
+  if (layer && element) { layer.scrollTop = element.scrollTop; layer.scrollLeft = element.scrollLeft; }
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -63,6 +79,7 @@ function onKeydown(event: KeyboardEvent): void {
     const kept = typeof document.execCommand === 'function' && document.execCommand('insertText', false, edit.value);
     if (!kept) node.value = edit.value;
     value = node.value;
+    oninput?.(value);
     node.setSelectionRange(edit.start, edit.end);
     syncScroll();
   }
@@ -73,8 +90,11 @@ function onKeydown(event: KeyboardEvent): void {
   <div class="ce-gutter" bind:this={gutter} aria-hidden="true">
     {#each { length: lines } as _, index (index)}<div>{index + 1}</div>{/each}
   </div>
-  <textarea bind:this={element} bind:value class="ce-text" aria-label={label} spellcheck="false" autocomplete="off" wrap="off" {readonly}
+  <div class="ce-body">
+    {#if html !== null}<pre class="ce-layer hljs" bind:this={layer} aria-hidden="true">{@html html}</pre>{/if}
+  <textarea bind:this={element} bind:value class="ce-text" class:colored={html !== null} oninput={() => oninput?.(value)} aria-label={label} spellcheck="false" autocomplete="off" wrap="off" {readonly}
     onkeydown={onKeydown} onscroll={syncScroll} onselect={() => onselect?.()} onmouseup={() => onselect?.()} onkeyup={() => onselect?.()}></textarea>
+  </div>
 </div>
 
 <style>
@@ -87,10 +107,24 @@ function onKeydown(event: KeyboardEvent): void {
     flex: none; min-width: 38px; padding: 8px 8px 8px 6px; overflow: hidden; text-align: right; user-select: none;
     color: var(--faint); border-right: 1px solid var(--border); background: rgba(0, 0, 0, 0.18);
   }
+  .ce-body { position: relative; flex: 1; min-width: 0; display: flex; }
+  .ce-layer {
+    position: absolute; inset: 0; margin: 0; padding: 8px 10px; overflow: hidden; pointer-events: none; background: transparent;
+    font: inherit; white-space: pre; tab-size: 2; color: var(--text);
+  }
+  .ce-layer :global(.hljs-keyword), .ce-layer :global(.hljs-built_in), .ce-layer :global(.hljs-literal), .ce-layer :global(.hljs-selector-tag) { color: #d19a66; }
+  .ce-layer :global(.hljs-string), .ce-layer :global(.hljs-attr-string), .ce-layer :global(.hljs-regexp) { color: #98c379; }
+  .ce-layer :global(.hljs-number), .ce-layer :global(.hljs-symbol), .ce-layer :global(.hljs-bullet) { color: #e5c07b; }
+  .ce-layer :global(.hljs-comment), .ce-layer :global(.hljs-quote) { color: #7f7a70; font-style: italic; }
+  .ce-layer :global(.hljs-title), .ce-layer :global(.hljs-name), .ce-layer :global(.hljs-section), .ce-layer :global(.hljs-attr), .ce-layer :global(.hljs-attribute), .ce-layer :global(.hljs-property) { color: #61afef; }
+  .ce-layer :global(.hljs-type), .ce-layer :global(.hljs-class), .ce-layer :global(.hljs-variable), .ce-layer :global(.hljs-template-variable), .ce-layer :global(.hljs-meta) { color: #c678dd; }
+  .ce-layer :global(.hljs-tag), .ce-layer :global(.hljs-selector-class), .ce-layer :global(.hljs-selector-id) { color: #e06c75; }
   .ce-text {
-    flex: 1; min-width: 0; margin: 0; padding: 8px 10px; resize: none; border: 0; outline: none; background: transparent;
+    position: relative; flex: 1; min-width: 0; margin: 0; padding: 8px 10px; resize: none; border: 0; outline: none; background: transparent;
     color: var(--text); font: inherit; white-space: pre; overflow: auto; tab-size: 2;
   }
+  .ce-text.colored { color: transparent; caret-color: var(--text); }
+  .ce-text.colored::selection { background: rgba(120, 160, 255, .35); color: transparent; }
   .ce-text:focus { outline: none; box-shadow: none; background: transparent; }
   .ce.readonly .ce-text { color: var(--muted); }
 </style>

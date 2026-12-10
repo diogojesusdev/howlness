@@ -17,7 +17,7 @@ import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { repoStatus } from '../../git.js';
 import type { PrCommentsService } from '../../source-control.js';
-import { changeDetail } from './changes.js';
+import { changeDetail, etagOf } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
 import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from './localenv.js';
@@ -156,14 +156,30 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const result = await deps.envs.act(`${scope.id}/${files.name}`, dir, checkoutsOf(repos), jsonBody(body));
       return { ok: true, restart: result.restart, status: await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos)) };
     })
-    .get(`${BASE}/changes/:change/env/runbook`, async ({ params }): Promise<{ text: string; at: string; path: string }> => {
+    .get(`${BASE}/changes/:change/env/runbook`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       const file = path.join(deps.runner.envFolder(scope.id, files.name), RUNBOOK);
       const stat = await fs.stat(file).catch(() => null);
       if (!stat?.isFile()) throw new HttpError(404, 'There is no RUNBOOK.md yet: the Local env stage writes it.');
       if (stat.size > MAX_RUNBOOK) throw new HttpError(413, 'RUNBOOK.md is too large to show');
-      return { text: await fs.readFile(file, 'utf8'), at: stat.mtime.toISOString(), path: file };
+      const text = await fs.readFile(file, 'utf8');
+      return { text, at: stat.mtime.toISOString(), path: file, etag: etagOf(text) };
+    })
+    // The user's edit of the runbook; `etag` is the version the editor started from (409 when the agent wrote it again).
+    .put(`${BASE}/changes/:change/env/runbook`, async ({ params, body }): Promise<{ etag: string }> => {
+      const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
+      if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
+      if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'RUNBOOK.md is too large');
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const file = path.join(deps.runner.envFolder(scope.id, files.name), RUNBOOK);
+      const current = await fs.readFile(file, 'utf8').catch(() => null);
+      if (current === null) throw new HttpError(404, 'There is no RUNBOOK.md yet: the Local env stage writes it.');
+      if (input.force !== true && input.etag !== etagOf(current)) throw new HttpError(409, 'RUNBOOK.md changed on disk since it was opened. Reload it to see the new version.');
+      await fs.writeFile(file, input.text, 'utf8');
+      return { etag: etagOf(input.text) };
     })
     .get(`${BASE}/changes/:change/env/log`, async ({ params, url }): Promise<{ text: string; path: string }> => {
       const current = await status(params.id!, params.change);

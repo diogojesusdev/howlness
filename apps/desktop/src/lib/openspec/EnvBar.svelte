@@ -119,5 +119,6 @@ function startPair() {
 {/if}
 
 {#if env.doc}
-  <TextOverlay title={env.doc.title} subtitle={env.doc.subtitle} text={env.doc.text} markdown={env.doc.markdown} loading={env.doc.loading} error={env.doc.error} onClose={() => (env.doc = null)} />
+  <TextOverlay title={env.doc.title} subtitle={env.doc.subtitle} text={env.doc.text} markdown={env.doc.markdown} loading={env.doc.loading} error={env.doc.error}
+    edit={env.doc.runbook && env.doc.etag ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null} onClose={() => (env.doc = null)} />
 {/if}

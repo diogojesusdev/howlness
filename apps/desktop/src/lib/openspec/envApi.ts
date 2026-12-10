@@ -26,8 +26,13 @@ export async function envSession(scopeId: string, change: string, input: LocalEn
   return (await api.post<{ session: SessionSummary }>(`${changeBase(scopeId, change)}/env/session`, input)).session;
 }
 
-export async function fetchRunbook(scopeId: string, change: string): Promise<{ text: string; at: string; path: string }> {
-  return api.get<{ text: string; at: string; path: string }>(`${changeBase(scopeId, change)}/env/runbook`);
+export async function fetchRunbook(scopeId: string, change: string): Promise<{ text: string; at: string; path: string; etag: string }> {
+  return api.get<{ text: string; at: string; path: string; etag: string }>(`${changeBase(scopeId, change)}/env/runbook`);
+}
+
+/** Saves the runbook; a 409 says it changed on disk since `etag`. */
+export async function saveRunbook(scopeId: string, change: string, text: string, etag: string, force: boolean): Promise<{ etag: string }> {
+  return api.put<{ etag: string }>(`${changeBase(scopeId, change)}/env/runbook`, { text, etag, force });
 }
 
 export async function fetchServiceLog(scopeId: string, change: string, service: string): Promise<{ text: string; path: string }> {

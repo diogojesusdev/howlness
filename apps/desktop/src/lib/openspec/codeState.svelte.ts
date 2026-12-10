@@ -1,6 +1,6 @@
 import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { envAction, envSession, fetchEnv, fetchPrComments, fetchRunbook, fetchServiceLog, triagePrComments } from './envApi';
+import { envAction, envSession, fetchEnv, fetchPrComments, fetchRunbook, fetchServiceLog, saveRunbook, triagePrComments } from './envApi';
 import { onOpenSpecChanged } from './openspec.svelte';
 
 /**
@@ -17,7 +17,7 @@ const message = (failure: unknown) => (failure instanceof Error ? failure.messag
 /** Services start and stop outside the app: probe again now and then. */
 const ENV_POLL_MS = 10_000;
 
-export type EnvDoc = { title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null };
+export type EnvDoc = { title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean };
 
 export class ChangeEnv {
   env = $state<LocalEnvStatus | null>(null);
@@ -113,11 +113,11 @@ export class ChangeEnv {
     void this.session(`cluster:${link.id}`, { kind: link.status === 'linked' ? 'unlink' : 'link', link: link.id, from: link.from, to: link.to });
   }
 
-  async #openDoc(title: string, subtitle: string | null, markdown: boolean, read: () => Promise<{ text: string }>): Promise<void> {
+  async #openDoc(title: string, subtitle: string | null, markdown: boolean, read: () => Promise<{ text: string; etag?: string }>): Promise<void> {
     this.doc = { title, subtitle, text: '', markdown, loading: true, error: null };
     try {
       const result = await read();
-      if (this.doc?.title === title) this.doc = { ...this.doc, text: result.text, loading: false };
+      if (this.doc?.title === title) this.doc = { ...this.doc, text: result.text, etag: result.etag, loading: false };
     } catch (failure) {
       if (this.doc?.title === title) this.doc = { ...this.doc, loading: false, error: message(failure) };
     }
@@ -125,8 +125,24 @@ export class ChangeEnv {
 
   openRunbook(): void {
     const change = this.#change;
-    if (change) void this.#openDoc('RUNBOOK.md', change, true, () => fetchRunbook(this.#scopeId, change));
+    if (change) {
+      void this.#openDoc('RUNBOOK.md', change, true, () => fetchRunbook(this.#scopeId, change)).then(() => { if (this.doc?.title === 'RUNBOOK.md') this.doc = { ...this.doc, runbook: true }; });
+    }
   }
+
+  /** Saves the runbook the overlay is editing. */
+  saveRunbook = (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {
+    if (!this.#change) return Promise.reject(new Error('No change is open'));
+    return saveRunbook(this.#scopeId, this.#change, text, etag, force);
+  };
+
+  /** Loads the runbook again (after a save conflict), keeping the overlay open. */
+  reloadRunbook = async (): Promise<void> => {
+    const change = this.#change;
+    if (!change) return;
+    const result = await fetchRunbook(this.#scopeId, change);
+    if (this.doc?.runbook) this.doc = { ...this.doc, text: result.text, etag: result.etag };
+  };
 
   openLog(service: LocalEnvService): void {
     const change = this.#change;

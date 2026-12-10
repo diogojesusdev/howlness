@@ -2,9 +2,12 @@
 import type { Snippet } from 'svelte';
 import { untrack } from 'svelte';
 import Icon from '../components/Icon.svelte';
+import CodeEditor from '../components/CodeEditor.svelte';
 import Markdown from '../components/Markdown.svelte';
 import MarkdownSurface from '../components/MarkdownSurface.svelte';
 import Spinner from '../components/Spinner.svelte';
+import { fileLanguage } from '../fileTypes';
+import { lineRange } from '../fileQuote';
 import { keepFormatting } from './keepFormatting';
 import { openspec, saveArtifact } from './openspec.svelte';
 
@@ -25,6 +28,9 @@ let {
   scopeId,
   onConflict,
   onDirty,
+  saver,
+  actions,
+  onPick,
 }: {
   doc: { path: string; text: string; etag: string; editable: boolean };
   children?: Snippet;
@@ -34,7 +40,14 @@ let {
   onConflict?: () => Promise<void> | void;
   /** Unsaved edits appeared or went away. */
   onDirty?: (dirty: boolean) => void;
+  /** Saves somewhere other than an OpenSpec root (the Files tab, the runbook). */
+  saver?: (text: string, etag: string, force: boolean) => Promise<{ etag: string }>;
+  /** Extra buttons in the header. */
+  actions?: Snippet;
+  /** Lines selected in the code editor (null when none), with the text being edited. */
+  onPick?: (range: { start: number; end: number } | null, text: string) => void;
 } = $props();
+let codeBox = $state<HTMLTextAreaElement | null>(null);
 
 const isMarkdown = $derived(/\.md$/i.test(doc.path));
 const same = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
@@ -107,7 +120,7 @@ async function save(force = false) {
   saving = true;
   error = null;
   try {
-    const result = scopeId ? await saveArtifact(scopeId, doc.path, text, baseEtag, force) : await openspec.save(doc.path, text, baseEtag, force);
+    const result = saver ? await saver(text, baseEtag, force) : scopeId ? await saveArtifact(scopeId, doc.path, text, baseEtag, force) : await openspec.save(doc.path, text, baseEtag, force);
     known = text;
     baseline = edited;
     baseEtag = result.etag;
@@ -123,13 +136,6 @@ async function save(force = false) {
     saving = false;
   }
 }
-
-function onKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-    event.preventDefault();
-    void save();
-  }
-}
 </script>
 
 <section class="os-doc">
@@ -142,6 +148,7 @@ function onKeydown(event: KeyboardEvent) {
       </div>
     {/if}
     <span class="grow"></span>
+    {@render actions?.()}
     {#if doc.editable}
       {#if dirty}<span class="os-doc-state warn">unsaved</span>{:else if !saving}<span class="os-doc-state" title="Type in the document to edit it">editable · Ctrl+S saves</span>{/if}
       {#if dirty}
@@ -178,8 +185,11 @@ function onKeydown(event: KeyboardEvent) {
   {:else if isMarkdown}
     <Markdown text={doc.text} />
   {:else if doc.editable}
-    <textarea class="hl-file-editor os-editor" value={draft ?? seed} spellcheck="false" aria-label={`Edit ${doc.path}`}
-      oninput={(event) => (draft = event.currentTarget.value)} onkeydown={onKeydown}></textarea>
+    {#key version}
+      <CodeEditor class="os-code" value={draft ?? seed} lang={fileLanguage(doc.path)} bind:element={codeBox} label={`Edit ${doc.path}`}
+        oninput={(value) => (draft = value)} onsave={() => void save()}
+        onselect={() => { const node = codeBox; onPick?.(node && node.selectionStart !== node.selectionEnd ? lineRange(node.value, node.selectionStart, node.selectionEnd) : null, node?.value ?? ''); }} />
+    {/key}
   {:else}
     <pre class="os-raw">{doc.text}</pre>
   {/if}

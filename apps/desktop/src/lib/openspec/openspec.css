@@ -298,3 +298,6 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-tab-count { font: 10.5px var(--mono); color: var(--muted); }
 .os-code { display: grid; gap: 6px; min-width: 0; }
 .os-code-label { width: auto; }
+/* The file header stays in view while the document scrolls, so Save and the unsaved mark never scroll away. */
+.os-doc-head { position: sticky; top: 0; z-index: 5; padding: 4px 0; background: var(--bg, #14110d); flex-wrap: wrap; }
+.os-doc .os-code { min-height: 420px; height: calc(100vh - 220px); }
