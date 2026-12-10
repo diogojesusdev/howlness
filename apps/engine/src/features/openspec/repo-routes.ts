@@ -7,6 +7,7 @@ import type { OpenSpecDetector } from './detect.js';
 import type { TargetRepos } from './repos.js';
 import { changeRef } from './runner.js';
 import { readSchema } from './schema.js';
+import { openTarget } from '../../open-target.js';
 
 const BASE = '/api/scopes/:id/openspec';
 /** gh is asked once per change for the list: keep a big store from fanning out forever. */
@@ -56,17 +57,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       if (!target) throw new HttpError(404, 'No such repo in this change.');
       const dir = target.self ? root : target.dir;
       if (!dir) throw new HttpError(409, `${target.name} has no checkout for this change yet: Prepare creates it.`);
-      const { exec } = await import('../../exec.js');
-      // `exec` never throws and never shows a shell: check what happened. On Windows `code` is code.cmd (needs cmd.exe)
-      // and explorer.exe exits 1 even when it opened the folder.
-      const win = process.platform === 'win32';
-      const result = input.target === 'vscode'
-        ? (win
-          ? await exec('cmd.exe', ['/d', '/s', '/c', `"code "${dir}""`], { timeoutMs: 15_000, windowsVerbatimArguments: true })
-          : await exec('code', [dir], { timeoutMs: 15_000 }))
-        : await exec(win ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { timeoutMs: 15_000 });
-      const opened = result.code === 0 || (win && input.target !== 'vscode' && result.code === 1 && !result.stderr.trim());
-      if (!opened) throw new HttpError(500, `Could not open ${dir}${input.target === 'vscode' ? ' in VS Code (is the "code" command on PATH?)' : ''}: ${result.stderr.trim() || `exit ${result.code}`}`);
+      try { await openTarget(dir, input.target === 'vscode' ? 'vscode' : 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
       return { ok: true };
     })
     .get(`${BASE}/prs`, async ({ params }): Promise<OpenSpecPrs> => {

@@ -34,6 +34,7 @@ import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
+import { openTarget } from './open-target.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -330,12 +331,8 @@ async function main(): Promise<void> {
       const input = jsonBody<{ target: 'folder' | 'vscode'; path?: string }>(body);
       const target = input.target;
       // A checkout of the change in another folder (Source control columns); else the scope's own folder.
-      const dir = input.path && path.isAbsolute(input.path) && fs.existsSync(input.path) ? input.path : scope.path;
-      const { exec } = await import('./exec.js');
-      if (target === 'vscode') await exec('code', [dir], { timeoutMs: 15_000 });
-      else if (process.platform === 'win32') await exec('explorer', [dir], { timeoutMs: 15_000 });
-      else if (process.platform === 'darwin') await exec('open', [dir], { timeoutMs: 15_000 });
-      else await exec('xdg-open', [dir], { timeoutMs: 15_000 });
+      const dir = input.path && path.isAbsolute(input.path) ? input.path : scope.path;
+      try { await openTarget(dir, target === 'vscode' ? 'vscode' : 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
       return { ok: true };
     })
     .get('/api/scopes/:id/sessions', ({ params }) => ({ sessions: sessions.summaries(params.id) }))

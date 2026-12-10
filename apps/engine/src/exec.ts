@@ -15,6 +15,8 @@ export interface ExecOptions {
   input?: string;
   /** Windows only: pass `args` to the process unquoted (needed to run `cmd.exe /s /c "<line>"`). */
   windowsVerbatimArguments?: boolean;
+  /** Windows only: do not hide the process's window (a GUI like Explorer would open invisible). */
+  visible?: boolean;
 }
 
 /** Run a process without a shell; never throws on a non-zero exit. */
@@ -23,7 +25,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: withNodeMode(command, options.env ? { ...process.env, ...options.env } : process.env),
-      windowsHide: true,
+      windowsHide: !options.visible,
       windowsVerbatimArguments: options.windowsVerbatimArguments,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
