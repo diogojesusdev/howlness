@@ -244,11 +244,15 @@ pushed by the app: landing the change stays a normal git decision (`node scripts
 npm test                 # fast unit tests + one booted engine with the mock provider (~20s)
 npm run test:unit        # pure logic only: engine + SPA, no boot, no browser (~2s)
 npm run test:integration # the engine/chat flows against a real engine and mock model
-npm run test:e2e         # 6 Playwright tests in real Chrome (~1.5min, uses your installed Chrome)
+npm run test:e2e         # Playwright tests in real Chrome (uses your installed Chrome)
 npm run test:all         # everything
 npm run check            # engine tsc + desktop svelte-check
 npm run verify           # check + unit + integration (the gate before landing)
 ```
+
+Landing runs in the background. Use `node scripts/worktree.mjs land-status` to see progress and failures;
+the detailed output is in `.worktrees/logs/`. Electron end-to-end tests keep their windows and notifications
+hidden by default. To watch them, set `HOWLNESS_E2E_SHOW_WINDOWS=1` before running the suite.
 
 The suite is built to stay quick and offline:
 

@@ -131,6 +131,7 @@ describe('readCodeChange', () => {
 
   const git = (cwd: string, args: string[], date?: string) => execFileSync('git', args, {
     cwd,
+    windowsHide: true,
     env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
     stdio: 'pipe',
   });

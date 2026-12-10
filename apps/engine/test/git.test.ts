@@ -30,7 +30,7 @@ describe('safe worktree removal', () => {
   let root = '';
   let clone = '';
   let worktree = '';
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const commit = (cwd: string, file: string, text: string) => {
     fs.writeFileSync(path.join(cwd, file), text);
     git(cwd, 'add', '-A');

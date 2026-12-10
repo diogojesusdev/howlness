@@ -33,7 +33,7 @@ import { copyFixture } from './fixtures.js';
 process.env.GIT_CEILING_DIRECTORIES = path.join(repoRoot, '.test-tmp');
 
 const git = (dir: string, args: string[], date = '2026-01-01T00:00:00Z') => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
-  stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  stdio: 'pipe', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
 }).toString().trim();
 
 /** A git repo with one commit on main (at `date`). */

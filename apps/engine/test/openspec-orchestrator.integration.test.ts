@@ -34,6 +34,7 @@ function freePort(): Promise<number> {
 const git = (args: string[], date: string) => execFileSync('git', args, {
   cwd: store,
   stdio: 'pipe',
+  windowsHide: true,
   env: {
     ...process.env,
     GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,

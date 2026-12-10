@@ -13,6 +13,7 @@ export interface IpcContext {
   setCounts: (waiting: number, running: number) => void;
   zoom: (action: 'in' | 'out' | 'reset') => void;
   showWindow: () => void;
+  notificationsEnabled: boolean;
 }
 
 /**
@@ -68,7 +69,7 @@ export function registerIpc(context: IpcContext): void {
   });
 
   handle('howlness:notify', (title, body) => {
-    if (typeof title !== 'string' || typeof body !== 'string' || !Notification.isSupported()) return;
+    if (!context.notificationsEnabled || typeof title !== 'string' || typeof body !== 'string' || !Notification.isSupported()) return;
     const notification = new Notification({ title, body });
     notification.on('click', () => context.showWindow());
     notification.show();

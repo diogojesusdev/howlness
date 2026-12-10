@@ -22,7 +22,7 @@ let appScope: Scope;
 const ceiling = process.env.GIT_CEILING_DIRECTORIES;
 const ghStub = process.env.HOWLNESS_GH_STUB;
 
-const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'pipe' }).toString().trim();
+const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'pipe', windowsHide: true }).toString().trim();
 
 function makeRepo(dir: string, remote: string | null): void {
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true });

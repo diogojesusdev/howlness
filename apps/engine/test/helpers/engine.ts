@@ -34,6 +34,7 @@ export async function startEngine(port: number): Promise<Harness> {
     : [path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(repoRoot, 'apps', 'engine', 'src', 'main.ts')];
   const child = spawn(process.execPath, engineArgs, {
     cwd: repoRoot,
+    windowsHide: true,
     env: {
       ...process.env,
       HOWLNESS_FAKE_MODEL: '1',

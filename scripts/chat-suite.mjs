@@ -40,7 +40,7 @@ function resolveNode() {
   const candidates = [process.env.HOWLNESS_NODE, path.join(root, '.tools', 'node', 'node.exe'), process.execPath, 'node'].filter(Boolean);
   for (const candidate of candidates) {
     try {
-      const parsed = parseVersion(execFileSync(candidate, ['--version'], { encoding: 'utf8' }));
+      const parsed = parseVersion(execFileSync(candidate, ['--version'], { encoding: 'utf8', windowsHide: true }));
       if (parsed && atLeast(parsed, minimum)) return candidate;
     } catch {
       // keep looking
@@ -59,6 +59,7 @@ function run(command, args, cwd = root, extraEnv = {}) {
   const result = spawnSync(command, args, {
     stdio: 'inherit',
     cwd,
+    windowsHide: true,
     env: { ...process.env, HOWLNESS_NODE: node, HOWLNESS_ENGINE_ENTRY: bundlePath, ...extraEnv },
   });
   if (result.status !== 0) process.exit(result.status ?? 1);

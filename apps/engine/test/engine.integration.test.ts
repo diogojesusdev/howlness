@@ -696,7 +696,7 @@ rl.on('line', (line) => {
     const repoDir = path.join(harness.workspace, 'repo');
     fs.mkdirSync(repoDir, { recursive: true });
     fs.writeFileSync(path.join(repoDir, 'index.js'), 'console.log(1)\n');
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' });
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8', windowsHide: true });
     git('init', '-q');
     git('add', '-A');
     git('-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'initial');

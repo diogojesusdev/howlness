@@ -32,6 +32,7 @@ import { createTray } from './tray.js';
 const appDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(appDir, '..', '..');
 const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
+const hiddenE2e = !app.isPackaged && process.env.HOWLNESS_E2E_HIDDEN === '1';
 // Startup timing, printed in development or with HOWLNESS_TRACE_STARTUP=1: ms since this process started.
 const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !app.isPackaged;
 function trace(label: string): void {
@@ -89,6 +90,7 @@ function setTaskbarDetails(win: BrowserWindow): void {
 }
 
 function showWindow(): void {
+  if (hiddenE2e) return;
   if (splash && !splash.isDestroyed()) {
     // Still starting: the main window appears by itself when it is ready.
     splash.focus();
@@ -126,7 +128,7 @@ function createSplash(): BrowserWindow {
     // In the taskbar, so a launch that another window covers can still be found rather than seeming to have vanished.
     skipTaskbar: false,
     // Shown at once, in the app's background colour: waiting for the first paint would add a second of nothing.
-    show: true,
+    show: !hiddenE2e,
     center: true,
     backgroundColor: '#1f1b18',
     icon: iconPath(),
@@ -153,7 +155,7 @@ function revealMainWindow(): void {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
   if (!splash || splash.isDestroyed()) {
-    if (windowReadyAt !== null && !win.isVisible()) win.show();
+    if (!hiddenE2e && windowReadyAt !== null && !win.isVisible()) win.show();
     return;
   }
   const waitedMs = windowReadyAt === null ? 0 : Date.now() - windowReadyAt;
@@ -162,8 +164,10 @@ function revealMainWindow(): void {
     return;
   }
   trace('main window revealed');
-  win.show();
-  win.focus();
+  if (!hiddenE2e) {
+    win.show();
+    win.focus();
+  }
   splash.close();
   splash = null;
 }
@@ -198,6 +202,7 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      backgroundThrottling: !hiddenE2e,
     },
   });
   setTaskbarDetails(win);
@@ -339,6 +344,7 @@ async function start(): Promise<void> {
     setCounts: (waiting, running) => tray?.setCounts(waiting, running),
     zoom: applyZoom,
     showWindow,
+    notificationsEnabled: !hiddenE2e,
   });
 
   // The engine is the slowest part of a start: spawn it before building the window and tray.

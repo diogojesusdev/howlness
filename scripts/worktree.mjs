@@ -27,7 +27,7 @@ import { checksFor } from './lib/landing-checks.mjs';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const root = (() => {
   try {
-    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: scriptDir, encoding: 'utf8' }).trim();
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: scriptDir, encoding: 'utf8', windowsHide: true }).trim();
     return path.resolve(common, '..');
   } catch {
     return path.resolve(scriptDir, '..');
@@ -43,7 +43,7 @@ const isWindows = process.platform === 'win32';
 const toPosix = (value) => value.split(path.sep).join('/');
 
 function git(args, cwd = root) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
 }
 
 /** Set while the landing worker runs: a failure then stops one entry, not the whole process. */
@@ -429,7 +429,7 @@ const cacheDir = path.join(worktrees, 'check-cache');
 /** Kills a child and everything it started (npm starts the real tool). */
 function killTree(child) {
   if (!child.pid) return;
-  if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   else child.kill('SIGKILL');
 }
 
@@ -543,10 +543,10 @@ async function landOne(entry) {
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const base = git(['rev-parse', 'main']);
-    const rebase = spawnSync('git', ['rebase', 'main'], { cwd: destination, encoding: 'utf8' });
+    const rebase = spawnSync('git', ['rebase', 'main'], { cwd: destination, encoding: 'utf8', windowsHide: true });
     if (rebase.status !== 0) {
       const why = `${rebase.stderr ?? ''}${rebase.stdout ?? ''}`.split('\n').find((line) => /CONFLICT|error|fatal/i.test(line)) ?? '';
-      spawnSync('git', ['rebase', '--abort'], { cwd: destination });
+      spawnSync('git', ['rebase', '--abort'], { cwd: destination, windowsHide: true });
       throw new LandStop('needs-attention', `rebase onto main failed (${why.trim() || 'see git output'}); rebase ${rel} by hand, then land ${slug} again`);
     }
     const changed = git(['diff', '--name-only', `${base}...HEAD`], destination).split('\n').filter(Boolean);
@@ -572,7 +572,7 @@ async function landOne(entry) {
         throw new LandStop('needs-attention', `primary checkout has local edits to ${clash.join(', ')}; commit or revert them, then land ${slug} again`);
       }
     }
-    const moved = spawnSync('git', ['update-ref', 'refs/heads/main', head, base], { cwd: root, encoding: 'utf8' });
+    const moved = spawnSync('git', ['update-ref', 'refs/heads/main', head, base], { cwd: root, encoding: 'utf8', windowsHide: true });
     if (moved.status === 0) return { base, head };
     // main moved during the checks: rebase again on the new main and re-run them.
   }
@@ -587,7 +587,7 @@ function finishLanding(slug, base, head) {
   const notes = [];
   try {
     if (git(['rev-parse', '--abbrev-ref', 'HEAD']) === 'main') {
-      const sync = spawnSync('git', ['read-tree', '-m', '-u', base, head], { cwd: root, encoding: 'utf8' });
+      const sync = spawnSync('git', ['read-tree', '-m', '-u', base, head], { cwd: root, encoding: 'utf8', windowsHide: true });
       if (sync.status !== 0) {
         const reason = `${sync.stderr ?? ''}`.trim().split('\n')[0] || `exit ${sync.status}`;
         notes.push(`primary checkout not updated (${reason}); run git read-tree -m -u ${base.slice(0, 7)} ${head.slice(0, 7)} once it is clean`);
@@ -602,12 +602,12 @@ function finishLanding(slug, base, head) {
   try {
     if (git(['remote'], root).split('\n').includes('origin')) {
       const pushEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-      let push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: pushEnv });
+      let push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: pushEnv, windowsHide: true });
       if (push.status !== 0) {
         // Git Credential Manager may hold no login while `gh` does; a GH_TOKEN meant for another host
         // (e.g. GitHub Enterprise) would otherwise override gh's github.com login, so drop it for this retry.
         const { GH_TOKEN: _a, GITHUB_TOKEN: _b, GH_HOST: _c, ...cleanEnv } = pushEnv;
-        push = spawnSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: cleanEnv });
+        push = spawnSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: cleanEnv, windowsHide: true });
       }
       if (push.status !== 0) {
         const why = `${push.stderr ?? ''}`.trim().split('\n').pop() || `exit ${push.status}`;

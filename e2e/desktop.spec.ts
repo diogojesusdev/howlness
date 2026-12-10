@@ -23,6 +23,7 @@ const scopeName = path.basename(workspace);
 type Bridge = {
   engineInfo(): Promise<{ port: number; token: string; node?: string }>;
   nodeStatus(): Promise<{ found: boolean; version: string | null }>;
+  notify(title: string, body: string): Promise<void>;
 };
 const bridgeInfo = (page: Page) => page.evaluate(() => (window as unknown as { howlness: Bridge }).howlness.engineInfo());
 
@@ -39,6 +40,7 @@ function shellEnv(): Record<string, string> {
     HOWLNESS_DEV_URL: pageUrl,
     HOWLNESS_USER_DATA: userData,
     HOWLNESS_FAKE_MODEL: '1',
+    HOWLNESS_E2E_HIDDEN: process.env.HOWLNESS_E2E_SHOW_WINDOWS === '1' ? '0' : '1',
   };
 }
 
@@ -49,6 +51,9 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   app = launched;
   // The shell opens a small loader window first; wait for it to hand over to the app window.
   await launched.firstWindow();
+  if (process.env.HOWLNESS_E2E_SHOW_WINDOWS !== '1') {
+    expect(await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((win) => !win.isVisible()))).toBe(true);
+  }
   await expect.poll(
     () => launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
     { timeout: 90_000 },
@@ -72,8 +77,16 @@ test.afterEach(async () => {
 });
 
 test('starts the engine itself and the page reaches it through the bridge', async () => {
-  const { page } = await launch();
+  const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  if (process.env.HOWLNESS_E2E_SHOW_WINDOWS !== '1') {
+    expect(await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((win) => !win.isVisible()))).toBe(true);
+    await shell.evaluate(({ Notification }) => {
+      Notification.isSupported = () => true;
+      Notification.prototype.show = () => { throw new Error('hidden test sent a notification'); };
+    });
+    await page.evaluate(() => (window as unknown as { howlness: Bridge }).howlness.notify('test', 'test'));
+  }
 
   const info = await bridgeInfo(page);
   expect(info.port).toBeGreaterThan(0);
@@ -155,13 +168,16 @@ test('only one copy runs per data folder; a second launch leaves and the first s
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
 
   const electronBinary = createRequire(import.meta.url)('electron') as string;
-  const second = spawn(electronBinary, shellArgs(), { cwd: desktopDir, env: shellEnv(), stdio: 'ignore' });
+  const second = spawn(electronBinary, shellArgs(), { cwd: desktopDir, env: shellEnv(), stdio: 'ignore', windowsHide: true });
   const code = await new Promise<number | null>((resolve) => {
     const timer = setTimeout(() => { second.kill(); resolve(-1); }, 30_000);
     second.on('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
   });
   expect(code).toBe(0);
   expect(await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+  if (process.env.HOWLNESS_E2E_SHOW_WINDOWS !== '1') {
+    expect(await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(false);
+  }
 });
 
 test('quitting stops the engine it started', async () => {
