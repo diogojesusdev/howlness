@@ -84,6 +84,20 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
   }, 60_000);
 
+  it('shows a failed provider request as an error in the chat, and the next message still runs', async () => {
+    const session = await createSession('[fail] this request is refused');
+    const error = await waitForItem(harness, session.id, (item) => item.kind === 'error');
+    expect(error.text).toMatch(/401|key/i);
+    const failed = await chat(session.id);
+    expect(failed.items.some((item) => item.kind === 'assistant')).toBe(false);
+    const state = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+    expect(state.sessions.find((item) => item.id === session.id)?.state).toBe('error');
+
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Say hello in the mock provider.' });
+    const assistant = await waitForAssistant(session.id);
+    expect(assistant.text).toContain('mock provider');
+  }, 60_000);
+
   it('runs a command in the scope folder and reports the exit code', async () => {
     const response = await fetch(`${harness.base}/api/scopes/${scopeId}/exec`, {
       method: 'POST',

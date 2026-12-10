@@ -29,7 +29,8 @@ import type {
   ToolImage,
 } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
-import { type SettingsStore } from './config.js';
+import { openRouterKey, type SettingsStore } from './config.js';
+import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
 import type { ScopeStore } from './scopes.js';
@@ -158,6 +159,8 @@ interface LiveSession {
   settleResolve: (() => void) | null;
   settleReject: ((error: unknown) => void) | null;
   lastText: string;
+  /** Set when the provider failed the turn; the run is reported as an error when PI settles. */
+  providerError: string | null;
   lastPrompt: string;
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
@@ -823,6 +826,7 @@ export class SessionHost {
       settleResolve: null,
       settleReject: null,
       lastText: '',
+      providerError: null,
       lastPrompt: '',
       lastAttachments: [],
       lastQuotes: [],
@@ -880,6 +884,7 @@ export class SessionHost {
       settleResolve: null,
       settleReject: null,
       lastText: '',
+      providerError: null,
       lastPrompt: '',
       lastAttachments: [],
       lastQuotes: [],
@@ -1199,6 +1204,7 @@ export class SessionHost {
     live.running = true;
     live.runId = shortId('run');
     live.lastText = '';
+    live.providerError = null;
     record.state = 'running';
     record.updatedAt = nowIso();
     this.#save();
@@ -1428,10 +1434,14 @@ export class SessionHost {
         return;
       }
       case 'message_end': {
-        const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike };
+        const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
         if (message.role === 'assistant') {
           const text = textOfContent(message.content);
           live.lastText = text;
+          // A failed request ends the turn with no content; remember why, and report it when the run settles
+          // (a later good message, after PI's own retry, clears it).
+          const failure = providerFailure(message);
+          live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
           if (text.trim()) {
             this.#timeline.append(sessionId, { kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text, model: record.model ?? undefined });
           }
@@ -1506,6 +1516,14 @@ export class SessionHost {
         return;
       }
       case 'agent_settled': {
+        // A turn the provider failed is an error, not a clean finish: it shows in the chat with Retry,
+        // and the queue is left for the user (the next message would hit the same failure).
+        if (live.providerError && !event.aborted) {
+          const reason = live.providerError;
+          live.providerError = null;
+          this.#failRun(live, new Error(reason));
+          return;
+        }
         this.#settle(live, event.aborted);
         return;
       }

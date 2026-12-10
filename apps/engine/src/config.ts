@@ -149,3 +149,10 @@ export function openRouterKey(): string | null {
   const key = process.env.OPENROUTER_API_KEY?.trim();
   return key || null;
 }
+
+/** A non-secret fingerprint of the key in use (`sk-or-v1-…VVNa`), so a wrong key is visible at a glance. */
+export function keyHint(key: string | null): string | null {
+  if (!key) return null;
+  if (key.length < 20) return `${key.slice(0, 3)}…`;
+  return `${key.slice(0, 9)}…${key.slice(-4)}`;
+}

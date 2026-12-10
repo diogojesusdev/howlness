@@ -82,3 +82,13 @@ Desktop:
 - `#failRun` also sets `record.state = 'error'`. Reusing it for provider errors is the smaller change, but check that a provider error should really mark the session `error` rather than `idle` with an error item; pick one and be consistent with what the sidebar shows.
 - The current run was diagnosed while a *stale* `pi-agent/models.json` (the `mock` provider) was on disk. That is unrelated to this bug — the 401 came from a real OpenRouter call — but if fake-mode leftovers turn out to affect model resolution, note it here rather than widening this plan.
 - Not verified yet: whether the same silent-turn path also hides errors on the Copilot backend (`apps/engine/src/copilot/session.ts` maps `stopReason`). Check it while you are in `sessions.ts` and add a line here if it does.
+
+## Outcome
+
+- Provider failures: `message_end` records the provider's error (`stopReason: 'error'` / `errorMessage`) and `agent_settled` reports the run through `#failRun`. The session ends in state `error` with an error item and Retry; the queue is **not** drained (the next message would hit the same failure), the user decides. An error followed by a good message (PI's own retry) clears it.
+- Copilot backend: no silent path. ACP errors reject `prompt()` and already reach `#failRun`; only `cancelled` is read from `stopReason`.
+- Key shape: `apps/desktop/src/lib/keyShape.ts`, used by `SettingsPage.saveKey()` and by the `howlness:set-api-key` IPC handler. The engine's `POST /api/settings` is unchanged.
+- `/api/state` carries `openrouterKeyHint` (`sk-or-v1-…VVNa`), shown in the Settings status block.
+- Mock provider: `[fail]` in a prompt answers 401 like OpenRouter does, for the integration test.
+- Not verified: the Electron window (IPC refusal and the credential-manager path). The Settings toast was checked in the browser dev server.
+- Found, not fixed: `apps/engine/vitest.integration.config.ts` lists files that do not exist and omits `engine.integration.test.ts`, so `npm run verify` never runs that file.

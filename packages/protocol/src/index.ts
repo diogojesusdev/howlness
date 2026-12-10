@@ -1566,6 +1566,8 @@ export interface AppState {
   node: string;
   dataDir: string;
   openrouter: boolean;
+  /** Non-secret fingerprint of the OpenRouter key in use (prefix and last 4), never the key itself. */
+  openrouterKeyHint?: string | null;
   /** True when the engine runs with the built-in mock provider (no real key needed). */
   mock?: boolean;
   /** The backend new sessions use. */

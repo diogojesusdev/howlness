@@ -109,12 +109,6 @@ export async function startMockProvider(): Promise<MockProvider> {
 }
 
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): Promise<void> {
-  res.writeHead(200, {
-    'content-type': 'text/event-stream',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive',
-  });
-
   const last = [...messages].reverse().find((message) => message.role === 'user');
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
   const text = (textOf(last?.content) ?? '').replace(/<session_state>[\s\S]*?<\/session_state>/g, '');
@@ -145,6 +139,18 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
   const scripted = scriptedCalls[callsDone] ?? null;
   // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
   const systemProbe = /\[system\s+([^\]]+)\]/i.exec(text)?.[1]?.trim() ?? '';
+
+  // [fail]: answer with a provider error, the way OpenRouter answers a key it does not accept.
+  if (/\[fail\]/i.test(text)) {
+    res.writeHead(401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ message: 'Missing Authentication header', code: 401 }));
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  });
 
   const send = (delta: Record<string, unknown>, finish: string | null = null) => {
     res.write(`data: ${JSON.stringify({

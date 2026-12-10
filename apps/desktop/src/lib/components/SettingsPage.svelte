@@ -2,6 +2,7 @@
 import { api } from '../api';
 import { desktop } from '../boot';
 import { fmtUsd, shortModel } from '../format';
+import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import SearchSelect from './SearchSelect.svelte';
@@ -63,15 +64,22 @@ async function loadHosts() {
 
 async function saveKey() {
   if (!key.trim()) return;
+  // A key that cannot be an OpenRouter key is refused before anything is stored; the field keeps
+  // what was typed so it can be fixed or cleared.
+  const shape = checkOpenRouterKey(key);
+  if (!shape.ok) {
+    store.toast('error', shape.reason);
+    return;
+  }
   keyBusy = true;
   try {
     // The desktop shell keeps it, encrypted by the OS, for the next launch.
     try {
-      await desktop()?.setApiKey(key.trim());
+      await desktop()?.setApiKey(shape.key);
     } catch {
       // the engine still gets it for this run
     }
-    await store.saveSettings({ openrouterKey: key.trim() } as never);
+    await store.saveSettings({ openrouterKey: shape.key } as never);
     key = '';
     await store.refreshState();
     store.toast('info', 'Key accepted. Models reloaded.');
@@ -189,7 +197,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
   <section class="ws-group" aria-label="OpenRouter">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="key-round" size={14} /> OpenRouter</span>
-      <span class="ws-count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? 'key configured' : 'no key'}</span>
+      <span class="ws-count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</span>
     </header>
     <div class="hl-field">
       <span>API key</span>

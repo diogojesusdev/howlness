@@ -6,7 +6,7 @@ import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
-import { SettingsStore, openRouterKey } from './config.js';
+import { SettingsStore, keyHint, openRouterKey } from './config.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
@@ -130,6 +130,7 @@ async function main(): Promise<void> {
     node: process.version,
     dataDir: paths.root(),
     openrouter: !!openRouterKey(),
+    openrouterKeyHint: keyHint(openRouterKey()),
     mock: FAKE_MODEL,
     bootId: BOOT_ID,
     backend: settings.get().backend,

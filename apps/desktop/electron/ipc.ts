@@ -2,6 +2,7 @@ import { BrowserWindow, Notification, dialog, ipcMain, shell, type IpcMainEvent,
 import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
 import { isAppUrl, isSafeExternalUrl, type NodeStatus } from './logic.js';
+import { checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 export interface IpcContext {
   supervisor: EngineSupervisor;
@@ -49,7 +50,9 @@ export function registerIpc(context: IpcContext): void {
 
   handle('howlness:set-api-key', (key) => {
     if (typeof key !== 'string') throw new Error('the key must be text');
-    context.keys.write(key);
+    const shape = checkOpenRouterKey(key);
+    if (!shape.ok) throw new Error(shape.reason);
+    context.keys.write(shape.key);
   });
 
   handle('howlness:pick-folder', async () => {
