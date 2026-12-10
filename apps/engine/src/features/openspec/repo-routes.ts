@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
-import { HttpError, type ApiServer } from '../../server.js';
+import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { changeDetail, listChanges } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
@@ -44,6 +44,24 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       const result = await deps.repos.prepare(scope, root, changeRef(root, files));
       deps.notify(scope.id, files.name);
       return result;
+    })
+    // MAI's VS Code and folder buttons of a code repo: open the folder the change works in. Only a `dir` the resolver
+    // returned for this change can be opened, never a path from the request.
+    .post(`${BASE}/changes/:change/repos/open`, async ({ params, body }) => {
+      const { scope, root } = rootOf(params.id!);
+      const input = jsonBody<{ name?: string; target?: 'folder' | 'vscode' }>(body);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      const resolved = await deps.repos.resolve(scope, root, changeRef(root, files));
+      const target = resolved.repos.find((item) => item.name === input.name);
+      if (!target) throw new HttpError(404, 'No such repo in this change.');
+      const dir = target.self ? root : target.dir;
+      if (!dir) throw new HttpError(409, `${target.name} has no checkout for this change yet: Prepare creates it.`);
+      const { exec } = await import('../../exec.js');
+      if (input.target === 'vscode') await exec('code', [dir], { timeoutMs: 15_000 });
+      else if (process.platform === 'win32') await exec('explorer', [dir], { timeoutMs: 15_000 });
+      else if (process.platform === 'darwin') await exec('open', [dir], { timeoutMs: 15_000 });
+      else await exec('xdg-open', [dir], { timeoutMs: 15_000 });
+      return { ok: true };
     })
     .get(`${BASE}/prs`, async ({ params }): Promise<OpenSpecPrs> => {
       const { scope, root } = rootOf(params.id!);

@@ -9,8 +9,13 @@ import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import Memory from './Memory.svelte';
 import Notes from './Notes.svelte';
-import OpenSpecPanel from '../openspec/OpenSpecPanel.svelte';
+import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
+import OpenSpecRetro from '../openspec/OpenSpecRetro.svelte';
+import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
+import QuestionLog from '../openspec/QuestionLog.svelte';
+import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
+import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
@@ -141,6 +146,22 @@ function newSession(kind: 'session' | 'orchestrator') {
 }
 
 const tab = $derived(store.scopeView);
+
+// OpenSpec folders: the change the Change progress column shows, and the step whose questions replace the chat.
+let storeSection = $state<StoreSection>('specs');
+const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
+const qa = $derived(scope && progressView.qa?.scopeId === scope.id ? progressView.qa : null);
+// Opening a session (or a draft) brings the chat back, as in MAI.
+let qaSession: string | null | undefined;
+$effect(() => {
+  const key = store.draft ? 'draft' : store.sessionId;
+  if (qaSession !== undefined && key !== qaSession) progressView.qa = null;
+  qaSession = key;
+});
+// A tab only OpenSpec folders have falls back to Sessions elsewhere.
+$effect(() => {
+  if ((tab === 'openspec' || tab === 'retro') && scope && !scope.openspec) store.scopeView = 'sessions';
+});
 </script>
 
 <div class="hz-main">
@@ -152,6 +173,12 @@ const tab = $derived(store.scopeView);
         {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
       </span>
       <h2>{scope?.label}</h2>
+      {#if scope?.openspec}
+        {#if current}
+          <span class="ws-tag accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</span>
+        {/if}
+        <StoreVersion scopeId={scope.id} compact />
+      {/if}
       <span class="hz-path" title={scope?.path}>{scope?.path}</span>
       <span class="hz-open">
         <button type="button" class="ws-btn-small" title="Open the folder in the file explorer" disabled={openingIn !== null} onclick={() => openIn('folder')}>
@@ -228,6 +255,14 @@ const tab = $derived(store.scopeView);
     <button type="button" class="ws-tab" class:active={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
     </button>
+    {#if scope?.openspec}
+      <button type="button" class="ws-tab" class:active={tab === 'openspec'} title="The specs of this folder, validation, OpenSpec settings and memory" onclick={() => (store.scopeView = 'openspec')}>
+        <Icon name="layers" size={14} />OpenSpec artifacts
+      </button>
+      <button type="button" class="ws-tab" class:active={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
+        <Icon name="clock" size={14} />Retro
+      </button>
+    {/if}
     <button type="button" class="ws-tab" class:active={tab === 'artifacts'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Artifacts
     </button>
@@ -242,8 +277,11 @@ const tab = $derived(store.scopeView);
   <div class="ws-panes">
     {#if tab === 'sessions'}
       <div class="hz-sessions-row">
+      {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
       <div class="ws-main hz-chat-pane">
-        {#if store.draft}
+        {#if qa}
+          <QuestionLog scopeId={qa.scopeId} change={qa.change} step={qa.step} onClose={() => (progressView.qa = null)} />
+        {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
           {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}
@@ -266,10 +304,16 @@ const tab = $derived(store.scopeView);
           </div>
         {/if}
       </div>
-      {#if scope?.openspec}<OpenSpecPanel scopeId={scope.id} />{/if}
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
+    {:else if tab === 'openspec' && scope?.openspec}
+      <div class="os-tab-page">
+        <OpenSpecStore scopeId={scope.id} change={current?.id ?? progressView.pick(scope.id)} bind:section={storeSection}
+          onOpenChange={(id) => { progressView.choose(scope.id, id); store.scopeView = 'sessions'; }} />
+      </div>
+    {:else if tab === 'retro' && scope?.openspec}
+      <OpenSpecRetro scopeId={scope.id} />
     {:else if tab === 'notes'}
       <Notes scopeId={scope?.id ?? ''} />
     {:else if tab === 'memory'}
@@ -288,7 +332,7 @@ const tab = $derived(store.scopeView);
     .hz-main { height: auto; min-height: min-content; grid-template-rows: auto max-content minmax(560px, auto); }
   }
   .ws-panes { min-height: 0; }
-  /* The chat, and beside it the OpenSpec panel in an OpenSpec folder. */
+  /* The chat, and in an OpenSpec folder the Change progress column on its left (MAI Workstation's Overview). */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; }
   .hz-path { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

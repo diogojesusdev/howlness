@@ -64,14 +64,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
 }
 
-/** A tab of the OpenSpec side panel (Change, Code, Sessions, Store). */
-async function panelTab(page: Page, name: 'Change' | 'Code' | 'Sessions' | 'Store'): Promise<void> {
-  const tab = page.getByRole('complementary', { name: 'OpenSpec' }).getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
-}
-
-test('the panel shows the change\'s local env with Stop, its code review in an overlay, and its PR comments with Triage', async ({ page }) => {
+test('the Change progress column shows the change\'s local env with Stop, its code review in an overlay, and its PR comments with Triage', async ({ page }) => {
   test.setTimeout(240_000);
   // The store is its own code repo, on the change's branch, with a GitHub remote (the fake gh has PR #5 for it).
   const git = (args: string[]) => execFileSync('git', ['-C', storeDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
@@ -115,8 +108,7 @@ test('the panel shows the change\'s local env with Stop, its code review in an o
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
 
-  // Local env: Start the service from the panel's Code tab; once it answers it shows running with Stop.
-  await panelTab(page, 'Code');
+  // Local env: Start the service from the column's Code row; once it answers it shows running with Stop.
   const envSection = panel.getByRole('region', { name: 'Local env' });
   const row = envSection.locator('.os-env-svc', { hasText: 'api' });
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });

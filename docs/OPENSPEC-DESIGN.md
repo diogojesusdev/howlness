@@ -453,6 +453,18 @@ default templates, the template variables and the skills that can run a stage. Q
 > change picker (archived changes included) and Change, Code, Sessions and Store tabs; Store holds the specs,
 > validation, settings and memory. `OpenSpecTab`, `ChangeList` and `ChangeDetail` are gone. The rest of this section
 > describes the original two-place design.
+>
+> **Superseded again (10 December 2026, user-directed: 1:1 with MAI Workstation 53c35e9):** the tabbed panel became
+> MAI's **Change progress** column (`ChangeProgressColumn.svelte`), always visible between the session rail and the
+> chat, with no sub-tabs. Top to bottom, as MAI's: change picker and title with cost, the step rail (each step with
+> its cost and a 💬 bubble of its answered questions that opens `QuestionLog` in place of the chat), Next, the
+> **Code** row (repos with VS Code/folder buttons and Prepare, local and feature env, code reviews, PR comments),
+> the **Checks** row (tick-to-run bubbles with ○/✓/↻ badges, Tick outdated, Start N sessions, parallel or one by
+> one), a folded **Files** row of chips, and the Tasks bar (opens tasks.md). What belongs to the whole store moved
+> to page tabs: **OpenSpec artifacts** (specs, validation, settings, memory) and **Retro** (the change's questions,
+> decisions and corrections). The scope header carries an `OpenSpec · <step> x/y` tag and the store version.
+> `OpenSpecPanel`, `ChangeSessions` and `OrchestratorButton` are gone (the rail groups sessions by change and has
+> the orchestrator card).
 
 The **OpenSpec tab** in `ScopePage.svelte` only appears when `scope.openspec` is set. It sits next to Sessions,
 Source control, Artifacts and My Notes. Store scopes also show a small badge in the rail.

@@ -4,14 +4,16 @@ import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import PrChip from './PrChip.svelte';
+import { api } from '../api';
 import { addTargetScope, fetchRepos, onOpenSpecChanged, prepareRepos } from './openspec.svelte';
 
 /**
- * The code repos of a change, right in the panel: the change's branch, each
- * repo with where its checkout for the change stands (on the branch, no
- * worktree yet, not a howlness repo or folder) and its pull request, plus
- * Prepare for the missing worktrees and "Add" for repos howlness does not
- * know. The common single-repo case shows one row: this folder.
+ * The code repos of a change, the top of MAI Workstation's Code block: the
+ * change's branch, then per repo its short name with VS Code and folder
+ * buttons (its checkout for the change) and its pull request, and a line
+ * saying where that checkout stands (on the branch, no worktree yet, not a
+ * howlness repo or folder). Prepare creates the missing worktrees and "Add"
+ * adds a repo howlness does not know. One repo of its own: this folder.
  */
 let { scopeId, change }: { scopeId: string; change: string } = $props();
 
@@ -98,56 +100,80 @@ function tooltip(target: TargetRepo, branch: string): string {
   lines.push(`Named in ${target.source === 'store' ? 'no file: the store itself' : target.source === 'repos' ? 'REPOS.md' : target.source === 'routing' ? 'ROUTING.md' : `${target.source}.md`}`);
   return lines.join('\n');
 }
+
+/** MAI's short names: the prefix every repo name shares is dropped (`equipment-planning-ui` → `planning-ui`). */
+const shortNames = $derived.by(() => {
+  const names = (repos?.repos ?? []).filter((target) => !target.self).map((target) => (target.repo ?? target.name).split('/').pop() ?? target.name);
+  const words = names.map((name) => name.split('-'));
+  let shared = 0;
+  if (words.length > 1) {
+    while (words.every((parts) => parts.length > shared + 1 && parts[shared] === words[0]![shared])) shared += 1;
+  }
+  return new Map(names.map((name, index) => [name, words[index]!.slice(shared).join('-')]));
+});
+const nameOf = (target: TargetRepo) => {
+  if (target.self) return 'this folder';
+  const last = (target.repo ?? target.name).split('/').pop() ?? target.name;
+  return shortNames.get(last) ?? last;
+};
+
+async function open(target: TargetRepo, where: 'folder' | 'vscode') {
+  try {
+    await api.post(`/api/scopes/${scopeId}/openspec/changes/${encodeURIComponent(change)}/repos/open`, { name: target.name, target: where });
+  } catch (failure) {
+    store.toast('error', failure instanceof Error ? failure.message : String(failure));
+  }
+}
 </script>
 
 {#if repos}
   <section class="os-repos" aria-label="Repos">
-    <div class="os-repos-head">
-      <span class="os-step-label">Repos</span>
-      <span class="hl-chip os-repos-branch" title={repos.branchSource === 'clarify' ? 'The branch clarify.md records' : 'No branch in clarify.md yet: the default for the change'}>
+    <div class="ws-env-head">
+      <span class="hl-chip os-repos-branch" title={repos.branchSource === 'clarify' ? `The branch clarify.md records: ${repos.branch}` : `No branch in clarify.md yet: the default for the change (${repos.branch})`}>
         <Icon name="git-branch" size={11} />{repos.branch}
       </span>
       {#if repos.store.pr && !repos.repos.some((target) => target.self)}<PrChip pr={repos.store.pr} label="The change's OpenSpec files" />{/if}
-      <span class="grow"></span>
       {#if repos.missing > 0}
-        <button type="button" class="ws-btn-tiny" disabled={!!busy} onclick={() => void prepare()}
+        <button type="button" class="ws-action-bubble ws-tool-bubble" disabled={!!busy} onclick={() => void prepare()}
           title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}>
-          {#if busy === 'prepare'}<Spinner size={10} />{:else}<Icon name="plus" size={11} />{/if}
-          Prepare {repos.missing} worktree{repos.missing === 1 ? '' : 's'}
+          {#if busy === 'prepare'}<Spinner size={10} />{:else}⚙{/if} Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}
         </button>
       {/if}
     </div>
-    <ul class="os-repo-list">
-      {#each repos.repos as target (target.name)}
-        {@const mark = status(target, repos.branch)}
-        <li class="os-repo" data-state={target.state} title={tooltip(target, repos.branch)}>
-          <Icon name={target.self ? 'folder' : 'git-branch'} size={12} />
-          <span class="os-repo-name">{target.self ? 'this folder' : (target.repo ?? target.name)}</span>
+    {#each repos.repos as target (target.name)}
+      {@const mark = status(target, repos.branch)}
+      <div class="os-repo" data-state={target.state} title={tooltip(target, repos.branch)}>
+        <div class="ws-env-repo">
+          <span class="ws-env-repo-name">{nameOf(target)}</span>
+          <span class="ws-env-repo-actions">
+            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="code" size={13} /></button>
+            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open the folder of ${nameOf(target)}`} aria-label={`Open the folder of ${nameOf(target)}`} onclick={() => void open(target, 'folder')}><Icon name="folder" size={13} /></button>
+            {#if target.pr}<PrChip pr={target.pr} label={nameOf(target)} />{/if}
+          </span>
+        </div>
+        <div class="os-repo-line">
           <span class={`os-repo-state ${mark.cls}`}>{repos.decided || !target.self ? mark.text : 'until the proposal names the repos'}</span>
-          <span class="grow"></span>
-          {#if target.pr}<PrChip pr={target.pr} label={target.self ? 'This folder' : (target.repo ?? target.name)} />{/if}
           {#if target.state === 'no-scope' && target.suggest}
             <button type="button" class="ws-btn-tiny" disabled={!!busy} onclick={() => void add(target)}
               title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
-              {#if busy === target.name}<Spinner size={10} />{:else}<Icon name="plus" size={11} />{/if}Add
+              {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
             </button>
           {/if}
-        </li>
-      {/each}
-    </ul>
+        </div>
+      </div>
+    {/each}
   </section>
 {:else if error}
   <div class="os-banner err small" role="alert">Repos: {error}</div>
 {/if}
 
 <style>
-  .os-repos { display: flex; flex-direction: column; gap: 4px; }
-  .os-repos-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .os-repos-branch { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .os-repo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .os-repo { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; color: var(--muted); }
-  .os-repo-name { font-family: var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .os-repo-state { font-size: 11.5px; white-space: nowrap; }
+  .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+  .os-repos .ws-env-head { min-width: 0; }
+  .os-repos-branch { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 8px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
+  .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
+  .os-repo-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-repo-state.ok { color: var(--ok); }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }

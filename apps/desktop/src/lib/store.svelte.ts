@@ -41,7 +41,8 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews';
+/** `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'openspec' | 'retro';
 
 const EMPTY_METRICS: SessionMetrics = {
   contextTokens: 0,

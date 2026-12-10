@@ -86,12 +86,13 @@ Working first implementation (0.1):
 - **Cost** — USD per session and per scope from the model catalog (not credits). In an OpenSpec folder a change keeps
   the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
   (restore one from its change's Archived fold in the rail).
-- **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, an OpenSpec panel: a change picker
-  (archived changes included) and four tabs. **Change** has the step rail (Propose, Apply, Archive: each with its
-  state, cost and a ⋯ menu of its own actions, one **Next:** button), the review verdict, a **Tasks: x/y** card that
-  lists only the missing tasks when clicked, the artifacts and the orchestrator; **Code** has repos, checks, optional
-  stages, code reviews, PR comments and the environments; **Sessions** has the change's sessions and its log;
-  **Store** has the specs, validation and settings of the whole `openspec/` folder. The rail is grouped by
+- **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, MAI Workstation's **Change progress**
+  column, always visible beside the chat: a change picker (archived changes included), the step rail (Propose, Apply,
+  Archive: each with its state, cost, a 💬 bubble of its answered questions and a ⋯ menu of its own actions, one
+  **Next:** button), the **Code** row (repos, envs, code reviews, PR comments), the **Checks** row (tick the checks to
+  run again: ○ never run, ✓ up to date, ↻ out of date), the change's **Files** and a **Tasks** bar. Two page tabs
+  hold the rest: **OpenSpec artifacts** (specs, validation, settings and memory of the whole `openspec/` folder) and
+  **Retro** (the change's questions, decisions and corrections). The rail is grouped by
   change, after MAI Workstation's workspace:
   sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
   one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change

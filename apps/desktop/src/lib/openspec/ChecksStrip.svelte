@@ -1,18 +1,19 @@
 <script lang="ts">
-import { untrack } from 'svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
-import { fmtClock } from '../format';
 import { store } from '../store.svelte';
-import Icon from '../components/Icon.svelte';
-import Spinner from '../components/Spinner.svelte';
+import StageDialog from './StageDialog.svelte';
+import { stageClass, stageIcon } from './stageStyle';
 import { fetchChecks, checkNames, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 
 /**
- * The code checks of a change (Code review, Code quality, and any custom check
- * stage): ○ never run, ✓ up to date, ↻ out of date because the code changed
- * after the last run. The ones that never ran or are out of date are ticked;
- * Run starts the ticked ones side by side or one after another, in the order
- * the user saved for this folder. Ported from MAI Workstation's Stepper checks row.
+ * The Checks row of a change, MAI Workstation's Stepper checks: a chip per
+ * code check (Code review, Code quality, SonarQube and custom check stages)
+ * with ○ never run, ✓ up to date, ↻ out of date because the code changed
+ * after the last run. A chip only ticks it (☐/☑); "Tick outdated" ticks what
+ * never ran or went stale, and "Start N sessions" starts the ticked ones each
+ * in its own session, side by side (⇉ Parallel) or one after another
+ * (↓ One by one, in the order ▲ ▼ set for this folder). A running check opens
+ * its session, ✕ stops and deletes it, ↩ opens the latest finished one.
  */
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
 
@@ -23,6 +24,10 @@ let report = $state<ChecksReport | null>(null);
 let error = $state<string | null>(null);
 let ticked = $state<Record<string, boolean>>({});
 let running = $state(false);
+/** The check being cancelled: asked first, then deleting its sessions. */
+let cancel = $state<{ name: string; busy: boolean } | null>(null);
+/** "Edit prompt first": the one ticked check opens in the stage dialog. */
+let editing = $state<string | null>(null);
 /** The change on screen; async results for another one (or after unmounting) are dropped. */
 let shown: string | null = null;
 /** Loads overlap (poll, events, after Run): only the newest one may land, so an older reading never undoes a newer one. */
@@ -60,42 +65,21 @@ $effect(() => {
 
 const due = (check: CheckState) => check.enabled && !check.running && (check.run.kind === 'never' || check.run.kind === 'stale');
 
-/**
- * What is due is ticked, per check: a check's tick is reset only when its own
- * state changes (it ran, went out of date, started or stopped). A reading that
- * only moved another check keeps the user's ticks: starting Code review must
- * not tick an unticked Code quality again.
- */
-let tickedFor: Record<string, string> = {};
-let tickedChange = '';
+/** Ticks are the user's: a change starts with none, as in MAI. */
 $effect(() => {
-  if (!report) return;
-  if (report.change !== tickedChange) {
-    tickedChange = report.change;
-    tickedFor = {};
-  }
-  let next: Record<string, boolean> | null = null;
-  for (const check of report.checks) {
-    const state = `${check.run.kind}:${due(check) ? 1 : 0}`;
-    if (tickedFor[check.name] === state) continue;
-    tickedFor[check.name] = state;
-    next ??= { ...untrack(() => ticked) };
-    next[check.name] = due(check);
-  }
-  if (next) ticked = next;
+  void changeId;
+  ticked = {};
+  cancel = null;
+  editing = null;
 });
 
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);
-const staleCount = $derived(report?.checks.filter((check) => check.run.kind === 'stale').length ?? 0);
+const outdated = $derived(report ? report.checks.filter(due).map((check) => check.name) : []);
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
 
-function badge(check: CheckState): { mark: string; cls: string; text: string } {
-  if (check.run.kind === 'never') return { mark: '○', cls: 'never', text: 'never run' };
-  if (check.run.kind === 'fresh') return { mark: '✓', cls: 'fresh', text: `up to date · ${fmtClock(check.run.at)}` };
-  // With several repos, say which one moved.
-  const where = (report?.code.length ?? 0) > 1 && check.run.sources.length ? `${check.run.sources.join(', ')} changed · ` : '';
-  return { mark: '↻', cls: 'stale', text: `out of date · ${where}${fmtClock(check.run.changedAt)}` };
-}
+const runBadge = (check: CheckState) => (check.run.kind === 'never' ? '○' : check.run.kind === 'stale' ? '↻' : '✓');
+/** The latest finished session of a check, for ↩. */
+const lastSession = (check: CheckState) => (check.run.kind !== 'never' ? check.run.sessionId : null);
 
 function tooltip(check: CheckState): string {
   const run = check.run;
@@ -105,14 +89,27 @@ function tooltip(check: CheckState): string {
     : run.kind === 'fresh'
       ? `Up to date: nothing changed outside openspec/${places ? ` in ${places}` : ''} since the run at ${new Date(run.at).toLocaleString()}`
       : `Out of date: ${run.sources.length ? `${run.sources.join(', ')} changed` : 'changed'} after the last run at ${new Date(run.at).toLocaleString()} (the code changed ${new Date(run.changedAt).toLocaleString()})`;
-  const now = check.running ? `\n${check.name} is ${check.running.state === 'needs' ? 'waiting for you' : 'running'}: click to open it` : '';
-  const wait = !check.enabled && !check.running && check.waitText ? `\nCannot start: ${check.waitText}` : '';
-  return `${head}${now}${wait}`;
+  if (check.running) return `${check.name}: ${check.running.state === 'needs' ? 'it waits for you' : 'a session is working on it'}. Click to open its session`;
+  if (!check.enabled) return `${check.name}: ${check.waitText ?? 'not available yet'}`;
+  return `${check.name}: tick it to run it again in a new session, apart from the one that wrote the code\n${head}`;
 }
 
-function openCheck(check: CheckState) {
-  const id = check.running?.sessionId ?? (check.run.kind !== 'never' ? check.run.sessionId : null);
-  if (id) void store.openSession(scopeId, id);
+function toggle(check: CheckState) {
+  if (check.running) return void store.openSession(scopeId, check.running.sessionId);
+  ticked = { ...ticked, [check.name]: !ticked[check.name] };
+}
+
+async function cancelCheck(check: CheckState) {
+  if (!check.running) return;
+  cancel = { name: check.name, busy: true };
+  try {
+    await store.deleteSessions([check.running.sessionId]);
+    await load(detail.id);
+  } catch (failure) {
+    store.toast('error', `Could not cancel ${check.name}: ${failure instanceof Error ? failure.message : String(failure)}`);
+  } finally {
+    cancel = null;
+  }
 }
 
 async function move(name: string, delta: number) {
@@ -148,6 +145,7 @@ async function run() {
   running = true;
   try {
     const result = await runChecks(scope, change, picked, report.sequential);
+    ticked = {};
     for (const session of result.started) store.upsertSession(session);
     if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
     if (result.started[0]) await store.openSession(scope, result.started[0].id);
@@ -161,57 +159,83 @@ async function run() {
 </script>
 
 {#if report && report.checks.length > 0}
-  <section class="os-checks" aria-label="Checks">
-    <div class="os-checks-head">
-      <span class="os-step-label">Checks</span>
-      {#if staleCount > 0}<span class="os-checks-stale" title="Code changed after these checks ran">{staleCount} out of date</span>{/if}
-      <span class="grow"></span>
-      <div class="os-seg" role="radiogroup" aria-label="How to run the ticked checks">
-        <button type="button" role="radio" aria-checked={!report.sequential} class:on={!report.sequential}
-          title="Start the ticked checks side by side" onclick={() => void setSequential(false)}>parallel</button>
-        <button type="button" role="radio" aria-checked={report.sequential} class:on={report.sequential}
-          title="Start each ticked check when the one before it finished, in this order" onclick={() => void setSequential(true)}>in order</button>
-      </div>
-    </div>
-    <ul class="os-check-list">
-      {#each report.checks as check, index (check.name)}
-        {@const mark = badge(check)}
-        <li class="os-check" class:off={!check.enabled && !check.running}>
-          <input type="checkbox" aria-label={`Run ${check.name}`} checked={!!ticked[check.name]} disabled={!check.enabled || !!check.running}
-            onchange={(event) => (ticked = { ...ticked, [check.name]: event.currentTarget.checked })} />
-          <button type="button" class="os-check-name" title={tooltip(check)} onclick={() => openCheck(check)}>
-            {#if check.running}
-              <span class={`ws-status ${check.running.state}`} aria-label={check.running.state === 'needs' ? 'waiting for you' : 'running'}></span>
-            {:else}
-              <span class={`os-check-mark ${mark.cls}`} aria-label={mark.text}>{mark.mark}</span>
+  {@const sequential = report.sequential}
+  <div class="ws-row ws-checks-row" role="group" aria-label="Checks of the code">
+    <span class="ws-row-label">Checks</span>
+    <div class="ws-checks-body">
+      <div class="ws-checks-list">
+        {#each report.checks as check, index (check.name)}
+          {@const working = !!check.running || (running && picked.includes(check.name))}
+          {@const on = !!ticked[check.name] && check.enabled && !check.running}
+          <div class="ws-check-item">
+            <button type="button" class={`ws-action-bubble ws-run-bubble ${stageClass(check.name)} run-${check.run.kind} ${working ? 'is-running' : ''}`}
+              aria-pressed={check.running ? undefined : on} disabled={!check.enabled && !check.running} title={tooltip(check)} onclick={() => toggle(check)}>
+              {#if working}
+                <span class="ws-spinner ws-spinner-tiny ws-check-spin" aria-label={check.running?.state === 'needs' ? 'waiting for you' : 'running'}></span>
+              {:else}
+                <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
+              {/if}
+              <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
+            </button>
+            {#if !working && lastSession(check)}
+              <button type="button" class="ws-btn-tiny ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`}
+                onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</button>
             {/if}
-            {#if check.icon}<span aria-hidden="true">{check.icon}</span>{/if}
-            <span>{check.name}</span>
-            <span class={`os-check-state ${mark.cls}`}>{check.running ? (check.running.state === 'needs' ? 'waiting for you' : 'running') : mark.text}</span>
+            {#if check.running}
+              {#if cancel?.name === check.name}
+                <span class="ws-check-cancel" role="group" aria-label={`Cancel ${check.name}`}>
+                  {#if cancel.busy}
+                    <span class="ws-faint small">Deleting…</span>
+                  {:else}
+                    <button type="button" class="ws-btn-danger ws-btn-tiny" title={`Stops ${check.name} and deletes its session`} onclick={() => void cancelCheck(check)}>Cancel and delete</button>
+                    <button type="button" class="ws-btn-tiny" onclick={() => (cancel = null)}>Keep</button>
+                  {/if}
+                </span>
+              {:else}
+                <button type="button" class="ws-btn-tiny ws-check-cancel-btn" title={`Cancel ${check.name}: stop it and delete its session`} aria-label={`Cancel ${check.name}`}
+                  onclick={() => (cancel = { name: check.name, busy: false })}>✕</button>
+              {/if}
+            {/if}
+            {#if report.queued.includes(check.name)}<span class="ws-faint small" title="Starts when the check before it finishes">next</span>{/if}
+            {#if sequential && report.checks.length > 1}
+              <span class="ws-check-move" role="group" aria-label={`Order of ${check.name}`}>
+                <button type="button" class="ws-btn-tiny" disabled={index === 0} title={`Run ${check.name} earlier`} aria-label={`Move ${check.name} up`} onclick={() => void move(check.name, -1)}>▲</button>
+                <button type="button" class="ws-btn-tiny" disabled={index === report.checks.length - 1} title={`Run ${check.name} later`} aria-label={`Move ${check.name} down`} onclick={() => void move(check.name, 1)}>▼</button>
+              </span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      <div class="ws-checks-actions" role="group" aria-label="Run the ticked checks">
+        {#if picked.length > 0}
+          <button type="button" class="ws-btn-small ws-checks-go" disabled={running}
+            title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(sequential ? ' → ' : ', ')}), ${sequential ? 'one after the other, top to bottom' : 'all at once'}`}
+            onclick={() => void run()}>
+            <span aria-hidden="true">{running ? '⏳' : '🚀'}</span> {running ? 'Starting…' : `Start ${picked.length} session${picked.length === 1 ? '' : 's'}`}
           </button>
-          {#if report.queued.includes(check.name)}<span class="os-check-next" title="Starts when the check before it finishes">next</span>{/if}
-          {#if report.sequential && report.checks.length > 1}
-            <span class="os-check-move">
-              <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} up`} title="Run earlier" disabled={index === 0} onclick={() => void move(check.name, -1)}>
-                <Icon name="chevron-up" size={10} />
-              </button>
-              <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Move ${check.name} down`} title="Run later" disabled={index === report.checks.length - 1} onclick={() => void move(check.name, 1)}>
-                <Icon name="chevron-down" size={10} />
-              </button>
-            </span>
+          <span class="ws-checks-mode" role="group" aria-label="How to start them">
+            <button type="button" class="ws-btn-tiny" aria-pressed={!sequential} title="All the ticked checks start at once, each in its own session" onclick={() => void setSequential(false)}>⇉ Parallel</button>
+            <button type="button" class="ws-btn-tiny" aria-pressed={sequential} title="One session at a time, top to bottom: each waits for the one before it to finish. Use ▲ ▼ to set the order; it is remembered" onclick={() => void setSequential(true)}>↓ One by one</button>
+          </span>
+          {#if picked.length === 1}
+            <button type="button" class="ws-btn-tiny" title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</button>
           {/if}
-        </li>
-      {/each}
-    </ul>
-    <div class="os-checks-foot">
-      <button type="button" class="ws-btn-small os-checks-run" disabled={!picked.length || running} onclick={() => void run()}
-        title={picked.length ? `Start ${picked.join(', ')}${report.sequential && picked.length > 1 ? ', one after another' : ''}` : 'Tick the checks to run'}>
-        {#if running}<Spinner size={10} />{:else}<Icon name="play" size={11} />{/if}
-        Run {picked.length || ''} check{picked.length === 1 ? '' : 's'}
-      </button>
+          <button type="button" class="ws-btn-tiny" title="Untick all" onclick={() => (ticked = {})}>Clear</button>
+        {:else}
+          <span class="ws-faint small">Tick the checks to run again</span>
+          {#if outdated.length > 0}
+            <button type="button" class="ws-btn-tiny" title={`Ticks the checks that never ran or are out of date: ${outdated.join(', ')}`}
+              onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Tick outdated ({outdated.length})</button>
+          {/if}
+        {/if}
+      </div>
       {#if codeNote}<span class="ws-faint small" title={codeNote}>{codeNote}</span>{/if}
     </div>
-  </section>
+  </div>
 {:else if error}
   <div class="os-banner err small" role="alert">Checks: {error}</div>
+{/if}
+
+{#if editing}
+  <StageDialog {scopeId} change={detail.id} stage={editing} onClose={() => (editing = null)} />
 {/if}

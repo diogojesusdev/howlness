@@ -13,7 +13,8 @@ import './extras.css';
  * paste in a PR, an issue or a retro. Ported from MAI Workstation's
  * QuestionLog and RetroLog.
  */
-let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
+/** `empty` is shown once the log is read and holds nothing; without it the view renders nothing then. */
+let { scopeId, detail, empty }: { scopeId: string; detail: ChangeDetail; empty?: string } = $props();
 
 let log = $state<ChangeLog | null>(null);
 let error = $state<string | null>(null);
@@ -123,4 +124,6 @@ const open = (sessionId: string) => { if (sessionId) void store.openSession(scop
       </div>
     {/if}
   </section>
+{:else if log && empty}
+  <p class="ws-faint small">{empty}</p>
 {/if}

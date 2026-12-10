@@ -131,64 +131,64 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.length).toBeGreaterThanOrEqual(3);
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
-  // The store: the same views (OpenSpec lives in the Sessions tab's panel, not in a tab of its own).
+  // The store: the same views plus OpenSpec artifacts and Retro; the change itself lives in the Sessions tab's column.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
-  expect(store.some((name) => /OpenSpec/.test(name))).toBe(false);
+  expect(store.filter((name) => /OpenSpec artifacts|Retro/.test(name))).toHaveLength(2);
 
-  // The OpenSpec panel: every change (archived ones too), each panel tab and every artifact; then the Store sections.
+  // The Change progress column: every change (archived ones too) and every file of each.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   const picker = panel.getByRole('combobox', { name: 'Change' });
-  // The panel fills its picker once it has read openspec/; wait for that instead of reading it mid-load.
+  // The column fills its picker once it has read openspec/; wait for that instead of reading it mid-load.
   await expect(picker.locator('option')).not.toHaveCount(0, { timeout: 30_000 });
-  const tabs = panel.getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab');
-  const tabOf = (name: string) => panel.getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
-  await expect(tabs).toHaveCount(4);
   const changes = await picker.locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
   expect(changes.length).toBeGreaterThanOrEqual(2);
   for (const change of changes) {
-    await tabOf('Change').click();
+    await views(page).getByRole('button', { name: 'Sessions' }).click();
     await picker.selectOption(change);
-    await expect(panel.locator('.os-panel-title-line')).toBeVisible({ timeout: 30_000 });
-    await sane(page, `OpenSpec panel · ${change}`);
-    const chips = panel.getByRole('group', { name: 'Artifacts' }).getByRole('button');
+    await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
+    await sane(page, `Change progress · ${change}`);
+    const files = panel.getByRole('group', { name: 'Change files' });
+    if (await files.count() === 0) await panel.getByRole('button', { name: /Files \d+/ }).click();
+    const chips = files.getByRole('button');
     const count = await chips.count();
     for (let index = 0; index < count; index += 1) {
       const chip = chips.nth(index);
       if (await chip.isDisabled()) continue;
       const title = (await chip.innerText()).replace(/\s+/g, ' ').trim();
       await chip.click();
+      // A folder of several files opens a menu first.
+      const item = page.getByRole('menuitem').first();
+      if (await item.isVisible().catch(() => false)) await item.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await sane(page, `OpenSpec panel · ${change} · ${title}`);
+      await sane(page, `Change progress · ${change} · ${title}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
-    for (const name of ['Code', 'Sessions']) {
-      await tabOf(name).click();
-      await sane(page, `OpenSpec panel · ${change} · ${name}`);
-    }
+    await views(page).getByRole('button', { name: 'Retro' }).click();
+    await sane(page, `Retro · ${change}`);
   }
-  await tabOf('Store').click();
-  const sectionsNav = panel.getByRole('group', { name: 'Store sections' });
+  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
+  const page$ = page.locator('.os-tab-page');
+  const sectionsNav = page$.getByRole('group', { name: 'Store sections' });
   for (const name of ['Specs', 'Validate', 'Settings', 'Memory']) {
     await sectionsNav.getByRole('button', { name }).click();
-    await sane(page, `OpenSpec panel · Store · ${name}`);
+    await sane(page, `OpenSpec artifacts · ${name}`);
   }
   await sectionsNav.getByRole('button', { name: 'Settings' }).click();
-  await expect(panel.getByRole('region', { name: 'OpenSpec settings' })).toBeVisible();
+  await expect(page$.getByRole('region', { name: 'OpenSpec settings' })).toBeVisible();
 
-  // The change's own sections, where they live: Checks and Repos in Code, Memory in the Store.
-  await tabOf('Code').click();
+  // The change's own rows in the column: Checks and the Code row with its Repos.
+  await views(page).getByRole('button', { name: 'Sessions' }).click();
   await picker.selectOption('harden-auth');
-  for (const region of ['Checks', 'Repos']) {
-    await expect(panel.getByRole('region', { name: region }).first(), `the Code tab has ${region}`).toBeVisible({ timeout: 30_000 });
-  }
-  await sane(page, 'Sessions panel · harden-auth');
-  await tabOf('Store').click();
+  await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
+  await sane(page, 'Sessions · harden-auth');
+  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   await sectionsNav.getByRole('button', { name: 'Memory' }).click();
-  await expect(panel.getByRole('region', { name: 'Memory' })).toBeVisible({ timeout: 30_000 });
+  await expect(page$.getByRole('region', { name: 'Memory' })).toBeVisible({ timeout: 30_000 });
 });
 
 test('the main screens still fit a small window', async ({ page }) => {
@@ -205,9 +205,9 @@ test('the main screens still fit a small window', async ({ page }) => {
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
-  for (const name of ['Code', 'Sessions', 'Store', 'Change']) {
-    await panel.getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
-    await sane(page, `small · OpenSpec panel · ${name}`);
+  for (const name of ['OpenSpec artifacts', 'Retro']) {
+    await views(page).getByRole('button', { name }).click();
+    await sane(page, `small · ${name}`);
   }
   await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
   await sane(page, 'small · PR Reviews');

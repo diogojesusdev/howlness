@@ -12,9 +12,9 @@ import { openspec } from './openspec.svelte';
 export type StoreSection = 'specs' | 'validate' | 'settings' | 'memory';
 
 /**
- * The "Store" tab of the OpenSpec panel: what belongs to the whole openspec/ folder rather than one
+ * The "OpenSpec artifacts" page tab: what belongs to the whole openspec/ folder rather than one
  * change. The main specs, validation (`openspec validate`), the stage settings and the agent memory.
- * `change` is the change the panel shows, so validation can be run for just that one.
+ * `change` is the change the Change progress column shows, so validation can be run for just that one.
  */
 let { scopeId, change = null, section = $bindable('specs'), onOpenChange }: { scopeId: string; change?: string | null; section?: StoreSection; onOpenChange: (id: string) => void } = $props();
 

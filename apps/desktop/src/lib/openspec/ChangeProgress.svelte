@@ -3,7 +3,6 @@ import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
 import { fmtUsd } from '../format';
 import { store } from '../store.svelte';
-import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
 import StageDialog from './StageDialog.svelte';
@@ -27,12 +26,20 @@ let {
   change,
   detail: given = undefined,
   compact = false,
+  qa = {},
+  qaStep = null,
+  onQa,
   after,
 }: {
   scopeId: string;
   change: string;
   detail?: ChangeDetail | null;
   compact?: boolean;
+  /** Questions answered during each step: a 💬 bubble that shows them in place of the chat. */
+  qa?: Partial<Record<OpenSpecStep, number>>;
+  /** The step whose questions are shown now. */
+  qaStep?: OpenSpecStep | null;
+  onQa?: (step: OpenSpecStep) => void;
   after?: Snippet<[ChangeDetail]>;
 } = $props();
 
@@ -152,6 +159,11 @@ async function setOverride(on: boolean) {
             <span class="ws-stage-sub" title={sub}>{sub}</span>
           </span>
           {#if usd > 0}<span class="ws-credits os-cost" title={`What the ${step} sessions of this change cost`}>{fmtUsd(usd)}</span>{/if}
+          {#if onQa && (qa[step] ?? 0) > 0}
+            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaStep === step}
+              title={`${qa[step]} question${qa[step] === 1 ? '' : 's'} answered during ${step}: show them in place of the chat`}
+              onclick={() => onQa(step)}><span aria-hidden="true">💬</span> {qa[step]}</button>
+          {/if}
           {#if busy}
             <button type="button" class="ws-btn-tiny ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)}
               title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`}
@@ -175,9 +187,6 @@ async function setOverride(on: boolean) {
             {#if startingNext || running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">{nextAction?.icon ?? '▶'}</span>{/if}
             Next: {detail.next.text}
           </button>
-          {#if !detail.next.enabled && !running && detail.next.waitText}
-            <span class="os-wait" role="status"><Icon name="clock" size={12} />{detail.next.waitText}</span>
-          {/if}
         {/if}
       </div>
       {#if detail.reviewGate}
