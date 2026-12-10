@@ -94,6 +94,7 @@ function setup() {
   let compareFiles: Array<{ filename: string; status?: string; previous_filename?: string; patch?: string }> = [];
   let compareFails = false;
   const fakeGithub: ReviewGithub = {
+    listPullRequests: async () => [],
     prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefOid: head }),
     prDiff: async () => [{ path: 'src/a.ts', added: 3, removed: 2, patch: PATCH }],
     prReviewComments: async () => comments,
@@ -120,7 +121,7 @@ function setup() {
     },
   };
   const make = () => {
-    const store = new ReviewStore({ get: () => scope, ensureCwd: async () => cwd }, port, { github: fakeGithub, pollMs: 5 });
+    const store = new ReviewStore({ get: () => scope, add: () => scope, ensureCwd: async () => cwd }, port, { github: fakeGithub, pollMs: 5 });
     open.push(store);
     return store;
   };
@@ -156,9 +157,21 @@ const write = (dir: string, name: string, data: unknown) => {
 };
 
 describe('review runs', () => {
+  it('adds a remote PR without a scope and rejects invalid or duplicate links', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    expect(review).toMatchObject({ host: 'h.example', repo: 'acme/widgets', number: 5 });
+    await expect(t.store.add({ url: 'h.example:acme/widgets#6' })).rejects.toThrow(/pull request link/);
+    await expect(t.store.add({ url: 'https://h.example/acme/widgets/pull/6garbage' })).rejects.toThrow(/pull request link/);
+    await expect(t.store.add({ host: 'h.example', repo: '../widgets', number: 7 })).rejects.toThrow(/pull request link/);
+    await expect(t.store.add({ host: 'h.example', repo: 'acme/widgets', number: 5 })).rejects.toThrow(/already in the list/);
+    const selected = await t.store.add({ host: 'h.example', repo: 'acme/widgets', number: 6 });
+    expect(selected.number).toBe(6);
+  });
+
   it('a single review runs one read-only reviewer with the pr-review skill and keeps its findings', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
     const [reviewer] = t.started;
@@ -179,7 +192,7 @@ describe('review runs', () => {
 
   it('a complex review runs two isolated reviewers, then a judge that reads both', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await t.store.start(review.id, 'complex');
     await wait(() => t.started.length === 2);
     const [a, b] = t.started;
@@ -201,7 +214,7 @@ describe('review runs', () => {
 
   it('stopping a run stops its sessions and ends it as stopped', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'complex');
     await wait(() => t.started.length === 2);
     await t.store.stop(review.id, run.id);
@@ -215,7 +228,7 @@ describe('review runs', () => {
 
   it('a run that was going when the engine stopped is interrupted, then resumable or discardable', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'complex');
     await wait(() => t.started.length === 2);
     t.end('s1');
@@ -249,7 +262,7 @@ describe('review runs', () => {
 
   it('keeps the newest ten runs and always the last completed review', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const first = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
     t.end('s1');
@@ -267,7 +280,7 @@ describe('review runs', () => {
 
   it('refuses a second run while one is going, and removing a review while it runs', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await t.store.start(review.id, 'single');
     await expect(t.store.start(review.id, 'single')).rejects.toThrow(/already running/);
     expect(() => t.store.remove(review.id)).toThrow(/stop it first/);
@@ -277,7 +290,7 @@ describe('review runs', () => {
 describe('submitting and the posted list', () => {
   it('posts inline comments on diff lines, the others in the review text, and keeps the posted list with links', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'inline one' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 40, body: 'outside the diff' });
     expect(() => t.store.addDraft(review.id, { path: 'src/a.ts', line: 1, body: '  ' })).toThrow(/empty/);
@@ -300,7 +313,7 @@ describe('submitting and the posted list', () => {
 
   it('asks for confirmation when the head moved since a draft was written', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
     t.moveHead(NEW_SHA);
     expect(await t.store.headCheck(review.id)).toMatchObject({ headSha: NEW_SHA, stale: 1, from: SHA });
@@ -315,7 +328,7 @@ describe('submitting and the posted list', () => {
 describe('addressed checks', () => {
   it('groups GitHub comments into threads, flags outdated ones and links them to posted comments', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'inline one' });
     await t.store.submit(review.id, { event: 'COMMENT' });
     t.comments.push(
@@ -333,7 +346,7 @@ describe('addressed checks', () => {
 
   it('marks posted comments and GitHub threads by hand', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'inline one' });
     await t.store.submit(review.id, { event: 'COMMENT' });
     const postedId = t.store.get(review.id).posted[0]!.id;
@@ -352,7 +365,7 @@ describe('addressed checks', () => {
 
   it('a check session records what it decided for each posted comment and thread', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await expect(t.store.checkAddressed(review.id)).rejects.toThrow(/no posted comments/);
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'fix this' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, body: 'and this' });
@@ -384,7 +397,7 @@ describe('addressed checks', () => {
 
   it('a check that was running when the engine stopped is interrupted', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'x' });
     await t.store.submit(review.id, { event: 'COMMENT' });
     await t.store.checkAddressed(review.id);
@@ -471,7 +484,7 @@ describe('what a push does to findings and comments', () => {
 
   it('polls the head and flags the findings, drafts and posted comments the push touched', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
     write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [
@@ -500,7 +513,7 @@ describe('what a push does to findings and comments', () => {
 
   it('when the old commit cannot be compared it says so and marks the items as possibly moved', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
     t.moveHead(NEW_SHA);
     t.failCompare();
@@ -513,7 +526,7 @@ describe('what a push does to findings and comments', () => {
 describe('posting one comment', () => {
   it('posts an inline comment on a diff line in the user\'s name, as a range when asked, and records it', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const posted = await t.store.postComment(review.id, { path: 'src/a.ts', line: 3, startLine: 2, body: 'Use this:\n\n```suggestion\nx\n```', findingId: 'B1' });
     expect(t.singles).toEqual([{ host: 'h.example', repo: 'acme/widgets', number: 5, comment: { path: 'src/a.ts', line: 3, startLine: 2, body: 'Use this:\n\n```suggestion\nx\n```', commitId: SHA } }]);
     expect(posted).toMatchObject({ path: 'src/a.ts', line: 3, startLine: 2, ghId: 501, sha: SHA, findingId: 'B1' });
@@ -526,7 +539,7 @@ describe('posting one comment', () => {
 
   it('a line outside the diff becomes a general comment that names the place', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const posted = await t.store.postComment(review.id, { path: 'src/a.ts', line: 40, body: 'far away' });
     expect(t.singles).toHaveLength(0);
     expect(t.general[0]!.body).toBe('**src/a.ts:40**\n\nfar away');
@@ -536,7 +549,7 @@ describe('posting one comment', () => {
 
   it('a range that reaches across a gap between hunks is not an inline comment', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await t.store.postComment(review.id, { path: 'src/a.ts', line: 22, startLine: 4, body: 'range over a gap' });
     expect(t.singles).toHaveLength(0);
     expect(t.general).toHaveLength(1);
@@ -544,7 +557,7 @@ describe('posting one comment', () => {
 
   it('refuses a comment written on an older commit unless forced, and a draft is used up by posting it', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
     const draft = t.store.drafts(review.id)[0]!;
     t.moveHead(NEW_SHA);
@@ -558,7 +571,7 @@ describe('posting one comment', () => {
 
   it('refuses an empty comment, a file without a line and a draft that is not there', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 2, body: ' ' })).rejects.toThrow(/empty/);
     await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 0, body: 'x' })).rejects.toThrow(/needs a line/);
     await expect(t.store.postComment(review.id, { path: 'src/a.ts', line: 2, body: 'x', draftId: 'nope' })).rejects.toMatchObject({ status: 404 });
@@ -566,7 +579,7 @@ describe('posting one comment', () => {
 
   it('a multi-line draft is submitted as a range when both ends are in the diff', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, startLine: 2, body: 'range' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 3, startLine: 15, body: 'start after end is ignored' });
     await t.store.submit(review.id, { event: 'COMMENT' });
@@ -601,7 +614,7 @@ describe('targeted re-review and richer findings', () => {
 
   it('re-reviews only the picked findings and comments at the current head and keeps what no longer applies', async () => {
     const t = setup();
-    const review = await t.store.add({ scopeId: 'sc_1', url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const first = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
     write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [

@@ -78,7 +78,8 @@ Working first implementation (0.1):
 - **UI testing** — agents open the running app in a headless browser, read the page as text with refs, click/type/
   assert by themselves, read console errors and failed requests, and attach screenshots to the chat.
 - **Artifacts** — browse, read and edit files of the working folder, with changed-file badges.
-- **PR Reviews** — add a pull request link, read the diff, run a single review or a complex one (two reviewers + judge),
+- **PR Reviews** — add a remote pull request by link or by searching repositories on configured GitHub hosts and
+  choosing an open pull request. The repository workspace is added automatically. Read the diff, run a single review or a complex one (two reviewers + judge),
   collect findings, draft line comments and post them as one review. Runs can be stopped; the history keeps the last
   ten (runs cut short by an engine restart are marked interrupted, to resume or discard). Submitting asks first when the
   pull request has new commits since a draft was written. Each finding shows the exact code a fix would put in

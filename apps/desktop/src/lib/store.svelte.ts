@@ -1321,8 +1321,9 @@ class Store {
     this.reviews = await api.get<Review[]>('/api/reviews');
   }
 
-  async addReview(input: { scopeId?: string; url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
-    const review = await api.post<Review>('/api/reviews', { scopeId: input.scopeId ?? this.scopeId, ...input });
+  async addReview(input: { url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
+    const review = await api.post<Review>('/api/reviews', input);
+    await this.refreshState();
     await this.loadReviews();
     return review;
   }

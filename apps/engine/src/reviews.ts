@@ -41,7 +41,7 @@ interface ReviewsFile {
 /** What the review store needs from GitHub; tests give it a fake so nothing reaches GitHub. */
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
-  | 'compareCommits' | 'postReviewComment' | 'postIssueComment'>;
+  | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -87,9 +87,14 @@ const ADDRESSED: AddressedStatus[] = ['addressed', 'partial', 'not-addressed', '
 const ACTIVE_RUN = new Set<ReviewRun['state']>(['queued', 'running']);
 const now = () => new Date().toISOString();
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'unknown');
+const validRemote = (host: string, repo: string) =>
+  /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d+)?$/i.test(host)
+  && !host.includes('..')
+  && /^[\w.-]+\/[\w.-]+$/.test(repo)
+  && repo.split('/').every((part) => part !== '.' && part !== '..');
 
 export class ReviewStore {
-  #scopes: Pick<ScopeStore, 'get' | 'ensureCwd'>;
+  #scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>;
   #sessions: ReviewSessionPort;
   #github: ReviewGithub;
   #pollMs: number;
@@ -102,7 +107,7 @@ export class ReviewStore {
   #closed = false;
 
   constructor(
-    scopes: Pick<ScopeStore, 'get' | 'ensureCwd'>,
+    scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>,
     sessions: ReviewSessionPort,
     options: { github?: ReviewGithub; pollMs?: number } = {},
   ) {
@@ -159,27 +164,35 @@ export class ReviewStore {
     return review;
   }
 
-  async add(input: { scopeId: string; url?: string; host?: string; repo?: string; number?: number }): Promise<Review> {
-    const scope = this.#scopes.get(input.scopeId);
-    if (!scope) throw fail('scope not found', 404);
-    const ref = input.url ? github.parsePrReference(input.url) : null;
-    const host = ref?.host ?? input.host ?? scope.host ?? '';
-    const repo = ref?.repo ?? input.repo ?? scope.repo ?? '';
+  async pullRequests(host: string, repo: string) {
+    if (!validRemote(host, repo)) throw fail('Choose a valid repository');
+    return this.#github.listPullRequests({ host, repo });
+  }
+
+  async add(input: { url?: string; host?: string; repo?: string; number?: number }): Promise<Review> {
+    const ref = input.url && /^https?:\/\/[\w.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?(?:[?#].*)?$/i.test(input.url.trim())
+      ? github.parsePrReference(input.url) : null;
+    if (input.url && !ref) throw fail('Give a pull request link like https://host/owner/name/pull/12');
+    const host = (ref?.host ?? input.host ?? '').toLowerCase();
+    const repo = ref?.repo ?? input.repo ?? '';
     const number = ref?.number ?? input.number ?? 0;
-    if (!host || !repo || !number) throw fail('Give a pull request link like https://host/owner/name/pull/12');
-    if (this.#data.reviews.some((item) => item.host === host && item.repo === repo && item.number === number)) {
+    if (!validRemote(host, repo) || !Number.isSafeInteger(number) || number < 1) {
+      throw fail('Give a pull request link like https://host/owner/name/pull/12');
+    }
+    if (this.#data.reviews.some((item) => item.host.toLowerCase() === host && item.repo.toLowerCase() === repo.toLowerCase() && item.number === number)) {
       throw fail('That pull request is already in the list', 409);
     }
-    const pr = await this.#github.prView({ host, repo, number }).catch(() => null);
+    const pr = await this.#github.prView({ host, repo, number });
+    const scope = this.#scopes.add({ kind: 'repo', host, repo });
     const review: StoredReview = normalize({
       id: shortId('rev'),
-      scopeId: input.scopeId,
+      scopeId: scope.id,
       host,
       repo,
       number,
-      title: pr?.title ?? `${repo}#${number}`,
-      url: pr?.url ?? `https://${host}/${repo}/pull/${number}`,
-      headSha: pr?.headRefOid ?? null,
+      title: pr.title,
+      url: pr.url,
+      headSha: pr.headRefOid ?? null,
       createdAt: now(),
       runs: [],
     } as Review & { scopeId: string });

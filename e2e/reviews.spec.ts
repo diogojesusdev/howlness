@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -27,21 +28,44 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
-async function scopeId(): Promise<string> {
+async function prepareRepo(scopeId: string): Promise<void> {
   const state = await api<{ scopes: Array<{ id: string; path: string }> }>('GET', '/api/state');
-  const found = state.scopes.find((scope) => path.resolve(scope.path) === path.resolve(workspace));
-  if (found) return found.id;
-  return (await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: workspace })).id;
+  const repo = state.scopes.find((scope) => scope.id === scopeId)!;
+  fs.mkdirSync(repo.path, { recursive: true });
+  if (!fs.existsSync(path.join(repo.path, '.git'))) execFileSync('git', ['init', '-q', repo.path]);
 }
 
 const section = (page: Page, name: string) => page.getByRole('region', { name });
+
+test('adds remote pull requests by link or by repository search', async ({ page }) => {
+  await page.route('**/api/repos?*', (route) => route.fulfill({ json: { repos: [{ host: 'h.example', repo: 'acme/widgets' }], note: null } }));
+  await page.route('**/api/review-pull-requests?*', (route) => route.fulfill({ json: [{ number: 5, title: 'Widgets', url: 'https://h.example/acme/widgets/pull/5', state: 'OPEN', draft: false }] }));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByText('Scope', { exact: true })).toHaveCount(0);
+  const number = 10000 + Date.now() % 10000;
+  await page.getByLabel('Pull request link').fill(`https://h.example/acme/widgets/pull/${number}`);
+  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Browse repositories' }).click();
+  await page.getByRole('button', { name: /Repository: Search repositories/ }).click();
+  await page.getByRole('combobox', { name: 'Filter repository' }).fill('widgets');
+  await page.getByRole('option', { name: /acme\/widgets/ }).click();
+  await page.getByRole('button', { name: /Pull request: Choose a pull request/ }).click();
+  await page.getByRole('option', { name: /#5 Widgets/ }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: 'acme/widgets#5' })).toBeVisible();
+});
 
 test('the Reviews page stops a run, keeps its history, confirms new commits, and tracks posted comments and threads', async ({ page }) => {
   test.setTimeout(180_000);
   fs.writeFileSync(headFile, OLD);
   // A fresh pull request number per attempt, so a retry does not collide with the first one.
   const number = 100 + (Date.now() % 9000);
-  const review = await api<{ id: string }>('POST', '/api/reviews', { scopeId: await scopeId(), url: `https://h.example/acme/widgets/pull/${number}` });
+  const review = await api<{ id: string; scopeId: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  await prepareRepo(review.scopeId);
   await api('POST', `/api/reviews/${review.id}/drafts`, { path: 'src/a.ts', line: 2, body: 'Rename b to something clearer' });
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
@@ -97,7 +121,7 @@ test('Post sends one drafted comment to GitHub after one confirmation', async ({
   test.setTimeout(120_000);
   fs.writeFileSync(headFile, OLD);
   const number = 100 + (Date.now() % 9000);
-  const review = await api<{ id: string }>('POST', '/api/reviews', { scopeId: await scopeId(), url: `https://h.example/acme/widgets/pull/${number}` });
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await api('POST', `/api/reviews/${review.id}/drafts`, { path: 'src/a.ts', line: 2, body: 'Rename b to something clearer' });
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });

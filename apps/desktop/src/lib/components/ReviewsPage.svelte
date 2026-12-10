@@ -1,6 +1,6 @@
 <script lang="ts">
 import { untrack } from 'svelte';
-import type { AddressedStatus, AddressedVerdict, DiffFile, Finding, FindingSnippet, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
+import type { AddressedStatus, AddressedVerdict, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
 import { readSize, writeSize } from '../layout';
@@ -18,7 +18,16 @@ let selectedId = $state<string | null>(null);
 let adding = $state(false);
 let splitWidth = $state(readSize('reviews', 300, 220, 520));
 let passUrl = $state('');
-let passScope = $state<string>('');
+let addMode = $state<'link' | 'browse'>('link');
+let repoQuery = $state('');
+let repoResults = $state<RepoSuggestion[]>([]);
+let chosenRepo = $state<RepoSuggestion | null>(null);
+let pullRequests = $state<PullRequest[]>([]);
+let chosenPr = $state('');
+let repoNote = $state<string | null>(null);
+let prNote = $state<string | null>(null);
+let loadingRepos = $state(false);
+let loadingPrs = $state(false);
 let busy = $state<string | null>(null);
 let files = $state<DiffFile[]>([]);
 let openFile = $state<string | null>(null);
@@ -58,12 +67,11 @@ const STATUSES: Array<{ value: AddressedStatus; label: string }> = [
 const reviews = $derived(store.reviews);
 const selected = $derived(reviews.find((review) => review.id === selectedId) ?? reviews[0] ?? null);
 const selectedKey = $derived(selected?.id ?? null);
-const scopeOptions = $derived((store.app?.scopes ?? []).map((item) => ({
-  value: item.id,
-  label: item.label,
-  hint: item.kind,
-  keywords: `${item.kind} ${item.host ?? ''} ${item.repo ?? ''} ${item.path}`,
+const repoOptions = $derived((chosenRepo && !repoResults.some((item) => item.host === chosenRepo?.host && item.repo === chosenRepo?.repo)
+  ? [chosenRepo, ...repoResults] : repoResults).map((item) => ({
+  value: `${item.host}/${item.repo}`, label: item.repo, hint: item.host,
 })));
+const prOptions = $derived(pullRequests.map((item) => ({ value: String(item.number), label: `#${item.number} ${item.title}`, hint: item.draft ? 'draft' : '' })));
 const activeRun = $derived(selected?.runs.find((run) => ACTIVE.has(run.state)) ?? null);
 const lastDone = $derived(selected?.runs.find((run) => run.state === 'done') ?? null);
 const shownRun = $derived(selected?.runs.find((run) => run.id === selectedRunId) ?? lastDone ?? selected?.runs[0] ?? null);
@@ -87,9 +95,41 @@ $effect(() => {
     selectedRunId = null;
     threads = null;
     threadsError = null;
-    if (!passScope && selected) passScope = selected.scopeId;
     void loadReview(id);
   });
+});
+
+$effect(() => {
+  if (!adding || addMode !== 'browse') return;
+  const query = repoQuery;
+  let current = true;
+  loadingRepos = true;
+  const timer = setTimeout(async () => {
+    try {
+      const result = await api.get<RepoSuggestions>(`/api/repos?${new URLSearchParams({ q: query })}`);
+      if (current) { repoResults = result.repos; repoNote = result.note; }
+    } catch (error) {
+      if (current) { repoResults = []; repoNote = errorText(error); }
+    } finally {
+      if (current) loadingRepos = false;
+    }
+  }, 250);
+  return () => { current = false; clearTimeout(timer); };
+});
+
+$effect(() => {
+  const repo = chosenRepo;
+  if (!adding || addMode !== 'browse' || !repo) return;
+  let current = true;
+  loadingPrs = true;
+  prNote = null;
+  pullRequests = [];
+  chosenPr = '';
+  void api.get<PullRequest[]>(`/api/review-pull-requests?${new URLSearchParams({ host: repo.host, repo: repo.repo })}`)
+    .then((result) => { if (current) pullRequests = result; })
+    .catch((error) => { if (current) prNote = errorText(error); })
+    .finally(() => { if (current) loadingPrs = false; });
+  return () => { current = false; };
 });
 
 // Poll the pull request every 15 seconds, but only while the window is visible.
@@ -254,11 +294,15 @@ async function act(key: string, work: () => Promise<unknown>, done?: string) {
 }
 
 async function addReview() {
-  if (!passUrl.trim() || !passScope) return;
+  if (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr) return;
   busy = 'add';
   try {
-    const review = await store.addReview({ scopeId: passScope, url: passUrl.trim() });
+    const review = await store.addReview(addMode === 'link'
+      ? { url: passUrl.trim() }
+      : { host: chosenRepo!.host, repo: chosenRepo!.repo, number: Number(chosenPr) });
     passUrl = '';
+    chosenRepo = null;
+    chosenPr = '';
     adding = false;
     selectedId = review.id;
   } catch (error) {
@@ -411,22 +455,38 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     <div class="hl-row" style="justify-content:space-between">
       <h2 style="font-size:14px">PR Reviews</h2>
       <button type="button" class="ws-btn-new" class:on={adding} aria-pressed={adding}
-        onclick={() => { adding = !adding; if (!passScope) passScope = store.scopeId ?? store.app?.scopes[0]?.id ?? ''; }}>
+        onclick={() => (adding = !adding)}>
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
     </div>
 
     {#if adding}
       <form class="ws-group" onsubmit={(event) => { event.preventDefault(); void addReview(); }} style="padding:9px">
-        <div class="hl-field"><span>Scope</span>
-          <SearchSelect options={scopeOptions} value={passScope} placeholder="Choose a scope"
-            searchPlaceholder="Filter scopes…" ariaLabel="Scope" onchange={(next) => (passScope = next)} />
+        <div class="hl-row ws-seg">
+          <button type="button" aria-pressed={addMode === 'link'} onclick={() => (addMode = 'link')}>PR link</button>
+          <button type="button" aria-pressed={addMode === 'browse'} onclick={() => (addMode = 'browse')}>Browse repositories</button>
         </div>
-        <label class="hl-field"><span>Pull request link</span>
-          <input bind:value={passUrl} placeholder="https://host/owner/name/pull/12" spellcheck="false" />
-        </label>
+        {#if addMode === 'link'}
+          <label class="hl-field"><span>Pull request link</span>
+            <input bind:value={passUrl} placeholder="https://host/owner/name/pull/12" spellcheck="false" />
+          </label>
+        {:else}
+          <div class="hl-field"><span>Repository</span>
+            <SearchSelect options={repoOptions} value={chosenRepo ? `${chosenRepo.host}/${chosenRepo.repo}` : ''}
+              placeholder="Search repositories" searchPlaceholder="Search repositories…" ariaLabel="Repository"
+              emptyLabel={loadingRepos ? 'Searching…' : 'No repositories found'} onsearch={(value) => (repoQuery = value)}
+              onchange={(value) => { chosenRepo = repoResults.find((item) => `${item.host}/${item.repo}` === value) ?? null; }} />
+          </div>
+          {#if repoNote}<p class="ws-faint small" role="status">{repoNote}</p>{/if}
+          <div class="hl-field"><span>Pull request</span>
+            <SearchSelect options={prOptions} value={chosenPr} placeholder={loadingPrs ? 'Loading pull requests…' : 'Choose a pull request'}
+              ariaLabel="Pull request" disabled={!chosenRepo || loadingPrs} emptyLabel="No open pull requests"
+              onchange={(value) => (chosenPr = value)} />
+          </div>
+          {#if prNote}<p class="ws-faint small" role="alert">{prNote}</p>{/if}
+        {/if}
         <div class="hl-row">
-          <button type="submit" class="ws-btn-send" class:is-busy={busy === 'add'} disabled={busy === 'add' || !passUrl.trim()}>
+          <button type="submit" class="ws-btn-send" class:is-busy={busy === 'add'} disabled={busy === 'add' || (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr)}>
             {#if busy === 'add'}<Spinner size={13} />{:else}<Icon name="plus" size={14} />{/if}
             {busy === 'add' ? 'Adding…' : 'Add'}
           </button>
@@ -462,7 +522,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         </span>
       </button>
     {/each}
-    {#if reviews.length === 0 && !adding}<p class="ws-faint small">No reviews yet. Add a pull request link to review someone's PR.</p>{/if}
+    {#if reviews.length === 0 && !adding}<p class="ws-faint small">No reviews yet. Add a remote pull request to review it.</p>{/if}
   </aside>
   <ResizeHandle class="hl-split-div" value={splitWidth} min={220} max={520} label="Resize the reviews panel"
     onchange={(value) => { splitWidth = value; writeSize('reviews', value); }} />
@@ -848,7 +908,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <div class="hl-empty" style="height:auto">
         <div class="hl-empty-card">
           <h2>Review someone's pull request</h2>
-          <p>Add a pull request link, then start a single review or a complex one (two reviewers and a judge). Review sessions are read-only: they cannot change the repository, push or post. Findings, the diff and your drafted comments live here; nothing is posted until you submit.</p>
+          <p>Add a remote pull request by link or by browsing repositories, then start a single review or a complex one (two reviewers and a judge). Review sessions are read-only: they cannot change the repository, push or post. Findings, the diff and your drafted comments live here; nothing is posted until you submit.</p>
         </div>
       </div>
     {/if}

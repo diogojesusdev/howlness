@@ -25,6 +25,7 @@ let {
   disabled = false,
   ariaLabel,
   onchange,
+  onsearch,
 }: {
   options: Option[];
   value?: string;
@@ -35,6 +36,7 @@ let {
   disabled?: boolean;
   ariaLabel?: string;
   onchange?: (value: string) => void;
+  onsearch?: (query: string) => void;
 } = $props();
 
 const listId = `hl-select-${Math.random().toString(36).slice(2, 9)}`;
@@ -49,10 +51,10 @@ let listEl = $state<HTMLDivElement | null>(null);
 let searchEl = $state<HTMLInputElement | null>(null);
 
 const current = $derived(options.find((option) => option.value === value) ?? null);
-const searchable = $derived(options.length > searchThreshold);
+const searchable = $derived(!!onsearch || options.length > searchThreshold);
 const shown = $derived.by(() => {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!searchable || terms.length === 0) return options;
+  if (onsearch || !searchable || terms.length === 0) return options;
   return options.filter((option) => {
     const haystack = `${option.label} ${option.hint ?? ''} ${option.keywords ?? ''}`.toLowerCase();
     return terms.every((term) => haystack.includes(term));
@@ -65,6 +67,7 @@ function openMenu() {
   if (disabled || open) return;
   open = true;
   query = '';
+  onsearch?.('');
   const index = options.findIndex((option) => option.value === value);
   active = index < 0 ? 0 : index;
 }
@@ -225,7 +228,7 @@ $effect(() => {
           autocomplete="off"
           spellcheck="false"
           bind:value={query}
-          oninput={() => (active = 0)}
+          oninput={() => { active = 0; onsearch?.(query); }}
           onkeydown={onMenuKeydown}
         />
       {/if}
@@ -264,7 +267,7 @@ $effect(() => {
         {/if}
       </div>
 
-      {#if searchable && query.trim()}
+      {#if searchable && query.trim() && !onsearch}
         <div class="hl-select-count" role="status" aria-live="polite">{shown.length} of {options.length}</div>
       {/if}
     </div>

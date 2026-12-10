@@ -126,6 +126,27 @@ test('starts the engine itself and the page reaches it through the bridge', asyn
   expect(fs.readdirSync(userData).length).toBeGreaterThan(0);
 });
 
+test('adds a remote PR from the desktop review form', async ({}, testInfo) => {
+  process.env.HOWLNESS_GH_STUB = path.join(process.cwd(), 'apps', 'engine', 'test', 'helpers', 'fake-gh.mjs');
+  let page: Page;
+  try {
+    ({ page } = await launch());
+  } finally {
+    delete process.env.HOWLNESS_GH_STUB;
+  }
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByText('Scope', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Pull request link').fill('https://h.example/acme/widgets/pull/5');
+  await page.screenshot({ path: testInfo.outputPath('remote-review-form.png') });
+  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: 'acme/widgets#5' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('a session on the shell-started engine round-trips a question', async () => {
   const { page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });

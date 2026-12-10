@@ -308,6 +308,7 @@ async function main(): Promise<void> {
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
     .get('/api/repos', ({ url }) => hosts.repos(url.searchParams.get('q') ?? '', (url.searchParams.get('host') ?? '').trim().toLowerCase()))
+    .get('/api/review-pull-requests', ({ url }) => reviews.pullRequests(url.searchParams.get('host') ?? '', url.searchParams.get('repo') ?? ''))
 
     // secrets the user gives their sessions by name: the value goes straight to
     // the engine, never into the chat, and the API only ever lists names
@@ -575,7 +576,7 @@ async function main(): Promise<void> {
     // reviews
     .get('/api/reviews', () => reviews.list())
     .post('/api/reviews', async ({ body }) => {
-      const input = jsonBody<{ scopeId: string; url?: string; host?: string; repo?: string; number?: number }>(body);
+      const input = jsonBody<{ url?: string; host?: string; repo?: string; number?: number }>(body);
       return reviews.add(input);
     })
     .delete('/api/reviews/:id', ({ params }) => {

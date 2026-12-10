@@ -1,5 +1,7 @@
 import net from 'node:net';
+import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PostedReviewComment, Review, ReviewFreshness, Scope } from '@howlness/protocol';
 import { startEngine, type Harness } from './helpers/engine.js';
@@ -10,7 +12,6 @@ import { startEngine, type Harness } from './helpers/engine.js';
  * history keeps the stopped run next to the next one.
  */
 let harness: Harness;
-let scope: Scope;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -30,7 +31,6 @@ describe('PR reviews (engine)', () => {
   beforeAll(async () => {
     process.env.HOWLNESS_GH_STUB = path.join(import.meta.dirname, 'helpers', 'fake-gh.mjs');
     harness = await startEngine(await freePort());
-    scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
   }, 90_000);
 
   afterAll(() => {
@@ -39,9 +39,14 @@ describe('PR reviews (engine)', () => {
   });
 
   it('stops a running review, keeps it in the history, and runs the next one to the end', async () => {
-    const review = await harness.api<Review>('POST', '/api/reviews', { scopeId: scope.id, url: 'https://h.example/acme/widgets/pull/5' });
+    const review = await harness.api<Review>('POST', '/api/reviews', { url: 'https://h.example/acme/widgets/pull/5' });
     expect(review.title).toBe('Widgets [slow]');
     expect(review.headSha).toBe('a'.repeat(40));
+    const state = await harness.api<{ scopes: Scope[] }>('GET', '/api/state');
+    const repo = state.scopes.find((item) => item.id === review.scopeId)!;
+    expect(repo).toMatchObject({ kind: 'repo', host: 'h.example', repo: 'acme/widgets' });
+    fs.mkdirSync(repo.path, { recursive: true });
+    execFileSync('git', ['init', '-q', repo.path]);
 
     const first = await harness.api<Review['runs'][number]>('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' });
     const running = await harness.waitFor(async () => {
@@ -49,8 +54,8 @@ describe('PR reviews (engine)', () => {
       return run?.slots?.[0]?.sessionId && run.state === 'running' ? run : null;
     });
     const sessionId = running.slots![0]!.sessionId!;
-    const state = await harness.api<{ sessions: Array<{ id: string; kind: string; presetId: string; state: string }> }>('GET', '/api/state');
-    const summary = state.sessions.find((item) => item.id === sessionId)!;
+    const sessionState = await harness.api<{ sessions: Array<{ id: string; kind: string; presetId: string; state: string }> }>('GET', '/api/state');
+    const summary = sessionState.sessions.find((item) => item.id === sessionId)!;
     expect(summary.kind).toBe('review');
     expect(summary.presetId).toBe('code-reviewer');
 

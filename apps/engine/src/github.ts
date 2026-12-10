@@ -143,6 +143,14 @@ export async function prView({ host, repo, number }: { host: string; repo: strin
   ], { host });
 }
 
+export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {
+  const list = await ghJson<GhPr[]>([
+    'pr', 'list', '--repo', `${host}/${repo}`, '--state', 'open', '--limit', '100',
+    '--json', 'number,title,url,isDraft,state,headRefName,baseRefName',
+  ], { host });
+  return list.map(toPullRequest);
+}
+
 export async function prDiff({ host, repo, number }: { host: string; repo: string; number: number }): Promise<DiffFile[]> {
   const result = await gh(['pr', 'diff', String(number), '--repo', `${host}/${repo}`], { host, timeoutMs: 90_000 });
   if (result.code !== 0) throw new Error(result.stderr.trim() || 'could not read the pull request diff');

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubHosts } from '../src/hosts.js';
-import { listHosts, suggestRepos } from '../src/github.js';
+import { listHosts, listPullRequests, suggestRepos } from '../src/github.js';
 import { tempDir } from './helpers/tmp.js';
 
 /** A gh that records what it was asked and answers like the REST API: GH_HOST says which host it speaks for. */
@@ -17,6 +17,7 @@ else if (args[0] === 'auth') process.stderr.write('ghe.example\\n  ✓ Logged in
 else if (host === 'broken.example') { process.stderr.write('gh: HTTP 401\\n'); process.exit(1); }
 else if (args[1] === '-X' && args.includes('user/repos')) out([{ full_name: 'PRICE/price-commons', description: 'Shared code', private: true }, { full_name: 'me/dotfiles' }, { full_name: 'bad name/x y' }]);
 else if (args.includes('search/repositories')) out({ items: [{ full_name: 'PRICE/price-api' }] });
+else if (args[0] === 'pr' && args[1] === 'list') out([{ number: 3, title: 'Update pricing', url: 'https://ghe.example/PRICE/price-api/pull/3', state: 'OPEN', isDraft: false }]);
 else { process.stderr.write('fake gh: unsupported ' + args.join(' ')); process.exit(1); }
 `;
 
@@ -40,6 +41,11 @@ describe('repo suggestions for the Add form', () => {
 
   it('reads the hosts gh is signed in to, not the user names', async () => {
     expect(await listHosts()).toEqual(['ghe.example']);
+  });
+
+  it('lists open pull requests for the selected repository on its host', async () => {
+    expect(await listPullRequests({ host: 'ghe.example', repo: 'PRICE/price-api' })).toMatchObject([{ number: 3, title: 'Update pricing' }]);
+    expect(calls()).toContain('ghe.example pr list --repo ghe.example/PRICE/price-api --state open');
   });
 
   it('lists the account\'s recent repos when nothing is typed, skipping names that cannot be a repo', async () => {
