@@ -601,7 +601,14 @@ function finishLanding(slug, base, head) {
   const pushStarted = Date.now();
   try {
     if (git(['remote'], root).split('\n').includes('origin')) {
-      const push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
+      const pushEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+      let push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: pushEnv });
+      if (push.status !== 0) {
+        // Git Credential Manager may hold no login while `gh` does; a GH_TOKEN meant for another host
+        // (e.g. GitHub Enterprise) would otherwise override gh's github.com login, so drop it for this retry.
+        const { GH_TOKEN: _a, GITHUB_TOKEN: _b, GH_HOST: _c, ...cleanEnv } = pushEnv;
+        push = spawnSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: cleanEnv });
+      }
       if (push.status !== 0) {
         const why = `${push.stderr ?? ''}`.trim().split('\n').pop() || `exit ${push.status}`;
         notes.push(`landed locally, but the push to origin failed (${why}); sign in to GitHub in a terminal, then run git push origin main`);
