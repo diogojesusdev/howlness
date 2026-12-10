@@ -200,16 +200,17 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.locator('.hz-scope', { hasText: scopeName }).first().click();
-  const row = page.locator('.hz-sess', { hasText: 'Skill history' }).first();
-  const chip = row.locator('.hz-sess-skills');
-  await expect(chip).toHaveText('1', { timeout: 30_000 });
+  await page.locator('.hz-sess', { hasText: 'Skill history' }).first().click();
+  const button = page.locator('.hl-skills-wrap button', { hasText: 'Skills 1' });
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  // The session card itself carries no skills chip.
+  await expect(page.locator('.hz-sess-skills')).toHaveCount(0);
 
-  await chip.click();
-  const history = page.locator('.hl-skills-pop');
+  await button.click();
+  const history = page.locator('.hl-skills-list');
   await expect(history).toBeVisible();
-  await expect(history).toContainText('Skills used');
   await expect(history).toContainText('howlness-land');
-  await expect(history.locator('.hl-skills-time')).toHaveCount(1);
+  await expect(history.locator('.hl-skills-load')).toHaveCount(1);
 });
 
 test('deletes selected sessions, and every archived one of a scope', async ({ page }) => {

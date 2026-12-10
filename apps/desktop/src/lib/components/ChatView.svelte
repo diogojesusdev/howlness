@@ -39,7 +39,12 @@ async function toggleSkills(id: string) {
   skillsBusy = true;
   try {
     const history = await store.sessionSkills(id);
-    skillLoads = [...history.uses].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const last = new Map<string, SkillUse>();
+    for (const use of history.uses) {
+      const seen = last.get(use.name);
+      if (!seen || Date.parse(use.at) >= Date.parse(seen.at)) last.set(use.name, use);
+    }
+    skillLoads = [...last.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
     skillsOpen = false;
@@ -533,7 +538,7 @@ const kindLabel = $derived(session
                     <div class="hl-skills-empty">Nothing recorded yet.</div>
                   {:else}
                     {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
-                      <div class="hl-skills-load" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
+                      <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
                         <span class="hl-skills-load-name">{use.name}</span>
                         <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
                       </div>

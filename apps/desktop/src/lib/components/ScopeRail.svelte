@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { Scope, SessionSkills, SessionSummary, SkillInfo, SkillUse } from '@howlness/protocol';
+import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtTime } from '../format';
 import { nestLaunched, waitingFor } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
@@ -67,10 +67,6 @@ $effect(() => {
 });
 /** Scopes whose archived sessions are showing. */
 let archivedOpen = $state<Record<string, boolean>>({});
-/** The session whose skill history is open, its data, and the one being fetched. */
-let skillsFor = $state<string | null>(null);
-let skillsBusy = $state<string | null>(null);
-let skillPanel = $state<SessionSkills | null>(null);
 /** The scope whose sessions are in multi-select mode, and the ones ticked. */
 let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
@@ -123,22 +119,6 @@ const archivedByScope = $derived.by(() => {
   return map;
 });
 
-/** The open history, one row per skill, in the order the session first used it. */
-const skillGroups = $derived.by(() => {
-  const panel = skillPanel;
-  if (!panel) return [] as Array<{ name: string; info: SkillInfo | null; uses: SkillUse[] }>;
-  const groups = new Map<string, { name: string; info: SkillInfo | null; uses: SkillUse[] }>();
-  for (const use of panel.uses) {
-    let group = groups.get(use.name);
-    if (!group) {
-      group = { name: use.name, info: panel.skills.find((skill) => skill.name === use.name) ?? null, uses: [] };
-      groups.set(use.name, group);
-    }
-    group.uses.push(use);
-  }
-  return [...groups.values()];
-});
-
 function statusOf(scopeId: string) {
   const sessions = (store.app?.sessions ?? []).filter((session) => session.scopeId === scopeId && !session.archivedAt);
   return {
@@ -170,7 +150,6 @@ function toggleOpen(scope: Scope) {
 /** Multi-select stays inside one repo/folder: the bar under its list can only delete its own sessions. */
 function startSelecting(scopeId: string) {
   menu = null;
-  closeSkills();
   selectingFor = scopeId;
   selected = [];
   setExpanded({ ...expanded, [scopeId]: true });
@@ -228,7 +207,6 @@ function focusOnMount(node: HTMLInputElement) {
 
 function startSessionRename(session: SessionSummary, shown: string) {
   menu = null;
-  closeSkills();
   renamingSession = session.id;
   renameSessionText = shown;
 }
@@ -254,31 +232,6 @@ const groupShown = (group: RailGroup): boolean => group.sessions.length > 0 || (
 function toggleMenu(kind: 'scope' | 'session' | 'archived', id: string) {
   const next = menu && menu.kind === kind && menu.id === id ? null : { kind, id };
   menu = next;
-  if (next) closeSkills();
-}
-
-function closeSkills() {
-  skillsFor = null;
-  skillPanel = null;
-}
-
-async function toggleSkills(session: SessionSummary) {
-  if (skillsFor === session.id) {
-    closeSkills();
-    return;
-  }
-  menu = null;
-  closeSkills();
-  skillsFor = session.id;
-  skillsBusy = session.id;
-  try {
-    skillPanel = await store.sessionSkills(session.id);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-    skillsFor = null;
-  } finally {
-    skillsBusy = null;
-  }
 }
 
 async function browse() {
@@ -352,7 +305,6 @@ async function openScope(id: string) {
 
 async function openSession(scopeId: string, session: SessionSummary) {
   menu = null;
-  closeSkills();
   if (store.scopeId === scopeId && store.sessionId === session.id && !store.draft) return;
   openingId = session.id;
   try {
@@ -438,9 +390,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
-    if (skillsFor && target && !target.closest('.hz-sess-skills') && !target.closest('.hl-skills-pop')) closeSkills();
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; closeSkills(); if (selectingFor) stopSelecting(); } }} />
+  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } }} />
 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
@@ -532,47 +483,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           {/if}
         </span>
       </button>
-      {#if !archived && (session.skillsUsed?.length ?? 0) > 0}
-        <button type="button" class="hz-sess-skills" aria-expanded={skillsFor === session.id}
-          aria-label={`Skills used in ${session.title}: ${session.skillsUsed!.join(', ')}`}
-          title={`Skills used: ${session.skillsUsed!.join(', ')}`}
-          onclick={(event) => { event.stopPropagation(); void toggleSkills(session); }}>
-          {#if skillsBusy === session.id}<Spinner size={9} />{:else}<Icon name="sparkles" size={10} />{/if}{session.skillsUsed!.length}
-        </button>
-      {/if}
       <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
       {@render sessionMenu(session, archived ? 'archived' : 'session')}
-      {@render skillsPopover(session)}
     {/if}
   </li>
-{/snippet}
-
-{#snippet skillsPopover(session: SessionSummary)}
-  {#if skillsFor === session.id}
-    <div class="ws-menu hl-skills-pop" role="dialog" tabindex="-1" aria-label={`Skills used in ${session.title}`}>
-      <div class="hl-skills-head"><span>Skills used</span><span class="hl-skills-count">{skillGroups.length}</span></div>
-      {#if skillsBusy === session.id}
-        <div class="hl-skills-busy"><Spinner size={11} /> Loading…</div>
-      {:else if skillGroups.length === 0}
-        <div class="hl-skills-busy">Nothing recorded yet.</div>
-      {:else}
-        {#each skillGroups as group (group.name)}
-          <div class="hl-skills-row">
-            <div class="hl-skills-name">
-              <Icon name="sparkles" size={12} />
-              <span class="hl-skills-title" title={group.info?.path ?? group.name}>{group.name}</span>
-              <span class="hl-skills-src" title={group.info?.path ?? 'This skill is no longer on disk'}>{group.info?.source ?? 'gone'}</span>
-            </div>
-            <div class="hl-skills-times">
-              {#each group.uses as use}
-                <span class="hl-skills-time" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>{fmtClock(use.at, true)}</span>
-              {/each}
-            </div>
-          </div>
-        {/each}
-      {/if}
-    </div>
-  {/if}
 {/snippet}
 
 <!-- A session of a feature's group as MAI Workstation's session card: status dot, stage tag, cost, name, what it does now, age. -->
@@ -640,14 +554,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           <button type="button" class="ws-btn-small hz-restore" title="Bring this session back to the list and open it"
             onclick={() => void sessionAction(session, 'restore')}>Restore</button>
         {:else}
-          {#if (session.skillsUsed?.length ?? 0) > 0}
-            <button type="button" class="hz-sess-skills" aria-expanded={skillsFor === session.id}
-              aria-label={`Skills used in ${session.title}: ${session.skillsUsed!.join(', ')}`}
-              title={`Skills used: ${session.skillsUsed!.join(', ')}`}
-              onclick={(event) => { event.stopPropagation(); void toggleSkills(session); }}>
-              {#if skillsBusy === session.id}<Spinner size={9} />{:else}<Icon name="sparkles" size={10} />{/if}{session.skillsUsed!.length}
-            </button>
-          {/if}
           <span class="hz-swap">
             <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
             <div class="ws-card-actions">{@render sessionMenu(session, 'session', shown)}</div>
@@ -655,7 +561,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         {/if}
       </div>
     </div>
-    {@render skillsPopover(session)}
   </li>
 {/snippet}
 
@@ -1008,8 +913,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-orch-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid rgba(164, 192, 74, 0.45); color: #a4c04a; font: 9.5px var(--mono); line-height: 14px; }
   .hz-sess-nested { margin-left: 12px; border-left: 1px solid var(--border-strong); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
-  .hz-sess-skills { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; border: 0; background: transparent; color: var(--faint); font: 9.5px var(--mono); cursor: pointer; }
-  .hz-sess-skills:hover, .hz-sess-skills[aria-expanded="true"] { color: #edd9b7; background: rgba(217, 164, 65, 0.18); }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { color: var(--muted); }
@@ -1038,16 +941,4 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-bulk-delete:hover:not(:disabled) { background: rgba(181, 83, 60, 0.2); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
 
-  /* A session's skill history hangs under its row, as wide as the rail allows */
-  .hl-skills-pop { left: 0; top: calc(100% - 1px); width: 252px; min-width: 0; max-width: 100%; max-height: 320px; overflow-y: auto; z-index: 40; }
-  .hl-skills-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-  .hl-skills-count { margin-left: auto; color: var(--faint); font: 10.5px var(--mono); }
-  .hl-skills-busy { display: flex; align-items: center; gap: 6px; padding: 2px 6px 6px; color: var(--faint); font-size: 12px; }
-  .hl-skills-row { display: grid; gap: 3px; padding: 5px 6px; border-top: 1px solid var(--border); }
-  .hl-skills-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-size: 12.5px; font-weight: 600; }
-  .hl-skills-name :global(.hl-ico) { flex: none; color: var(--primary); opacity: .9; }
-  .hl-skills-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-skills-src { flex: none; margin-left: auto; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; font-weight: 500; }
-  .hl-skills-times { display: flex; flex-wrap: wrap; gap: 3px; }
-  .hl-skills-time { padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font: 10.5px var(--mono); line-height: 16px; }
 </style>
