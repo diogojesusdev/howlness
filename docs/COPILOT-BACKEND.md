@@ -1,7 +1,7 @@
 # Copilot CLI backend
 
 **Status:** implementation plan, v1 · 2026-12-08
-**Companion to:** [PLAN.md](PLAN.md), [GAP-ANALYSIS.md](GAP-ANALYSIS.md)
+**Companion to:** [PLAN.md](PLAN.md), [GAP-ANALYSIS.md](GAP-ANALYSIS.md), [COPILOT-SDK-SPIKE.md](COPILOT-SDK-SPIKE.md)
 
 howlness is built on PI + OpenRouter. Enterprise users have GitHub Copilot licences, not OpenRouter keys.
 This document adds a **second backend**: a session can run against the locally installed GitHub Copilot CLI
