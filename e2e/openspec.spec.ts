@@ -33,9 +33,11 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  const showSessions = page.getByRole('button', { name: `Show sessions in ${name}` });
+  if (await showSessions.isVisible()) await showSessions.click();
 }
 
-const openspecTab = (page: Page) => page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'OpenSpec artifacts' });
+const filesTab = (page: Page) => page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Files' });
 /** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('complementary', { name: 'OpenSpec' });
 
@@ -48,16 +50,16 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
-  // A plain folder gets no column and no OpenSpec tabs; the store gets both and a badge in the rail.
+  // Both folders have Files; only the store has a change column and a badge in the rail.
   await openScope(page, plainName);
   await expect(page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' })).toBeVisible();
   await expect(openspecPanel(page)).toHaveCount(0);
-  await expect(openspecTab(page)).toHaveCount(0);
+  await expect(filesTab(page)).toBeVisible();
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
-  await expect(openspecTab(page)).toHaveCount(1);
+  await expect(filesTab(page)).toBeVisible();
 
   await expect(changeRow(page)).toBeVisible({ timeout: 30_000 });
   await pickChange(page, 'harden-auth');
@@ -80,15 +82,16 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   }
   await overlay.getByRole('button', { name: 'Close' }).click();
 
-  // Archived changes are in the picker; the specs are in the OpenSpec artifacts tab.
+  // Archived changes are in the picker; the specs are in Files.
   await changeRow(page).locator('.hz-change-btn').click();
   await expect(changeRow(page).locator('.hz-change-opt.archived', { hasText: 'add-profile-photo' })).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: '📂 OpenSpec artifacts' }).click();
-  await expect(openspecTab(page)).toHaveClass(/active/);
-  const specs = page.getByRole('navigation', { name: 'OpenSpec specs' });
-  await specs.locator('.os-row', { has: page.locator('.os-row-title', { hasText: /^auth$/ }) }).click();
-  await expect(page.locator('.os-req-name')).toHaveText(['Login', 'Logout', 'Session timeout']);
+  await panel.getByRole('button', { name: '📂 Files' }).click();
+  await expect(filesTab(page)).toHaveClass(/active/);
+  await page.getByRole('textbox', { name: 'Filter files by name or path' }).fill('auth/spec.md');
+  await page.locator('.hl-tree-row', { has: page.locator('[title="openspec/specs/auth/spec.md"]') }).click();
+  const document = page.locator('.hl-split-main');
+  for (const requirement of ['Login', 'Logout', 'Session timeout']) await expect(document).toContainText(requirement);
 });
 
 // A second copy for the stage flow, with a change whose review asks for a revision. Each attempt gets its own copy
@@ -217,7 +220,8 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   await openScope(page, 'openspec-orch-store');
 
   // The rail groups the folder by change, each with its orchestrator card first.
-  const group = page.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
+  const rail = page.getByRole('list', { name: 'Sessions in openspec-orch-store' });
+  const group = rail.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
   await expect(group.locator('.hz-group-hint')).toContainText('3/7');
   await expect(group.locator('.os-orch-card')).toHaveText(/Start orchestrator/);
   // Only the change the folder shows keeps its group; the others wait behind the Change selector.

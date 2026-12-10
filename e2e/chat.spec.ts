@@ -136,7 +136,8 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await waitForAssistant(page, 'the engine is wired correctly');
   const menu = page.getByRole('button', { name: 'Session menu' });
   await menu.click();
-  await page.getByRole('menuitem', { name: 'Clear view' }).click();
+  await page.getByRole('menuitem', { name: 'Clear…' }).click();
+  await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Clear view/ }).click();
   await expect(page.getByRole('heading', { name: 'View cleared' })).toBeVisible();
   await expect(page.locator('.ws-bubble')).toHaveCount(0);
   // The view stays cleared after a reload, and the history comes back on request.
@@ -146,9 +147,9 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await page.getByRole('button', { name: 'Show it again' }).click();
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this clear-view project');
   // Clear and forget removes the session and opens a new draft in its place.
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Session menu' }).click();
-  await page.getByRole('menuitem', { name: /Clear and forget/ }).click();
+  await page.getByRole('menuitem', { name: 'Clear…' }).click();
+  await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Delete history/ }).click();
   await expect(page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' })).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText('The first message starts the session')).toBeVisible({ timeout: 30_000 });
 });
@@ -384,7 +385,7 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
 
   await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming until I stop you');
   await page.getByRole('button', { name: 'Send' }).click();
-  const stop = page.getByRole('button', { name: 'Stop' });
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
   await expect(stop).toBeVisible({ timeout: 20_000 });
   await stop.click();
 

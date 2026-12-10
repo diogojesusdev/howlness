@@ -51,26 +51,21 @@ test('the Memory section lists a saved note, adds one and deletes it', async ({ 
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-memory-store');
-  // Memory belongs to the whole folder: the OpenSpec artifacts tab, Memory section.
-  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'OpenSpec artifacts' }).click();
-  const panel = page.locator('.os-tab-page');
-  await panel.getByRole('group', { name: 'Store sections' }).getByRole('button', { name: 'Memory' }).click();
-  const memory = panel.getByRole('region', { name: 'Memory' });
-  const toggle = memory.getByRole('button', { name: /Memory/ }).first();
-  await expect(toggle).toContainText('1/40');
-  await toggle.click();
-  const list = memory.getByRole('list', { name: 'Memories' });
+  // OpenSpec memory and the folder's Memory tab share the same notes.
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Memory' }).click();
+  const list = page.getByRole('list', { name: 'Memories' });
   await expect(list).toContainText('The API listens on port 4777');
   await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
 
-  await memory.getByRole('textbox', { name: 'New memory' }).fill('Prefer small pull requests');
-  await memory.getByRole('button', { name: 'Add' }).click();
+  const add = page.getByRole('group', { name: 'Add a memory' });
+  await add.getByRole('textbox', { name: 'New memory' }).fill('Prefer small pull requests');
+  await add.getByRole('button', { name: 'Add' }).click();
   await expect(list).toContainText('Prefer small pull requests');
-  await expect(toggle).toContainText('2/40');
+  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(2);
 
-  await memory.getByRole('button', { name: 'Delete memory: The API listens on port 4777' }).click();
+  await page.getByRole('button', { name: 'Delete memory: The API listens on port 4777' }).click();
   await expect(list).not.toContainText('The API listens on port 4777');
-  await expect(toggle).toContainText('1/40');
+  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(1);
   const saved = await api<{ memories: Array<{ text: string; by: string }> }>('GET', `/api/scopes/${scope.id}/openspec/memory`);
   expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small pull requests', by: 'user' })]);
 });

@@ -79,6 +79,7 @@ test('shows an image a tool returned in its card, full screen on click', async (
   await openScope(page, workspace);
   await startSession(page, '[image] pixel.png');
   await waitForAssistant(page, 'tool call finished');
+  await page.locator('.hl-verbose').click();
 
   const card = page.locator('.hl-tool', { hasText: 'pixel.png' });
   const thumb = card.getByRole('button', { name: /^View .+\.png full screen$/ });
@@ -95,6 +96,7 @@ test('shows an image a tool returned in its card, full screen on click', async (
 test('next-step buttons send the step here or start it as a new session', async ({ page }) => {
   await openScope(page, workspace);
   await startSession(page, '[next] what now?');
+  await page.locator('.hl-verbose').click();
   const steps = page.locator('.hl-next');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
@@ -117,6 +119,7 @@ test('a session link opens the linked session, and the metrics line counts token
   const target = await api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'The linked one.', title: 'Linked target' });
   await openScope(page, workspace);
   await startSession(page, `[links] ${target.id}`);
+  await page.locator('.hl-verbose').click();
 
   const links = page.locator('.hl-links');
   await expect(links).toContainText('Related sessions', { timeout: 30_000 });
@@ -146,8 +149,9 @@ test('Source control lists the review comments of the pull request and triages t
 
   await openScope(page, repo);
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
-  await expect(page.locator('.hl-split-main')).toContainText('PR #5', { timeout: 30_000 });
+  await expect(page.locator('.scm-col')).toContainText('PR #5', { timeout: 30_000 });
   await expect(page.locator('.hl-git-next')).toContainText('Next: Publish the branch');
+  await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
 
   const comments = page.getByRole('region', { name: 'Review comments' });
   await expect(comments).toContainText('2 open · 1 handled', { timeout: 30_000 });
@@ -166,6 +170,7 @@ test('Source control lists the review comments of the pull request and triages t
   await expect(page.locator('.hl-toast').filter({ hasText: 'Replied to #2' }).first()).toBeVisible();
   await open.getByRole('button', { name: 'Resolve' }).click();
   await expect(page.locator('.hl-toast').filter({ hasText: 'Resolved #2' }).first()).toBeVisible();
+  await expect(comments.getByRole('button', { name: 'Refresh the review comments' })).toBeEnabled();
 
   // Triage only the general comment: a read-only session with the pr-comment-triage skill opens.
   await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
@@ -177,6 +182,7 @@ test('Source control lists the review comments of the pull request and triages t
   await expect(composer).toHaveValue(/^Address this review comment on pull request #5 \(Widgets\) of acme\/widgets, branch `feature\/widgets`/);
   await expect(composer).toHaveValue(/Could you add a test for the widget\?/);
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
+  await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
   await expect(comments).toContainText('2 open', { timeout: 30_000 });
   await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
 
@@ -248,15 +254,20 @@ test('dragging a repo or folder shows where it lands and drops it there', async 
   // Dropped on the lower half of the other scope, it lands right after it.
   await dropScope(row(archiveName), 'after');
   await expect(page.locator('.hz-scope-row.drop-after')).toHaveCount(0);
-  const after = await names();
-  expect(after.indexOf(scopeName)).toBe(after.indexOf(archiveName) + 1);
+  await expect.poll(async () => {
+    const after = await names();
+    return after.includes(scopeName) && after.includes(archiveName) && after.indexOf(scopeName) === after.indexOf(archiveName) + 1;
+  }).toBe(true);
 
   // Dropped on the upper half, right before it.
   await dragScopeOver(row(scopeName), row(archiveName), 'before');
   await dropScope(row(archiveName), 'before');
   await expect(page.locator('.hz-scope-row.drop-before')).toHaveCount(0);
+  await expect.poll(async () => {
+    const order = await names();
+    return order.includes(scopeName) && order.includes(archiveName) && order.indexOf(scopeName) === order.indexOf(archiveName) - 1;
+  }).toBe(true);
   const before = await names();
-  expect(before.indexOf(scopeName)).toBe(before.indexOf(archiveName) - 1);
 
   // A drop on the row itself is a no-op, not a jump.
   await dragScopeOver(row(scopeName), row(scopeName), 'before');

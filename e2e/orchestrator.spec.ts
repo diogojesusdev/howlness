@@ -53,6 +53,8 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   const scopeButton = page.locator('.hz-scope', { hasText: scopeName }).first();
   await expect(scopeButton).toBeVisible({ timeout: 20_000 });
   await scopeButton.click();
+  const showSessions = page.getByRole('button', { name: `Show sessions in ${scopeName}` });
+  if (await showSessions.isVisible()) await showSessions.click();
 
   // The rail nests the started session under its orchestrator, which shows what it waits for.
   const orchestratorRow = page.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Coordinator$/ }) }).first();
@@ -72,6 +74,6 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   // A click opens the session; Back returns to the orchestrator.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to orchestrator', exact: true }).click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Coordinator');
 });

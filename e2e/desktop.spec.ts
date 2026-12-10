@@ -81,10 +81,16 @@ async function closeShell(shell: ElectronApplication): Promise<void> {
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000).unref()),
   ]);
   if (closed || !pid) return;
+  console.warn(`Electron process ${pid} did not close in time; terminating it.`);
   if (process.platform === 'win32') {
     const result = spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'inherit' });
     if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`Could not stop Electron process ${pid}: ${result.status}`);
+    if (result.status !== 0) {
+      await expect.poll(
+        () => shell.process().exitCode !== null || shell.process().signalCode !== null,
+        { timeout: 5_000, message: `Could not stop Electron process ${pid}: ${result.status}` },
+      ).toBe(true);
+    }
   }
   else shell.process().kill('SIGKILL');
 }

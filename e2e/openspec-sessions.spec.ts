@@ -63,7 +63,11 @@ async function walk(page: Page, scopeId: string, storeDir: string): Promise<void
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, path.basename(storeDir));
-  const group = page.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
+  const name = path.basename(storeDir);
+  const showSessions = page.getByRole('button', { name: `Show sessions in ${name}` });
+  if (await showSessions.isVisible()) await showSessions.click();
+  const group = page.getByRole('list', { name: `Sessions in ${name}` })
+    .locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
 
   // The open or newest session is a card with the stage tag; the superseded one is put away under the change's own Archived.
   const cards = group.locator('.hz-card');

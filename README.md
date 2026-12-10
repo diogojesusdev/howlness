@@ -298,8 +298,8 @@ The suite is built to stay quick and offline:
   `scripts/chat-suite.mjs`; the Playwright config is re-evaluated in every worker, so ports and workspace must not be
   generated there.
 - Everything runs on a Node that satisfies PI (>= 22.19): the launcher prefers `HOWLNESS_NODE`, then `.tools/node`,
-  then the current `node`. Configs and temp files live in `.test-tmp`/`.e2e-runs`, and the suites are listed explicitly,
-  so other work in the repository cannot change what these commands run.
+  then the current `node`. Test configs live in `.test-tmp`. E2E runs use separate folders in `.e2e-runs`, or the system
+  temp folder when the checkout is under OneDrive. Set `HOWLNESS_E2E_DIR` to choose another E2E output folder.
 
 The separate UI-testing suites (`test/ui-browser.*`, `test/ui-agent.*`) drive a real headless Chrome/Edge against a
 fixture app; they are not part of `npm test` and skip themselves when no browser is available.
