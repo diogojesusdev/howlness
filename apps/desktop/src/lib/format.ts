@@ -28,6 +28,13 @@ export function fmtUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/** GitHub Copilot AI credits: a running total the CLI reports, not an estimate. */
+export function fmtCredits(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '— credits';
+  const rounded = value < 1 ? Math.round(value * 1000) / 1000 : Math.round(value * 100) / 100;
+  return `${rounded} credit${rounded === 1 ? '' : 's'}`;
+}
+
 export function fmtTokens(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0';
   if (value < 1000) return String(Math.round(value));

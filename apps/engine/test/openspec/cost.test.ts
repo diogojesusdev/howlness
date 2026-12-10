@@ -42,6 +42,26 @@ describe('creditsByStep', () => {
       steps: [{ step: 'Propose', usd: 2 }, { step: 'Apply', usd: 1 }, { step: 'Archive', usd: 0 }], other: 0, total: 3,
     });
   });
+
+  it('adds Copilot credits per step, separately from dollars', () => {
+    const cost = creditsByStep([
+      { costUsd: 0, credits: 12.5, stage: 'Apply' },
+      { costUsd: 0, credits: 4.004, stage: 'Apply' },
+      { costUsd: 1, credits: 2, stage: 'Propose' },
+      { costUsd: 0, credits: 1, stage: null },
+    ], (item) => item.stage);
+    expect(cost).toEqual({
+      steps: [{ step: 'Propose', usd: 1, credits: 2 }, { step: 'Apply', usd: 0, credits: 16.5 }, { step: 'Archive', usd: 0 }],
+      other: 0,
+      total: 1,
+      credits: 19.5,
+    });
+  });
+
+  it('leaves credits out when no session reported any', () => {
+    const cost = creditsByStep([{ costUsd: 2, credits: 0, stage: 'Apply' }, { costUsd: 1, stage: 'Apply' }], (item) => item.stage);
+    expect(cost).toEqual({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 3 }, { step: 'Archive', usd: 0 }], other: 0, total: 3 });
+  });
 });
 
 describe('changeCostSessions', () => {
@@ -74,6 +94,11 @@ describe('changeCostSessions', () => {
     const all = [session('a', 1, { parentId: 'b' }), session('b', 1, { parentId: 'a' })];
     expect(changeCostSessions(all, 'c1')).toEqual([]);
   });
+
+  it('carries a Copilot session\'s credits beside its dollars', () => {
+    const all = [session('cop', 0, { ...tagged('c1', 'Apply'), credits: 9.25 }), session('pi', 1, tagged('c1', 'Apply'))];
+    expect(changeCostSessions(all, 'c1')).toEqual([{ costUsd: 0, credits: 9.25, stage: 'Apply' }, { costUsd: 1, stage: 'Apply' }]);
+  });
 });
 
 describe('the cost of deleted sessions', () => {
@@ -91,6 +116,7 @@ describe('the cost of deleted sessions', () => {
     expect(removedCostOf(all[1]!, all)).toEqual({ change: 'c1', stage: 'Apply', costUsd: 2 });
     expect(removedCostOf(all[2]!, all)).toBeNull();
     expect(removedCostOf(session('free', 0, tagged('c1', 'Apply')), all)).toBeNull();
+    expect(removedCostOf(session('cop', 0, { ...tagged('c1', 'Apply'), credits: 3 }), all)).toEqual({ change: 'c1', stage: 'Apply', costUsd: 0, credits: 3 });
   });
 
   it('is kept per change and stage across restarts, so the change total does not drop', () => {
@@ -119,5 +145,19 @@ describe('the cost of deleted sessions', () => {
     const store = new RemovedCosts({ dir: () => dir });
     expect(store.add('../evil', all[0]!, all)).toBeNull();
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('keeps credits beside dollars, and reads a file written before credits existed', () => {
+    const dir = tempDir('removed-cost-');
+    dirs.push(dir);
+    const store = new RemovedCosts({ dir: () => dir });
+    expect(store.add('scope_c', session('cop', 0, { ...tagged('c1', 'Apply'), credits: 7.5 }), [])).toBe('c1');
+
+    const again = new RemovedCosts({ dir: () => dir });
+    expect(again.items('scope_c', 'c1')).toEqual([{ costUsd: 0, credits: 7.5, stage: 'Apply' }]);
+    expect(creditsByStep(again.items('scope_c', 'c1'), (item) => item.stage)).toMatchObject({ credits: 7.5, total: 0 });
+
+    fs.writeFileSync(path.join(dir, 'scope_d.json'), JSON.stringify({ c1: { Apply: 2, '': 1.5 } }));
+    expect(new RemovedCosts({ dir: () => dir }).items('scope_d', 'c1')).toEqual([{ costUsd: 2, stage: 'Apply' }, { costUsd: 1.5, stage: null }]);
   });
 });

@@ -41,7 +41,7 @@ Parity is therefore a **product build**, not an engine rewrite. The plan's M1–
 | 17 | Transcript for the UI | app reads `~/.copilot/session-state/<id>/events.jsonl` | PI JSONL session tree (`SessionManager`) | **No gap** | Read through the adapter; cache parsed timeline |
 | 18 | Auth | GitHub device flow → OS keychain → `COPILOT_GITHUB_TOKEN` | provider API key (`OPENROUTER_API_KEY`), `auth.json`, `/login` | **Simpler** | Keychain → env at spawn; "test connection" |
 | 19 | Hiding app sessions from the CLI | separate `COPILOT_HOME` | not applicable (app owns its data dir) | **Dropped** | — |
-| 20 | AI credits / quota | `totalNanoAiu`, `premiumRequests`, Copilot plan | usage `cost.*` (USD, catalog), OpenRouter `/credits` | **Unit change** | USD ledger, context/token line, optional budget cap |
+| 20 | AI credits / quota | `totalNanoAiu` (read from the CLI's usage checkpoints), `premiumRequests`, Copilot plan | usage `cost.*` (USD, catalog), OpenRouter `/credits`, credits per Copilot session | **Unit change** | USD ledger for OpenRouter, credits for Copilot; context/token line; quota surface still open |
 | 21 | GitHub (repos, PRs, checks, comments) | built-in GitHub MCP + `gh` + token | generic tools; no built-in GitHub | **GAP 4** | `gh` CLI + REST behind our own tools/prompts; MCP optional later |
 | 22 | Run/Stop a project | app-level (`run.json`, detached process) | app-level | **No gap** | Port design |
 | 23 | Worktrees, clones, push guard | app-level (git + `pre-push` hook) | app-level | **No gap** | Port design |
@@ -137,6 +137,10 @@ Applied at session creation (and on model/thinking change mid-session). Ships wi
 **Today**: AI credits (`totalNanoAiu`), premium requests, Copilot plan quotas; the UI says "✦ N credits".
 
 **PI**: `usage.cost` in USD from the model catalog; no quota concept.
+
+**Copilot backend (done)**: ACP carries no cost field, so the engine reads the CLI's own
+`session.usage_checkpoint` events (`totalNanoAiu`, 10⁹ = 1 credit) and shows real AI credits per session plus a
+credit total per OpenSpec change. Still missing: premium-request counts and Copilot plan quotas.
 
 **Build**: USD ledger + OpenRouter credits endpoint for the account balance; per-session/per-scope spend; optional caps. The UI wording changes from credits to dollars, which is a **product improvement**, not a regression.
 

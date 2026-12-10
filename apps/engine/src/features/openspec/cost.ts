@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChangeCost, SessionSummary } from '@howlness/protocol';
+import type { ChangeCost, OpenSpecStep, SessionSummary } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
@@ -8,32 +8,56 @@ import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
 /**
  * What a change cost, per step of the bar (Phase 4.7). MAI Workstation's
  * `creditsByStep` added up Copilot credits; howlness adds up each session's
- * `costUsd`. A session counts for the step of its stage; one of no stage (the
- * change's orchestrator) counts as `other`.
+ * `costUsd` and, for Copilot sessions, the AI credits the CLI reported. A
+ * session counts for the step of its stage; one of no stage (the change's
+ * orchestrator) counts as `other`.
  */
 
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
+const TWO_DECIMALS = 100;
+const roundCredits = (value: number) => Math.round(value * TWO_DECIMALS) / TWO_DECIMALS;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
+/** A costed item: a session, or a deleted session's kept cost. */
+export interface CostedItem {
+  costUsd: number;
+  credits?: number | null;
+}
+
 /** `stageOf(session)` is the stage a session runs, when known. */
-export function creditsByStep<T extends { costUsd: number }>(
+export function creditsByStep<T extends CostedItem>(
   sessions: T[],
   stageOf: (session: T) => string | null | undefined,
   stages?: StageDef[],
 ): ChangeCost {
   const steps = STEP_NAMES.map(() => 0);
+  const stepCredits = STEP_NAMES.map(() => 0);
   let other = 0;
+  let otherCredits = 0;
+  let sawCredits = false;
   for (const session of sessions) {
     const usd = Number(session.costUsd) || 0;
-    if (!(usd > 0)) continue;
+    const credits = Number(session.credits) || 0;
+    if (!(usd > 0) && !(credits > 0)) continue;
+    if (credits > 0) sawCredits = true;
     const step = stepOfAction(stageOf(session), stages);
-    if (step >= 0) steps[step]! += usd;
-    else other += usd;
+    if (step >= 0) {
+      steps[step]! += usd;
+      stepCredits[step]! += credits;
+    } else {
+      other += usd;
+      otherCredits += credits;
+    }
   }
   return {
-    steps: STEP_NAMES.map((step, index) => ({ step, usd: round(steps[index]!) })),
+    steps: STEP_NAMES.map((step, index) => {
+      const item: { step: OpenSpecStep; usd: number; credits?: number } = { step, usd: round(steps[index]!) };
+      if (stepCredits[index]! > 0) item.credits = roundCredits(stepCredits[index]!);
+      return item;
+    }),
     other: round(other),
     total: round(steps.reduce((sum, usd) => sum + usd, other)),
+    ...(sawCredits ? { credits: roundCredits(stepCredits.reduce((sum, value) => sum + value, otherCredits)) } : {}),
   };
 }
 
@@ -43,12 +67,12 @@ export function creditsByStep<T extends { costUsd: number }>(
  * and the subagents they started, which count for their parent's stage (Apply
  * delegates its code to a developer subagent).
  */
-export function changeCostSessions(all: SessionSummary[], change: string): Array<{ costUsd: number; stage: string | null }> {
+export function changeCostSessions(all: SessionSummary[], change: string): Array<CostedItem & { stage: string | null }> {
   const byId = new Map(all.map((session) => [session.id, session]));
-  const out: Array<{ costUsd: number; stage: string | null }> = [];
+  const out: Array<CostedItem & { stage: string | null }> = [];
   for (const session of all) {
     const tag = tagOf(session, byId);
-    if (tag?.change === change) out.push({ costUsd: session.costUsd, stage: tag.stage });
+    if (tag?.change === change) out.push({ costUsd: session.costUsd, credits: session.credits || undefined, stage: tag.stage });
   }
   return out;
 }
@@ -64,15 +88,16 @@ function tagOf(session: SessionSummary, byId: Map<string, SessionSummary>): Sess
 }
 
 /** What a deleted session cost, for the change and stage it worked for; null when it belongs to no change or cost nothing. */
-export function removedCostOf(removed: SessionSummary, all: SessionSummary[]): { change: string; stage: string | null; costUsd: number } | null {
+export function removedCostOf(removed: SessionSummary, all: SessionSummary[]): { change: string; stage: string | null; costUsd: number; credits?: number } | null {
   const costUsd = Number(removed.costUsd) || 0;
-  if (!(costUsd > 0)) return null;
+  const credits = Number(removed.credits) || 0;
+  if (!(costUsd > 0) && !(credits > 0)) return null;
   const tag = tagOf(removed, new Map(all.map((session) => [session.id, session])));
-  return tag ? { change: tag.change, stage: tag.stage, costUsd } : null;
+  return tag ? { change: tag.change, stage: tag.stage, costUsd, ...(credits > 0 ? { credits } : {}) } : null;
 }
 
-/** Cost per scope, change and stage ('' = no stage). */
-type RemovedCostFile = Record<string, Record<string, number>>;
+/** Cost per scope, change and stage ('' = no stage), each entry `[usd, credits]`. */
+type RemovedCostFile = Record<string, Record<string, [number, number]>>;
 
 /**
  * The cost of the sessions the user deleted, kept per change and stage so a
@@ -101,9 +126,11 @@ export class RemovedCosts {
     if (raw && typeof raw === 'object') {
       for (const [change, stages] of Object.entries(raw as Record<string, unknown>)) {
         if (!stages || typeof stages !== 'object') continue;
-        const clean: Record<string, number> = {};
-        for (const [stage, usd] of Object.entries(stages as Record<string, unknown>)) {
-          if (Number(usd) > 0) clean[stage] = Number(usd);
+        const clean: Record<string, [number, number]> = {};
+        for (const [stage, entry] of Object.entries(stages as Record<string, unknown>)) {
+          // An older file stored a bare number per stage: it was USD only.
+          const [usd, credits] = Array.isArray(entry) ? [Number(entry[0]) || 0, Number(entry[1]) || 0] : [Number(entry) || 0, 0];
+          if (usd > 0 || credits > 0) clean[stage] = [usd, credits];
         }
         if (Object.keys(clean).length) value[change] = clean;
       }
@@ -120,14 +147,19 @@ export class RemovedCosts {
     const value = this.#read(scopeId);
     const stages = (value[item.change] ??= {});
     const key = item.stage ?? '';
-    stages[key] = round((stages[key] ?? 0) + item.costUsd);
+    const [usd, credits] = stages[key] ?? [0, 0];
+    stages[key] = [round(usd + item.costUsd), roundCredits(credits + (Number(item.credits) || 0))];
     writeJson(file, value);
     return item.change;
   }
 
   /** The deleted sessions' cost of a change, in the shape `creditsByStep` takes. */
-  items(scopeId: string, change: string): Array<{ costUsd: number; stage: string | null }> {
-    return Object.entries(this.#read(scopeId)[change] ?? {}).map(([stage, costUsd]) => ({ costUsd, stage: stage || null }));
+  items(scopeId: string, change: string): Array<CostedItem & { stage: string | null }> {
+    return Object.entries(this.#read(scopeId)[change] ?? {}).map(([stage, [costUsd, credits]]) => ({
+      costUsd,
+      credits: credits || undefined,
+      stage: stage || null,
+    }));
   }
 
   remove(scopeId: string): void {

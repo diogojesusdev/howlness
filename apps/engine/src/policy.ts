@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ApprovalPolicy } from '@howlness/protocol';
+import type { ApprovalMode, ApprovalPolicy } from '@howlness/protocol';
 
 /**
  * Tool-approval policy. Kept backend-neutral: the PI adapter calls it from a
@@ -20,6 +20,19 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 
 /** The four answers the approval card offers. */
 export type ApprovalAnswer = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
+
+/** The modes a session can be pinned to, in order of how much they ask. */
+export const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>(['ask', 'safe', 'all']);
+
+/**
+ * The policy a session runs under: the global settings, with the session's own
+ * mode when it has one. Deny patterns and always-allowed tools stay global, and
+ * so does the read-only scope a review session gets — that is a hard boundary,
+ * not a mode.
+ */
+export function policyFor(policy: ApprovalPolicy, approvals: ApprovalMode | null | undefined): ApprovalPolicy {
+  return approvals ? { ...policy, mode: approvals } : policy;
+}
 
 const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
 const SHELL = new Set(['bash', 'powershell']);

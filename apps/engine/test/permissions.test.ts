@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, isSensitivePath, matchesPattern, permissionExtension, readOnlyDenial } from '../src/pi/permissions.js';
+import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor, readOnlyDenial } from '../src/pi/permissions.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 
 const policy = { ...DEFAULT_POLICY, mode: 'safe' as const };
@@ -149,5 +149,25 @@ describe('read-only review sessions', () => {
     expect(edit.block).toBe(true);
     expect(await handlers[0]!({ toolName: 'bash', input: { command: 'git diff' }, toolCallId: '3' })).toBeUndefined();
     expect(asked).toBe(0);
+  });
+});
+
+describe('per-session approval mode', () => {
+  it('takes the session\'s mode over the global one, and the global one when the session has none', () => {
+    const global = { ...DEFAULT_POLICY, mode: 'ask' as const };
+    expect(classify('bash', { command: 'npm test' }, global, new Set())).toBe('ask');
+    const session = policyFor(global, 'all');
+    expect(session.mode).toBe('all');
+    expect(classify('bash', { command: 'npm test' }, session, new Set())).toBe('allow');
+    expect(policyFor(global, null)).toBe(global);
+    expect(policyFor(global, undefined).mode).toBe('ask');
+  });
+
+  it('keeps the deny list, the always-allow list and read-only sessions in charge', () => {
+    const global = { ...DEFAULT_POLICY, mode: 'safe' as const, alwaysAllow: ['edit'] };
+    const session = policyFor(global, 'all');
+    expect(session.alwaysAllow).toEqual(['edit']);
+    expect(classify('bash', { command: 'rm -rf /' }, session, new Set())).toBe('deny');
+    expect(classify('bash', { command: 'npm test' }, session, new Set(['bash']))).toBe('allow');
   });
 });

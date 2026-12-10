@@ -5,6 +5,7 @@ body { overflow: hidden; }
 
 .hl-app {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   min-height: 0;
@@ -19,6 +20,9 @@ body { overflow: hidden; }
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .hl-brand {
   display: flex;
@@ -63,6 +67,8 @@ body { overflow: hidden; }
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   padding: 8px;
 }
 .hl-view { min-height: 0; min-width: 0; display: grid; }
@@ -83,8 +89,8 @@ body { overflow: hidden; }
 .hl-scope-head h2 { flex: 1; }
 
 /* ---------- chat internals ---------- */
-.hl-thread { display: grid; gap: 10px; padding: 6px 4px 16px; }
-.hl-msg { display: grid; gap: 4px; }
+.hl-thread { display: grid; gap: 4px; padding: 4px 2px 12px; min-width: 0; }
+.hl-msg { display: grid; gap: 4px; min-width: 0; }
 .hl-msg-copilot { max-width: 100%; }
 .hl-msg-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); }
 .hl-prose { font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -105,17 +111,18 @@ body { overflow: hidden; }
 .hl-thinking { border: 1px dashed var(--border); padding: 6px 10px; color: var(--muted); font-size: 12.5px; }
 .hl-thinking summary { cursor: pointer; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
 
-/* tool calls */
-.hl-tools { display: grid; gap: 2px; margin: 2px 0; }
-.hl-tool { border: 1px solid var(--border); background: #201c19; }
-.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 3px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); list-style: none; }
+/* tool calls: one stack, borders shared, so a run of tools costs one gap instead of two */
+.hl-tools { display: grid; gap: 0; margin: 0; min-width: 0; }
+.hl-tool { border: 1px solid var(--border); background: #201c19; min-width: 0; }
+.hl-tool + .hl-tool { border-top: 0; }
+.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); list-style: none; min-width: 0; }
 .hl-tool > summary::-webkit-details-marker { display: none; }
 .hl-tool[open] > summary { border-bottom: 1px solid var(--border); }
 .hl-tool-name { color: var(--accent); }
 .hl-tool-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-tool-ok { margin-left: auto; color: var(--ok); }
 .hl-tool-bad { margin-left: auto; color: var(--error); }
-.hl-tool-body { padding: 6px 8px; display: grid; gap: 6px; }
+.hl-tool-body { padding: 5px 8px; display: grid; gap: 5px; min-width: 0; }
 .hl-tool-args { margin: 0; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); max-height: 260px; overflow: auto; }
 .hl-tool-result { margin: 0; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--text); max-height: 360px; overflow: auto; background: #17140f; border: 1px solid var(--border); padding: 6px 8px; }
 
@@ -154,11 +161,18 @@ body { overflow: hidden; }
 }
 .hl-picker-btn:hover { color: var(--text); border-color: var(--primary); background: #241f1b; }
 .hl-picker-btn .hl-picker-value { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The picker row fills the composer so the permissions picker can sit on the far right. */
+.hl-pickers-line > .hl-pickers { flex: 1 1 auto; min-width: 0; }
+/* The permissions picker closes the row: push it right and keep it narrow. */
+.hl-picker-end { margin-left: auto; }
+.hl-picker-end .hl-picker-btn { max-width: 200px; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
-  min-width: 260px; max-width: 460px; max-height: 340px; overflow: auto;
+  min-width: 260px; max-width: min(460px, calc(100vw - 40px)); max-height: 340px; overflow: auto;
   background: #201c19; border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
 }
+/* A picker on the right edge opens its popover leftwards, in from the window edge so it never clips. */
+.hl-picker-pop.hl-picker-pop-end { left: auto; right: -8px; }
 .hl-picker-item { display: grid; gap: 1px; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--border); color: var(--text); padding: 7px 11px; cursor: pointer; font: 12.5px var(--sans); }
 .hl-picker-item:hover { background: var(--surface-hover); }
 .hl-picker-item.on { background: #2a2413; }

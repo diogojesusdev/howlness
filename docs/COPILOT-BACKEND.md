@@ -22,13 +22,14 @@ The Copilot CLI exposes two programmatic interfaces:
 | Stop | `session/cancel` → `stopReason: cancelled` | kill the process |
 | Models / effort | `session/new` → `configOptions` (`model`, `reasoning_effort`, …) + `session/set_config_option` | flags only |
 | Context usage | `usage_update {used,size}` (verified on 1.0.92) | usage events in JSONL |
-| Cost | tokens only; no AI-credit figure | `session.usage_checkpoint.totalNanoAiu` |
+| Cost | no cost field on the wire; tokens from `usage_update`, credits from the CLI's own usage checkpoints (§7) | `session.usage_checkpoint.totalNanoAiu` |
 | Maturity | public preview | stable |
 
 **We implement ACP.** It preserves the two features that make howlness's chat different from a terminal:
 blocking approval cards and blocking questions. Per-turn JSON mode cannot gate a tool call after it starts,
 which would quietly turn "safe" mode into `--allow-all-tools` — a security regression we refuse to ship.
-The cost/credit gap is honest and visible in the UI instead.
+The credit figure comes from the CLI's own event log, not from the ACP stream, and the UI labels it as AI
+credits instead of inventing dollars.
 
 Reference: <https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server>
 and the local wire probe captured while building this (`initialize`, `session/new`, `session/prompt`,
@@ -85,7 +86,7 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 | Sub-agent cards | ❌ | internal delegation appears as ordinary tool calls |
 | Emoji / next steps / session links / My Notes tool / ui_* tools | ❌ | PI custom tools; no ACP equivalent |
 | MCP servers | partial | passed in `session/new` for CLIs that support it (≥ ~1.0.120); 1.0.92 ignores them |
-| Cost | tokens, not USD | prompt `usage` gives tokens, `usage_update` gives context; AI credits are not exposed over ACP. The metrics line shows tokens/context and says "Copilot" instead of inventing a dollar figure |
+| Cost | tokens + AI credits, never USD | `usage_update` gives tokens/context. ACP has no cost field, so the engine reads the CLI's own `session.usage_checkpoint` (`totalNanoAiu`, 10⁹ nano-AIU = 1 credit) from `~/.copilot/session-state/<id>/events.jsonl` and reports credits. The metrics line shows tokens/context **and** credits, never an invented dollar figure |
 | Resume after restart | ✅ | `session/load`; if the CLI state is gone, a new session starts and the UI timeline is unchanged |
 
 These are reported to the UI as backend **capabilities**, so nothing lies: the cost line, plan panel and
@@ -173,8 +174,10 @@ export interface BackendCapabilities {
 - Top bar readiness chip becomes backend-aware (OpenRouter key vs Copilot CLI status).
 - Model/effort pickers are data-driven: the engine serves Copilot models when that backend is selected;
   `pricing: null` already hides the per-token price line.
-- Chat metrics: for `costUnit: 'credits'` hide the USD figure and label the line Copilot tokens/context;
-  scope totals and About spend only show USD that actually exists.
+- Chat metrics: for `costUnit: 'credits'` the line shows tokens/context **and** AI credits, never USD;
+  scope totals and About spend only show dollars that actually exist (Copilot sessions have none).
+- OpenSpec change progress adds the credits of every Copilot run in the change and labels the total as
+  credits; OpenRouter runs still contribute USD.
 - New-session draft model starts empty for Copilot so the engine resolves its default model.
 
 ## 7. Risks and limits
@@ -184,7 +187,12 @@ export interface BackendCapabilities {
 - **Questions on old CLIs.** Structured questions need ≥ 1.0.115. On 1.0.92 the agent asks in prose; this
   is visible in the status card and documented. The elicitation code path is already implemented, so the
   feature appears when the CLI updates.
-- **No AI-credit figure over ACP.** We show tokens/context from the CLI and never fabricate dollars.
+- **Credits come from the CLI's event log, not ACP.** `~/.copilot/session-state/<id>/events.jsonl` is a
+  private CLI format: the engine reads the last `session.usage_checkpoint` and treats a missing log as
+  "unknown" rather than zero. A CLI change to that file shows no credits (a visible gap, not a wrong number),
+  and we never convert credits to dollars.
+- **`COPILOT_HOME` overrides the folder** the CLI and the engine both use; if the CLI runs with one home and
+  the engine starts without it, credits read as unknown.
 - **Copilot sessions are stored by the Copilot CLI** (`~/.copilot/session-state`); deleting a howlness
   session does not delete the CLI's copy. The howlness timeline remains our source of truth for the chat.
 - **No mid-turn steering, plan panel, sub-agent cards, or harness tools** for Copilot sessions; the

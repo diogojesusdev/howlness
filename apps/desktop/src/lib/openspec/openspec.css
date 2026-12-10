@@ -150,6 +150,8 @@
 .os-next-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .os-wait { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--warn); }
 .os-archived-note { margin: 0; }
+/* What the whole change spent, under the step rail: credits (Copilot) and USD, when either exists. */
+.os-cost-total { display: flex; gap: 4px 12px; flex-wrap: wrap; margin: 4px 0 0; }
 .os-step-label { font: 600 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
 .os-steps .ws-stage-sub { font-size: 11px; }
 .os-progress-block:not(.compact) .ws-stepper.ws-rail-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }

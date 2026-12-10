@@ -124,3 +124,21 @@ overflows.
 - Approval semantics live in `apps/engine/src/policy.ts` and are backend-neutral; do not special-case Copilot
   in the UI.
 - The Electron window is the product: check steps 2–5 in `npm run app`, not only in the browser.
+
+## Outcome: where the build differs from this plan
+
+- **Permissions options** are **Allow all / Allow reads / Always ask**, not the planned Ask/Read-only pair.
+  `readonly` already existed as the global `approvalPolicy.mode` and is a bigger change than a picker item;
+  "Allow reads" (writes and shell ask) is the useful middle. The override is per session
+  (`SessionRecord.approvals`) and merged in one place, `policyFor()` in `apps/engine/src/policy.ts`.
+- **Credits are read, not estimated.** The plan assumed tokens × model multiplier, which would be a guess.
+  `copilot help billing` (CLI 1.0.116) states AI credits are token-priced and that the CLI's own
+  `session.usage_checkpoint` events carry `totalNanoAiu` (10⁹ nano-AIU = 1 credit). The engine reads the last
+  checkpoint from `~/.copilot/session-state/<copilotSessionId>/events.jsonl` and reports credits, no formula.
+- **The horizontal overflow was not the chat.** Measured at 760/900/1100px, the chat pane, thread,
+  `.ws-messages`, tool cards and composer all had `scrollWidth === clientWidth`. The 12px document overflow
+  came from the top bar's `.hl-tabs` min-content inside `.hl-page`; fixed with `min-width: 0` plus `overflow-x:
+  auto` on `.hl-top`. The clipped right edge and the cramped composer came from `.hl-pickers` wrapping to two
+  rows, so the picker row no longer wraps and the permissions picker closes it.
+- **The padded prompt element** in the screenshot was the approval card's `.ws-banner`, not `.ws-prompt`; its
+  padding was tightened with the tool-card padding in `overrides.css`.

@@ -2,7 +2,7 @@
 import type { ChangeLog, OpenSpecOverview, OpenSpecStep } from '@howlness/protocol';
 import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
-import { fmtUsd } from '../format';
+import { fmtCredits, fmtUsd } from '../format';
 import Icon from '../components/Icon.svelte';
 import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -181,7 +181,13 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   </select>
                 </label>
                 {#if detail}
-                  <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}{#if detail.cost && detail.cost.total > 0}<span class="ws-credits" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>{/if}</div>
+                  <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
+                    {#if (detail.cost?.credits ?? 0) > 0}
+                      <span class="ws-credits" title={detail.cost && detail.cost.total > 0 ? `What this change's Copilot sessions spent so far (${fmtUsd(detail.cost.total)} elsewhere)` : `AI credits spent by this change's Copilot sessions so far`}>{fmtCredits(detail.cost?.credits)}</span>
+                    {:else if detail.cost && detail.cost.total > 0}
+                      <span class="ws-credits" title={`What this change's sessions cost so far (${fmtUsd(detail.cost.other)} outside the steps)`}>{fmtUsd(detail.cost.total)}</span>
+                    {/if}
+                  </div>
                 {/if}
                 {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
                 {#if othersNeeding.length}

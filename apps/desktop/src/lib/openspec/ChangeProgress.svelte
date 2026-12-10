@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
-import { fmtUsd } from '../format';
+import { fmtCredits, fmtUsd } from '../format';
 import { store } from '../store.svelte';
 import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
@@ -65,7 +65,8 @@ $effect(() => {
 });
 
 const nextAction = $derived(detail?.next ? detail.actions.find((action) => action.name === detail.next!.name) ?? null : null);
-const costOf = (step: OpenSpecStep) => detail?.cost?.steps.find((item) => item.step === step)?.usd ?? 0;
+/** What this step's sessions cost: credits when they ran on Copilot, else USD. */
+const costOf = (step: OpenSpecStep) => detail?.cost?.steps.find((item) => item.step === step) ?? null;
 const activityOf = (step: OpenSpecStep) => detail?.activity.find((item) => item.step === step) ?? null;
 
 function openSession(sessionId: string) {
@@ -147,7 +148,7 @@ async function setOverride(on: boolean) {
       {#each STEPS as step, index (step)}
         {@const state = stepState(detail, index)}
         {@const busy = activityOf(step)}
-        {@const usd = costOf(step)}
+        {@const cost = costOf(step)}
         {@const sub = busy ? (busy.state === 'needs' ? '' : 'working…') : stepSub(detail, index)}
         {@const items = detail.archived ? [] : menuItems(step)}
         <li class={`ws-stage ws-rail-step os-stage ${state} ${busy ? `busy ${busy.state}` : ''}`} aria-current={state === 'current' ? 'step' : undefined}>
@@ -158,7 +159,11 @@ async function setOverride(on: boolean) {
             <strong class="ws-stage-name">{step}</strong>
             <span class="ws-stage-sub" title={sub}>{sub}</span>
           </span>
-          {#if usd > 0}<span class="ws-credits os-cost" title={`What the ${step} sessions of this change cost`}>{fmtUsd(usd)}</span>{/if}
+          {#if (cost?.credits ?? 0) > 0}
+            <span class="ws-credits os-cost" title={`AI credits spent by the ${step} sessions of this change`}>{fmtCredits(cost?.credits)}</span>
+          {:else if (cost?.usd ?? 0) > 0}
+            <span class="ws-credits os-cost" title={`What the ${step} sessions of this change cost`}>{fmtUsd(cost?.usd ?? 0)}</span>
+          {/if}
           {#if onQa && (qa[step] ?? 0) > 0}
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaStep === step}
               title={`${qa[step]} question${qa[step] === 1 ? '' : 's'} answered during ${step}: show them in place of the chat`}
@@ -175,6 +180,17 @@ async function setOverride(on: boolean) {
         </li>
       {/each}
     </ol>
+
+    {#if (detail.cost?.credits ?? 0) > 0 || (detail.cost?.total ?? 0) > 0}
+      <p class="os-cost-total ws-faint small">
+        {#if (detail.cost?.credits ?? 0) > 0}
+          <span title="AI credits spent by every session of this change">Copilot: {fmtCredits(detail.cost?.credits)}</span>
+        {/if}
+        {#if (detail.cost?.total ?? 0) > 0}
+          <span title="What every session of this change cost">Total: {fmtUsd(detail.cost?.total ?? 0)}</span>
+        {/if}
+      </p>
+    {/if}
 
     {#if !detail.archived}
       <div class="ws-next-row os-next" role="group" aria-label="What to do">

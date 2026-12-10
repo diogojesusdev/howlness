@@ -3,6 +3,7 @@ import type {
   AppState,
   Approval,
   ApprovalDecision,
+  ApprovalMode,
   AttachmentRef,
   BackendId,
   ChatPayload,
@@ -58,6 +59,7 @@ const EMPTY_METRICS: SessionMetrics = {
   cacheWriteTokens: 0,
   compactions: 0,
   costUsd: 0,
+  credits: null,
   model: null,
   thinking: null,
 };
@@ -116,12 +118,13 @@ class Store {
   copilotResources = $state<CopilotResourceStatus | null>(null);
   /** One-click MCP servers (`GET /api/mcp-presets`). */
   mcpPresets = $state<McpPresetInfo[]>([]);
-  picks = $state<{ presetId: string | null; model: string | null; thinking: string; mode: SessionMode; skills: string[] }>({
+  picks = $state<{ presetId: string | null; model: string | null; thinking: string; mode: SessionMode; skills: string[]; approvals: ApprovalMode | null }>({
     presetId: null,
     model: null,
     thinking: 'medium',
     mode: 'normal',
     skills: [],
+    approvals: null,
   });
   runs = $state<RunState[]>([]);
   /**
@@ -357,11 +360,14 @@ class Store {
           cacheReadTokens: this.metrics.cacheReadTokens + event.cacheRead,
           cacheWriteTokens: this.metrics.cacheWriteTokens + event.cacheWrite,
           costUsd: this.metrics.costUsd + (event.costUsd || 0),
+          // Copilot reports a running total, not an increment.
+          credits: event.credits ?? this.metrics.credits,
         };
         const session = this.session(event.sessionId);
         if (session) {
           session.costUsd = Number((session.costUsd + (event.costUsd || 0)).toFixed(6));
           session.tokens += event.input + event.output + event.cacheRead;
+          if (event.credits != null) session.credits = event.credits;
         }
         return;
       }
@@ -684,6 +690,7 @@ class Store {
         thinking: session.thinking ?? 'medium',
         mode: session.mode ?? 'normal',
         skills: session.skills ?? [],
+        approvals: session.approvals ?? null,
       };
     }
     this.resetChat();
@@ -749,6 +756,7 @@ class Store {
       thinking: settings?.defaultThinking ?? 'medium',
       mode: 'normal',
       skills: [],
+      approvals: null,
     };
     this.draft = { scopeId: this.scopeId, kind };
   }
@@ -771,12 +779,12 @@ class Store {
   }
 
   /**
-   * Changes the model/thinking/mode/preset/skills, on the live session when there is one.
+   * Changes the model/thinking/mode/preset/skills/tool-approval mode, on the live session when there is one.
    * A model picked while the turn is running does not touch the live session yet: the user
    * is asked whether to interrupt, defer it or apply it now (`resolveModelSwitch`).
    */
   async setPick(
-    kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills',
+    kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals',
     value: string | string[] | null,
     options: { modelTiming?: 'now' | 'defer'; from?: string | null } = {},
   ): Promise<void> {
@@ -883,6 +891,7 @@ class Store {
       thinking: payload.thinking ?? this.picks.thinking,
       mode: this.picks.mode,
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
+      approvals: this.picks.approvals,
     });
     await this.refreshState();
     this.draft = null;

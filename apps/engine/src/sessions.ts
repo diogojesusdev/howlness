@@ -3,6 +3,7 @@ import path from 'node:path';
 import type {
   Approval,
   ApprovalDecision,
+  ApprovalMode,
   ApprovalPolicy,
   AttachmentRef,
   BackendCapabilities,
@@ -79,8 +80,8 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
-import { notesWriteDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
-import type { CopilotHost } from './copilot/host.js';
+import { APPROVAL_MODES, notesWriteDenial, policyFor, readOnlyDenial, type ReadOnlyScope } from './policy.js';
+import { sessionCredits, type CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
   effortFromThinking,
@@ -145,6 +146,8 @@ export interface SessionRecord {
   writableDirs?: string[] | null;
   /** On-request MCP servers attached to this session, by name (see sessionMcpConfig). */
   mcp?: string[] | null;
+  /** This session's own tool-approval mode; unset means the global settings decide. */
+  approvals?: ApprovalMode | null;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
   depth: number;
@@ -153,6 +156,8 @@ export interface SessionRecord {
   updatedAt: string;
   archivedAt?: string | null;
   costUsd: number;
+  /** AI credits the Copilot CLI reported for this session; unset on other backends. */
+  credits?: number | null;
   tokens: number;
   inputTokens: number;
   outputTokens: number;
@@ -549,6 +554,8 @@ export class SessionHost {
       emoji: record.emoji,
       costUsd: record.costUsd,
       tokens: record.tokens,
+      ...(record.credits == null ? {} : { credits: record.credits }),
+      ...(record.approvals ? { approvals: record.approvals } : {}),
       parentId: record.parentId ?? null,
       launchedBy: record.launchedBy ?? null,
       reviewId: record.reviewId ?? null,
@@ -607,6 +614,7 @@ export class SessionHost {
       cacheWriteTokens: record.cacheWriteTokens ?? 0,
       compactions: record.compactions ?? 0,
       costUsd: record.costUsd,
+      ...(record.credits == null ? {} : { credits: record.credits }),
       model: record.model ?? null,
       thinking: record.thinking,
     };
@@ -656,6 +664,8 @@ export class SessionHost {
      * name; defaults to the preset's `mcp`. Other sessions never get them.
      */
     mcp?: string[] | null;
+    /** This session's own tool-approval mode; unset means the global setting decides. */
+    approvals?: ApprovalMode | null;
     depth?: number;
     wait?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
@@ -738,6 +748,7 @@ export class SessionHost {
       ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
       writableDirs: input.writableDirs ?? null,
       mcp: mcp.length ? mcp : null,
+      approvals: input.approvals ?? null,
       depth: input.depth ?? 0,
       temporary: kind === 'temporary',
       createdAt: nowIso(),
@@ -782,7 +793,7 @@ export class SessionHost {
     if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
     const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
-    const permissionPolicy = this.#settings.get().approvalPolicy;
+    const permissionPolicy = this.#policyFor(record);
     const sessionAllowed = new Set<string>();
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
@@ -1870,7 +1881,9 @@ export class SessionHost {
 
   /**
    * Copilot token usage is reported as prompt/response token counts; there is no
-   * USD price over ACP, so the ledger stays in tokens and the UI says so.
+   * USD price over ACP, so the ledger stays in tokens. The AI credits the CLI has
+   * actually spent come from its own event log (`sessionCredits`), which is the
+   * only authoritative figure: it counts subagents and compaction too.
    *
    * The prompt result sums every model call of the turn, so its `input` is not the
    * context size; that comes only from the ACP `usage_update` (`#setContext`).
@@ -1884,6 +1897,8 @@ export class SessionHost {
     record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + usage.cacheWrite;
     record.tokens += uncachedInput + cacheRead + usage.output;
+    const credits = sessionCredits(record.copilotSessionId);
+    if (credits != null) record.credits = credits;
     record.updatedAt = nowIso();
     this.#save();
     this.#hub.publish({
@@ -1894,6 +1909,7 @@ export class SessionHost {
       output: usage.output,
       cacheRead,
       cacheWrite: usage.cacheWrite,
+      ...(record.credits == null ? {} : { credits: record.credits }),
       costUsd: 0,
     });
   }
@@ -1910,13 +1926,23 @@ export class SessionHost {
     this.#publishSummary(live.record);
   }
 
+  /**
+   * The approval policy a session runs under: the global settings, with the
+   * session's own mode when it has one (`approvals`). Deny patterns and always
+   * allowed tools stay global, and so does the read-only scope a review session
+   * gets — that is a hard boundary, not a mode.
+   */
+  #policyFor(record: SessionRecord): ApprovalPolicy {
+    return policyFor(this.#settings.get().approvalPolicy, record.approvals);
+  }
+
   /** ACP asks before every gated tool call: our policy decides, the card asks the user. */
   async #copilotApproval(
     live: LiveSession | null,
     request: CopilotPermissionRequest,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
-    const policy = this.#settings.get().approvalPolicy;
+    const policy = this.#policyFor(live.record);
     const toolName = mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
@@ -2199,6 +2225,7 @@ export class SessionHost {
     pending.approval.decision = decision;
     if (decision === 'allow_session') live.sessionAllowed.add(pending.approval.toolName);
     if (decision === 'allow_always') {
+      // Global: the tool is allowed for every session, whatever mode each one runs.
       const policy: ApprovalPolicy = this.#settings.get().approvalPolicy;
       const alwaysAllow = [...new Set([...policy.alwaysAllow, pending.approval.toolName])];
       this.#settings.save({ approvalPolicy: { ...policy, alwaysAllow } });
@@ -2223,6 +2250,7 @@ export class SessionHost {
       mode?: string | null;
       presetId?: string | null;
       skills?: string[];
+      approvals?: ApprovalMode | null;
       /**
        * `defer`: remember the model and apply it to the next prompt, leaving the running
        * turn on the model it started with. `now` (the default): apply it immediately.
@@ -2241,6 +2269,10 @@ export class SessionHost {
       const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
       if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);
       record.presetId = patch.presetId;
+    }
+    if (patch.approvals !== undefined) {
+      if (patch.approvals && !APPROVAL_MODES.has(patch.approvals)) throw fail(`Unknown approval mode: ${patch.approvals}`);
+      record.approvals = patch.approvals ?? null;
     }
     if (patch.skills) {
       const before = new Set(record.skills);

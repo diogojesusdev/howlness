@@ -436,6 +436,39 @@ function removeSessionState(sessionId: string): void {
   }
 }
 
+/**
+ * The AI credits a CLI session has spent so far, read from the usage checkpoint the
+ * CLI appends to its own event log. `totalNanoAiu` is canonical: 10^9 nano-AIU is
+ * one AI credit (see `copilot help billing`). Returns null when there is no log yet
+ * (a session that has not run a prompt) or the file cannot be read, so the caller
+ * keeps whatever figure it already had instead of writing a made-up zero.
+ */
+export function sessionCredits(sessionId: string | undefined | null): number | null {
+  if (!sessionId || !/^[\w.-]+$/.test(sessionId)) return null;
+  // The test double does not use the real Copilot home; never read the developer's.
+  if (process.env.HOWLNESS_COPILOT_ACP_ENTRY) return null;
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(copilotHome(), 'session-state', sessionId, 'events.jsonl'), 'utf8');
+  } catch {
+    return null;
+  }
+  // The file is append-only JSONL: the last checkpoint is the running total.
+  let credits: number | null = null;
+  for (const line of text.split('\n')) {
+    if (!line.includes('"totalNanoAiu"')) continue;
+    try {
+      const event = JSON.parse(line) as { type?: unknown; data?: { totalNanoAiu?: unknown } };
+      if (event.type !== 'session.usage_checkpoint') continue;
+      const nano = event.data?.totalNanoAiu;
+      if (typeof nano === 'number' && Number.isFinite(nano) && nano >= 0) credits = Math.round(nano / 1e9 * 100) / 100;
+    } catch {
+      // a half-written last line is expected while the CLI is still running
+    }
+  }
+  return credits;
+}
+
 function candidatePaths(): string[] {
   const candidates: string[] = [];
   if (process.platform === 'win32') {

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
-import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
+import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openOrchestrator } from '../openspec/openspec.svelte';
 import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
@@ -91,12 +91,46 @@ $effect(() => {
 });
 /** An agent question waits for an answer: the main prompt box is not the place to reply. */
 const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt));
+
+/**
+ * Verbose, off by default: the thread keeps the conversation and drops the noise a
+ * reader rarely needs — reasoning, successful read-only lookups, context compaction
+ * and the optional "next steps" / "linked sessions" rows. Anything that asks the
+ * user something, failed or still-running tool calls, subagents and errors always
+ * stay. Kept in this browser, like the cleared view: it is a reading preference.
+ */
+const verboseKey = 'howlness.verbose';
+let verbose = $state(localStorage.getItem(verboseKey) === '1');
+$effect(() => localStorage.setItem(verboseKey, verbose ? '1' : '0'));
+
+/** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
+const QUIET_TOOLS = /^(read|grep|find|ls|glob)|_read|_search|_list/;
+
+function isQuiet(item: TimelineItem): boolean {
+  if (verbose) return false;
+  switch (item.kind) {
+    case 'thinking':
+    case 'compaction':
+    case 'next':
+    case 'links':
+      return true;
+    case 'tool': {
+      const pending = item.ok === undefined && !item.resultText;
+      return item.ok === true && !pending && QUIET_TOOLS.test(item.name);
+    }
+    default:
+      return false;
+  }
+}
+
 const visibleTimeline = $derived.by(() => {
   const cutoff = clearedAt;
-  if (!cutoff) return store.timeline;
-  return store.timeline.filter((item) => item.at > cutoff
-    || (item.kind === 'question' && !item.question.answeredAt)
-    || (item.kind === 'approval' && !item.approval.decision));
+  const timeline = cutoff
+    ? store.timeline.filter((item) => item.at > cutoff
+      || (item.kind === 'question' && !item.question.answeredAt)
+      || (item.kind === 'approval' && !item.approval.decision))
+    : store.timeline;
+  return timeline.filter((item) => !isQuiet(item));
 });
 
 // The agent's intermediate work between two prompts folds into one row. Older turns start folded, the latest one open;
@@ -129,6 +163,9 @@ function toggleAllFolds() {
   foldAll = allFolded ? 'open' : 'folded';
   foldOverride = {};
 }
+
+/** How many rows the verbose filter is holding back, so the toggle can say so. */
+const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
 
 /**
  * The streaming bubble is re-rendered at most every 80ms, not on every token:
@@ -622,6 +659,7 @@ const kindLabel = $derived(session
         {#if session.backend === 'copilot'}<span class="hl-chip info" title="This session runs on the GitHub Copilot CLI backend"><Icon name="terminal" size={12} />Copilot</span>{/if}
         {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
+        {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<span class="hl-chip ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</span>{/if}
       </div>
       {#if head}{@render head(session)}{/if}
       {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
@@ -782,7 +820,7 @@ const kindLabel = $derived(session
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking}<Thinking text={rendered.thinking} streaming />{/if}
+            {#if rendered.thinking && verbose}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={liveText} streaming />{/if}
             <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
@@ -859,7 +897,7 @@ const kindLabel = $derived(session
       <span class="hl-metric-strong">{fmtTokens(metrics.inputTokens)} in · {fmtTokens(metrics.outputTokens)} out</span>
       {#if metrics.cacheReadTokens > 0}<span>cache {fmtTokens(metrics.cacheReadTokens)}</span>{/if}
       {#if costUnit === 'credits'}
-        <span class="hl-metric-strong" title="The Copilot CLI reports tokens, not a dollar amount">Copilot tokens</span>
+        <span class="hl-metric-strong" title={metrics.credits == null ? 'The Copilot CLI has not reported AI credits for this session yet' : 'AI credits spent by the Copilot CLI in this session, read from its own usage log'}>{fmtCredits(metrics.credits)}</span>
       {:else}
         <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
       {/if}
@@ -868,6 +906,12 @@ const kindLabel = $derived(session
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
+      <button type="button" class="hl-verbose" class:on={verbose} title={verbose
+          ? 'Verbose: reasoning, file reads and next steps are shown'
+          : 'Quiet: reasoning, successful file reads, compactions and next steps are hidden'} onclick={() => (verbose = !verbose)}>
+        <Icon name="eye" size={11} />
+        {verbose ? 'verbose' : hiddenCount > 0 ? `quiet · ${hiddenCount} hidden` : 'quiet'}
+      </button>
     </div>
   </div>
 </div>
@@ -885,7 +929,10 @@ const kindLabel = $derived(session
   .ws-chat-head { display: grid; gap: 4px; padding: 4px 2px 6px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
   .hl-composer-wrap { display: grid; gap: 4px; }
-  .hl-pickers-line { display: flex; gap: 6px; }
+  .hl-pickers-line { display: flex; gap: 6px; min-width: 0; }
+  .hl-verbose { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: transparent; border: 1px solid transparent; color: var(--muted); font: 10.5px var(--mono); cursor: pointer; }
+  .hl-verbose:hover { color: var(--text); border-color: var(--border-strong); }
+  .hl-verbose.on { color: var(--primary); border-color: rgba(217, 164, 65, 0.35); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }

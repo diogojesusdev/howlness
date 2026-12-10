@@ -29,7 +29,7 @@ export interface BackendCapabilities {
   approvals: boolean;
   /** The model and effort can be changed mid-session. */
   modelSwitch: boolean;
-  /** What the spend figure means: real USD, or tokens only. */
+  /** What the spend figure means: real USD, or GitHub Copilot AI credits. */
   costUnit: 'usd' | 'credits';
 }
 
@@ -687,10 +687,12 @@ export interface CustomStageExport {
 
 /** What the sessions of a change cost (`costUsd`, subagents included), per step of the bar. */
 export interface ChangeCost {
-  steps: Array<{ step: OpenSpecStep; usd: number }>;
+  steps: Array<{ step: OpenSpecStep; usd: number; credits?: number }>;
   /** Sessions of no stage (the change's orchestrator, untagged stages). */
   other: number;
   total: number;
+  /** GitHub Copilot AI credits in total, when any of the change's sessions used Copilot. */
+  credits?: number;
 }
 
 /** The human summary of a change (`summary.md` in its folder). */
@@ -1042,6 +1044,10 @@ export interface SessionSummary {
   skillsUsed?: string[];
   costUsd: number;
   tokens: number;
+  /** GitHub Copilot AI credits this session has spent, when the backend reports them. */
+  credits?: number | null;
+  /** This session's tool-approval mode; absent means the global setting decides. */
+  approvals?: ApprovalMode | null;
   parentId?: string | null;
   /** For orchestrator-started sessions. */
   launchedBy?: string | null;
@@ -1449,6 +1455,8 @@ export interface SessionMetrics {
   cacheWriteTokens: number;
   compactions: number;
   costUsd: number;
+  /** GitHub Copilot AI credits spent so far, when the backend reports them. */
+  credits?: number | null;
   model?: string | null;
   thinking?: string | null;
 }
@@ -1586,7 +1594,7 @@ export type EngineEvent =
   | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }
-  | { type: 'usage'; sessionId: string; seq: number; at: string; runId: string; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; }
+  | { type: 'usage'; sessionId: string; seq: number; at: string; runId: string; input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; credits?: number | null; }
   /** What the model currently holds in its context window; `size` is null while the window is unknown. */
   | { type: 'context'; sessionId: string; seq: number; at: string; used: number; size: number | null; }
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
@@ -1659,8 +1667,10 @@ export interface Settings {
   openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; customStages?: CustomStage[] };
 }
 
+export type ApprovalMode = 'ask' | 'safe' | 'all';
+
 export interface ApprovalPolicy {
-  mode: 'ask' | 'safe' | 'all';
+  mode: ApprovalMode;
   /** Shell commands matching these patterns are always denied. */
   denyPatterns: string[];
   /** Tool names always allowed. */

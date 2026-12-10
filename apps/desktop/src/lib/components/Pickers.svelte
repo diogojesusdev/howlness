@@ -7,7 +7,7 @@ import Spinner from './Spinner.svelte';
 
 let { compact = false, answer = false }: { compact?: boolean; answer?: boolean } = $props();
 
-type Picker = 'preset' | 'model' | 'thinking' | 'mode' | 'skills' | null;
+type Picker = 'preset' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals' | null;
 let open = $state<Picker>(null);
 let search = $state('');
 /** The picker whose change is being saved on the session. */
@@ -53,7 +53,7 @@ function toggle(next: Picker) {
   search = '';
 }
 
-async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills', value: string | string[], keepOpen = false) {
+async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals', value: string | string[], keepOpen = false) {
   if (!keepOpen) open = null;
   saving = picker;
   try {
@@ -63,6 +63,20 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
     saving = null;
   }
 }
+
+/**
+ * The tool-approval mode of this session. "Allow all" is the default because this is
+ * a single-user desktop app whose agent is meant to get on with the work; the two
+ * stricter modes are there when the session is about to touch something delicate.
+ * Read-only review sessions and the My Notes guard stay enforced either way.
+ */
+const approvalModes = [
+  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns and read-only folders still apply.' },
+  { mode: 'safe' as const, label: 'Allow reads', icon: 'shield-check' as const, hint: 'File reads and searches run freely; writes and shell commands ask first.' },
+  { mode: 'ask' as const, label: 'Always ask', icon: 'message-circle-question' as const, hint: 'Every tool call asks before it runs.' },
+];
+const approvals = $derived(store.picks.approvals ?? 'all');
+const approvalsLabel = $derived(approvalModes.find((item) => item.mode === approvals) ?? approvalModes[0]);
 
 async function chooseModel(item: ModelInfo) {
   await apply('model', 'model', `${item.provider}/${item.id}`);
@@ -195,6 +209,26 @@ async function chooseModel(item: ModelInfo) {
       </div>
     {/if}
   </div>
+
+  <div class="hl-picker hl-picker-end">
+    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} title={`Tool permissions: ${approvalsLabel.hint}`} onclick={() => toggle('approvals')}>
+      {#if saving === 'approvals'}<Spinner size={11} />{:else}<Icon name={approvalsLabel.icon} size={13} />{/if}
+      <span>perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'approvals'}
+      <div class="hl-picker-pop hl-picker-pop-end" role="menu">
+        {#each approvalModes as item (item.mode)}
+          <button type="button" class="hl-picker-item" class:on={item.mode === approvals} role="menuitem"
+            title={item.hint}
+            onclick={() => apply('approvals', 'approvals', item.mode)}>
+            <span><Icon name={item.icon} size={12} /> {item.label}</span>
+            <small>{item.hint}</small>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -205,4 +239,5 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
+  .hl-picker-pop .hl-picker-item small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.4; margin-top: 1px; }
 </style>

@@ -10,7 +10,7 @@ import {
   type ReadOnlyScope,
 } from '../policy.js';
 
-export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, readOnlyDenial } from '../policy.js';
+export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, policyFor, readOnlyDenial } from '../policy.js';
 export type { ApprovalAnswer, PermissionDecision, PermissionRequest, ReadOnlyScope } from '../policy.js';
 
 /**

@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -342,7 +342,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
-        mcp?: string[] | null;
+        mcp?: string[] | null; approvals?: ApprovalMode | null;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
       const created = await sessions.create({
@@ -358,6 +358,7 @@ async function main(): Promise<void> {
         attachments: input.attachments ?? [],
         quotes: input.quotes ?? [],
         mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
+        approvals: input.approvals ?? null,
         worktree: input.worktree === true,
       });
       return created.summary;
