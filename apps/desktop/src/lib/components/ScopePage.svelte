@@ -148,8 +148,8 @@ const tab = $derived(store.scopeView);
   <div class="hz-head">
     <div class="hz-id">
       <span class="ws-key">
-        <Icon name={scope?.self ? 'wrench' : scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
-        {scope?.self ? 'Harness' : scope?.kind === 'repo' ? 'Repo' : 'Folder'}
+        <Icon name={scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
+        {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
       </span>
       <h2>{scope?.label}</h2>
       <span class="hz-path" title={scope?.path}>{scope?.path}</span>
@@ -171,12 +171,6 @@ const tab = $derived(store.scopeView);
     </div>
 
     <div class="hz-bar">
-      {#if scope?.self && store.harness?.requiresRestart}
-        <button type="button" class="ws-tag warn ws-tag-button" title="Code changed: restart the harness to apply it"
-          onclick={() => void store.applyHarness()}>
-          <Icon name="rotate-cw" size={13} />restart to apply
-        </button>
-      {/if}
       <RunControl {run} onRun={startRun} onStop={stopRun} onOpen={openSession} />
       {#if needing.length > 0}
         <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>

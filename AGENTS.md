@@ -112,8 +112,8 @@ from one checkout at a time; use the dev servers for parallel sessions.
 in `ELECTRON_RUN_AS_NODE` mode, the same way the installed app does; the engine removes that variable from its own
 environment at start-up (`apps/engine/src/runtime.ts`) so tools an agent runs do not inherit it. Code that spawns the
 engine's own runtime (`process.execPath`) must go through `withNodeMode()`. `HOWLNESS_NODE` pins a different Node for
-the dev engine only. Changing `apps/desktop/electron` is a *shell* change for the harness: it takes effect when the
-window is relaunched (banner → **Relaunch & apply**, or `node scripts/dev-electron.mjs --auto-relaunch`).
+the dev engine only. A change to `apps/desktop/electron` (the *shell*) takes effect only when the window is relaunched:
+re-run `npm run app`, or use `node scripts/dev-electron.mjs --auto-relaunch`.
 
 ## 3. Verify
 

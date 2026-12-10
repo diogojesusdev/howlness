@@ -65,11 +65,6 @@ export interface Scope {
   repo?: string;
   addedAt: string;
   /**
-   * The harness's own source checkout: sessions here change the app that is
-   * running them. Always listed, never removable, and never isolated in a worktree.
-   */
-  self?: boolean;
-  /**
    * Set when the scope's folder is an OpenSpec root (it has `openspec/`).
    * Computed on every read by the OpenSpec feature; never stored.
    */
@@ -1270,72 +1265,6 @@ export interface McpTestResult {
 }
 
 
-/** Which part of the app a changed file belongs to. */
-export type HarnessArea = 'engine' | 'types' | 'ui' | 'shell' | 'other';
-
-export interface HarnessChange {
-  /** Path relative to the harness root. */
-  path: string;
-  area: HarnessArea;
-}
-
-/** A session a restart would interrupt. */
-export interface HarnessPendingSession {
-  id: string;
-  title: string;
-  state: SessionState;
-}
-
-export interface HarnessCheck {
-  ok: boolean;
-  at: string;
-  durationMs: number;
-  /** Boot output or the error that stopped the new engine from starting. */
-  output: string;
-}
-
-/**
- * State of "the harness can change itself": what differs from the code the
- * engine booted with, what a restart would interrupt, and whether one is due.
- */
-export interface HarnessStatus {
-  /** Absolute path of the source checkout, or null when the app runs packaged. */
-  root: string | null;
-  available: boolean;
-  /** Why sessions cannot change the harness (packaged build, missing checkout…). */
-  reason?: string | null;
-  scopeId: string | null;
-  branch?: string | null;
-  changed: HarnessChange[];
-  /** Engine or wire-type files changed: only a restart applies them. */
-  requiresRestart: boolean;
-  /** The desktop shell (apps/desktop/electron) changed: only relaunching the app window applies it. */
-  requiresRelaunch: boolean;
-  /** UI-only changes: Vite has already picked them up. */
-  uiChanged: boolean;
-  pending: HarnessPendingSession[];
-  autoApply: boolean;
-  /** ISO time at which the auto-restart fires, when autoApply is on and idle. */
-  autoApplyAt: string | null;
-  /** ISO time at which a requested restart is due. */
-  scheduledAt: string | null;
-  /** Who asked for the restart (a session id, `ui`, or `auto`). */
-  scheduledBy?: string | null;
-  /** A restart has been requested and is waiting on the shell. */
-  restarting: boolean;
-  /** When auto-restart is paused (see the Later button). */
-  snoozedUntil?: string | null;
-  check: HarnessCheck | null;
-  bootedAt: string;
-  /** Persisted across restarts: when the code running now was applied. */
-  appliedAt?: string | null;
-}
-
-export interface HarnessSettings {
-  /** Restart on its own when the code changed and every session is idle. */
-  autoApply: boolean;
-}
-
 export interface AttachmentRef {
   id: string;
   name: string;
@@ -1532,9 +1461,6 @@ export type EngineEvent =
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
-  | { type: 'harness.status'; sessionId: ''; seq: number; at: string; status: HarnessStatus; }
-  /** `relaunch` asks the desktop shell to start the whole app again (a shell change), not only the engine. */
-  | { type: 'harness.restart'; sessionId: ''; seq: number; at: string; reason: string; relaunch?: boolean; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; };
 
@@ -1562,8 +1488,6 @@ export interface AppState {
   copilot?: CopilotStatus | null;
   /** New per engine process: the UI resets its event cursor when it changes. */
   bootId: string;
-  /** The harness changing itself (null in tests and when disabled). */
-  harness?: HarnessStatus | null;
   scopes: Scope[];
   sessions: SessionSummary[];
   runs: RunState[];
@@ -1582,7 +1506,6 @@ export interface Settings {
   approvalPolicy: ApprovalPolicy;
   theme: 'dark' | 'light';
   searchRoots: string[];
-  harness?: HarnessSettings;
   /** Which agent loop new sessions use. OpenRouter (PI) is the default. */
   backend: BackendId;
   /** GitHub Copilot CLI options. */
@@ -1788,8 +1711,6 @@ export interface DesktopBridge {
   nodeStatus(): Promise<DesktopNodeStatus>;
   /** Replaces the engine process; the page reloads onto the new one when `onEngineReady` fires. */
   restartEngine(): Promise<void>;
-  /** Starts the whole app again (picks up a changed shell). */
-  relaunchApp(): Promise<void>;
   setCounts(waiting: number, running: number): void;
   /** Stores the OpenRouter key encrypted by the OS; an empty key removes it. */
   setApiKey(key: string): Promise<void>;

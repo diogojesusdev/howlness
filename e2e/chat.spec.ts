@@ -41,7 +41,7 @@ async function notesMarkdown(): Promise<string> {
   return notes.content;
 }
 
-async function openHarness(page: Page): Promise<void> {
+async function openScope(page: Page): Promise<void> {
   await ensureScope();
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
@@ -103,7 +103,7 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
 }
 
 test('streams an answer with markdown and a cost line', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Summarise this project.');
   await waitForAssistant(page, 'the engine is wired correctly');
   await expect(page.locator('.hl-prose')).toContainText('const answer = 42');
@@ -113,7 +113,7 @@ test('streams an answer with markdown and a cost line', async ({ page }) => {
 });
 
 test('Clear view hides the conversation without losing it, and Clear and forget starts over', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Summarise this clear-view project.');
   await waitForAssistant(page, 'the engine is wired correctly');
   const menu = page.getByRole('button', { name: 'Session menu' });
@@ -136,7 +136,7 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
 });
 
 test('asks a question and continues after the answer', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
@@ -148,7 +148,7 @@ test('asks a question and continues after the answer', async ({ page }) => {
 });
 
 test('gates a tool call behind an approval and runs it after allowing', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, '[tool] run something');
   const approval = page.locator('.hl-approval');
   await expect(approval).toBeVisible({ timeout: 30_000 });
@@ -159,7 +159,7 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
 });
 
 test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await row.locator('.hz-scope-new').click();
   await expect(page.locator('.hz-id h2').last()).toHaveText(`New session · ${scopeName}`);
@@ -172,7 +172,7 @@ test('starts a session from the repo or folder row, with the caret in the compos
 });
 
 test('starts a top-level session with + New, inside the app\'s Scratch folder', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await page.locator('.hz-new').click();
   await expect(page.locator('.hz-id h2').last()).toHaveText('New session · Scratch');
   // The Scratch folder joins the rail, so the session has a row of its own afterwards.
@@ -180,7 +180,7 @@ test('starts a top-level session with + New, inside the app\'s Scratch folder', 
 });
 
 test('shows every session with its emoji and the agent driving it', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Name this session.');
   const row = page.locator('.hz-sess', { hasText: 'Name this session.' }).first();
   await expect(row.locator('.hz-sess-emoji')).toHaveText('💬');
@@ -257,7 +257,7 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
 });
 
 test('renders rich chat widgets and switches tabs', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, '[rich] show me everything');
   await expect(page.getByText('Release checklist')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.rich')).toHaveCount(5);
@@ -268,7 +268,7 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
 });
 
 test('quotes a selected passage into the next message', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Explain the quote handling.');
   await waitForAssistant(page, 'mock provider');
 
@@ -293,7 +293,7 @@ test('quotes a selected passage into the next message', async ({ page }) => {
 });
 
 test('writes My Notes in one editor that is also the rendered note', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await page.getByRole('button', { name: 'My Notes' }).click();
   const editor = page.getByRole('textbox', { name: 'My Notes' });
   await expect(editor).toBeVisible({ timeout: 20_000 });
@@ -326,7 +326,7 @@ test('writes My Notes in one editor that is also the rendered note', async ({ pa
 });
 
 test('cancels a turn, edits the prompt back and deletes the cancelled message', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   // First turn creates the session (PI needs a moment); cancel the second turn,
   // which starts instantly and streams long enough to stop it reliably.
   await startSession(page, 'Say hello first.');
@@ -350,7 +350,7 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
 });
 
 test('drops and pastes attachments into the composer', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Say hello first.');
   await waitForAssistant(page, 'mock provider');
 
@@ -377,7 +377,7 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
 });
 
 test('shows an attached picture full screen and closes it on the way out', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, 'Say hello first.');
   await waitForAssistant(page, 'mock provider');
 
@@ -423,7 +423,7 @@ test('shows an attached picture full screen and closes it on the way out', async
 });
 
 test('drops and pastes attachments into a question answer', async ({ page }) => {
-  await openHarness(page);
+  await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });

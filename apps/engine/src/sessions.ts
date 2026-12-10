@@ -44,7 +44,7 @@ import { forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type ArchiveOutcome, type AskUserReply, type HarnessBridge, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
+import { createCustomTools, type ArchiveOutcome, type AskUserReply, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
 import {
   archiveRefusal,
   CoordinationLimits,
@@ -250,10 +250,6 @@ export interface SessionHostOptions {
   secrets: SecretStore;
   /** The browser the sessions test their apps in (absent in headless engine tests). */
   ui?: BrowserHost;
-  /** How sessions change the harness itself (absent in tests and packaged builds). */
-  harness?: HarnessBridge;
-  /** Called when a turn ends, so a queued harness restart can go ahead. */
-  onSettled?: (sessionId: string) => void;
 }
 
 /**
@@ -270,8 +266,6 @@ export class SessionHost {
   #attachments: AttachmentStore;
   #secrets: SecretStore;
   #ui?: BrowserHost;
-  #harness?: HarnessBridge;
-  #onSettled?: (sessionId: string) => void;
   #records = new Map<string, SessionRecord>();
   #promptContributors: PromptContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
@@ -297,8 +291,6 @@ export class SessionHost {
     this.#attachments = options.attachments;
     this.#secrets = options.secrets;
     this.#ui = options.ui;
-    this.#harness = options.harness;
-    this.#onSettled = options.onSettled;
     this.#load();
     this.#reports = new CoordinatorReports({
       record: (id) => this.#records.get(id) ?? null,
@@ -649,9 +641,7 @@ export class SessionHost {
     let worktree: string | null = null;
     if (!cwd) {
       try {
-        // Self-scope sessions edit the checkout the engine booted from: a
-        // worktree would be a copy nothing ever applies.
-        if (input.worktree && !scope.self) {
+        if (input.worktree) {
           const prepared = await this.#scopes.ensureWorktree(scope, input.title);
           cwd = prepared.cwd;
           branch = prepared.branch;
@@ -666,7 +656,7 @@ export class SessionHost {
       }
     }
 
-    const preset = this.preset(input.presetId ?? (scope.self ? 'harness' : this.#settings.get().defaultPresetId), cwd);
+    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId, cwd);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
     const model = backend === 'copilot'
@@ -1269,7 +1259,6 @@ export class SessionHost {
     live.settleResolve?.();
     live.settleResolve = null;
     live.settleReject = null;
-    this.#onSettled?.(live.record.id);
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) setTimeout(() => void this.#drainQueue(live), 0).unref?.();
@@ -1298,7 +1287,6 @@ export class SessionHost {
     live.settleResolve = null;
     live.settleReject = null;
     reject?.(error);
-    this.#onSettled?.(live.record.id);
   }
 
   async abort(sessionId: string): Promise<void> {
@@ -2277,12 +2265,6 @@ export class SessionHost {
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
       },
-      harness: this.#harness && this.#harness.scopeId === record.scopeId
-        ? {
-          status: () => this.#harness!.status(),
-          apply: (input) => this.#harness!.apply({ ...input, by: record.id }),
-        }
-        : undefined,
       plan: {
         setGoal: (input) => {
           const result = this.setGoal(record.id, input);
@@ -2313,7 +2295,7 @@ export class SessionHost {
             title: title || prompt.slice(0, 60),
             kind: 'work',
             prompt,
-            worktree: worktree === true && !target.self,
+            worktree: worktree === true,
             presetId: wanted || undefined,
             skills,
             launchedBy: record.id,

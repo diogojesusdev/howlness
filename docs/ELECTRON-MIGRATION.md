@@ -2,6 +2,11 @@
 
 **Status:** planned · **Branch:** `howl/electron-shell` · **Owner:** one agent session, one worktree
 
+> **Note (later):** the self-application half of this plan — the harness scope for the app's own checkout, the banner,
+> the `/api/harness*` routes, `harness_apply`, `app.relaunch()` and the code-75 relaunch contract — has been removed.
+> Shell changes now take effect when you relaunch the window yourself. Everything else here (the shell rewrite, runtime,
+> packaging) still describes the migration as it happened.
+
 ## Why
 
 The Rust in `apps/desktop/src-tauri` is a ~450-line shell: it finds Node, spawns the TypeScript engine, waits for
@@ -32,7 +37,7 @@ part of the harness becomes self-applicable. We accept a larger installer and mo
 | Today (Tauri / Rust) | Electron replacement |
 |---|---|
 | `resolve_node()` (Node ≥ 22.19 search) | Dev only: same candidates as `scripts/dev.mjs` (`HOWLNESS_NODE`, `.tools/node/node.exe`, `node`). Packaged: Electron's own Node, no search |
-| `engine_command` + `wait_for_ready` (45 s, `HOWLNESS_READY {...}` line, drain stdout/stderr) | `electron/engine.ts`, same env vars (`HOWLNESS_PORT=0`, `HOWLNESS_DATA_DIR`, `HOWLNESS_HOST`, `HOWLNESS_SUPERVISED=1`, `OPENROUTER_API_KEY`) |
+| `engine_command` + `wait_for_ready` (45 s, `HOWLNESS_READY {...}` line, drain stdout/stderr) | `electron/engine.ts`, same env vars (`HOWLNESS_PORT=0`, `HOWLNESS_DATA_DIR`, `HOWLNESS_HOST`, `OPENROUTER_API_KEY`) |
 | `kill_tree` (`taskkill /T /F`) | Same, from `child_process` |
 | `engine_info` (polls up to 30 s) | `howlness.engineInfo()` over IPC, same wait |
 | `node_status` | `howlness.nodeStatus()` (packaged: reports Electron's Node, always `found`) |
@@ -188,13 +193,6 @@ _Done differently in the first run: the work was done in a scratch clone of `mai
 - Remove the four `@tauri-apps/*` dependencies. `git grep -i tauri apps/desktop/src` must return nothing.
 - **Accept:** `npm run check` and `npm run test:unit` pass. The browser flow (`npm run dev:fake`) still works with
   no bridge present. Playwright e2e passes unchanged.
-
-### Phase 5 — Harness applies shell changes (D8)
-
-- **Accept:** in `npm run app`, edit the tray tooltip text in `electron/tray.ts`. The banner shows a pending shell
-  change and *Restart & apply* relaunches the window with the new text, while Vite stays up. A syntax error in
-  `main.ts` is refused by *Check* with the esbuild error, and the running app keeps working. `harness.test.ts`
-  covers the `shell` area.
 
 ### Phase 6 — Packaging (D9)
 

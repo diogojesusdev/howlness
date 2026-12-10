@@ -12,7 +12,6 @@ export interface IpcContext {
   setCounts: (waiting: number, running: number) => void;
   zoom: (action: 'in' | 'out' | 'reset') => void;
   showWindow: () => void;
-  relaunch: () => void;
 }
 
 /**
@@ -41,8 +40,6 @@ export function registerIpc(context: IpcContext): void {
   handle('howlness:restart-engine', async () => {
     await context.supervisor.boot();
   });
-  handle('howlness:relaunch-app', () => context.relaunch());
-
   listen('howlness:set-counts', (waiting, running) => {
     if (typeof waiting === 'number' && typeof running === 'number') context.setCounts(Math.max(0, waiting | 0), Math.max(0, running | 0));
   });

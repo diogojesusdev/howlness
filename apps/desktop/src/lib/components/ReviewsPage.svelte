@@ -137,7 +137,7 @@ async function start(kind: 'single' | 'complex') {
   try {
     await store.startReview(selected.id, kind);
     selectedRunId = null;
-    store.toast('info', `Review started (${kind}). Its sessions are read-only and appear in the Harness sidebar under the scope.`);
+    store.toast('info', `Review started (${kind}). Its sessions are read-only and appear in the Workspace sidebar under the scope.`);
   } catch (error) {
     store.toast('error', errorText(error));
   } finally {
@@ -226,7 +226,7 @@ async function check(input: { postedIds?: string[]; threadIds?: number[] } = {})
 
 function openSession(sessionId: string) {
   if (!selected) return;
-  store.tab = 'harness';
+  store.tab = 'workspace';
   store.scopeId = selected.scopeId;
   void store.selectSession(sessionId);
 }

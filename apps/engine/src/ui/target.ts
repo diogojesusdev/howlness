@@ -10,7 +10,7 @@ import { readReport, runDirOf } from '../runs.js';
  */
 const COMMON_PORTS = [3000, 3001, 4200, 4173, 4321, 5173, 5174, 8000, 8080, 8888];
 
-/** Never auto-open the harness itself. */
+/** Never auto-open howlness's own dev server. */
 const NEVER_OPEN = new Set(['1420', '56441']);
 
 const PROBE_TIMEOUT_MS = 1200;

@@ -47,7 +47,7 @@ Everything the feature needs already has a seam:
 | Need | Existing seam |
 |---|---|
 | Know which folder a scope is | `Scope.path` (`packages/protocol`, `scopes.ts`) |
-| Expose per-scope capabilities conditionally | `Scope.self` + `ToolHost.harness` pattern (`sessions.ts` `#toolHost`) |
+| Expose per-scope capabilities conditionally | `ToolHost.openspec` bridge set from `sessions.ts` `#toolHostContributors` |
 | Agent tools | `createCustomTools(host)` in `pi/tools.ts` |
 | Per-session system prompt | `appendSystemPrompt` in `sessions.ts` `#open` |
 | Start/message/rename/archive sessions | `SessionBridge` + `start_session`, `message_session`, … tools |
@@ -349,7 +349,7 @@ howlness already ported MAI's *Harness* orchestrator (`orchestrator` preset; `st
   `{ change, stage: null }`. Its prompt is MAI's `orchestratorInstruction`, adapted to the howlness tool names.
 
 The tools are exposed through an optional `ToolHost.openspec` bridge. It is set only when the session's scope is
-an OpenSpec root, the same pattern as `ToolHost.harness`. Presets can list the tools by name, so the names are
+an OpenSpec root. Presets can list the tools by name, so the names are
 added to `CUSTOM_TOOLS` in `agents.ts`.
 
 *As built (Phase 3):*

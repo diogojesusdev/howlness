@@ -60,9 +60,9 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 1. Read `state.json`; if the last check is older than ~6 h, ask the registry for the latest version
    (`registry.npmjs.org/howlness-app/latest`, 3 s timeout, failure is silent: offline just runs what is installed).
 2. If newer: install it into `app\<new>\` in the background (npm verifies the tarball integrity), run the engine boot
-   check in a throwaway data dir (the harness already has this "Check" step), then mark it `pending`.
-3. Start the `active` version. A pending version is applied at the next start, or earlier from the existing
-   harness banner ("Restart & apply"), which already names the sessions it would interrupt. Never restart
+   check in a throwaway data dir, then mark it `pending`.
+3. Start the `active` version. A pending version is applied at the next start, or earlier from an update banner
+   ("Restart & apply") that names the sessions it would interrupt. Never restart
    under a running session.
 4. If a freshly activated version fails to boot 2 times in a row, switch `active` back to `previous`, log why, and
    hold that version back until a newer one appears.

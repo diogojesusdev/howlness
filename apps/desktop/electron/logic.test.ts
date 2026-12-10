@@ -142,8 +142,14 @@ describe('how the engine is launched', () => {
     expect(spec.args).toEqual([path.join('/app/resources/engine', 'main.mjs')]);
     expect(spec.cwd).toBe(base.engineDir);
     expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
-    expect(spec.env).toMatchObject({ HOWLNESS_PORT: '0', HOWLNESS_DATA_DIR: '/data', HOWLNESS_HOST: '127.0.0.1', HOWLNESS_SUPERVISED: '1' });
+    expect(spec.env).toMatchObject({ HOWLNESS_PORT: '0', HOWLNESS_DATA_DIR: '/data', HOWLNESS_HOST: '127.0.0.1' });
     expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
+  });
+
+  it("passes the shell's environment through, so developer switches still reach the engine", () => {
+    const spec = buildLaunch({ ...base, packaged: false, apiKey: null, env: { PATH: '/bin', HOWLNESS_FAKE_MODEL: '1' } });
+    expect(spec.env.PATH).toBe('/bin');
+    expect(spec.env.HOWLNESS_FAKE_MODEL).toBe('1');
   });
 
   it('runs the TypeScript sources through tsx in a checkout', () => {
@@ -158,18 +164,16 @@ describe('how the engine is launched', () => {
     expect(spec.env.OPENROUTER_API_KEY).toBe('sk-test');
   });
 
-  it("starts the dev launcher's engine bundle when there is one, and says where the checkout is", () => {
+  it("starts the dev launcher's engine bundle when there is one", () => {
     const spec = buildLaunch({ ...base, packaged: false, apiKey: null, devEngine: '/repo/.dev-cache/engine.mjs' });
     expect(spec.args).toEqual(['/repo/.dev-cache/engine.mjs']);
     expect(spec.cwd).toBe(base.root);
-    expect(spec.env.HOWLNESS_SOURCE_ROOT).toBe(base.root);
     expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
   });
 
   it('ignores the dev engine bundle in an installed build', () => {
     const spec = buildLaunch({ ...base, packaged: true, apiKey: null, devEngine: '/repo/.dev-cache/engine.mjs' });
     expect(spec.args).toEqual([path.join('/app/resources/engine', 'main.mjs')]);
-    expect(spec.env.HOWLNESS_SOURCE_ROOT).toBeUndefined();
   });
 
   it('lets a developer pin another Node, which then must not run as Electron', () => {

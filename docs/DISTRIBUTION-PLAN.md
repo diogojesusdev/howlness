@@ -40,8 +40,7 @@ Files: `apps/desktop/electron/runtime.ts`, `main.ts`, `engine.ts`, `logic.ts` an
 - Detect the layout once: `installer` if `app.isPackaged`; `npm` if `<appRoot>/engine/main.mjs` exists next to
   `dist-electron/` and the app is not packaged; otherwise `dev`. `HOWLNESS_LAYOUT` may force one (tests only).
 - `npm` layout: engine = `process.execPath` with `ELECTRON_RUN_AS_NODE=1` running `<appRoot>/engine/main.mjs`; page from
-  `<appRoot>/dist`; icons from `<appRoot>/build`; devtools off (unless `HOWLNESS_DEVTOOLS=1`); the harness
-  self-apply capability off (there is no checkout), exactly as the installer layout; same userData path and
+  `<appRoot>/dist`; icons from `<appRoot>/build`; devtools off (unless `HOWLNESS_DEVTOOLS=1`); same userData path and
   single-instance lock.
 - Put the layout decision in pure functions in `logic.ts` and unit-test it (all three layouts, the forced override).
 - Add the `--check-boot` flag: start the engine with a temporary `HOWLNESS_DATA_DIR`, wait for `HOWLNESS_READY`, then
@@ -112,8 +111,8 @@ Never start processes through a shell string; use `spawn(file, args)`. Every pat
 Files: `apps/desktop/electron/{main,ipc,preload}.ts`, `packages/protocol` (bridge type), a small Svelte banner.
 - Main reads `<HOWLNESS_HOME>/state.json` (watch it) and exposes `howlness.updateStatus()` + an `update-ready` event
   through the bridge. In the `dev` and `installer` layouts the bridge reports "not managed".
-- Banner (new, next to `HarnessBanner.svelte`, same look): "Update ready (x.y.z)", **Restart & apply**, **Later**.
-  *Restart & apply* names the sessions it would interrupt, reusing the harness banner's busy-session logic, then asks main
+- Banner (new; same look as the rest of the app): "Update ready (x.y.z)", **Restart & apply**, **Later**.
+  *Restart & apply* names the sessions it would interrupt, then asks main
   to spawn `<node> <launcher> start` detached and quit. Never restart while a session is working unless the user forces it.
 - While the app runs, main spawns `<node> <launcher> update --background` every 6 h (the app is long-lived).
 - Tests: unit tests for the status mapping and the banner's pending-session text; extend the Electron e2e with a fake
@@ -150,7 +149,6 @@ The "Packaging" section of the README keeps the NSIS installer build, labelled a
   `Add-Type`, hidden `wscript`/VBS, registry or scheduled-task changes.
 - Install into OneDrive-synced folders (`%LOCALAPPDATA%` only) or the Desktop.
 - Add the first-run setup guide here. It is the next design and builds on the launcher.
-- Re-implement the harness's self-apply for installed builds. It stays off there; updates go through the launcher.
 
 ## Open questions for the owner
 

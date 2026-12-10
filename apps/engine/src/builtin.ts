@@ -574,7 +574,7 @@ The harness has a browser built in, one context per session. Do not write a thro
 5. \`ui_logs\` lists console errors, uncaught page errors, failed requests and 4xx/5xx responses. Read it before you report success.
 6. \`ui_screenshot\` attaches what you saw to the chat when it helps the user.
 
-If the change is engine or protocol code, remember the engine must restart before the UI can see it. A change to the desktop shell (apps/desktop/electron) needs the app window to relaunch; \`harness_apply\` does both.`,
+If the change is engine or protocol code, remember the engine must restart before the UI can see it. A change to the desktop shell (apps/desktop/electron) needs the app window to be closed and reopened.`,
   },
   {
     name: 'howlness-land',

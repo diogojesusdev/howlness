@@ -10,7 +10,6 @@ const PRESET_EMOJI: Record<string, string> = {
   'code-reviewer': '🔍',
   developer: '🛠️',
   explorer: '🗺️',
-  harness: '🔧',
   default: '💬',
 };
 

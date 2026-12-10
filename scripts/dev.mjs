@@ -61,14 +61,7 @@ const vite = spawn(node.command, [path.join(root, 'node_modules', 'vite', 'bin',
   stdio: 'inherit',
 });
 
-/**
- * The engine can change itself: after applying new code it exits with code 75
- * and this launcher starts it again on the same port and token, so the UI
- * reconnects to the new engine by itself.
- */
-const RESTART_EXIT_CODE = 75;
 let engine = null;
-let restarts = 0;
 let stopping = false;
 
 function startEngine() {
@@ -84,23 +77,9 @@ function startEngine() {
     stdio: 'inherit',
   });
   engine = child;
-  // An engine that ran for a while is not flapping.
-  const settled = setTimeout(() => { restarts = 0; }, 20_000);
   child.on('exit', (code) => {
-    clearTimeout(settled);
     engine = null;
     if (stopping) return;
-    if (code === RESTART_EXIT_CODE) {
-      restarts += 1;
-      if (restarts > 5) {
-        console.error('howlness: the engine asked to restart too often; stopping. Fix the code, then run npm run dev again.');
-        vite.kill();
-        process.exit(1);
-      }
-      console.log('howlness: applying the harness change (starting the engine again)…');
-      startEngine();
-      return;
-    }
     if (code && code !== 0) {
       console.error(`engine exited with ${code}`);
       vite.kill();

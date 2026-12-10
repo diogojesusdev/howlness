@@ -10,7 +10,7 @@ the main path; the Copilot backend runs the CLI over ACP and keeps streaming, to
 stop and resume. See [docs/COPILOT-BACKEND.md](docs/COPILOT-BACKEND.md) for the design and the honest list of
 what is PI-only (mid-turn steering, the plan panel, sub-agent cards).
 
-![Harness](docs/images/harness.png)
+![howlness](docs/images/harness.png)
 
 > **Contributing:** work happens in per-session git worktrees and lands on `main` through a verification gate.
 > Read [AGENTS.md](AGENTS.md) before changing code.
@@ -60,8 +60,6 @@ Working first implementation (0.1):
   never displaces one of a higher priority, and an agent cannot delete a note while a lower-priority one exists. Agents
   are told to edit a note rather than add a near-duplicate. It lives in `<dataDir>/memory/<scopeId>.json`, never in the
   folder, and only you can add, re-prioritise or delete anything from the tab.
-- **Self-update** — the checkout the engine runs from is always a scope ("Harness"); sessions there change the app itself,
-  and the workspace offers a checked restart (or an automatic one when idle) that names the sessions it would interrupt.
 - **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every
   session can start, message, list, rename and archive other sessions of its scope (choosing their preset and skills)
   and link them. The Orchestrator preset has the same tools with a delegation-first prompt.
@@ -199,8 +197,8 @@ Closing the window hides it to the tray instead of quitting; the tray tooltip sh
 
 **Iterating.** UI edits hot-reload through Vite. Engine edits are picked up by **tray → Restart harness** (no window
 relaunch). Shell edits (`apps/desktop/electron`) are rebuilt by esbuild as you save but not applied on their own, since
-that would drop a running session: use the harness banner's **Relaunch & apply**, or start with
-`node scripts/dev-electron.mjs --auto-relaunch` while you work on the shell. The console window must stay open: closing
+that would drop a running session: start with `node scripts/dev-electron.mjs --auto-relaunch` while you work on the
+shell, or quit and run `npm run app` again. The console window must stay open: closing
 it stops the dev app, so use the tray's Quit when you are done.
 
 For agent-driven UI checks, the window can be inspected over CDP:
@@ -214,39 +212,19 @@ $env:HOWLNESS_CDP_PORT='9333'
 `ui_open({ cdp })` attaches the embedded test browser to that window: the agent can snapshot it, act on it and
 assert against it, and `ui_close` detaches without closing it.
 
-## Changing the harness from the harness
+## Working on howlness itself
 
-The checkout the engine was started from is always the first row in the rail, marked **Harness**. Sessions there change
-the app that is running them: the `Harness engineer` preset is preselected, the session gets the `harness_status` and
-`harness_apply` tools, and the scope can be neither renamed nor removed.
+There is no special scope for changing the app, and no tools that restart it: open the checkout as an ordinary folder
+scope, edit it, and let the running app pick the change up.
 
 | Changed | Takes effect by |
 |---|---|
 | `apps/desktop/src` (Svelte UI) | Vite hot-reloads it |
-| `apps/engine/src`, `packages/protocol/src` | restarting the engine |
-| `apps/desktop/electron` (the shell) | relaunching the window (banner: **Relaunch & apply**); sessions are interrupted like a restart |
+| `apps/engine/src`, `packages/protocol/src` | **tray → Restart harness** in the desktop app, or the next `npm run dev` |
+| `apps/desktop/electron` (the shell) | relaunching the window (`npm run app` again, or `dev-electron.mjs --auto-relaunch`); sessions are interrupted like a restart |
 
-The engine fingerprints the checkout at boot and knows which of the three is pending; the shell's baseline is when the
-window started, so a shell change is pending until the window has been relaunched. A slim banner above the workspace
-says so, with **Restart & apply**, **Check**, **Later** and an auto-restart switch. *Check* boots the new code in a
-throwaway data folder first, so a change that cannot start is refused with the boot error while the running engine keeps
-going — the harness does not brick itself on a typo.
-
-**Pending sessions come first.** A restart interrupts whatever is working; the banner names those sessions before you
-confirm, and `harness_apply` refuses while another session is busy unless it is explicitly forced.
-
-**How a session applies its own change.** It calls `harness_apply`. That boots the new engine in the sandbox, then the
-restart is scheduled for the end of the turn, so the agent's last message is not lost. In the desktop app the UI asks
-the shell to restart the engine (the same path as *tray → Restart harness*), or to relaunch itself when the shell
-changed; under `npm run dev` the engine exits
-with code 75, the launcher starts it again on the same port and token, and the page reconnects by itself.
-
-**Auto-restart** is off by default. With the banner's *Auto* switch on, a pending change restarts the harness a few
-seconds after the last session goes idle, with the countdown shown and a pause button; it never restarts over a running
-session. Nothing is committed or pushed by the app: landing the change stays a normal git decision.
-
-In an installed build there is no source checkout, so the capability stays out of the way. `HOWLNESS_SOURCE_ROOT` points
-it at a checkout (a fork, or a clone you keep elsewhere).
+A restart interrupts whatever is working, so finish or stop the sessions you care about first. Nothing is committed or
+pushed by the app: landing the change stays a normal git decision (`node scripts/worktree.mjs land <slug>`).
 
 ## Tests
 

@@ -9,9 +9,8 @@
  *                                    also restart the window whenever the shell is rebuilt
  *
  * Page edits hot-reload through Vite. A rebuilt preload reloads the page. A rebuilt
- * main process is NOT applied on its own (it would drop a running session): the
- * harness banner offers "Relaunch & apply", or pass --auto-relaunch while you edit
- * the shell by hand. The shell exits with code 75 to ask this script to start it again.
+ * main process is NOT applied on its own (it would drop a running session): pass
+ * --auto-relaunch to have the window restarted on every shell rebuild.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -28,7 +27,6 @@ const args = new Set(process.argv.slice(2));
 const fake = args.has('--fake') || process.env.HOWLNESS_FAKE_MODEL === '1';
 const autoRelaunch = args.has('--auto-relaunch');
 const uiPort = Number(process.env.HOWLNESS_UI_PORT ?? 1420);
-const RELAUNCH_EXIT_CODE = 75;
 
 let electronPath;
 try {
@@ -105,7 +103,6 @@ vite.on('exit', (code) => {
 // The window does not wait for Vite: it shows its loader and loads the page as soon as the server answers.
 
 // ---------- Electron ----------
-let restarts = 0;
 function killTree(child) {
   if (!child?.pid) return;
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -114,26 +111,18 @@ function killTree(child) {
 
 function startElectron() {
   // A shell that has ELECTRON_RUN_AS_NODE set (some terminals do) would start as plain Node and show nothing.
-  const env = { ...process.env, HOWLNESS_DEV_URL: `http://localhost:${uiPort}`, HOWLNESS_LAUNCHER: '1' };
+  const env = { ...process.env, HOWLNESS_DEV_URL: `http://localhost:${uiPort}` };
   delete env.ELECTRON_RUN_AS_NODE;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
   if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle;
   const child = spawn(electronPath, ['.'], { cwd: desktop, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   electron = child;
-  const settled = setTimeout(() => { restarts = 0; }, 20_000);
   child.on('exit', async (code) => {
-    clearTimeout(settled);
     if (electron === child) electron = null;
     if (stopping) return;
-    if (code === RELAUNCH_EXIT_CODE || intentionalRestart) {
+    if (intentionalRestart) {
       intentionalRestart = false;
-      restarts += 1;
-      if (restarts > 5) {
-        console.error('howlness: the shell asked to restart too often; stopping. Fix the code, then run npm run app again.');
-        shutdown(1);
-        return;
-      }
-      console.log('howlness: applying the shell change (starting the window again)…');
+      console.log('howlness: restarting the window after a shell rebuild…');
       await building; // never start from a half-written bundle
       startElectron();
       return;

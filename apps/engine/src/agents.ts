@@ -49,8 +49,6 @@ const CUSTOM_TOOLS = new Set([
   'read_my_notes',
   'set_goal',
   'todo_write',
-  'harness_status',
-  'harness_apply',
   'start_session',
   'message_session',
   'rename_session',

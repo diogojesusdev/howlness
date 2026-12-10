@@ -9,8 +9,6 @@ import type {
   CopilotStatus,
   EngineEvent,
   Finding,
-  HarnessCheck,
-  HarnessStatus,
   ModelInfo,
   McpPresetInfo,
   McpPresetInstallResult,
@@ -33,7 +31,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
-import { desktop, engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
+import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
@@ -65,7 +63,7 @@ class Store {
   connected = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'harness' | 'reviews' | 'settings'>('harness');
+  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
   scopeView = $state<Tab>('sessions');
   scopeId = $state<string | null>(null);
   sessionId = $state<string | null>(null);
@@ -112,21 +110,12 @@ class Store {
   drafts = $state<ReviewCommentDraft[]>([]);
   toasts = $state<Toast[]>([]);
 
-  /** The harness changing itself: pending changes, the sessions a restart interrupts. */
-  harness = $state<HarnessStatus | null>(null);
-  harnessBusy = $state(false);
-  /** A restart was requested and the UI is waiting for the new engine. */
-  harnessRestarting = $state(false);
-  /** Change set the user hid with "Later". */
-  harnessDismissed = $state<string | null>(null);
-
   lastSeq = 0;
   #socket: WebSocket | null = null;
   #retry = 0;
   #toastId = 0;
   #booted = false;
   #bootId: string | null = null;
-  #restartRequested = false;
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
   #trayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -179,13 +168,9 @@ class Store {
     this.models = state.models;
     this.presets = state.presets;
     this.runs = state.runs;
-    this.harness = state.harness ?? null;
     // A new engine means a new event sequence: the socket cursor starts over.
     if (this.#bootId && this.#bootId !== state.bootId) {
       this.lastSeq = 0;
-      this.#restartRequested = false;
-      this.harnessRestarting = false;
-      this.toast('info', 'The harness restarted with the new code.');
       await this.refreshChat();
     }
     this.#bootId = state.bootId;
@@ -460,20 +445,6 @@ class Store {
         }
         return;
       }
-      case 'harness.status': {
-        this.harness = event.status;
-        if (!event.status.restarting && this.harnessRestarting && !this.#restartRequested) this.harnessRestarting = false;
-        return;
-      }
-      case 'harness.restart': {
-        this.harnessRestarting = true;
-        // One request to the shell, whichever path (agent, auto, banner) asked for it.
-        if (!this.#restartRequested) {
-          this.#restartRequested = true;
-          void this.restartShell(event.relaunch === true);
-        }
-        return;
-      }
       case 'run.end': {
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
@@ -732,10 +703,7 @@ class Store {
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
-    // Sessions on the harness source default to the preset that knows how to change it.
-    const presetId = kind === 'orchestrator'
-      ? 'orchestrator'
-      : this.activeScope?.self ? 'harness' : (settings?.defaultPresetId ?? 'default');
+    const presetId = kind === 'orchestrator' ? 'orchestrator' : (settings?.defaultPresetId ?? 'default');
     this.picks = {
       presetId,
       // The stored default is an OpenRouter ref: Copilot sessions let the CLI pick its model.
@@ -1043,131 +1011,6 @@ class Store {
   async reorderScopes(ids: string[]): Promise<void> {
     const scopes = await api.post<Scope[]>('/api/scopes/order', { ids });
     if (this.app) this.app.scopes = scopes;
-  }
-
-  // ---------- the harness changing itself ----------
-
-  /** Identity of the pending change set, so "Later" hides only this change. */
-  get harnessKey(): string {
-    const harness = this.harness;
-    if (!harness) return '';
-    return `${harness.changed.map((file) => file.path).join(',')}|${harness.requiresRestart}|${harness.requiresRelaunch}`;
-  }
-
-  get harnessVisible(): boolean {
-    const harness = this.harness;
-    if (!harness?.available) return false;
-    if (this.harnessRestarting || harness.restarting) return true;
-    if (this.harnessDismissed === this.harnessKey) return false;
-    return harness.requiresRestart || harness.requiresRelaunch || !!harness.scheduledAt;
-  }
-
-  dismissHarness(): void {
-    this.harnessDismissed = this.harnessKey;
-  }
-
-  async refreshHarness(): Promise<void> {
-    try {
-      this.harness = await api.get<HarnessStatus>('/api/harness');
-    } catch {
-      // the engine is restarting: the next boot refreshes it
-    }
-  }
-
-  async checkHarness(): Promise<void> {
-    if (this.harnessBusy) return;
-    this.harnessBusy = true;
-    try {
-      const check = await api.post<HarnessCheck>('/api/harness/check', {});
-      if (this.harness) this.harness = { ...this.harness, check };
-      const tail = check.output.split('\n').filter(Boolean).slice(-3).join(' · ');
-      this.toast(
-        check.ok ? 'info' : 'error',
-        check.ok
-          ? `The new code boots (${check.durationMs}ms). Restart whenever you are ready.`
-          : `The new code does not boot: ${tail || 'no output'}`,
-      );
-    } catch (error) {
-      this.toast('error', error instanceof Error ? error.message : String(error));
-    } finally {
-      this.harnessBusy = false;
-    }
-  }
-
-  /** Restart with the current code. Warns about the sessions that would be interrupted. */
-  async applyHarness(force = false): Promise<void> {
-    if (this.harnessBusy) return;
-    const pending = this.harness?.pending ?? [];
-    if (pending.length > 0 && !force) {
-      const list = pending
-        .map((session) => `• ${session.title} (${session.state === 'needs' ? 'waiting for you' : 'working'})`)
-        .join('\n');
-      const confirmed = window.confirm(
-        `Restart the harness now?\n\n${pending.length} session${pending.length === 1 ? '' : 's'} will be interrupted:\n\n${list}`,
-      );
-      if (!confirmed) return;
-      force = true;
-    }
-    this.harnessBusy = true;
-    try {
-      const result = await api.post<{ ok: boolean; text: string; status: HarnessStatus }>('/api/harness/apply', { when: 'now', force });
-      this.harness = result.status;
-      this.harnessRestarting = true;
-      this.toast('info', result.text);
-    } catch (error) {
-      this.toast('error', error instanceof Error ? error.message : String(error));
-      await this.refreshHarness();
-    } finally {
-      this.harnessBusy = false;
-    }
-  }
-
-  async setHarnessAuto(autoApply: boolean): Promise<void> {
-    try {
-      const result = await api.post<{ status: HarnessStatus }>('/api/harness/auto', { autoApply });
-      this.harness = result.status;
-    } catch (error) {
-      this.toast('error', error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  async snoozeHarness(): Promise<void> {
-    try {
-      const result = await api.post<{ status: HarnessStatus }>('/api/harness/snooze', { minutes: 15 });
-      this.harness = result.status;
-      this.dismissHarness();
-      this.toast('info', 'Auto-restart paused for 15 minutes. Apply whenever you like.');
-    } catch (error) {
-      this.toast('error', error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  /**
-   * Ask the desktop shell to restart the engine, or to start the whole app again
-   * when the shell itself changed. In a browser the engine exits itself (the dev
-   * launcher starts it again) and this is only a notice.
-   */
-  async restartShell(relaunch = false): Promise<void> {
-    const bridge = desktop();
-    if (bridge) {
-      try {
-        if (relaunch) await bridge.relaunchApp();
-        else await bridge.restartEngine();
-      } catch (error) {
-        this.#restartRequested = false;
-        this.harnessRestarting = false;
-        this.toast('error', `The shell could not restart the engine: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      return;
-    }
-    this.toast('info', 'Restarting the harness…');
-    // If the engine never answers again, say so instead of spinning forever.
-    window.setTimeout(() => {
-      if (!this.harnessRestarting) return;
-      this.harnessRestarting = false;
-      this.#restartRequested = false;
-      this.toast('error', 'The harness did not come back. Check the engine console for the boot error, then restart it yourself.');
-    }, 45_000);
   }
 
   // ---------- git ----------

@@ -17,7 +17,7 @@ Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature b
 | D4 | Shell / distribution | ~~Tauri 2~~ → **Electron desktop app** (Windows first, revised 2026-12-09: [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md)), supervising the Node engine as a child process |
 | D5 | Providers | **OpenRouter (PI) is the default; an optional GitHub Copilot CLI backend is selected in Settings** (revisited 2026-12-08, see [COPILOT-BACKEND.md](COPILOT-BACKEND.md)); the provider layer stays generic so another provider is a local change |
 | D6 | Credentials | OS-encrypted key file via Electron `safeStorage` (was Windows Credential Manager under Tauri; revised 2026-12-09) |
-| D7 | Feature scope | Every Harness-tab capability **except Jira and Figma**; **PR Reviews included** |
+| D7 | Feature scope | Every Workspace-tab capability **except Jira and Figma**; **PR Reviews included** |
 | D8 | Engine changes expected | prompts, tools, providers, agent loop/compaction/retries, session storage → adapter seams + a documented local-package path to a patched PI |
 | D9 | Node runtime | ~~Node ≥ 22.19 required on the machine~~ → the engine runs on **Electron's own Node** (`ELECTRON_RUN_AS_NODE`), in development and installed; Node ≥ 22.19 is only needed to develop and test (revised 2026-12-09) |
 | D10 | Attachments | **Images + documents (PDF/Word/Excel/PowerPoint) + text files in 1.0** |
@@ -516,7 +516,7 @@ Shell rewrite (2026-12-09), decided while the user was away; the reasoning, pari
 |---|---|---|
 | E1 | Why leave Tauri? | The Rust shell was the only part that needed a compile step, a 3 GB `target` folder and a second toolchain, for a thin supervisor, a tray and a keyring wrapper. Shell and page now share one language and one fast loop (esbuild bundles the shell in milliseconds). |
 | E2 | Which runtime does the engine use? | Electron's Node, started with `ELECTRON_RUN_AS_NODE=1`, in development and installed, so the two cannot differ and nothing has to be installed. The engine clears that variable at start-up; code that spawns `process.execPath` re-adds it with `withNodeMode()`. |
-| E3 | How does the shell change itself? | New harness area `shell` (`apps/desktop/electron`): pending until the window is relaunched (baseline = shell start time), probed with an esbuild build during *Check*, applied by relaunching (exit code 75 under the dev launcher, `app.relaunch()` otherwise). |
+| E3 | How does the shell change itself? | ~~New harness area `shell`~~ **Removed (2026)**: the app no longer restarts or relaunches itself. A shell change (`apps/desktop/electron`) takes effect when you relaunch the window yourself. |
 | E4 | The API key | Encrypted with `safeStorage` into `openrouter-key.bin`; the Credential Manager entry is not migrated, so the key is entered once after upgrading. |
 | E5 | Data folder | Unchanged (`%APPDATA%\com.howlness.app`), so sessions, logs and attachments carry over; Chromium's own files live in its `electron` subfolder. |
 

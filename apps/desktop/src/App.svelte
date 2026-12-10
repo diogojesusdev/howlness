@@ -1,6 +1,5 @@
 <script lang="ts">
-  import HarnessBanner from './lib/components/HarnessBanner.svelte';
-  import HarnessPage from './lib/components/HarnessPage.svelte';
+  import WorkspacePage from './lib/components/WorkspacePage.svelte';
   import Icon from './lib/components/Icon.svelte';
   import ReviewsPage from './lib/components/ReviewsPage.svelte';
   import SettingsPage from './lib/components/SettingsPage.svelte';
@@ -10,10 +9,9 @@
 </script>
 
 <div class="hl-app">
-  <!-- One header cell for the grid: the bar and the self-update banner stack inside it. -->
+  <!-- One header cell for the grid: the bar and its status chips stack inside it. -->
   <div class="hl-header">
     <TopBar />
-    <HarnessBanner />
   </div>
   <main class="hl-page">
     {#if store.error}
@@ -52,7 +50,7 @@
     {:else if store.tab === 'reviews'}
       <ReviewsPage />
     {:else}
-      <HarnessPage />
+      <WorkspacePage />
     {/if}
   </main>
   <Toasts />

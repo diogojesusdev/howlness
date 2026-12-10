@@ -42,7 +42,7 @@ export interface SessionBridge {
     prompt: string;
     title?: string;
     worktree?: boolean;
-    /** Preset id for the new session: developer, explorer, code-reviewer, harness… */
+    /** Preset id for the new session: developer, explorer, code-reviewer… */
     preset?: string;
     /** Skill names the new session should load. */
     skills?: string[];
@@ -61,16 +61,6 @@ export interface SessionBridge {
     presets: Array<{ id: string; name: string; description: string }>;
     skills: Array<{ name: string; description: string }>;
   };
-}
-
-/** How a session on the harness source changes the app it is running in. */
-export interface HarnessBridge {
-  /** The scope whose sessions may change the harness, or null without a checkout. */
-  scopeId: string | null;
-  /** A readable digest of the pending change. */
-  status(): Promise<string>;
-  /** Boots the new code in a sandbox, then restarts when the session's turn ends. */
-  apply(input: { by: string; force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
 }
 
 /** The goal and todo list the user watches while the session works. */
@@ -140,11 +130,6 @@ export interface ToolHost extends ToolHostExtensions {
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Other sessions of this scope: every session may coordinate them. */
   sessions?: SessionBridge;
-  /** Set only for sessions that run on the harness's own source checkout. */
-  harness?: {
-    status(): Promise<string>;
-    apply(input: { force?: boolean; note?: string }): Promise<{ ok: boolean; text: string }>;
-  };
   /** The visible plan of this session (always present in production). */
   plan?: PlanBridge;
   /** The user's My Notes for this scope (always present in production). */
@@ -388,48 +373,6 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     });
   }
 
-  if (host.harness) {
-    const harness = host.harness;
-    tools.push(
-      {
-        name: 'harness_status',
-        label: 'Harness status',
-        description:
-          'Report what differs between the harness source on disk and the code this engine is running, whether a restart '
-          + 'is needed, and which sessions a restart would interrupt.',
-        promptSnippet: 'harness_status: see the pending harness change and who a restart would interrupt.',
-        parameters: schema({}),
-        async execute() {
-          return text(await harness.status());
-        },
-      },
-      {
-        name: 'harness_apply',
-        label: 'Apply to the harness',
-        description:
-          'Apply your changes to howlness itself: boots the new engine in a throwaway data folder to prove it starts, then '
-          + 'restarts the harness when this turn ends. Refused when the new code cannot start, or when another session would be '
-          + 'interrupted and force is not set (ask the user first).',
-        promptSnippet: 'harness_apply: restart the harness with your change once this turn ends (sandbox-booted first).',
-        promptGuidelines: [
-          'Call harness_apply only after the change is complete and `npm run typecheck` passes.',
-          'It applies when this turn ends: never claim the change is live before the restart happens.',
-        ],
-        parameters: schema({
-          force: { type: 'boolean', description: 'Restart even though other sessions are working: they will be interrupted.' },
-          note: { type: 'string', description: 'One line for the user about what this applies.' },
-        }),
-        async execute(_callId: string, params: any) {
-          const result = await harness.apply({
-            force: params.force === true,
-            note: typeof params.note === 'string' ? params.note : undefined,
-          });
-          return text(result.text);
-        },
-      },
-    );
-  }
-
   if (host.openspec) {
     const openspec = host.openspec;
     const own = openspec.change ? ` (default: ${openspec.change}, the change this session works on)` : '';
@@ -639,7 +582,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         parameters: schema({
           prompt: { type: 'string', description: 'Full instructions for the new session.' },
           title: { type: 'string', description: `Short name for the session card (up to ${SESSION_NAME_MAX} characters) that says what it is for.` },
-          preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer, harness…).' },
+          preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer…).' },
           skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
         }, ['prompt']),

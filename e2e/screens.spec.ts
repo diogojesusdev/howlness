@@ -122,7 +122,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await expect(page.getByRole('region', { name: group }).first(), `Settings has ${group}`).toBeVisible();
   }
   await sane(page, 'Settings');
-  await sections(page).getByRole('button', { name: /Harness/ }).click();
+  await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
 
   // A plain folder: every one of its views, and none of OpenSpec's.
@@ -141,6 +141,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   const picker = panel.getByRole('combobox', { name: 'Change' });
+  // The panel fills its picker once it has read openspec/; wait for that instead of reading it mid-load.
+  await expect(picker.locator('option')).not.toHaveCount(0, { timeout: 30_000 });
   const tabs = panel.getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab');
   const tabOf = (name: string) => panel.getByRole('tablist', { name: 'OpenSpec panel' }).getByRole('tab', { name: new RegExp(`^${name}`) });
   await expect(tabs).toHaveCount(4);

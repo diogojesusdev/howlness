@@ -22,8 +22,8 @@ describe('permission classification', () => {
     }
   });
 
-  it('always allows the visible-plan tools and the harness read-out', () => {
-    for (const tool of ['set_goal', 'todo_write', 'harness_status']) {
+  it('always allows the visible-plan tools', () => {
+    for (const tool of ['set_goal', 'todo_write']) {
       expect(classify(tool, {}, policy, new Set())).toBe('allow');
     }
   });

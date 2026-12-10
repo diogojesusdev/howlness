@@ -40,8 +40,6 @@ const INTERNAL_TOOLS = new Set([
   // The visible plan: it only writes the session's own goal and todo list.
   'set_goal',
   'todo_write',
-  // Reads the harness source; applying a change still goes through the restart path.
-  'harness_status',
   // Reads the user's own notes; nothing may write them.
   'read_my_notes',
   // Names the session with an emoji: a label, not a change to the machine.

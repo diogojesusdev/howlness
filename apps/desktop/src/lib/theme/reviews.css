@@ -1,4 +1,4 @@
-/* ---- PR Reviews tab: reviews of other people's pull requests (it reuses the Harness layout: .hz-*, .ws-*) ---- */
+/* ---- PR Reviews tab: reviews of other people's pull requests (it reuses the Workspace layout: .hz-*, .ws-*) ---- */
 .rv-rail { gap: 6px; }
 .rv-groups { display: grid; gap: 8px; align-content: start; overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1 1 auto; }
 .rv-group { display: grid; gap: 3px; min-width: 0; }

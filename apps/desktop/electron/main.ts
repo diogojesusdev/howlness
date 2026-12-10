@@ -30,8 +30,6 @@ import { createTray } from './tray.js';
 const appDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(appDir, '..', '..');
 const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
-// Set by scripts/dev-electron.mjs: exit code 75 asks it to start the shell again.
-const underLauncher = process.env.HOWLNESS_LAUNCHER === '1';
 // Startup timing, printed in development or with HOWLNESS_TRACE_STARTUP=1: ms since this process started.
 const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !app.isPackaged;
 function trace(label: string): void {
@@ -64,8 +62,6 @@ let splash: BrowserWindow | null = null;
 let windowReadyAt: number | null = null;
 let engineSettled = false;
 let revealTimer: NodeJS.Timeout | null = null;
-// When this shell started: the engine compares shell files against it to tell a pending shell change from an applied one.
-const startedAt = Date.now();
 
 const origins = devUrl ? [originOf(devUrl) ?? devUrl] : [APP_ORIGIN];
 
@@ -272,18 +268,6 @@ function quit(): void {
   app.quit();
 }
 
-/** The app asks to start over (a harness change to the shell itself): the dev launcher or the OS starts it again. */
-function relaunch(): void {
-  quitting = true;
-  supervisor.stop();
-  if (underLauncher) {
-    app.exit(75);
-    return;
-  }
-  app.relaunch();
-  app.exit(0);
-}
-
 async function start(): Promise<void> {
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   hardenWebContents();
@@ -307,8 +291,7 @@ async function start(): Promise<void> {
         customNode,
         devEngine: process.env.HOWLNESS_DEV_ENGINE?.trim() || null,
         apiKey: keys.read(),
-        // Lets the engine's harness tell a shell change from one it has already applied.
-        env: { ...process.env, HOWLNESS_SHELL_STARTED_AT: String(startedAt) },
+        env: { ...process.env },
       });
     },
   });
@@ -335,7 +318,6 @@ async function start(): Promise<void> {
     setCounts: (waiting, running) => tray?.setCounts(waiting, running),
     zoom: applyZoom,
     showWindow,
-    relaunch,
   });
 
   // The engine is the slowest part of a start: spawn it before building the window and tray.

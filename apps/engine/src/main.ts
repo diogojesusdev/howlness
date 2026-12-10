@@ -15,8 +15,6 @@ import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
-import type { HarnessBridge } from './pi/tools.js';
-import { HarnessHost } from './harness.js';
 import { ReviewStore, reviewSessionPort } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
@@ -74,26 +72,6 @@ async function main(): Promise<void> {
   // re-exports the whole CLI and TUI, seconds of module evaluation), so it is
   // started after the HTTP server is reachable; see `bootModels` below.
   const ui = new BrowserHost();
-  // The harness changing itself: the bridge is handed to sessions so a session
-  // on the source checkout can apply its own change; the host is built next.
-  let harness: HarnessHost | null = null;
-  const harnessBridge: HarnessBridge = {
-    get scopeId() {
-      return harness?.scope?.id ?? null;
-    },
-    status: () => harness
-      ? harness.describe()
-      : Promise.resolve('This build runs a packaged engine, so there is no harness source to change.'),
-    apply: async (input) => {
-      if (!harness) return { ok: false, text: 'This build runs a packaged engine, so there is no harness source to change.' };
-      try {
-        const result = await harness.apply({ when: 'turn', force: input.force, by: input.by, note: input.note });
-        return { ok: true, text: result.text };
-      } catch (error) {
-        return { ok: false, text: `Not applied: ${error instanceof Error ? error.message : String(error)}` };
-      }
-    },
-  };
   const sessions = new SessionHost({
     hub,
     timeline,
@@ -104,8 +82,6 @@ async function main(): Promise<void> {
     attachments,
     secrets,
     ui,
-    harness: harnessBridge,
-    onSettled: (sessionId) => harness?.onSessionSettled(sessionId),
   });
   // The memory every session of a scope is shown when it opens, and the
   // memory_* tools it keeps it with. A tagged OpenSpec session gets it too:
@@ -127,18 +103,6 @@ async function main(): Promise<void> {
     };
   });
 
-  harness = new HarnessHost({
-    scopes,
-    settings,
-    hub,
-    pendingSessions: () => sessions.summaries()
-      .filter((session) => !session.archivedAt && !session.parentId && (session.state === 'running' || session.state === 'needs'))
-      .map((session) => ({ id: session.id, title: session.title, state: session.state })),
-    supervised: process.env.HOWLNESS_SUPERVISED === '1',
-    bootedAt: new Date().toISOString(),
-  });
-  harness.start();
-  stage('harness');
   const runs = new RunManager(scopes, sessions);
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions));
   const hosts = new GitHubHosts(settings);
@@ -167,7 +131,6 @@ async function main(): Promise<void> {
     bootId: BOOT_ID,
     backend: settings.get().backend,
     copilot: copilot.cachedStatus(),
-    harness: harness?.snapshot() ?? null,
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
@@ -324,22 +287,6 @@ async function main(): Promise<void> {
       return secrets.state();
     })
 
-    // harness: the app changing its own source, then restarting to apply it
-    .get('/api/harness', () => harness!.status())
-    .post('/api/harness/check', async () => harness!.check())
-    .post('/api/harness/apply', async ({ body }) => {
-      const input = jsonBody<{ when?: 'now' | 'turn'; force?: boolean; by?: string; note?: string }>(body ?? {});
-      const result = await harness!.apply(input);
-      return { ok: result.ok, text: result.text, status: result.status };
-    })
-    .post('/api/harness/auto', ({ body }) => ({
-      status: harness!.setAuto(jsonBody<{ autoApply?: boolean }>(body ?? {}).autoApply === true),
-    }))
-    .post('/api/harness/snooze', ({ body }) => {
-      const minutes = Number(jsonBody<{ minutes?: number }>(body ?? {}).minutes ?? 10);
-      return { status: harness!.snooze(Math.max(1, Math.min(120, minutes)) * 60_000) };
-    })
-
     // scopes
     .post('/api/scopes', ({ body }) => {
       const input = jsonBody<{ kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }>(body);
@@ -387,7 +334,7 @@ async function main(): Promise<void> {
         attachments: input.attachments ?? [],
         quotes: input.quotes ?? [],
         mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
-        worktree: input.worktree === true && !scope.self,
+        worktree: input.worktree === true,
       });
       return created.summary;
     })
@@ -624,20 +571,18 @@ async function main(): Promise<void> {
   const bootModels = async () => {
     await models.init();
     stage('models');
-    // Catalog refresh (OpenRouter pricing/models) never blocks startup; a probe
-    // boot (the self-update sandbox) skips the network entirely.
-    if (process.env.HOWLNESS_PROBE !== '1') await models.warmCatalog();
+    // Catalog refresh (OpenRouter pricing/models) never blocks startup.
+    await models.warmCatalog();
   };
   setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), 1500).unref?.();
 
   // A Copilot-backed install needs its CLI status before the Settings screen can
   // say whether it is ready; probe after the engine is reachable, never before.
-  if (settings.get().backend === 'copilot' && process.env.HOWLNESS_PROBE !== '1') {
+  if (settings.get().backend === 'copilot') {
     setTimeout(() => void copilot.status().catch((error) => console.error('[copilot] probe failed', error)), 500).unref?.();
   }
 
   const shutdown = async () => {
-    harness?.stop();
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
     await sessions.dispose();

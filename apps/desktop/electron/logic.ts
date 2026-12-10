@@ -146,7 +146,8 @@ export interface LaunchInput {
   /** Dev launcher: a bundle of the engine sources (rebuilt on change) that starts faster than running them through tsx. */
   devEngine?: string | null;
   apiKey: string | null;
-  env: NodeJS.ProcessEnv;
+  /** The shell's own environment, so the engine keeps PATH/APPDATA and developer switches such as HOWLNESS_FAKE_MODEL. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -159,9 +160,6 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     HOWLNESS_PORT: '0',
     HOWLNESS_DATA_DIR: input.dataDir,
     HOWLNESS_HOST: '127.0.0.1',
-    // This shell owns the engine process: a self-update asks the UI to call
-    // restartEngine/relaunchApp instead of the engine exiting on its own.
-    HOWLNESS_SUPERVISED: '1',
   };
   if (input.apiKey) env.OPENROUTER_API_KEY = input.apiKey;
 
@@ -174,8 +172,6 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     return { command, args: [path.join(input.engineDir, 'main.mjs')], cwd: input.engineDir, env };
   }
   if (input.devEngine) {
-    // The bundle sits outside the checkout's watched folders; say where the checkout is so the harness still finds it.
-    env.HOWLNESS_SOURCE_ROOT ??= input.root;
     return { command, args: [input.devEngine], cwd: input.root, env };
   }
   return {

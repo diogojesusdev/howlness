@@ -69,7 +69,7 @@ function generatedConfig(name, root, test) {
 function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   const engineConfig = generatedConfig('vitest.unit.config.mjs', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/timeline.test.ts', 'test/core.test.ts', 'test/harness.test.ts', 'test/ui-tools.test.ts'],
+    include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/timeline.test.ts', 'test/core.test.ts', 'test/ui-tools.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });

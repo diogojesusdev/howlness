@@ -12,7 +12,7 @@ export default defineConfig({
       'test/memory.test.ts',
       'test/timeline.test.ts',
       'test/core.test.ts',
-      'test/harness.test.ts',
+      'test/migration-harness.test.ts',
       'test/plan.test.ts',
       'test/rich.test.ts',
       'test/ui-tools.test.ts',

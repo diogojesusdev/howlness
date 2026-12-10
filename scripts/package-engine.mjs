@@ -18,7 +18,6 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 const esbuild = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
-// esbuild is external because it is only used by the harness's build probe, which an installed build never reaches (it has no checkout).
 // Run the bin through node: on Windows it is an extensionless script, which cannot be spawned directly.
 execFileSync(process.execPath, [esbuild,
   path.join(root, 'apps', 'engine', 'src', 'main.ts'),

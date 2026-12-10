@@ -6,7 +6,6 @@ const bridge: DesktopBridge = {
   engineInfo: () => ipcRenderer.invoke('howlness:engine-info'),
   nodeStatus: () => ipcRenderer.invoke('howlness:node-status'),
   restartEngine: () => ipcRenderer.invoke('howlness:restart-engine'),
-  relaunchApp: () => ipcRenderer.invoke('howlness:relaunch-app'),
   setCounts: (waiting, running) => ipcRenderer.send('howlness:set-counts', waiting, running),
   setApiKey: (key) => ipcRenderer.invoke('howlness:set-api-key', key),
   pickFolder: () => ipcRenderer.invoke('howlness:pick-folder'),

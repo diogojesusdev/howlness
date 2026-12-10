@@ -359,7 +359,7 @@ async function finishRename(id: string) {
 
 async function remove(id: string, label: string) {
   menu = null;
-  if (!window.confirm(`Remove ${label} from the Harness? Its sessions and worktrees stay on disk.`)) return;
+  if (!window.confirm(`Remove ${label} from the Workspace? Its sessions and worktrees stay on disk.`)) return;
   busyId = id;
   try {
     await store.removeScope(id);
@@ -385,7 +385,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   if (!moving || moving === at.id) return;
   const scopes = store.app?.scopes ?? [];
   const target = scopes.find((scope) => scope.id === at.id);
-  if (!target || target.self) return;
+  if (!target) return;
   const current = scopes.map((scope) => scope.id);
   const ids = current.filter((id) => id !== moving);
   let to = ids.indexOf(at.id);
@@ -708,15 +708,15 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
-        <div class="hz-scope-row" class:on={scope.id === store.scopeId} class:hz-self={scope.self === true}
+        <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" aria-label={scope.label}
-          draggable={renaming !== scope.id && !scope.self}
+          draggable={renaming !== scope.id}
           class:drop-before={dropAt?.id === scope.id && dropAt.side === 'before'}
           class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
           ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}
           ondragover={(event) => {
             event.preventDefault();
-            if (!dragId || dragId === scope.id || scope.self) { dropAt = null; return; }
+            if (!dragId || dragId === scope.id) { dropAt = null; return; }
             if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
             const side = dropSide(event, event.currentTarget);
             if (dropAt?.id !== scope.id || dropAt.side !== side) dropAt = { id: scope.id, side };
@@ -745,19 +745,15 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
             </span>
           {:else}
             <button type="button" class="hz-scope" class:active={scope.id === store.scopeId}
-              title={scope.self
-                ? `${scope.path} — the harness itself: sessions here change this app`
-                : `${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
+              title={`${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
               onclick={() => void openScope(scope.id)}
-              ondblclick={(event) => { if (scope.self) return; event.preventDefault(); startRename(scope.id, scope.label); }}>
+              ondblclick={(event) => { event.preventDefault(); startRename(scope.id, scope.label); }}>
               <span class="hz-scope-icon" aria-hidden="true">
-                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.self ? 'wrench' : scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
+                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-name">{scope.label}</span>
               {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
-              {#if scope.self && store.harness?.requiresRestart}
-                <span class="ws-status needs" title="Code changed: restart the harness to apply it"></span>
-              {:else if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
+              {#if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
               {:else if status.running > 0}<span class="ws-status running" title="A session is working"></span>{/if}
               {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
             </button>
@@ -790,16 +786,12 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('vscode'); }}>
                   <Icon name="code" size={14} />Open in VS Code
                 </button>
-                {#if scope.self}
-                  <div class="ws-menu-note">This is the harness itself: sessions here change this app. It always stays listed.</div>
-                {:else}
-                  <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
-                    <Icon name="pencil" size={14} />Rename…
-                  </button>
-                  <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => remove(scope.id, scope.label)}>
-                    <Icon name="trash" size={14} />Remove from tab…
-                  </button>
-                {/if}
+                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
+                  <Icon name="pencil" size={14} />Rename…
+                </button>
+                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => remove(scope.id, scope.label)}>
+                  <Icon name="trash" size={14} />Remove from tab…
+                </button>
               </div>
             {/if}
           </span>
@@ -918,10 +910,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 </div>
 
 <style>
-  .hz-self .hz-scope-icon { color: var(--primary); }
   /* An OpenSpec planning store (the folder has .openspec-store/store.yaml). */
   .hz-os-badge { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); }
-  .ws-menu-note { padding: 4px 10px 6px; max-width: 230px; font-size: 11px; line-height: 1.4; color: var(--muted); }
 
   /* The caret that opens a scope's sessions. It keeps its slot when the scope is
      empty, so every repo/folder icon lines up down the rail. */

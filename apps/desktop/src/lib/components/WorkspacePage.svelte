@@ -11,7 +11,7 @@ let railWidth = $state(readSize('rail', 300, 200, 560));
 </script>
 
 <div class="hl-view">
-  <section class="hz-layout" style={`height:100%;--rail-width:${railWidth}px`} aria-label="Harness">
+  <section class="hz-layout" style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
     <div class="ws-rail hz-rail">
       <ScopeRail />
     </div>

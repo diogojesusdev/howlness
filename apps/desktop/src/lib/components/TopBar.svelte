@@ -15,7 +15,7 @@ const copilotWarning = $derived.by(() => {
   return '';
 });
 
-async function go(tab: 'harness' | 'reviews' | 'settings') {
+async function go(tab: 'workspace' | 'reviews' | 'settings') {
   store.tab = tab;
   if (tab !== 'reviews') return;
   // The review list comes from `gh` over the network: show the wait on the tab itself.
@@ -37,9 +37,9 @@ async function go(tab: 'harness' | 'reviews' | 'settings') {
     <span>howlness</span>
   </div>
   <nav class="hl-tabs" aria-label="Sections">
-    <button type="button" class="hl-tab" class:on={store.tab === 'harness'} onclick={() => go('harness')}>
+    <button type="button" class="hl-tab" class:on={store.tab === 'workspace'} onclick={() => go('workspace')}>
       <Icon name="panels-top-left" size={15} />
-      Harness
+      Workspace
       {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
     </button>
     <button type="button" class="hl-tab" class:on={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">

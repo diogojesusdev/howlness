@@ -1227,7 +1227,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* chat messages (yours, Copilot's, and its questions) use the same font; code inside them stays monospace */
 .ws-bubble, .ws-msg-copilot, .ws-ask, .ws-ask-choice { font-family: var(--field); }
 
-/* ---- Harness tab: repos and folders on the left, the selected one's chat and sessions on the right ---- */
+/* ---- Workspace tab: repos and folders on the left, the selected one's chat and sessions on the right ---- */
 .hz-page { grid-template-rows: minmax(0, 1fr); }
 .hz-layout { display: grid; grid-template-columns: minmax(190px, 250px) 1px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; border: 1px solid var(--border); background: rgba(32, 28, 25, 0.8); }
 .hz-rail { padding: 4px 3px; display: flex; flex-direction: column; min-height: 0; }
@@ -1360,7 +1360,7 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-sa-body { font-size: 14px; }
 .ws-sa-reply { color: var(--text); }
 
-/* Run / Stop of a folder (Harness header) */
+/* Run / Stop of a folder (Workspace header) */
 .hz-run { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .hz-run-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; transition: color .14s, border-color .14s, background .14s; }
 button.hz-run-state:not(:disabled) { cursor: pointer; }
