@@ -82,11 +82,11 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 | Models, reasoning effort | ✅ | Copilot model ids + `reasoning_effort`; per-model availability read from `configOptions` |
 | Context size | ✅ on eligible models / CLI versions | The composer uses the advertised `contextTier` select control through `session/set_config_option`. Per-session Default/Long survives load, does not change global defaults, and refreshes when the CLI changes its config. A shrink requiring compaction or a managed-policy restriction is reported as an error; the previous selection stays visible |
 | Presets | partial | model/effort defaults + `systemPromptAppend` injected into the first prompt; PI tool allowlists are not translatable to Copilot tools |
-| Skills | partial | picked howlness skills are still inlined into the prompt (same mechanism as PI); Copilot's own `/skill` commands are advertised by the CLI and future work can surface them |
+| Skills | partial | picked howlness skills are still inlined into the prompt (same mechanism as PI). Configure → Skills on the Copilot backend lists every skill the CLI knows (personal, plugin, built-in) and switches them with `copilot skill enable/disable` |
 | Plan panel (goal/todos) | ❌ | those are PI custom tools; Copilot has its own plan tools that ACP does not surface to us |
 | Sub-agent cards | ❌ | internal delegation appears as ordinary tool calls |
 | Emoji / next steps / session links / My Notes tool / ui_* tools | ❌ | PI custom tools; no ACP equivalent |
-| MCP servers | partial | passed in `session/new` for CLIs that support it (≥ ~1.0.120); 1.0.92 ignores them |
+| MCP servers | partial | passed in `session/new` for CLIs that support it (≥ ~1.0.120); 1.0.92 ignores them. Configure → MCP lists the CLI's own servers and switches them with `copilot mcp enable/disable` (Copilot's own settings, new sessions only). Agents have no CLI switch, so that tab is unchanged |
 | Cost | tokens + AI credits, never USD | `usage_update` gives tokens/context. ACP has no cost field, so the engine reads the CLI's own `session.usage_checkpoint` (`totalNanoAiu`, 10⁹ nano-AIU = 1 credit) from `~/.copilot/session-state/<id>/events.jsonl` and reports credits. The metrics line shows tokens/context **and** credits, never an invented dollar figure |
 | Resume after restart | ✅ | `session/load`; if the CLI state is gone, a new session starts and the UI timeline is unchanged |
 

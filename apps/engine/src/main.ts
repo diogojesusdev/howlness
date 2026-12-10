@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotCliToggleRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -28,6 +28,7 @@ import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, r
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotResourceStatus } from './copilot/resources.js';
+import { listCopilotCli, toggleCopilotCli } from './copilot/cli-resources.js';
 import { importFromCopilot } from './copilot/import.js';
 import { toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
@@ -272,6 +273,15 @@ async function main(): Promise<void> {
     .get('/api/copilot/resources', () => copilotResourceStatus())
     .post('/api/copilot/import', ({ body }) => importFromCopilot(jsonBody<CopilotImportRequest>(body)))
     .post('/api/resources/toggle', ({ body }) => toggleResources(jsonBody<ResourceToggleRequest>(body)))
+    // Copilot backend: the CLI's own skills and MCP servers, switched through the CLI itself
+    .get('/api/copilot/cli-resources', async ({ url }) => listCopilotCli(copilot, url.searchParams.get('cwd') ?? ''))
+    .post('/api/copilot/cli-resources/toggle', async ({ body }) => {
+      try {
+        return await toggleCopilotCli(copilot, jsonBody<CopilotCliToggleRequest>(body));
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      }
+    })
     // one-click MCP servers (`/api/mcp/:name` would swallow `/api/mcp/presets`)
     .get('/api/mcp-presets', () => ({ presets: mcpPresets() }))
     .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())

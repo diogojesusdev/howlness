@@ -29,6 +29,7 @@ let {
   items,
   cwd = '',
   projectCwd = '',
+  copilotImport = true,
   onChanged,
 }: {
   kind: 'skill' | 'agent';
@@ -39,6 +40,8 @@ let {
   cwd?: string;
   /** The scope folder a project install should write to (never a session worktree). */
   projectCwd?: string;
+  /** Show "Import from Copilot" (off on the Copilot backend for skills, which uses them in place). */
+  copilotImport?: boolean;
   onChanged: () => void | Promise<void>;
 } = $props();
 
@@ -252,7 +255,7 @@ async function install(overwrite = false): Promise<void> {
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
     <span class="ws-count">{items.length}</span>
-    <CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />
+    {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />{/if}
     <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
     </button>

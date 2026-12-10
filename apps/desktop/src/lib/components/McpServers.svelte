@@ -13,11 +13,14 @@ let {
   servers,
   errors = [],
   cwd = '',
+  copilotImport = true,
   onChanged,
 }: {
   servers: McpServerInfo[];
   errors?: string[];
   cwd?: string;
+  /** Show "Import from Copilot" (off on the Copilot backend, which uses its servers in place). */
+  copilotImport?: boolean;
   onChanged: () => void | Promise<void>;
 } = $props();
 
@@ -459,7 +462,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name="plug" size={14} /> MCP servers</span>
     <span class="ws-count">{servers.length}</span>
-    <CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />
+    {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
     <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
     </button>

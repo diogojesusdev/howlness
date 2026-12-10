@@ -1190,6 +1190,42 @@ export interface CopilotResourceStatus {
   mcp: number;
 }
 
+/** One skill or MCP server as the Copilot CLI itself lists it (`copilot skill list`, `copilot mcp list`). */
+export interface CopilotCliResource {
+  name: string;
+  /** The CLI's group: `personal-copilot`, `plugin`, `builtin`, `user`, `workspace`, ... */
+  source: string;
+  /** Human label for the group, e.g. `Plugin · token-core`. */
+  group: string;
+  /** Skill folder, or the MCP server's command or URL. */
+  detail: string | null;
+  enabled: boolean;
+}
+
+/** `GET /api/copilot/cli-resources`: the Copilot CLI's own inventory. */
+export interface CopilotCliResources {
+  available: boolean;
+  /** Why the inventory is empty (CLI missing, or a command failed). */
+  error: string | null;
+  skills: CopilotCliResource[];
+  mcp: CopilotCliResource[];
+}
+
+/** `POST /api/copilot/cli-resources/toggle`: enable or disable in the Copilot CLI itself. */
+export interface CopilotCliToggleRequest {
+  kind: 'skill' | 'mcp';
+  names: string[];
+  enabled: boolean;
+  cwd?: string;
+}
+
+export interface CopilotCliToggleResult {
+  kind: 'skill' | 'mcp';
+  changed: string[];
+  /** Names the CLI refused, with its message. */
+  failed: Array<{ name: string; error: string }>;
+}
+
 /** One file of a bulk upload: its path inside the picked folder or zip, and its text. */
 export interface BulkItem {
   relPath: string;

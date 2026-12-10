@@ -10,6 +10,8 @@ import type {
   ChatPayload,
   ContextTier,
   CopilotResourceStatus,
+  CopilotCliResources,
+  CopilotCliToggleResult,
   CopilotStatus,
   EngineEvent,
   Finding,
@@ -119,6 +121,9 @@ class Store {
   mcpErrors = $state<string[]>([]);
   /** What the GitHub Copilot CLI keeps in its own folder on this machine (null until first loaded). */
   copilotResources = $state<CopilotResourceStatus | null>(null);
+  /** The Copilot CLI's own skills and MCP servers (loaded on the Copilot backend only). */
+  copilotCli = $state<CopilotCliResources | null>(null);
+  copilotCliLoading = $state(false);
   /** One-click MCP servers (`GET /api/mcp-presets`). */
   mcpPresets = $state<McpPresetInfo[]>([]);
   picks = $state<{ presetId: string | null; model: string | null; thinking: string; contextLimit: number | null; contextTier: ContextTier | null; mode: SessionMode; skills: string[]; approvals: ApprovalMode | null }>({
@@ -1245,7 +1250,39 @@ class Store {
   }
 
   async refreshLibrary(): Promise<void> {
-    await Promise.all([this.loadAgents(this.cwd), this.loadSkills(this.cwd), this.loadMcp(this.cwd), this.loadCopilotResources()]);
+    await Promise.all([
+      this.loadAgents(this.cwd),
+      this.loadSkills(this.cwd),
+      this.loadMcp(this.cwd),
+      this.loadCopilotResources(),
+      this.backend === 'copilot' ? this.loadCopilotCli() : Promise.resolve(),
+    ]);
+  }
+
+  async loadCopilotCli(): Promise<void> {
+    this.copilotCliLoading = true;
+    try {
+      this.copilotCli = await api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(this.cwd)}`);
+    } catch (error) {
+      this.copilotCli = { available: false, error: error instanceof Error ? error.message : String(error), skills: [], mcp: [] };
+    } finally {
+      this.copilotCliLoading = false;
+    }
+  }
+
+  /** Enable or disable skills or MCP servers in the Copilot CLI itself, then reload. */
+  async toggleCopilotCli(kind: 'skill' | 'mcp', names: string[], enabled: boolean): Promise<CopilotCliToggleResult | null> {
+    try {
+      const result = await api.post<CopilotCliToggleResult>('/api/copilot/cli-resources/toggle', { kind, names, enabled, cwd: this.cwd });
+      if (result.failed.length) {
+        this.toast('error', `${result.failed.length} not changed: ${result.failed[0]!.name} (${result.failed[0]!.error})`);
+      }
+      await this.refreshLibrary();
+      return result;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
   }
 
   /** Switch resources on or off (single ids, or a whole origin) and reload the lists. */

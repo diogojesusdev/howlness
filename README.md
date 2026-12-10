@@ -44,6 +44,11 @@ Working first implementation (0.1):
   Copilot, grouped by **Your library** and **This folder**. Add or edit them with a form, paste an `mcpServers` block,
   test the connection and see its tools, and trust a project's `.mcp.json` before its commands run. MCP tools reach the
   agent as `mcp__server__tool` and go through the same approval gate as every other tool.
+- **Configure on the Copilot backend** — when Copilot is the selected backend, Configure → Skills and MCP servers
+  list everything the Copilot CLI itself knows (personal, plugin and built-in), grouped by source, and switch each one
+  On or Off through `copilot skill|mcp enable|disable`. These are Copilot's own settings, so they also apply in a
+  terminal, and they take effect for new sessions. Howlness's shipped items stay visible and always on, and the
+  howlness library is one tab away. The CLI has no per-agent switch, so Agents are unchanged.
 - **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
   The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
   agent redefines either as the work changes, so the end state stays in view for both of you.

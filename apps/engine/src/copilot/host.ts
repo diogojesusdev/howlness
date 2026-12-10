@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ContextTier, CopilotStatus, ModelInfo } from '@howlness/protocol';
-import { exec } from '../exec.js';
+import { exec, type ExecResult } from '../exec.js';
 import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
 import type { SettingsStore } from '../config.js';
@@ -121,6 +121,13 @@ export class CopilotHost {
     if (this.#defaultModelId) return `copilot/${this.#defaultModelId}`;
     const first = this.#models.find((model) => model.id !== 'auto') ?? this.#models[0];
     return first ? `copilot/${first.id}` : null;
+  }
+
+  /** Run a one-off CLI command (`skill list`, `mcp disable x`, ...). Null when the CLI is not installed. */
+  async runCli(args: string[], cwd?: string, timeoutMs = 30_000): Promise<ExecResult | null> {
+    const resolved = await this.#resolve();
+    if (!resolved) return null;
+    return exec(resolved.command, [...resolved.args, ...args], { cwd, timeoutMs });
   }
 
   async openSession(request: CopilotOpenRequest): Promise<CopilotSession> {
