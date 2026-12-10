@@ -151,7 +151,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
 {:else}
   <ResizeHandle class="os-progress-div" value={width} min={260} max={560} invert label="Resize the OpenSpec progress"
     onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
-  <aside class="ws-rail os-progress-col" style={`width:${width}px`} aria-label="OpenSpec">
+  <aside class="ws-rail os-progress-col" style={`--os-col-width:${width}px`} aria-label="OpenSpec">
     <div class="ws-panel-head">
       <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={() => setCollapsed(true)}>»</button>
       <span class="ws-panel-title">OpenSpec progress</span>
@@ -221,6 +221,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   </ChangeProgress>
                 {/if}
                 {#if detail}
+                  <ChecksStrip {scopeId} {detail} />
                   {#if !detail.archived}
                     <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
                       {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
