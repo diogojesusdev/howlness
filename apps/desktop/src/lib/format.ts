@@ -61,6 +61,12 @@ export function shortModel(id: string | null | undefined): string {
   return tail.replace(/^claude-/, 'claude ').replace(/-\d{8}$/, '');
 }
 
+/** The model a new session starts on: Sonnet 5.5 (`claude-sonnet-5.5` or `claude-sonnet-5-5`), if the catalog lists it. */
+export function preferredModel(models: ReadonlyArray<{ provider: string; id: string }>): string | null {
+  const found = models.find((model) => /sonnet-5[.-]5(?!\d)/i.test(model.id));
+  return found ? `${found.provider}/${found.id}` : null;
+}
+
 export function modelFamily(id: string | null | undefined): string {
   if (!id) return '';
   const lower = id.toLowerCase();

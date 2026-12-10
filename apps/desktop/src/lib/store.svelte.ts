@@ -39,6 +39,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
+import { preferredModel } from './format';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
@@ -121,7 +122,7 @@ class Store {
   picks = $state<{ presetId: string | null; model: string | null; thinking: string; mode: SessionMode; skills: string[]; approvals: ApprovalMode | null }>({
     presetId: null,
     model: null,
-    thinking: 'medium',
+    thinking: 'high',
     mode: 'normal',
     skills: [],
     approvals: null,
@@ -192,6 +193,7 @@ class Store {
     const state = await api.get<AppState>('/api/state');
     this.app = state;
     this.models = state.models;
+    this.fillDraftModel();
     this.presets = state.presets;
     this.runs = state.runs;
     // A new engine means a new event sequence: the socket cursor starts over.
@@ -208,10 +210,18 @@ class Store {
     if (state.models.length === 0) void this.loadModels();
   }
 
+  /** A draft opened before the catalog arrived has no model yet: give it the preferred one. */
+  fillDraftModel(): void {
+    if (this.draft && !this.picks.model) this.picks = { ...this.picks, model: preferredModel(this.models) };
+  }
+
   async loadModels(): Promise<void> {
     try {
       const data = await api.get<{ models: ModelInfo[] }>('/api/models');
-      if (data.models.length > 0) this.models = data.models;
+      if (data.models.length > 0) {
+        this.models = data.models;
+        this.fillDraftModel();
+      }
     } catch {
       // the picker keeps the catalog it had; the next refresh retries
     }
@@ -751,9 +761,9 @@ class Store {
     const presetId = kind === 'orchestrator' ? 'orchestrator' : (settings?.defaultPresetId ?? 'default');
     this.picks = {
       presetId,
-      // The stored default is an OpenRouter ref: Copilot sessions let the CLI pick its model.
-      model: this.backend === 'copilot' ? null : (settings?.defaultModel ?? null),
-      thinking: settings?.defaultThinking ?? 'medium',
+      // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
+      model: (this.backend === 'copilot' ? null : (settings?.defaultModel ?? null)) ?? preferredModel(this.models),
+      thinking: settings?.defaultThinking ?? 'high',
       mode: 'normal',
       skills: [],
       approvals: null,

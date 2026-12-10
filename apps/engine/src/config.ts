@@ -21,7 +21,7 @@ export const DEFAULT_POLICY: ApprovalPolicy = {
 
 export const DEFAULT_SETTINGS: Settings = {
   defaultModel: null,
-  defaultThinking: 'medium',
+  defaultThinking: 'high',
   defaultPresetId: 'default',
   hosts: [],
   approvalPolicy: DEFAULT_POLICY,
@@ -37,6 +37,8 @@ export class SettingsStore {
   constructor() {
     this.#settings = { ...DEFAULT_SETTINGS, ...readJson<Partial<Settings>>(paths.settings(), {}) };
     this.#settings.approvalPolicy = { ...DEFAULT_POLICY, ...(this.#settings.approvalPolicy ?? {}) };
+    // The old untouched defaults (no model, medium effort) move to the new ones; a chosen model keeps its effort.
+    if (this.#settings.defaultThinking === 'medium' && !this.#settings.defaultModel) this.#settings.defaultThinking = 'high';
     // A stored harness section came from the removed self-update feature.
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     if (this.#settings.defaultPresetId === 'harness') this.#settings.defaultPresetId = null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtCredits, fmtTokens, fmtUsd, shortModel } from './format';
+import { fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -28,5 +28,15 @@ describe('format helpers', () => {
   it('shortens model ids', () => {
     expect(shortModel('openrouter/anthropic/claude-sonnet-4.5')).toBe('claude sonnet-4.5');
     expect(shortModel(null)).toBe('no model');
+  });
+
+  it('prefers Sonnet 5.5 for a new session', () => {
+    const models = [
+      { provider: 'openrouter', id: 'anthropic/claude-sonnet-4.5' },
+      { provider: 'openrouter', id: 'anthropic/claude-sonnet-5.5' },
+    ];
+    expect(preferredModel(models)).toBe('openrouter/anthropic/claude-sonnet-5.5');
+    expect(preferredModel([{ provider: 'copilot', id: 'claude-sonnet-5-5' }])).toBe('copilot/claude-sonnet-5-5');
+    expect(preferredModel([models[0]])).toBeNull();
   });
 });

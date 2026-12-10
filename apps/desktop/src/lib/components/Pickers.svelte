@@ -15,7 +15,7 @@ let saving = $state<Picker>(null);
 
 const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
 const model = $derived(store.models.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
-const thinking = $derived(store.picks.thinking || 'medium');
+const thinking = $derived(store.picks.thinking || 'high');
 const mode = $derived(store.picks.mode || 'normal');
 
 const MODES: Array<{ id: SessionMode; hint: string }> = [

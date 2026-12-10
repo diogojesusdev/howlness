@@ -182,7 +182,7 @@ export class ModelHost {
       const mock = models.find((model) => model.provider === 'mock');
       return mock ? `${mock.provider}/${mock.id}` : MOCK_MODEL_ID;
     }
-    const preferred = ['anthropic/claude-sonnet-4.5', 'anthropic/claude-sonnet-4', 'openai/gpt-5', 'google/gemini-2.5-pro'];
+    const preferred = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-sonnet-4', 'openai/gpt-5', 'google/gemini-2.5-pro'];
     for (const id of preferred) {
       const found = models.find((model) => model.id === id);
       if (found) return `${found.provider}/${found.id}`;
