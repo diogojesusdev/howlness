@@ -28,7 +28,35 @@ let {
   onchange: (value: number) => void;
 } = $props();
 
+let el: HTMLElement | undefined = $state();
 let dragging = $state(false);
+const REACH = 56;
+let frame = 0;
+
+// Proximity: distance from the pointer to the divider drives --prox (0 far, 1 on it).
+$effect(() => {
+  const node = el;
+  if (!node) return;
+  const near = (event: PointerEvent): void => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const r = node.getBoundingClientRect();
+      const dx = Math.max(r.left - event.clientX, 0, event.clientX - r.right);
+      const dy = Math.max(r.top - event.clientY, 0, event.clientY - r.bottom);
+      const d = Math.hypot(dx, dy);
+      node.style.setProperty('--prox', dragging ? '1' : String(Math.max(0, 1 - d / REACH).toFixed(2)));
+    });
+  };
+  window.addEventListener('pointermove', near, { passive: true });
+  return () => {
+    window.removeEventListener('pointermove', near);
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  };
+});
+
+
 let start = 0;
 let from = 0;
 
@@ -74,7 +102,7 @@ function key(event: KeyboardEvent): void {
 <!-- A separator is a control here: it takes focus and arrow keys, so tabindex and pointer handlers are intentional. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class={`ws-divider ws-resize is-${orientation} ${extra}`}
+<div bind:this={el} class={`ws-divider ws-resize is-${orientation} ${extra}`}
   role="separator" tabindex="0"
   aria-label={label}
   aria-orientation={orientation}

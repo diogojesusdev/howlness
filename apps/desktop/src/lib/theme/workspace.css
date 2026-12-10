@@ -364,10 +364,14 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-copilot { display: grid; grid-template-columns: min(var(--ws-left, 330px), 40%) 1px minmax(0, 1fr) 1px min(var(--ws-right, 310px), 36%); grid-template-rows: minmax(0, 1fr); gap: 0; border: 1px solid var(--border); border-radius: 0; background: rgba(32, 28, 25, 0.8); min-height: 0; min-width: 0; }
 .ws-divider { background: var(--border); }
 .ws-divider.ws-resize { position: relative; z-index: 3; cursor: col-resize; touch-action: none; }
-.ws-divider.ws-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; }
+.ws-divider.ws-resize { --prox: 0; }
+.ws-divider.ws-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; right: -8px; }
+/* Grip: grows and brightens as the pointer nears (--prox set by ResizeHandle). */
+.ws-divider.ws-resize::before { content: ''; position: absolute; pointer-events: none; left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(1px + var(--prox) * 5px); height: calc(14px + var(--prox) * 34px); border-radius: 3px; background: var(--accent); opacity: calc(0.15 + var(--prox) * 0.85); }
+.ws-divider.ws-resize.is-horizontal::before { width: calc(14px + var(--prox) * 34px); height: calc(1px + var(--prox) * 5px); }
 .ws-divider.ws-resize:hover, .ws-divider.ws-resize:focus-visible { background: var(--accent); outline: none; }
 .ws-divider.ws-resize.is-horizontal { cursor: row-resize; }
-.ws-divider.ws-resize.is-horizontal::after { top: -4px; bottom: -4px; left: 0; right: 0; }
+.ws-divider.ws-resize.is-horizontal::after { top: -8px; bottom: -8px; left: 0; right: 0; }
 body.ws-resizing { cursor: col-resize; user-select: none; }
 body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; user-select: none; }
 .ws-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px 0; }
