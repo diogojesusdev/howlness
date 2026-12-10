@@ -128,6 +128,32 @@ test('a session on the shell-started engine round-trips a question', async () =>
   await expect(card).toContainText('The focused change');
 });
 
+test('renders compact prompts and readable responses in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+  const scope = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: workspace }),
+  });
+  expect(scope.ok).toBe(true);
+  await page.reload();
+  const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.locator('.hz-scope-new').click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Summarise this project.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
+  const prompt = page.locator('.ws-bubble').first();
+  const spacing = await prompt.evaluate((bubble) =>
+    bubble.getBoundingClientRect().height - bubble.querySelector('.hl-user-text')!.getBoundingClientRect().height);
+  expect(spacing).toBeLessThanOrEqual(12);
+  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '15px');
+  await prompt.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('chat-readability.png') });
+});
+
 test('closing the window hides it to the tray and keeps the engine running', async () => {
   const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });

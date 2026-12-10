@@ -110,6 +110,24 @@ test('streams an answer with markdown and a cost line', async ({ page }) => {
   await expect(page.locator('.hl-metrics')).toContainText('$');
   // The user message is in the thread too.
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this project');
+  const prompt = page.locator('.ws-bubble').first();
+  const promptSpacing = await prompt.evaluate((bubble) => {
+    const text = bubble.querySelector('.hl-user-text')!;
+    return bubble.getBoundingClientRect().height - text.getBoundingClientRect().height;
+  });
+  expect(promptSpacing).toBeLessThanOrEqual(12);
+  const replyStyle = await page.locator('.hl-msg-copilot .hl-prose').first().evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) };
+  });
+  expect(replyStyle.fontSize).toBeGreaterThan(13.5);
+  expect(replyStyle.lineHeight / replyStyle.fontSize).toBeGreaterThan(1.6);
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const multiline = page.locator('.ws-bubble .hl-user-text').last();
+  await expect(multiline).toHaveText('First line\nSecond line');
+  await expect(multiline).toHaveCSS('white-space', 'pre-wrap');
 });
 
 test('Clear view hides the conversation without losing it, and Clear and forget starts over', async ({ page }) => {
