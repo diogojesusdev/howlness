@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GitFileChange } from '@howlness/protocol';
@@ -115,22 +116,43 @@ export function searchFiles(root: string, query: string, limit = 200): FileEntry
   return found;
 }
 
-export function readTextFile(root: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
+const etagOf = (data: string | Buffer): string => crypto.createHash('sha1').update(data).digest('hex');
+
+export function readTextFile(root: string, relative: string): { content: string; truncated: boolean; binary: boolean; etag: string } {
   const file = safeJoin(root, relative);
   const stat = fs.statSync(file);
   if (!stat.isFile()) throw new SafePathError('Not a file.');
   const buffer = fs.readFileSync(file);
   const sample = buffer.subarray(0, 4000);
   const binary = sample.includes(0);
-  if (binary) return { content: '', truncated: false, binary: true };
+  if (binary) return { content: '', truncated: false, binary: true, etag: '' };
   const truncated = buffer.length > MAX_READ;
-  return { content: buffer.subarray(0, MAX_READ).toString('utf8'), truncated, binary: false };
+  return { content: buffer.subarray(0, MAX_READ).toString('utf8'), truncated, binary: false, etag: etagOf(buffer) };
 }
 
-export function writeTextFile(root: string, relative: string, content: string): void {
+export class FileConflictError extends Error {
+  status = 409;
+}
+
+/**
+ * Writes a file of the working folder. With `etag` (the version the editor opened),
+ * a file that changed on disk since is refused with a 409 unless `force`; a file that
+ * did not exist yet has the empty etag. Without `etag` the write is unconditional.
+ */
+export function writeTextFile(root: string, relative: string, content: string, guard: { etag?: string; force?: boolean } = {}): { etag: string } {
   const file = safeJoin(root, relative);
+  if (guard.etag !== undefined && !guard.force) {
+    let current = '';
+    try {
+      current = etagOf(fs.readFileSync(file));
+    } catch {
+      current = '';
+    }
+    if (current !== guard.etag) throw new FileConflictError('The file changed on disk since it was opened (the agent may have written it).');
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content, 'utf8');
+  return { etag: etagOf(Buffer.from(content, 'utf8')) };
 }
 
 export async function gitChanges(root: string): Promise<GitFileChange[]> {

@@ -66,6 +66,7 @@ import { mcpExtensionFactories } from './pi/mcp.js';
 import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import {
+  artifactFile,
   artifactFilename,
   artifactRelPath,
   artifactTitle,
@@ -75,6 +76,8 @@ import {
   readArtifactFile,
   sanitizeArtifacts,
   sortArtifacts,
+  writeArtifactFile,
+  type ArtifactWrite,
 } from './artifacts.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
@@ -1241,12 +1244,25 @@ export class SessionHost {
     if (!artifact) throw fail('artifact not found', 404);
     let file: string;
     try {
-      file = artifact.source === 'stored'
-        ? path.join(paths.sessionArtifacts(sessionId), artifact.id, artifact.path)
-        : safeJoin(record.cwd, artifact.path);
+      file = artifactFile(artifact, { store: paths.sessionArtifacts(sessionId), cwd: record.cwd });
     } catch {
-      return { artifact, content: '', truncated: false, binary: false, missing: true };
+      return { artifact, content: '', truncated: false, binary: false, missing: true, etag: '' };
     }
+    return { artifact, ...readArtifactFile(file) };
+  }
+
+  /**
+   * The user saves an edit of an artifact from the Artifacts tab. The file is the one
+   * the record names (confined to the session's artifact store or working folder);
+   * `etag` guards against overwriting what the agent wrote since it was opened. A user
+   * edit is not a publish: the revision stays, so the agent's history is not muddled.
+   */
+  writeArtifact(sessionId: string, artifactId: string, input: ArtifactWrite): ArtifactContent {
+    const { record, meta } = this.#metaOf(sessionId);
+    const artifact = meta.artifacts.find((item) => item.id === artifactId);
+    if (!artifact) throw fail('artifact not found', 404);
+    const file = artifactFile(artifact, { store: paths.sessionArtifacts(sessionId), cwd: record.cwd });
+    writeArtifactFile(file, input);
     return { artifact, ...readArtifactFile(file) };
   }
 

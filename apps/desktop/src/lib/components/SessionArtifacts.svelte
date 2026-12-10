@@ -2,10 +2,12 @@
 import type { ArtifactContent, SessionArtifact } from '@howlness/protocol';
 import { api } from '../api';
 import { isUnseen, markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
+import { canEdit, isConflict, sameText } from '../editing';
 import { fmtTime } from '../format';
 import { readSize, writeSize } from '../layout';
 import { openInternal } from '../openInternal';
 import { store } from '../store.svelte';
+import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -31,6 +33,19 @@ let copied = $state(false);
 /** Bumped by the refresh button, so a referenced file is read again even though nothing else changed. */
 let reload = $state(0);
 
+// Edit mode: the text being edited, the version of the file it started from (quoted on save, so a file the agent
+// wrote meanwhile is never silently overwritten), and what a refused save said.
+let editing = $state(false);
+let draft = $state('');
+let baseline = $state('');
+let baseEtag = $state('');
+let saving = $state(false);
+let saveError = $state<string | null>(null);
+let conflict = $state(false);
+const dirty = $derived(editing && draft !== baseline);
+/** The file changed on disk (a newer read came in) while the editor was open. */
+const external = $derived(editing && !!detail && !!detail.etag && detail.etag !== baseEtag && !sameText(detail.content, baseline));
+
 const selected = $derived(list.find((item) => item.id === selectedId) ?? null);
 const unseen = $derived(unseenCount(list, seen));
 const activeState = $derived(store.activeSession?.state ?? 'idle');
@@ -47,6 +62,7 @@ $effect(() => {
   const id = sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
+  stopEditing();
   selectedId = null;
   detail = null;
   failed = null;
@@ -109,7 +125,77 @@ $effect(() => {
 });
 
 function pick(artifact: SessionArtifact): void {
+  if (artifact.id === selectedId) return;
+  if (dirty && !window.confirm('Discard your unsaved edits?')) return;
+  stopEditing();
   selectedId = artifact.id;
+}
+
+function stopEditing(): void {
+  editing = false;
+  draft = '';
+  baseline = '';
+  baseEtag = '';
+  saveError = null;
+  conflict = false;
+}
+
+function startEditing(): void {
+  if (!detail || !canEdit(detail)) return;
+  draft = detail.content;
+  baseline = detail.content;
+  baseEtag = detail.etag ?? '';
+  saveError = null;
+  conflict = false;
+  editing = true;
+}
+
+function cancelEditing(): void {
+  if (dirty && !window.confirm('Discard your unsaved edits?')) return;
+  stopEditing();
+}
+
+/** Throw the edits away and edit what is on disk now. */
+async function loadTheirs(): Promise<void> {
+  const id = sessionId;
+  const artifact = selected;
+  if (!id || !artifact) return;
+  try {
+    const data = await api.get<ArtifactContent>(`/api/sessions/${id}/artifacts/${artifact.id}`);
+    if (sessionId !== id || selectedId !== artifact.id) return;
+    detail = data;
+    if (!canEdit(data)) {
+      stopEditing();
+      return;
+    }
+    startEditing();
+  } catch (error) {
+    saveError = error instanceof Error ? error.message : String(error);
+  }
+}
+
+async function save(force = false): Promise<void> {
+  const id = sessionId;
+  const artifact = selected;
+  if (!editing || !id || !artifact || saving || (!force && !dirty)) return;
+  const text = draft;
+  saving = true;
+  saveError = null;
+  try {
+    const data = await api.put<ArtifactContent>(`/api/sessions/${id}/artifacts/${artifact.id}`, { content: text, etag: baseEtag, force });
+    if (sessionId !== id || selectedId !== artifact.id) return;
+    detail = data;
+    baseline = text;
+    baseEtag = data.etag ?? '';
+    conflict = false;
+    store.toast('info', `Saved “${artifact.title}”`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    conflict = isConflict(message);
+    saveError = message;
+  } finally {
+    saving = false;
+  }
 }
 
 async function copy(): Promise<void> {
@@ -127,6 +213,7 @@ async function dismiss(): Promise<void> {
   const artifact = selected;
   const id = sessionId;
   if (!artifact || !id) return;
+  if (dirty && !window.confirm('Discard your unsaved edits?')) return;
   const warning = artifact.source === 'stored'
     ? `Remove “${artifact.title}”? Its text is deleted and cannot be brought back.`
     : `Remove “${artifact.title}” from the list? The file ${artifact.path} stays where it is.`;
@@ -135,6 +222,7 @@ async function dismiss(): Promise<void> {
   try {
     const data = await api.del<{ artifacts: SessionArtifact[] }>(`/api/sessions/${id}/artifacts/${artifact.id}`);
     if (sessionId === id) store.artifacts = data.artifacts;
+    stopEditing();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -193,13 +281,27 @@ const kindIcon = (artifact: SessionArtifact) => (artifact.kind === 'markdown' ? 
         {#if selected}
           <div class="sa-reader-head">
             <div class="sa-reader-title">
-              <h4 title={selected.title}>{selected.title}</h4>
+              <h4 title={selected.title}>{selected.title}{#if dirty}<span class="sa-dirty" title="Unsaved edits"> ●</span>{/if}</h4>
               <span class="sa-reader-sub" title={selected.source === 'file' ? selected.path : undefined}>
                 {#if selected.source === 'file'}<Icon name="file" size={11} />{selected.path}{:else}Kept by howlness{/if}
                 · {selected.revision > 1 ? `revision ${selected.revision}, ` : ''}updated {fmtTime(selected.updatedAt)}
               </span>
             </div>
             <div class="sa-actions">
+              {#if editing}
+                <span class="sa-edit-state" class:warn={dirty}>{dirty ? 'unsaved' : 'editing'} · Ctrl+S</span>
+                <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={saving || !dirty} title="Save (Ctrl+S)" onclick={() => void save()}>
+                  {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
+                </button>
+                <button type="button" class="ws-btn-small" disabled={saving} title={dirty ? 'Throw the edits away (Escape)' : 'Back to reading (Escape)'} onclick={cancelEditing}>
+                  {dirty ? 'Cancel' : 'Done'}
+                </button>
+              {:else}
+              {#if canEdit(detail) && detail?.artifact.id === selected.id}
+                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Edit the text" aria-label="Edit the text" onclick={startEditing}>
+                  <Icon name="pencil" size={13} />
+                </button>
+              {/if}
               <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Copied' : 'Copy the text'} aria-label="Copy the text" disabled={!detail?.content} onclick={copy}>
                 <Icon name={copied ? 'check' : 'copy'} size={13} />
               </button>
@@ -214,11 +316,28 @@ const kindIcon = (artifact: SessionArtifact) => (artifact.kind === 'markdown' ? 
               <button type="button" class="ws-btn-tiny ws-btn-icon" title={selected.source === 'stored' ? 'Delete this artifact' : 'Remove it from the list (the file stays)'} aria-label="Remove this artifact" disabled={removing} onclick={dismiss}>
                 {#if removing}<Spinner size={11} />{:else}<Icon name="trash" size={13} />{/if}
               </button>
+              {/if}
             </div>
           </div>
 
-          <div class="sa-body">
-            {#if loading}
+          <div class="sa-body" class:editing>
+            {#if editing}
+              {#if saveError}
+                <div class="sa-note" class:warn={conflict} class:err={!conflict} role="alert">
+                  <span class="grow">{saveError}</span>
+                  {#if conflict}
+                    <button type="button" class="ws-btn-tiny" onclick={() => void loadTheirs()}>Load theirs</button>
+                    <button type="button" class="ws-btn-tiny" disabled={saving} onclick={() => void save(true)}>Overwrite with mine</button>
+                  {/if}
+                </div>
+              {:else if external}
+                <div class="sa-note warn" role="status">
+                  <span class="grow">The file changed on disk while you were editing.</span>
+                  <button type="button" class="ws-btn-tiny" onclick={() => void loadTheirs()}>Load theirs</button>
+                </div>
+              {/if}
+              <CodeEditor bind:value={draft} label={`Edit ${selected.title}`} autofocus onsave={() => void save()} oncancel={cancelEditing} />
+            {:else if loading}
               <div class="sa-note"><Spinner size={12} /> Opening…</div>
             {:else if failed}
               <div class="sa-note err" role="alert">{failed}</div>
@@ -290,6 +409,11 @@ const kindIcon = (artifact: SessionArtifact) => (artifact.kind === 'markdown' ? 
   .sa-reader-sub { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10.5px var(--mono); color: var(--faint); }
   .sa-actions { display: inline-flex; gap: 4px; flex: none; }
   .sa-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
+  .sa-body.editing { display: flex; flex-direction: column; overflow: hidden; padding: 8px; }
+  .sa-dirty { color: var(--warn); }
+  .sa-edit-state { align-self: center; font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; }
+  .sa-edit-state.warn { color: var(--warn); }
+  .sa-note .grow { flex: 1; }
   .sa-md { min-width: 0; }
   .sa-text { margin: 0; font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sa-note { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }

@@ -1,9 +1,11 @@
 <script lang="ts">
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
+import { isConflict } from '../editing';
 import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
+import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -40,6 +42,12 @@ let selected = $state<string | null>(null);
 let content = $state('');
 let original = $state('');
 let binary = $state(false);
+/** The file was too big to read whole: saving it from here would cut it, so it is read-only. */
+let truncated = $state(false);
+/** The version of the file on disk the edit started from; a save quoting a stale one is refused (409). */
+let etag = $state('');
+/** A save was refused because the file changed on disk since it was opened. */
+let conflict = $state<string | null>(null);
 let loading = $state(false);
 let saving = $state(false);
 /** The file whose content is on its way: opening a big file is not instant. */
@@ -152,18 +160,22 @@ async function revealDir(entry: Entry): Promise<void> {
   }
 }
 
-async function open(path: string) {
-  if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+async function open(path: string, keepView = false) {
+  if (dirty && !keepView && !window.confirm('Discard your unsaved changes?')) return;
   opening = path;
   try {
-    const data = await api.get<{ content: string; truncated: boolean; binary: boolean }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
+    const data = await api.get<{ content: string; truncated: boolean; binary: boolean; etag?: string }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
+    const same = selected === path;
     selected = path;
     picked = null;
     pickedText = '';
     binary = data.binary;
+    truncated = data.truncated;
+    etag = data.etag ?? '';
+    conflict = null;
     content = data.binary ? '' : data.content;
     original = content;
-    preview = /\.(md|markdown)$/i.test(path);
+    if (!(keepView && same)) preview = /\.(md|markdown)$/i.test(path);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -247,16 +259,20 @@ function readPreviewSelection(): void {
   pickedText = picked ? '' : text;
 }
 
-async function save() {
-  if (!selected || binary) return;
+async function save(force = false) {
+  if (!selected || binary || truncated || saving || (!force && !dirty)) return;
   saving = true;
   try {
-    await api.put(`/api/scopes/${scopeId}/file`, { path: selected, content });
+    const result = await api.put<{ etag?: string }>(`/api/scopes/${scopeId}/file`, { path: selected, content, etag, force });
     original = content;
+    etag = result.etag ?? '';
+    conflict = null;
     store.toast('info', 'Saved');
     await loadChanges();
   } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    if (isConflict(message)) conflict = message;
+    else store.toast('error', message);
   } finally {
     saving = false;
   }
@@ -480,7 +496,7 @@ $effect(() => {
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
       {:else if selected}
         <div class="hl-file-head">
-          <span class="hl-git-name" title={selected}>{selected}{dirty ? ' · unsaved' : ''}</span>
+          <span class="hl-git-name" title={selected}>{selected}{#if dirty}<span class="hl-file-dirty"> ● unsaved</span>{/if}</span>
           <div class="hl-row hl-file-actions">
             {#if picked || pickedText}
               <button type="button" class="ws-btn-small hl-add-picked" onmousedown={(event) => event.preventDefault()} onclick={addPicked}
@@ -498,20 +514,31 @@ $effect(() => {
                 <Icon name={preview ? 'pencil' : 'eye'} size={13} />{preview ? 'Edit' : 'Preview'}
               </button>
             {/if}
-            <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={saving || !dirty || binary} onclick={save}>
+            <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={saving || !dirty || binary || truncated} onclick={() => void save()}
+              title={truncated ? 'Too large to save from here: only the start of the file was read' : 'Save (Ctrl+S)'}>
               {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={13} />{/if}
               {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </div>
+        {#if conflict}
+          <div class="hl-file-conflict" role="alert">
+            <span>{conflict}</span>
+            <button type="button" class="ws-btn-tiny" onclick={() => selected && void open(selected, true)}>Discard mine and load theirs</button>
+            <button type="button" class="ws-btn-tiny" disabled={saving} onclick={() => void save(true)}>Overwrite with mine</button>
+          </div>
+        {/if}
+        {#if truncated && !binary}
+          <p class="hl-file-hint">This file is large: only its start is shown, and it cannot be saved from here.</p>
+        {/if}
         {#if binary}
           <p class="ws-faint small">Binary file: {selected}</p>
         {:else if preview}
           <div bind:this={previewBox}><Markdown text={content} /></div>
         {:else}
-          <textarea class="hl-file-editor" bind:this={editor} bind:value={content} spellcheck="false"
-            onselect={readEditorSelection} onmouseup={readEditorSelection} onkeyup={readEditorSelection}></textarea>
-          <p class="hl-file-hint">Select lines to add them to the prompt.</p>
+          <CodeEditor class="hl-code" bind:value={content} bind:element={editor} label={`Edit ${selected}`} readonly={truncated}
+            onselect={readEditorSelection} onsave={() => void save()} />
+          <p class="hl-file-hint">{dirty ? 'Unsaved · Ctrl+S saves. ' : ''}Select lines to add them to the prompt.</p>
         {/if}
       {:else}
         <div class="hl-empty" style="height:auto">
@@ -603,6 +630,13 @@ $effect(() => {
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
   .hl-add-picked { border-color: var(--primary); color: var(--primary); }
   .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-artifacts :global(.hl-code) { height: max(460px, calc(100% - 64px)); }
+  .hl-file-conflict {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 8px;
+    border: 1px solid var(--warn); color: var(--warn); font: 12px/1.45 var(--sans);
+  }
+  .hl-file-dirty { color: var(--warn); }
+  .hl-file-conflict span { flex: 1; min-width: 200px; }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
   .hl-filter input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
   .hl-filter input:focus { outline: none; box-shadow: none; background: transparent; }

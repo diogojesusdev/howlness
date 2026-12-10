@@ -5,14 +5,17 @@ import { describe, expect, it } from 'vitest';
 import type { SessionArtifact } from '@howlness/protocol';
 import {
   MAX_ARTIFACTS,
+  artifactFile,
   artifactFilename,
   artifactKind,
   artifactRelPath,
   describePublished,
+  etagOf,
   publishArtifact,
   readArtifactFile,
   sanitizeArtifacts,
   sortArtifacts,
+  writeArtifactFile,
   type PublishResult,
 } from '../src/artifacts.js';
 
@@ -153,7 +156,7 @@ describe('reading an artifact file', () => {
   it('returns the text', () => {
     const file = path.join(dir, 'a.md');
     fs.writeFileSync(file, '# Hello\n');
-    expect(readArtifactFile(file)).toEqual({ content: '# Hello\n', truncated: false, binary: false, missing: false });
+    expect(readArtifactFile(file)).toEqual({ content: '# Hello\n', truncated: false, binary: false, missing: false, etag: etagOf('# Hello\n') });
   });
 
   it('reports a missing file, a folder and a binary file instead of throwing', () => {
@@ -170,5 +173,80 @@ describe('reading an artifact file', () => {
     const read = readArtifactFile(big);
     expect(read.truncated).toBe(true);
     expect(read.content.length).toBe(600_000);
+  });
+});
+
+describe('where an artifact file is, for reading and saving', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-artifact-where-'));
+  const roots = { store: path.join(root, 'store', 's1'), cwd: path.join(root, 'repo') };
+
+  it('keeps a stored artifact in its own folder of the store, and a file inside the working folder', () => {
+    expect(artifactFile({ id: 'art_1', source: 'stored', path: 'plan.md' }, roots)).toBe(path.join(roots.store, 'art_1', 'plan.md'));
+    expect(artifactFile({ id: 'art_2', source: 'file', path: 'docs/REPORT.md' }, roots)).toBe(path.join(roots.cwd, 'docs', 'REPORT.md'));
+  });
+
+  it('refuses a record whose path leaves its folder', () => {
+    expect(() => artifactFile({ id: 'art_1', source: 'file', path: '../outside.txt' }, roots)).toThrow(/outside/);
+    expect(() => artifactFile({ id: 'art_1', source: 'file', path: 'docs/../../outside.txt' }, roots)).toThrow(/outside/);
+    expect(() => artifactFile({ id: 'art_1', source: 'stored', path: '../art_2/plan.md' }, roots)).toThrow(/outside/);
+    expect(() => artifactFile({ id: 'art_1', source: 'file', path: path.join(root, 'elsewhere.md') }, roots)).toThrow(/outside/);
+    expect(() => artifactFile({ id: 'art_1', source: 'file', path: '.' }, roots)).toThrow(/no file/);
+  });
+});
+
+describe('saving an edit of an artifact file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-artifact-write-'));
+  const status = (fn: () => unknown): number | undefined => {
+    try {
+      fn();
+    } catch (error) {
+      return (error as { status?: number }).status;
+    }
+    return undefined;
+  };
+
+  it('writes when the file is still the version the editor opened, and returns the new etag', () => {
+    const file = path.join(dir, 'a.md');
+    fs.writeFileSync(file, 'one\n');
+    const { etag } = readArtifactFile(file);
+    const saved = writeArtifactFile(file, { content: 'two\n', etag });
+    expect(fs.readFileSync(file, 'utf8')).toBe('two\n');
+    expect(saved.etag).toBe(readArtifactFile(file).etag);
+    expect(saved.etag).not.toBe(etag);
+  });
+
+  it('refuses with a 409 when the agent wrote the file since, and writes nothing', () => {
+    const file = path.join(dir, 'b.md');
+    fs.writeFileSync(file, 'opened\n');
+    const { etag } = readArtifactFile(file);
+    fs.writeFileSync(file, 'the agent wrote this\n');
+    expect(status(() => writeArtifactFile(file, { content: 'mine\n', etag }))).toBe(409);
+    expect(fs.readFileSync(file, 'utf8')).toBe('the agent wrote this\n');
+    expect(status(() => writeArtifactFile(file, { content: 'mine\n' }))).toBe(409);
+  });
+
+  it('overwrites a changed file when forced', () => {
+    const file = path.join(dir, 'c.md');
+    fs.writeFileSync(file, 'theirs\n');
+    writeArtifactFile(file, { content: 'mine\n', etag: 'stale', force: true });
+    expect(fs.readFileSync(file, 'utf8')).toBe('mine\n');
+  });
+
+  it('keeps CRLF line endings of a file that had them', () => {
+    const file = path.join(dir, 'd.txt');
+    fs.writeFileSync(file, 'a\r\nb\r\n');
+    writeArtifactFile(file, { content: 'a\nb\nc\n', etag: readArtifactFile(file).etag });
+    expect(fs.readFileSync(file, 'utf8')).toBe('a\r\nb\r\nc\r\n');
+  });
+
+  it('refuses binary and cut-off files, a gone file and content that is not text', () => {
+    const bin = path.join(dir, 'e.bin');
+    fs.writeFileSync(bin, Buffer.from([1, 0, 2]));
+    expect(status(() => writeArtifactFile(bin, { content: 'x', etag: '' }))).toBe(400);
+    const big = path.join(dir, 'f.txt');
+    fs.writeFileSync(big, 'x'.repeat(700_000));
+    expect(status(() => writeArtifactFile(big, { content: 'x', etag: readArtifactFile(big).etag }))).toBe(400);
+    expect(status(() => writeArtifactFile(path.join(dir, 'gone.md'), { content: 'x', etag: '' }))).toBe(409);
+    expect(status(() => writeArtifactFile(path.join(dir, 'a.md'), { content: 42 }))).toBe(400);
   });
 });

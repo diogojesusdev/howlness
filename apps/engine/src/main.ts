@@ -409,9 +409,11 @@ async function main(): Promise<void> {
     .put('/api/scopes/:id/file', ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      const input = jsonBody<{ path: string; content: string }>(body);
-      writeTextFile(scope.path, input.path, input.content);
-      return { ok: true };
+      const input = jsonBody<{ path?: unknown; content?: unknown; etag?: unknown; force?: unknown }>(body);
+      if (typeof input.path !== 'string' || typeof input.content !== 'string') throw new HttpError(400, 'path and content must be strings');
+      // Without an etag the write is unconditional, as it always was; with one, a file changed since is refused (409).
+      const etag = typeof input.etag === 'string' ? input.etag : undefined;
+      return { ok: true, ...writeTextFile(scope.path, input.path, input.content, { etag, force: input.force === true }) };
     })
     .get('/api/scopes/:id/changes', async ({ params, url }) => {
       const scope = scopes.get(params.id);
@@ -461,6 +463,11 @@ async function main(): Promise<void> {
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
     .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id) }))
     .get('/api/sessions/:id/artifacts/:artifactId', ({ params }) => sessions.readArtifact(params.id, params.artifactId))
+    // The user's edit of an artifact: the file is the one the artifact names, and `etag` refuses a stale save (409).
+    .put('/api/sessions/:id/artifacts/:artifactId', ({ params, body }) => {
+      const input = jsonBody<{ content?: unknown; etag?: unknown; force?: unknown }>(body);
+      return sessions.writeArtifact(params.id, params.artifactId, { content: input.content, etag: input.etag, force: input.force === true });
+    })
     .delete('/api/sessions/:id/artifacts/:artifactId', ({ params }) => ({ artifacts: sessions.removeArtifact(params.id, params.artifactId) }))
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{

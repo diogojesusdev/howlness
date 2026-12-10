@@ -50,4 +50,14 @@ describe('files', () => {
     fs.writeFileSync(path.join(dir, 'image.bin'), Buffer.from([0, 1, 2, 3]));
     expect(readTextFile(dir, 'image.bin').binary).toBe(true);
   });
+
+  it('refuses a guarded write when the file changed since it was read, unless forced', () => {
+    const { etag } = readTextFile(dir, 'src/index.ts');
+    expect(writeTextFile(dir, 'src/index.ts', 'export const a = 2;\n', { etag }).etag).toBe(readTextFile(dir, 'src/index.ts').etag);
+    expect(() => writeTextFile(dir, 'src/index.ts', 'stale\n', { etag })).toThrow(/changed on disk/);
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.ts'), 'utf8')).toBe('export const a = 2;\n');
+    writeTextFile(dir, 'src/index.ts', 'forced\n', { etag, force: true });
+    expect(fs.readFileSync(path.join(dir, 'src', 'index.ts'), 'utf8')).toBe('forced\n');
+    expect(() => writeTextFile(dir, '../escape.txt', 'x', { etag: '' })).toThrow(/outside/);
+  });
 });

@@ -351,6 +351,20 @@ describe('engine and chat flows (mock provider)', () => {
     fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# Edited\n');
     expect((await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`)).content).toBe('# Edited\n');
 
+    // The user edits from the Artifacts tab: the save quotes the etag it opened, and a stale one is refused.
+    type Saved = Read & { etag: string };
+    const opened = await harness.api<Saved>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`);
+    const saved = await harness.api<Saved>('PUT', `/api/sessions/${session.id}/artifacts/${report.id}`, { content: '# Mine\n', etag: opened.etag });
+    expect(saved.content).toBe('# Mine\n');
+    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# Mine\n');
+    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# The agent again\n');
+    await expect(harness.api('PUT', `/api/sessions/${session.id}/artifacts/${report.id}`, { content: '# Stale\n', etag: saved.etag })).rejects.toThrow(/changed on disk/);
+    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# The agent again\n');
+    // A stored artifact is saved in the app's data folder; a user edit is not a new revision.
+    const planOpened = await harness.api<Saved>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
+    const planSaved = await harness.api<Saved>('PUT', `/api/sessions/${session.id}/artifacts/${plan.id}`, { content: '# Plan, edited', etag: planOpened.etag });
+    expect(planSaved).toMatchObject({ content: '# Plan, edited', artifact: { revision: 1 } });
+
     // Publishing again with the same id updates it instead of adding a copy.
     await harness.api('POST', `/api/sessions/${session.id}/message`, {
       text: call('publish_artifact', { id: plan.id, title: 'Migration plan', content: '# Plan v2' }),

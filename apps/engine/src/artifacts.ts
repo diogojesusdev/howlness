@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { ArtifactKind, SessionArtifact } from '@howlness/protocol';
+import { safeJoin } from './files.js';
 import { shortId } from './paths.js';
 import { nowIso } from './store.js';
 
@@ -176,28 +179,83 @@ export function describePublished(artifact: SessionArtifact, created: boolean, t
     + 'To change it later, publish again with the same id.';
 }
 
+/** The version of a file's bytes an editor started from: a save quoting another one is refused. */
+export const etagOf = (data: string | Buffer): string => crypto.createHash('sha1').update(data).digest('hex');
+
 export interface ArtifactFileRead {
   content: string;
   truncated: boolean;
   binary: boolean;
   missing: boolean;
+  /** The hash of the whole file as read; empty when there is nothing to edit. */
+  etag: string;
 }
+
+const nothing = (extra: Partial<ArtifactFileRead>): ArtifactFileRead => ({ content: '', truncated: false, binary: false, missing: false, etag: '', ...extra });
 
 /** Reads the text of an artifact's file for the reader; a missing or binary file is reported, not thrown. */
 export function readArtifactFile(file: string): ArtifactFileRead {
   let buffer: Buffer;
   try {
     const stat = fs.statSync(file);
-    if (!stat.isFile()) return { content: '', truncated: false, binary: false, missing: true };
+    if (!stat.isFile()) return nothing({ missing: true });
     buffer = fs.readFileSync(file);
   } catch {
-    return { content: '', truncated: false, binary: false, missing: true };
+    return nothing({ missing: true });
   }
-  if (buffer.subarray(0, 4000).includes(0)) return { content: '', truncated: false, binary: true, missing: false };
+  if (buffer.subarray(0, 4000).includes(0)) return nothing({ binary: true });
   return {
     content: buffer.subarray(0, MAX_ARTIFACT_READ).toString('utf8'),
     truncated: buffer.length > MAX_ARTIFACT_READ,
     binary: false,
     missing: false,
+    etag: etagOf(buffer),
   };
+}
+
+const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+
+/**
+ * Where an artifact's file is on disk. It comes from the artifact record, never from a
+ * request, and is still confined: a stored artifact inside its own folder of the
+ * session's artifact store, a referenced file inside the session's working folder. A
+ * record whose path points elsewhere (a hand-edited meta file) is refused, not followed.
+ */
+export function artifactFile(artifact: Pick<SessionArtifact, 'id' | 'source' | 'path'>, roots: { store: string; cwd: string }): string {
+  const root = artifact.source === 'stored' ? path.join(roots.store, artifact.id) : roots.cwd;
+  const file = safeJoin(root, artifact.path);
+  if (file === path.resolve(root)) throw fail('That artifact has no file.');
+  return file;
+}
+
+export interface ArtifactWrite {
+  content?: unknown;
+  /** The etag the editor started from. */
+  etag?: unknown;
+  /** Write even when the file changed since. */
+  force?: boolean;
+}
+
+/**
+ * Saves the user's edit of an artifact's file. The etag is the version the editor
+ * started from: when the file changed since (the agent wrote it again), nothing is
+ * written and a 409 comes back, unless `force`. A binary or cut-off file cannot be
+ * saved from the editor (it never held the whole file), and a file keeps its CRLF
+ * line endings when it had them.
+ */
+export function writeArtifactFile(file: string, input: ArtifactWrite): { etag: string } {
+  if (typeof input.content !== 'string') throw fail('content must be a string');
+  if (input.content.length > MAX_ARTIFACT_CHARS) throw fail(`That text is too long (${input.content.length} characters; the limit is ${MAX_ARTIFACT_CHARS}).`);
+  const current = readArtifactFile(file);
+  if (current.binary) throw fail('This file is not text, so it cannot be edited here.');
+  if (current.truncated) throw fail('This file is too large to edit here.');
+  if (current.missing && !input.force) throw fail('The file is no longer there. It was moved or deleted since it was opened.', 409);
+  if (!input.force && !current.missing && input.etag !== current.etag) {
+    throw Object.assign(fail('The file changed on disk since it was opened (the agent may have written it again).', 409), { etag: current.etag });
+  }
+  const normalized = input.content.replace(/\r\n/g, '\n');
+  const output = current.content.includes('\r\n') ? normalized.replace(/\n/g, '\r\n') : normalized;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, output, 'utf8');
+  return { etag: etagOf(Buffer.from(output, 'utf8')) };
 }

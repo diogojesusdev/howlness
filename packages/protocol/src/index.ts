@@ -1585,6 +1585,11 @@ export interface ArtifactContent {
   binary: boolean;
   /** A referenced file that no longer exists. */
   missing?: boolean;
+  /**
+   * Hash of the file as read. An edit quotes it when saving; the engine refuses (409) when the file changed since,
+   * so the user never silently overwrites what the agent wrote meanwhile. Empty when there is nothing to edit.
+   */
+  etag?: string;
 }
 
 export interface Statement {
