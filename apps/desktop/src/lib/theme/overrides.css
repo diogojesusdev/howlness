@@ -298,3 +298,12 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .rich-error { padding: 6px 10px; color: var(--error); font: 11.5px var(--mono); }
 .rich .hl-prose pre { margin: 0; border: 0; background: transparent; }
 
+
+/* Source control: one scrollable column per repo of the change, side by side */
+.scm { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
+.scm-bar { display: flex; align-items: center; gap: 8px; }
+.scm-cols { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); gap: 10px; overflow-x: auto; overflow-y: hidden; }
+.scm-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border); background: rgba(32, 28, 25, 0.8); }
+.scm-col-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.scm-col-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scm-col-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: grid; gap: 10px; align-content: start; }

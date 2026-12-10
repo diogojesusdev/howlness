@@ -305,7 +305,7 @@ $effect(() => {
       {#if showArtifacts}<SessionArtifacts />{/if}
       </div>
     {:else if tab === 'source'}
-      <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
+      <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={loadGit} onOpenSession={openSession} />
     {:else if tab === 'retro' && scope?.openspec}
       <OpenSpecRetro scopeId={scope.id} />
     {:else if tab === 'notes'}

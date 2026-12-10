@@ -343,11 +343,13 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
-        mcp?: string[] | null; approvals?: ApprovalMode | null;
+        mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
+      if (input.cwd && !fs.existsSync(input.cwd)) throw new HttpError(400, 'that folder does not exist');
       const created = await sessions.create({
         scope,
+        ...(input.cwd ? { cwd: input.cwd } : {}),
         title: input.title || input.prompt.slice(0, 80),
         kind: input.kind === 'orchestrator' ? 'orchestrator' : input.kind === 'temporary' ? 'temporary' : 'work',
         prompt: input.prompt,

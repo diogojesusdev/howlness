@@ -18,10 +18,13 @@ import Spinner from './Spinner.svelte';
 let {
   scopeId,
   checkout,
+  checkoutKey = null,
   onOpenSession,
 }: {
   scopeId: string;
   checkout: ScopeGitRepo;
+  /** The checkout key for the routes when it is not the session id or the clone (`dir:<folder>`). */
+  checkoutKey?: string | null;
   onOpenSession: (sessionId: string) => void;
 } = $props();
 
@@ -34,7 +37,7 @@ let busy = $state<string | null>(null);
 let replyingTo = $state<string | null>(null);
 let replyText = $state('');
 
-const key = $derived(checkout.sessionId ?? 'clone');
+const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
 const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
 const open = $derived(sorted.filter((item) => !item.handledBy));

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import type { PrCommentItem, PrCommentMessage, PrComments, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { remoteRepo, repoStatus, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
@@ -254,6 +255,12 @@ function scopeOf(deps: SourceControlDeps, id: string): Scope {
 }
 
 async function checkoutFor(deps: SourceControlDeps, scope: Scope, key: string | null | undefined): Promise<Checkout> {
+  if (key?.startsWith('dir:')) {
+    // A change's worktree in another repo: not a session checkout, known by its folder.
+    const dir = key.slice(4);
+    if (!path.isAbsolute(dir) || !fs.existsSync(path.join(dir, '.git'))) throw new HttpError(404, 'That checkout is gone.');
+    return withRemote({ sessionId: null, path: dir, host: null, repo: null });
+  }
   const wanted = !key || key === 'clone' ? null : key;
   const checkout = checkoutsOf(deps, scope).find((item) => item.sessionId === wanted);
   if (!checkout || !fs.existsSync(checkout.path)) throw new HttpError(404, 'That checkout is gone.');

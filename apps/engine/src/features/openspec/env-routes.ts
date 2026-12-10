@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
+import { repoStatus } from '../../git.js';
 import type { PrCommentsService } from '../../source-control.js';
 import { changeDetail } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
@@ -189,6 +191,23 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       return readReview(deps.runner.reviewFolder(scope.id, files.name), params.name);
+    })
+    .get(`${BASE}/changes/:change/git`, async ({ params }) => {
+      // One entry per repo of the change: the git state of its checkout on the change's branch, for the Source control columns.
+      const { repos } = await load(params.id!, params.change, true);
+      const columns = await Promise.all(repos.repos.map(async (target) => {
+        const dir = target.dir && fsSync.existsSync(target.dir) ? target.dir : null;
+        const status = dir ? await repoStatus(dir).catch(() => null) : null;
+        return {
+          name: target.name,
+          self: target.self,
+          scopeId: target.scopeId,
+          dir,
+          note: dir ? null : target.note ?? 'No checkout for this change yet: Prepare it in the Code row.',
+          repo: dir && status ? { sessionId: null, path: dir, ...status, pr: target.pr, closedPr: null, host: target.host, repo: target.repo } : null,
+        };
+      }));
+      return { change: repos.change, branch: repos.branch, columns };
     })
     .get(`${BASE}/changes/:change/pr-comments`, async ({ params }): Promise<ChangePrComments> => {
       const { root, files, repos } = await load(params.id!, params.change, true);
