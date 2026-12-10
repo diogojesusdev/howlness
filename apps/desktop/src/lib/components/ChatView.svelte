@@ -13,6 +13,7 @@ import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
+import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import Pickers from './Pickers.svelte';
 import PlanPanel from './PlanPanel.svelte';
 import PromptRail from './PromptRail.svelte';
@@ -842,6 +843,7 @@ const kindLabel = $derived(session
       </div>
     {/if}
     <div class="hl-pickers-line"><Pickers compact /></div>
+    <ModelSwitchDialog />
     {#key composerKey}
       <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} initial={prefill}
         placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}

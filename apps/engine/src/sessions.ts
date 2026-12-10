@@ -103,6 +103,11 @@ export interface SessionRecord {
   worktree?: string | null;
   presetId: string;
   model?: string | null;
+  /**
+   * A model the user picked mid-turn and chose to apply to the next prompt only, so the
+   * turn that is running keeps the model it started with. `#startRun` applies it.
+   */
+  pendingModel?: string | null;
   thinking: string;
   skills: string[];
   /** Absent on records that predate modes: they behave as `normal`. */
@@ -517,6 +522,7 @@ export class SessionHost {
       cwd: record.cwd,
       backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
+      ...(record.pendingModel ? { pendingModel: record.pendingModel } : {}),
       thinking: record.thinking,
       mode: record.mode ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId,
@@ -1179,6 +1185,9 @@ export class SessionHost {
     note?: string,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
+    // A model deferred from a previous turn takes effect now, before the prompt composes,
+    // so the turn it was picked during finished on its own model.
+    await this.#applyPendingModel(live);
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
     const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
@@ -1358,6 +1367,45 @@ export class SessionHost {
     }
     live.lastPrompt = '';
     this.#settle(live, true);
+  }
+
+  /**
+   * Applies a model the user deferred from inside a running turn. Failure is reported but
+   * never blocks the new prompt: the session keeps its current model.
+   */
+  async #applyPendingModel(live: LiveSession): Promise<void> {
+    const record = live.record;
+    const reference = record.pendingModel;
+    if (!reference) return;
+    record.pendingModel = null;
+    try {
+      if (record.backend === 'copilot') {
+        const next = this.#copilot.findModel(reference);
+        if (!next || !live.copilot) throw new Error(`Model not found: ${reference}`);
+        await live.copilot.setModel(next.id);
+        record.contextWindow = next.contextWindow ?? record.contextWindow ?? null;
+      } else {
+        const model = this.#models.find(reference);
+        if (!model || !live.session) throw new Error(`Model not found: ${reference}`);
+        await live.session.setModel(model as never);
+        record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
+      }
+      record.model = reference;
+    } catch (error) {
+      this.#hub.publish({
+        type: 'notice',
+        sessionId: record.id,
+        level: 'warn',
+        text: `The model you picked mid-turn could not be applied: ${messageOf(error)}`,
+      });
+      record.updatedAt = nowIso();
+      this.#save();
+      this.#publishSummary(record);
+      return;
+    }
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
   }
 
   async #composePrompt(
@@ -2049,7 +2097,21 @@ export class SessionHost {
 
   // ---------- config ----------
 
-  async configure(sessionId: string, patch: { model?: string | null; thinking?: string | null; mode?: string | null; presetId?: string | null; skills?: string[] }): Promise<SessionSummary> {
+  async configure(
+    sessionId: string,
+    patch: {
+      model?: string | null;
+      thinking?: string | null;
+      mode?: string | null;
+      presetId?: string | null;
+      skills?: string[];
+      /**
+       * `defer`: remember the model and apply it to the next prompt, leaving the running
+       * turn on the model it started with. `now` (the default): apply it immediately.
+       */
+      modelTiming?: 'now' | 'defer';
+    },
+  ): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (patch.mode) {
@@ -2082,27 +2144,41 @@ export class SessionHost {
       }
     }
     if (patch.model) {
-      if (record.backend === 'copilot') {
-        const next = this.#copilot.findModel(patch.model);
-        if (!next) throw fail(`Model not found: ${patch.model}`);
-        record.model = `copilot/${next.id}`;
-        record.contextWindow = next.contextWindow ?? record.contextWindow ?? null;
-        const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
-        if (!live.copilot) throw fail('the Copilot session is not open', 409);
-        try {
-          await live.copilot.setModel(next.id);
-        } catch (error) {
-          throw fail(`Copilot could not select that model: ${messageOf(error)}`, 400);
-        }
+      // Resolve and apply before writing the record: a model the backend refuses must not
+      // be recorded as the session's model.
+      const copilotModel = record.backend === 'copilot' ? this.#copilot.findModel(patch.model) : null;
+      if (record.backend === 'copilot' && !copilotModel) throw fail(`Model not found: ${patch.model}`);
+      const piModel = record.backend === 'copilot' ? null : this.#models.find(patch.model);
+      if (record.backend !== 'copilot' && !piModel) throw fail(`Model not found: ${patch.model}`);
+      const reference = copilotModel
+        ? `copilot/${copilotModel.id}`
+        : `${(piModel as { provider: string }).provider}/${(piModel as { id: string }).id}`;
+      const contextWindow = copilotModel
+        ? copilotModel.contextWindow
+        : (piModel as { contextWindow?: number }).contextWindow;
+      if (patch.modelTiming === 'defer') {
+        // The running turn keeps the model it started with; `#startRun` applies this.
+        record.pendingModel = reference;
       } else {
-        const model = this.#models.find(patch.model);
-        if (!model) throw fail(`Model not found: ${patch.model}`);
-        record.model = `${(model as { provider: string }).provider}/${(model as { id: string }).id}`;
-        record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
+        record.pendingModel = null;
         const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
-        if (!live.session) throw fail('the PI session is not open', 409);
-        await live.session.setModel(model as never);
+        if (copilotModel) {
+          if (!live.copilot) throw fail('the Copilot session is not open', 409);
+          try {
+            await live.copilot.setModel(copilotModel.id);
+          } catch (error) {
+            throw fail(`Copilot could not select that model: ${messageOf(error)}`, 400);
+          }
+        } else {
+          if (!live.session) throw fail('the PI session is not open', 409);
+          await live.session.setModel(piModel as never);
+        }
+        record.model = reference;
+        record.contextWindow = contextWindow ?? record.contextWindow ?? null;
       }
+    } else if (patch.model === null) {
+      // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
+      record.pendingModel = null;
     }
     record.updatedAt = nowIso();
     this.#save();

@@ -121,6 +121,11 @@ class Store {
     skills: [],
   });
   runs = $state<RunState[]>([]);
+  /**
+   * Set while the user is deciding what a mid-turn model switch should do. `from` is the
+   * pick to go back to if they cancel.
+   */
+  modelSwitch = $state<{ from: string | null; to: string } | null>(null);
   reviews = $state<Review[]>([]);
   drafts = $state<ReviewCommentDraft[]>([]);
   toasts = $state<Toast[]>([]);
@@ -756,16 +761,86 @@ class Store {
     this.newSessionDraft(kind);
   }
 
-  /** Changes the model/thinking/mode/preset/skills, on the live session when there is one. */
-  async setPick(kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills', value: string | string[] | null): Promise<void> {
+  /**
+   * Changes the model/thinking/mode/preset/skills, on the live session when there is one.
+   * A model picked while the turn is running does not touch the live session yet: the user
+   * is asked whether to interrupt, defer it or apply it now (`resolveModelSwitch`).
+   */
+  async setPick(
+    kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills',
+    value: string | string[] | null,
+    options: { modelTiming?: 'now' | 'defer'; from?: string | null } = {},
+  ): Promise<void> {
+    const before = this.picks[kind];
     this.picks = { ...this.picks, [kind]: value };
     const id = this.sessionId;
     if (!id) return;
+    if (kind === 'model' && !options.modelTiming && typeof value === 'string' && this.session(id)?.state === 'running') {
+      this.modelSwitch = { from: typeof before === 'string' ? before : null, to: value };
+      return;
+    }
     try {
-      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { [kind]: value });
+      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, {
+        [kind]: value,
+        ...(options.modelTiming ? { modelTiming: options.modelTiming } : {}),
+      });
       this.upsertSession(session);
     } catch (error) {
+      // The pick was optimistic; a refused change must not leave the UI claiming it.
+      this.picks = { ...this.picks, [kind]: options.from !== undefined ? options.from : before };
       this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Cancels a mid-turn model switch: the model stays the one that was running. */
+  cancelModelSwitch(): void {
+    const pending = this.modelSwitch;
+    this.modelSwitch = null;
+    if (pending) this.picks = { ...this.picks, model: pending.from };
+  }
+
+  /**
+   * Answers the mid-turn model switch. `interrupt` stops the turn, switches and asks the
+   * agent to continue where it stopped; `defer` applies the model to the next prompt; `now`
+   * is the old behaviour, applying it to the live session immediately.
+   */
+  async resolveModelSwitch(choice: 'interrupt' | 'defer' | 'now'): Promise<void> {
+    const pending = this.modelSwitch;
+    if (!pending) return;
+    this.modelSwitch = null;
+    const id = this.sessionId;
+    if (!id) return;
+    if (choice === 'defer') {
+      await this.setPick('model', pending.to, { modelTiming: 'defer', from: pending.from });
+      return;
+    }
+    if (choice === 'now') {
+      // The timing flag is also what stops `setPick` from asking the question again.
+      await this.setPick('model', pending.to, { modelTiming: 'now', from: pending.from });
+      return;
+    }
+    // Abort, configure and retry, in that order: `configure` applies the model eagerly, and
+    // `retry` refuses while the session still counts as running.
+    try {
+      await api.post(`/api/sessions/${id}/abort`, {});
+    } catch (error) {
+      this.picks = { ...this.picks, model: pending.from };
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    try {
+      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { model: pending.to });
+      this.upsertSession(session);
+    } catch (error) {
+      // The turn is stopped either way, so it is picked up again below on the old model.
+      this.picks = { ...this.picks, model: pending.from };
+      this.toast('error', `The turn was stopped, but the model did not change: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    try {
+      await api.post(`/api/sessions/${id}/retry`, {});
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      await this.refreshState();
     }
   }
 

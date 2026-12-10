@@ -5,7 +5,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
-let { compact = false }: { compact?: boolean } = $props();
+let { compact = false, answer = false }: { compact?: boolean; answer?: boolean } = $props();
 
 type Picker = 'preset' | 'model' | 'thinking' | 'mode' | 'skills' | null;
 let open = $state<Picker>(null);
@@ -57,7 +57,8 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
   if (!keepOpen) open = null;
   saving = picker;
   try {
-    await store.setPick(kind, value);
+    // From the ask card a model change is a plain setting, never the mid-turn dialog.
+    await store.setPick(kind, value, answer && kind === 'model' ? { modelTiming: 'now' } : {});
   } finally {
     saving = null;
   }

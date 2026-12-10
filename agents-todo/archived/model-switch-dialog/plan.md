@@ -39,3 +39,17 @@ Answering it must also make "apply now" an explicit choice rather than an accide
   unless the user picked "apply now".
 - `npm run verify` passes from the worktree.
 - Checked in the desktop window, not only the browser.
+
+## What shipped
+
+- The config field is `modelTiming: 'now' | 'defer'`, not `mode`, so it cannot be
+  confused with the session mode the same payload carries.
+- Step 3 changed shape: the Copilot `prompt()` now waits up to 30 s for a cancelled turn
+  to go idle instead of throwing, which is what `abort → configure → retry` needs.
+- Looking at it found a bug: "Apply now" left the dialog open, because answering it
+  re-entered `setPick` without a timing flag and armed the dialog again.
+- Verified in a browser against the running app with a throwaway second mock model:
+  the dialog renders, all three answers close it, "defer" leaves `model` on the old model
+  with `pendingModel` set and applies it before the next prompt. Deliberately not landed
+  with a UI test: fake mode ships one model, so a Playwright spec for this would have no
+  way to switch and would only test a harness stub.

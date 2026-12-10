@@ -1028,6 +1028,8 @@ export interface SessionSummary {
   /** The agent loop behind this session; absent on records written before backends existed. */
   backend?: BackendId;
   model?: string | null;
+  /** A model picked mid-turn for the next prompt only; the running turn keeps its own. */
+  pendingModel?: string | null;
   thinking?: string | null;
   /** Absent on records written before modes existed, which behave as `normal`. */
   mode?: SessionMode;

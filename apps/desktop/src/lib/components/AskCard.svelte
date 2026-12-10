@@ -160,7 +160,7 @@ async function dismiss() {
     {/if}
     {#if uploadNote}<div class="hl-ask-note">{uploadNote}</div>{/if}
 
-    <div class="hl-ask-pickers"><Pickers compact /></div>
+    <div class="hl-ask-pickers"><Pickers compact answer /></div>
 
     <div class="hl-ask-row">
       <textarea class="ws-setup-input" placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={free}

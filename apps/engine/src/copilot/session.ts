@@ -162,6 +162,11 @@ export class CopilotSession {
   }
 
   async prompt(text: string, images: Array<{ data: string; mimeType: string }> = []): Promise<CopilotPromptResult> {
+    if (this.#running) {
+      // A turn the user stopped can take a moment to unwind on the wire (the CLI answers
+      // session/cancel asynchronously). The next prompt waits for it instead of failing.
+      await this.whenIdle(30_000);
+    }
     if (this.#running) throw new Error('the Copilot session is already running a turn');
     this.#running = true;
     this.#segment = '';
