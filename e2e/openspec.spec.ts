@@ -201,8 +201,9 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
   await group.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Orchestrator · harden-auth');
-  await expect(page.locator('.os-chat-line')).toContainText('Orchestrating harden-auth');
+  await expect(page.locator('.hl-session-title')).toHaveText('harden-auth');
+  await expect(page.locator('.hl-orch-badge')).toBeVisible();
+  await expect(page.locator('.os-chat-line')).toHaveCount(0);
   await expect(group.locator('.os-orch-card.selected')).toHaveText(/Whole change/);
   await expect(group.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
 

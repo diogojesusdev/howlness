@@ -27,17 +27,14 @@ const open = (id: string) => void store.openSession(session.scopeId, id);
 const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
 </script>
 
-{#if tag}
+{#if tag && (!isOrchestrator || others.length)}
   <div class="os-chat-line" role="status" aria-label="OpenSpec">
     <Icon name={isOrchestrator ? 'workflow' : 'layers'} size={12} />
     {#if isOrchestrator}
-      <span>Orchestrating <strong>{tag.change}</strong></span>
-      {#if others.length}
-        <span class="os-chat-sep">·</span><span class="ws-faint">also running:</span>
-        {#each others as item (item.id)}
-          <button type="button" class="os-link" title={`Open ${item.title}`} onclick={() => open(item.id)}>{label(item)}</button>
-        {/each}
-      {/if}
+      <span class="ws-faint">also running:</span>
+      {#each others as item (item.id)}
+        <button type="button" class="os-link" title={`Open ${item.title}`} onclick={() => open(item.id)}>{label(item)}</button>
+      {/each}
     {:else}
       <span>OpenSpec <strong>{tag.change}</strong>{#if tag.stage} · {tag.stage}{/if}</span>
       {#if launcher}

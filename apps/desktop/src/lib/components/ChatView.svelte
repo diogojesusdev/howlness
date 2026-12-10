@@ -603,18 +603,18 @@ const kindLabel = $derived(session && !orchestrator
         {#if kindLabel}
           <span class="ws-key"><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
         {/if}
+        {#if orchestrator}
+          <span class="hl-orch-badge" title="An orchestrator: it starts and messages the other sessions of this scope">
+            <Icon name="workflow" size={13} stroke={2.2} />Orchestrator
+          </span>
+        {/if}
         {#if renaming}
           <input class="hz-scope-input" value={renameText} oninput={(event) => (renameText = event.currentTarget.value)}
             onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }}
             onblur={saveRename} aria-label="Session name" />
         {:else}
-          {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{session.title}</h2>
-        {/if}
-        {#if orchestrator}
-          <span class="hl-orch-badge" title="An orchestrator: it starts and messages the other sessions of this scope">
-            <Icon name="workflow" size={13} stroke={2.2} />Orchestrator
-          </span>
+          {#if session.emoji && !orchestrator}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{orchestrator ? session.title.replace(/^Orchestrator\s·\s/i, '') : session.title}</h2>
         {/if}
         {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
         {#if session.state === 'needs'}<span class="ws-tag warn"><Icon name="circle-alert" size={12} />needs you</span>{/if}
