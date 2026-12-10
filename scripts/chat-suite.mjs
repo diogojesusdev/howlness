@@ -107,6 +107,9 @@ async function integration() {
   vitestProject('integration', engineRoot, {
     include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts', 'test/source-control.integration.test.ts', 'test/openspec-extras.integration.test.ts', 'test/openspec-repos.integration.test.ts', 'test/openspec-parity.integration.test.ts', 'test/mcp-on-request.integration.test.ts', 'test/openspec-env.integration.test.ts'],
     environment: 'node',
+    // The engine these tests boot inherits this environment, so the same sandbox
+    // keeps a real ~/.copilot out of it.
+    setupFiles: ['test/helpers/no-copilot-home.ts'],
     testTimeout: 90_000,
     hookTimeout: 90_000,
     fileParallelism: false,
