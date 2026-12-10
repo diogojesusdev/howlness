@@ -9,7 +9,7 @@
  * and temp file it generates in `.test-tmp` so other work in this repository
  * cannot change what these commands run.
  *
- * Usage: node scripts/chat-suite.mjs [unit|integration|e2e|all] [...playwright args]
+ * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|integration|e2e|all] [...playwright args]
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ function vitestProject(label, projectRoot, test) {
   run(node, [vitest, 'run', '--root', projectRoot, '--config', file], projectRoot);
 }
 
-function unit() {
+function unitEngine() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
@@ -93,7 +93,9 @@ function unit() {
     setupFiles: ['test/helpers/no-copilot-home.ts'],
     testTimeout: 10_000,
   });
+}
 
+function unitUi() {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI + desktop shell unit tests');
   vitestProject('unit-ui', uiRoot, {
@@ -101,6 +103,11 @@ function unit() {
     environment: 'node',
     testTimeout: 10_000,
   });
+}
+
+function unit() {
+  unitEngine();
+  unitUi();
 }
 
 async function integration() {
@@ -167,6 +174,8 @@ async function e2e() {
 }
 
 if (mode === 'unit') unit();
+else if (mode === 'unit-engine') unitEngine();
+else if (mode === 'unit-ui') unitUi();
 else if (mode === 'integration') await integration();
 else if (mode === 'e2e') await e2e();
 else if (mode === 'all') {

@@ -6,7 +6,7 @@
  * (.github/workflows/release.yml runs `npm run verify` on every push and publishes only when it is green).
  *
  * Measured on an idle machine (seconds), each step on its own:
- *   engine-typecheck 25-65 · svelte-check 25-90 · desktop-tsc 15 · unit 35 · integration 175 serial, ~70 in parallel
+ *   engine-typecheck 25-65 · svelte-check 25-90 · desktop-tsc 15 · integration 175 serial, ~70 in parallel
  * The steps are independent, so a plan runs them all at once and takes about as long as its slowest one.
  */
 
@@ -14,7 +14,8 @@ const STEPS = {
   'engine-typecheck': { name: 'engine-typecheck', command: 'npm', args: ['run', 'typecheck'] },
   'svelte-check': { name: 'svelte-check', command: 'npm', args: ['exec', '-w', '@howlness/desktop', '--', 'svelte-check', '--tsconfig', './tsconfig.json'] },
   'desktop-tsc': { name: 'desktop-tsc', command: 'npm', args: ['exec', '-w', '@howlness/desktop', '--', 'tsc', '-p', 'electron/tsconfig.json'] },
-  unit: { name: 'unit', command: 'npm', args: ['run', 'test:unit'] },
+  'unit-engine': { name: 'unit-engine', command: 'node', args: ['scripts/chat-suite.mjs', 'unit-engine'] },
+  'unit-ui': { name: 'unit-ui', command: 'node', args: ['scripts/chat-suite.mjs', 'unit-ui'] },
   integration: { name: 'integration', command: 'npm', args: ['run', 'test:integration'] },
   'script-syntax': { name: 'script-syntax', command: 'node', args: ['--check', 'scripts/worktree.mjs'] },
 };
@@ -36,6 +37,7 @@ export function scopeOf(file) {
 /**
  * The steps a change needs, to run in parallel. Anything unknown counts as shared and gets everything.
  * Desktop and engine do not import each other (both depend on packages/protocol), so a change to one skips the other's checks.
+ * Shared and tooling changes run both unit suites.
  */
 export function checksFor(changed) {
   const scopes = new Set(changed.map(scopeOf));
@@ -51,7 +53,8 @@ export function checksFor(changed) {
   }
   if (shared || scopes.has('engine') || scopes.has('engine-integration')) names.add('integration');
   if (scopes.has('tooling')) names.add('script-syntax');
-  names.add('unit');
+  if (shared || scopes.has('engine') || scopes.has('engine-integration') || scopes.has('engine-unit-test') || scopes.has('tooling')) names.add('unit-engine');
+  if (shared || scopes.has('desktop') || scopes.has('tooling')) names.add('unit-ui');
 
   const steps = Object.keys(STEPS).filter((name) => names.has(name)).map((name) => STEPS[name]);
   return { label: steps.map((step) => step.name).join(' + '), steps };

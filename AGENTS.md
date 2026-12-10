@@ -187,10 +187,10 @@ prints progress. The worker lands the queue in order. For each entry it:
    | Changed | Steps (run together) | Expected |
    |---|---|---|
    | docs, `agents-todo/`, `.github/`, `e2e/` | none | 0 s |
-   | `apps/engine/test/**` (unit tests) | unit | ~35 s |
-   | `apps/desktop/**` | svelte-check + desktop tsc + unit | ~90 s |
-   | `apps/engine/src/**`, integration tests | engine typecheck + unit + integration | ~70 s |
-   | `packages/`, root files, `scripts/` | all five | ~90 s |
+   | `apps/engine/test/**` (unit tests) | engine unit | ~35 s |
+   | `apps/desktop/**` | svelte-check + desktop tsc + desktop unit | ~90 s |
+   | `apps/engine/src/**`, integration tests | engine typecheck + engine unit + integration | ~70 s |
+   | `packages/`, root files, `scripts/` | both unit suites and applicable checks | ~90 s |
 
    Times are for an idle machine. They grow several times over when other sessions are running tests.
 3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and

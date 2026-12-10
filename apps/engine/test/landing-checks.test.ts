@@ -10,32 +10,32 @@ describe('landing checks', () => {
   });
 
   it('checks a desktop change without touching the engine', () => {
-    expect(names(['apps/desktop/src/App.svelte'])).toEqual(['svelte-check', 'desktop-tsc', 'unit']);
+    expect(names(['apps/desktop/src/App.svelte'])).toEqual(['svelte-check', 'desktop-tsc', 'unit-ui']);
   });
 
   it('checks an engine source change with the integration suite', () => {
-    expect(names(['apps/engine/src/main.ts'])).toEqual(['engine-typecheck', 'unit', 'integration']);
+    expect(names(['apps/engine/src/main.ts'])).toEqual(['engine-typecheck', 'unit-engine', 'integration']);
   });
 
   it('keeps a unit-test-only change to the unit tests, but an integration test gets the suite', () => {
-    expect(names(['apps/engine/test/store.test.ts'])).toEqual(['unit']);
-    expect(names(['apps/engine/test/engine.integration.test.ts'])).toEqual(['unit', 'integration']);
-    expect(names(['apps/engine/test/helpers/engine.ts'])).toEqual(['unit', 'integration']);
+    expect(names(['apps/engine/test/store.test.ts'])).toEqual(['unit-engine']);
+    expect(names(['apps/engine/test/engine.integration.test.ts'])).toEqual(['unit-engine', 'integration']);
+    expect(names(['apps/engine/test/helpers/engine.ts'])).toEqual(['unit-engine', 'integration']);
   });
 
   it('gives shared and unknown files every check', () => {
     expect(scopeOf('packages/protocol/src/index.ts')).toBe('shared');
     expect(scopeOf('scripts/chat-suite.mjs')).toBe('shared');
-    expect(names(['package.json'])).toEqual(['engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit', 'integration']);
+    expect(names(['package.json'])).toEqual(['engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit-engine', 'unit-ui', 'integration']);
   });
 
   it('adds the checks of every area a change spans, once', () => {
     expect(names(['apps/desktop/src/a.ts', 'apps/engine/src/b.ts', 'README.md'])).toEqual([
-      'engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit', 'integration',
+      'engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit-engine', 'unit-ui', 'integration',
     ]);
   });
 
   it('syntax-checks the landing script when only it changes', () => {
-    expect(names(['scripts/worktree.mjs'])).toEqual(['unit', 'script-syntax']);
+    expect(names(['scripts/worktree.mjs'])).toEqual(['unit-engine', 'unit-ui', 'script-syntax']);
   });
 });

@@ -45,10 +45,10 @@ const alive = (pid: number | undefined): boolean => {
   }
 };
 
-afterEach(() => {
+afterEach(async () => {
   for (const supervisor of supervisors.splice(0)) supervisor.stop();
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
+  for (const dir of dirs.splice(0)) await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+}, 20_000);
 
 describe('the engine supervisor', () => {
   it('waits for the READY line and keeps the rest of the output', async () => {
