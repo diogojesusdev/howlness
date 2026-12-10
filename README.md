@@ -88,8 +88,8 @@ Working first implementation (0.1):
 - **Cost** — USD per session and per scope from the model catalog (not credits). In an OpenSpec folder a change keeps
   the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
   (restore one from its change's Archived fold in the rail).
-- **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, MAI Workstation's **Change progress**
-  column, always visible beside the chat: a change picker (archived changes included), the step rail (Propose, Apply,
+- **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, MAI Workstation's **OpenSpec progress**
+  column, always visible beside the chat (on its right): a change picker (archived changes included), the step rail (Propose, Apply,
   Archive: each with its state, cost, a 💬 bubble of its answered questions and a ⋯ menu of its own actions, one
   **Next:** button), the **Code** row (per repo: its checkout, its local and feature env services, and one line about
   its pull request only when it has open comments or failing checks), the **Checks** row (tick the checks to run

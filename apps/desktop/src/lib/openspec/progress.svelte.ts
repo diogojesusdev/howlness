@@ -3,7 +3,7 @@ import type { ChangeSummary, OpenSpecStep } from '@howlness/protocol';
 const pickKey = (scopeId: string) => `howlness.openspec.panel.change.${scopeId}`;
 
 /**
- * What the Sessions tab's Change progress column shares with the rest of an
+ * What the Sessions tab's OpenSpec progress column shares with the rest of an
  * OpenSpec folder's page: the change it shows (the scope header tags, the
  * Retro and OpenSpec artifacts tabs follow it) and the step whose questions
  * take the place of the chat (MAI Workstation's 💬 Q&A bubble).

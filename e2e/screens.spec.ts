@@ -136,7 +136,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   const store = await everyView(page, 'store');
   expect(store.filter((name) => /OpenSpec artifacts|Retro/.test(name))).toHaveLength(2);
 
-  // The Change progress column: every change (archived ones too) and every file of each.
+  // The OpenSpec progress column: every change (archived ones too) and every file of each.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
@@ -149,7 +149,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await views(page).getByRole('button', { name: 'Sessions' }).click();
     await picker.selectOption(change);
     await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
-    await sane(page, `Change progress · ${change}`);
+    await sane(page, `OpenSpec progress · ${change}`);
     const files = panel.getByRole('group', { name: 'Change files' });
     if (await files.count() === 0) await panel.getByRole('button', { name: /Files \d+/ }).click();
     // The file chips, not their reviewed ticks.
@@ -164,7 +164,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
       const item = page.getByRole('menuitem').first();
       if (await item.isVisible().catch(() => false)) await item.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await sane(page, `Change progress · ${change} · ${title}`);
+      await sane(page, `OpenSpec progress · ${change} · ${title}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }

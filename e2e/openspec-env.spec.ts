@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Phase 5.2 and 5.5 in the Change progress column's Code row, grouped by repo:
+ * Phase 5.2 and 5.5 in the OpenSpec progress column's Code row, grouped by repo:
  * the change's environment (a service of the repo with Start / Stop, from
  * env.json; what matches no repo under Other services) and the open review
  * comments of the repo's pull request (the fake gh's #5) as one compact line

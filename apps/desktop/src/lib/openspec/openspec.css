@@ -268,8 +268,8 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-chat-wait { color: var(--info); }
 .os-chat-sep { color: var(--faint); }
 
-/* ---------- MAI Workstation's Change progress column (ChangeProgressColumn) ---------- */
-.os-progress-col { flex: none; min-width: 0; min-height: 0; border: 1px solid var(--border); border-right: 0; background: var(--bg); padding-bottom: 10px; }
+/* ---------- MAI Workstation's OpenSpec progress column (ChangeProgressColumn), on the right of the chat ---------- */
+.os-progress-col { flex: none; min-width: 0; min-height: 0; border: 1px solid var(--border); border-left: 0; background: var(--bg); padding-bottom: 10px; }
 .os-progress-col.collapsed { width: 34px; display: flex; flex-direction: column; }
 .os-progress-col .ws-top { padding: 4px 8px 0; }
 .os-progress-col .ws-panel-head { padding: 6px 8px 2px; }

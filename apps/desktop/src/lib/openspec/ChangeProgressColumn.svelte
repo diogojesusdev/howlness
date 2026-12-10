@@ -20,7 +20,7 @@ import { progressView } from './progress.svelte';
 import './openspec.css';
 
 /**
- * MAI Workstation's "Change progress" column, on the left of the chat in an
+ * MAI Workstation's "OpenSpec progress" column, on the right of the chat in an
  * OpenSpec folder's Sessions tab: everything about the change at once, no
  * tabs. The step rail with Next, then a Code row (per repo: its checkout,
  * environment and what its pull request asks), a Checks row, the change's files folded in one row and the task
@@ -139,24 +139,26 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
 {#if collapsed}
   <aside class="os-progress-col collapsed" aria-label="OpenSpec">
     <div class="hz-strip">
-      <button type="button" class="hz-strip-btn" title="Show the change progress" aria-label="Show the change progress" aria-expanded="false" onclick={() => setCollapsed(false)}>
-        <span aria-hidden="true">»</span>
-        <span class="hz-strip-label">Change progress</span>
+      <button type="button" class="hz-strip-btn" title="Show the OpenSpec progress" aria-label="Show the OpenSpec progress" aria-expanded="false" onclick={() => setCollapsed(false)}>
+        <span aria-hidden="true">«</span>
+        <span class="hz-strip-label">OpenSpec progress</span>
         {#if needs.size > 0}<span class="ws-count warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</span>{/if}
       </button>
     </div>
   </aside>
 {:else}
+  <ResizeHandle class="os-progress-div" value={width} min={260} max={560} invert label="Resize the OpenSpec progress"
+    onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
   <aside class="ws-rail os-progress-col" style={`width:${width}px`} aria-label="OpenSpec">
     <div class="ws-panel-head">
-      <span class="ws-panel-title">Change progress</span>
+      <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={() => setCollapsed(true)}>»</button>
+      <span class="ws-panel-title">OpenSpec progress</span>
       <span class="grow"></span>
       <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>+ New change</button>
-      <button type="button" class="hz-collapse" title="Hide the change progress" aria-label="Hide the change progress" aria-expanded="true" onclick={() => setCollapsed(true)}>«</button>
     </div>
     <div class="ws-top">
       <div class="ws-progress-wrap">
-        <section class="ws-progress" aria-label="Change progress">
+        <section class="ws-progress" aria-label="OpenSpec progress">
           <div class="ws-progress-main">
             <div class="os-progress-actions">
               <button type="button" class="ws-btn-tiny ws-files-button" aria-pressed={store.scopeView === 'artifacts'}
@@ -233,8 +235,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
       </div>
     </div>
   </aside>
-  <ResizeHandle class="os-progress-div" value={width} min={260} max={560} label="Resize the change progress"
-    onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
 {/if}
 
 {#if creating}

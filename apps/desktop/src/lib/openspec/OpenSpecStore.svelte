@@ -14,7 +14,7 @@ export type StoreSection = 'specs' | 'validate' | 'settings' | 'memory';
 /**
  * The "OpenSpec artifacts" page tab: what belongs to the whole openspec/ folder rather than one
  * change. The main specs, validation (`openspec validate`), the stage settings and the agent memory.
- * `change` is the change the Change progress column shows, so validation can be run for just that one.
+ * `change` is the change the OpenSpec progress column shows, so validation can be run for just that one.
  */
 let { scopeId, change = null, section = $bindable('specs'), hideSpecs = false, onOpenChange }: { scopeId: string; change?: string | null; section?: StoreSection; hideSpecs?: boolean; onOpenChange: (id: string) => void } = $props();
 

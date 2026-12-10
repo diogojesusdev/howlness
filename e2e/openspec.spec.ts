@@ -35,10 +35,10 @@ async function openScope(page: Page, name: string): Promise<void> {
 }
 
 const openspecTab = (page: Page) => page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'OpenSpec artifacts' });
-/** The Change progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
+/** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('complementary', { name: 'OpenSpec' });
 
-test('the Change progress column shows a store\'s change, its tasks, its delta, archived changes, and the specs tab', async ({ page }) => {
+test('the OpenSpec progress column shows a store\'s change, its tasks, its delta, archived changes, and the specs tab', async ({ page }) => {
   // The first navigation of a run waits for Vite to compile the app.
   test.setTimeout(180_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
@@ -139,7 +139,7 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).not.toContain('- [x] 1.1 Write a failing test');
 });
 
-test('the Sessions tab of a store has the Change progress column: progress, tasks, Next and files without leaving the tab', async ({ page }) => {
+test('the Sessions tab of a store has the OpenSpec progress column: progress, tasks, Next and files without leaving the tab', async ({ page }) => {
   test.setTimeout(180_000);
   const panelDir = path.join(path.dirname(workspace), 'openspec-panel-store');
   if (!fs.existsSync(panelDir)) fs.cpSync(fixture, panelDir, { recursive: true });
@@ -234,7 +234,7 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   await expect(checks.getByRole('button', { name: 'Tick outdated (2)' })).toBeVisible();
 });
 
-test('the Change progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }) => {
+test('the OpenSpec progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }) => {
   test.setTimeout(180_000);
   // A store in its own git repo with a GitHub remote, and the code repo the change names, as a folder scope.
   const reposDir = path.join(path.dirname(workspace), 'openspec-repos-store');

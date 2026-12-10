@@ -13,7 +13,7 @@ import { groupEnv, prAttention, prEntryOf } from './repoGroups';
 import './parity-env.css';
 
 /**
- * The Code row of the Change progress column, per repo: the change's branch,
+ * The Code row of the OpenSpec progress column, per repo: the change's branch,
  * then per repo its short name with VS Code and folder buttons (its checkout
  * for the change) and its pull request, a line saying where that checkout
  * stands (on the branch, no worktree yet, not a howlness repo or folder), its

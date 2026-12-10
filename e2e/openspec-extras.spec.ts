@@ -37,7 +37,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
 }
 
-test('the Change progress column shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
+test('the OpenSpec progress column shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
   test.setTimeout(240_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });

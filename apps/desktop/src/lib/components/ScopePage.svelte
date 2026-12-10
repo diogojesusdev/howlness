@@ -149,7 +149,7 @@ const tab = $derived(store.scopeView);
 /** The session's Artifacts tab: only for a session whose backend can publish them. */
 const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
 
-// OpenSpec folders: the change the Change progress column shows, and the step whose questions replace the chat.
+// OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const qa = $derived(scope && progressView.qa?.scopeId === scope.id ? progressView.qa : null);
 // Opening a session (or a draft) brings the chat back, as in MAI.
@@ -275,7 +275,6 @@ $effect(() => {
   <div class="ws-panes">
     {#if tab === 'sessions'}
       <div class="hz-sessions-row">
-      {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
       <div class="ws-main hz-chat-pane">
         {#if qa}
           <QuestionLog scopeId={qa.scopeId} change={qa.change} step={qa.step} onClose={() => (progressView.qa = null)} />
@@ -303,6 +302,7 @@ $effect(() => {
         {/if}
       </div>
       {#if showArtifacts}<SessionArtifacts />{/if}
+      {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={loadGit} onOpenSession={openSession} />
@@ -327,7 +327,7 @@ $effect(() => {
     .hz-main { height: auto; min-height: min-content; grid-template-rows: auto max-content minmax(560px, auto); }
   }
   .ws-panes { min-height: 0; }
-  /* The chat, and in an OpenSpec folder the Change progress column on its left (MAI Workstation's Overview). */
+  /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; }
   .hz-path { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
