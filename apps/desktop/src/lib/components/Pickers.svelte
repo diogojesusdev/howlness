@@ -46,8 +46,8 @@ function toggle(next: Picker) {
   search = '';
 }
 
-async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[]) {
-  open = null;
+async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[], keepOpen = false) {
+  if (!keepOpen) open = null;
   saving = picker;
   try {
     await store.setPick(kind, value);
@@ -141,18 +141,20 @@ async function chooseModel(item: ModelInfo) {
         {#if store.skills.length > 8}
           <input class="hl-picker-search" placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} />
         {/if}
-        <button type="button" class="hl-picker-item" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [])}>
+        <button type="button" class="hl-picker-item multi" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [], true)}>
+          <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.length === 0} tabindex="-1" aria-hidden="true" />
           <span>Automatic</span>
         </button>
         {#each skills as skill (skill.path)}
-          <button type="button" class="hl-picker-item" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
+          <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
             title={`${skill.source} · ${skill.description || skill.name}`}
             onclick={() => {
               const next = store.picks.skills.includes(skill.name)
                 ? store.picks.skills.filter((name: string) => name !== skill.name)
                 : [...store.picks.skills, skill.name];
-              void apply('skills', 'skills', next);
+              void apply('skills', 'skills', next, true);
             }}>
+            <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
             <span>{skill.name}</span>
           </button>
         {/each}
@@ -172,5 +174,7 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
   .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
   .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 5px 9px; min-height: 28px; gap: 5px; }
+  .hl-picker-item.multi { display: flex; align-items: center; }
+  .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
 </style>
