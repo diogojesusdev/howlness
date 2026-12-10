@@ -84,6 +84,24 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
   }, 60_000);
 
+  it('applies, persists and clears a PI context cap, including model switches', async () => {
+    const session = await createSession('Use a smaller context.', { contextLimit: 32_000 });
+    await waitForAssistant(session.id);
+    const data = await harness.api<{ metrics: { contextWindow: number } }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(data.metrics.contextWindow).toBe(32_000);
+    const configured = await harness.api<{ contextLimit: number }>('POST', `/api/sessions/${session.id}/config`, { contextLimit: 64_000 });
+    expect(configured.contextLimit).toBe(64_000);
+    await harness.api('POST', `/api/sessions/${session.id}/config`, { model: 'mock/mock-alt' });
+    const switched = await harness.api<{ metrics: { contextWindow: number } }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(switched.metrics.contextWindow).toBe(64_000);
+    const cleared = await harness.api<{ contextLimit: null }>('POST', `/api/sessions/${session.id}/config`, { contextLimit: null });
+    expect(cleared.contextLimit).toBeNull();
+    const full = await harness.api<{ metrics: { contextWindow: number } }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(full.metrics.contextWindow).toBe(200_000);
+    await expect(harness.api('POST', `/api/sessions/${session.id}/config`, { contextLimit: 201_000 })).rejects.toThrow(/maximum/);
+    await expect(createSession('Invalid cap.', { contextLimit: -1 })).rejects.toThrow(/positive/);
+  }, 60_000);
+
   it('shows a failed provider request as an error in the chat, and the next message still runs', async () => {
     const session = await createSession('[fail] this request is refused');
     const error = await waitForItem(harness, session.id, (item) => item.kind === 'error');
@@ -854,6 +872,18 @@ rl.on('line', (line) => {
       const summary = (await state()).sessions.find((item) => item.id === session.id);
       expect(summary?.backend).toBe('copilot');
       expect(summary?.model).toContain('copilot/');
+    }, 60_000);
+
+    it('sets the Copilot context tier on creation and subsequent changes', async () => {
+      const session = await createSession('[model] Report context.', { contextTier: 'long_context' });
+      const assistant = await waitForAssistant(session.id);
+      expect(assistant.text).toContain('context=long_context');
+      const selected = await harness.api<{ contextTier: string; contextOptions: unknown[] }>('POST', `/api/sessions/${session.id}/config`, { contextTier: 'default' });
+      expect(selected.contextTier).toBe('default');
+      expect(selected.contextOptions).toHaveLength(2);
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[model] Report the smaller context.' });
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && !!item.text?.includes('context=default'));
+      await expect(harness.api('POST', `/api/sessions/${session.id}/config`, { contextTier: 'invalid' })).rejects.toThrow(/Unknown context/);
     }, 60_000);
 
     it('gates a Copilot tool call with an approval card and continues after allowing it', async () => {

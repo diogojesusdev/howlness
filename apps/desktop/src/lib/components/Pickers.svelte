@@ -7,7 +7,7 @@ import Spinner from './Spinner.svelte';
 
 let { compact = false, answer = false }: { compact?: boolean; answer?: boolean } = $props();
 
-type Picker = 'preset' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals' | null;
+type Picker = 'preset' | 'model' | 'thinking' | 'context' | 'mode' | 'skills' | 'approvals' | null;
 let open = $state<Picker>(null);
 let search = $state('');
 /** The picker whose change is being saved on the session. */
@@ -17,6 +17,17 @@ const preset = $derived(store.presets.find((item) => item.id === store.picks.pre
 const model = $derived(store.models.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
 const mode = $derived(store.picks.mode || 'normal');
+const copilot = $derived((store.activeSession?.backend ?? store.backend) === 'copilot');
+const contextOptions = $derived(store.activeSession
+  ? store.activeSession.contextOptions ?? []
+  : [{ value: 'default' as const, name: 'Default' }, { value: 'long_context' as const, name: 'Long' }]);
+const contextLimits = $derived(model?.contextWindow
+  ? [...new Set([32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000, model.contextWindow])]
+    .filter((size) => size <= model.contextWindow!).sort((a, b) => a - b)
+  : []);
+const contextLabel = $derived(copilot
+  ? contextOptions.find((item) => item.value === store.picks.contextTier)?.name ?? 'Default'
+  : store.picks.contextLimit ? `${Math.round(store.picks.contextLimit / 1000)}k` : 'Model max');
 
 const MODES: Array<{ id: SessionMode; hint: string }> = [
   { id: 'autopilot', hint: 'Keeps going until the goal is done; asks only when it truly cannot continue.' },
@@ -53,7 +64,7 @@ function toggle(next: Picker) {
   search = '';
 }
 
-async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals', value: string | string[], keepOpen = false) {
+async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
   if (!keepOpen) open = null;
   saving = picker;
   try {
@@ -149,6 +160,41 @@ async function chooseModel(item: ModelInfo) {
             <span>{level}</span>
           </button>
         {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="hl-picker">
+    <button type="button" class="hl-picker-btn" class:on={open === 'context'} title={copilot ? 'Context size: choices supported by Copilot CLI' : 'Context size: token limit before automatic compaction'}
+      disabled={store.activeSession?.state === 'running' || saving === 'context'} onclick={() => toggle('context')}>
+      {#if saving === 'context'}<Spinner size={11} />{:else}<Icon name="layers" size={13} />{/if}
+      <span>context</span><span class="hl-picker-value">{contextLabel}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'context'}
+      <div class="hl-picker-pop" role="menu">
+        {#if copilot}
+          {#each contextOptions as item (item.value)}
+            <button type="button" class="hl-picker-item" class:on={item.value === (store.picks.contextTier ?? 'default')} role="menuitem"
+              onclick={() => apply('context', 'contextTier', item.value)}>
+              <span>{item.name}</span>
+              <small>{item.value === 'long_context' ? 'Extended window; availability and pricing depend on the model.' : 'The model’s standard context window.'}</small>
+            </button>
+          {/each}
+          {#if contextOptions.length === 0}<div class="hl-picker-item"><small>This model or CLI version does not expose context-size choices.</small></div>{/if}
+        {:else}
+          {#if !model}<div class="hl-picker-item"><small>{store.models.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
+          <button type="button" class="hl-picker-item" class:on={store.picks.contextLimit === null} role="menuitem"
+            onclick={() => apply('context', 'contextLimit', null)}>
+            <span>Model maximum{model?.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k tokens` : ''}</span>
+          </button>
+          {#each contextLimits as size (size)}
+            <button type="button" class="hl-picker-item" class:on={size === store.picks.contextLimit} role="menuitem"
+              onclick={() => apply('context', 'contextLimit', size)}>
+              <span>{Math.round(size / 1000)}k tokens</span>
+            </button>
+          {/each}
+        {/if}
       </div>
     {/if}
   </div>

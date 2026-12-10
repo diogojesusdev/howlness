@@ -1,4 +1,5 @@
 import { imageBlocks } from '../tool-images.js';
+import type { ContextOption, ContextTier } from '@howlness/protocol';
 import type { AcpClient } from './acp.js';
 import {
   effortFromThinking,
@@ -34,6 +35,7 @@ export interface CopilotSessionOptions {
   model?: string | null;
   /** Our thinking level (off/minimal/...) or a Copilot effort name. */
   effort?: string | null;
+  contextTier?: ContextTier | null;
   mcpServers: Array<Record<string, unknown>>;
   onEvent: (event: CopilotEvent) => void;
   onPermission: (request: CopilotPermissionRequest) => Promise<'allow_once' | 'allow_always' | 'deny'>;
@@ -93,7 +95,7 @@ export class CopilotSession {
       }
       const session = new CopilotSession(options.sessionId, options);
       session.#ingestResult(result);
-      await session.#applyPreferences(options.model ?? null, options.effort ?? null);
+      await session.#applyInitialPreferences();
       return session;
     }
     const result = await client.request<Record<string, unknown>>('session/new', { cwd, mcpServers }, 120_000);
@@ -101,7 +103,7 @@ export class CopilotSession {
     if (!id) throw new Error('the Copilot CLI did not return a session id');
     const session = new CopilotSession(id, options);
     session.#ingestResult(result);
-    await session.#applyPreferences(options.model ?? null, options.effort ?? null);
+    await session.#applyInitialPreferences();
     return session;
   }
 
@@ -134,6 +136,30 @@ export class CopilotSession {
 
   configOptions(): CopilotConfigOption[] {
     return this.#configOptions;
+  }
+
+  contextSelection(): { contextTier: ContextTier | null; contextOptions: ContextOption[] } {
+    const option = this.#configOptions.find((candidate) => candidate.id === 'contextTier');
+    const contextOptions = (option?.options ?? [])
+      .filter((item): item is typeof item & { value: ContextTier } => item.value === 'default' || item.value === 'long_context')
+      .map((item) => ({ value: item.value, name: item.name ?? (item.value === 'default' ? 'Default' : 'Long') }));
+    const value = option?.currentValue;
+    return { contextTier: value === 'default' || value === 'long_context' ? value : null, contextOptions };
+  }
+
+  async setContextTier(tier: ContextTier): Promise<void> {
+    const selection = this.contextSelection();
+    if (!selection.contextOptions.some((option) => option.value === tier)) {
+      throw new Error('This Copilot model or CLI version does not support that context size.');
+    }
+    if (selection.contextTier === tier) return;
+    const result = await this.client.request<Record<string, unknown>>(
+      'session/set_config_option',
+      { sessionId: this.id, configId: 'contextTier', value: tier },
+      30_000,
+    );
+    this.#ingestConfig(result);
+    if (this.contextSelection().contextTier !== tier) throw new Error('Copilot did not apply the selected context size.');
   }
 
   /** Is the current model able to take a reasoning effort? */
@@ -367,6 +393,16 @@ export class CopilotSession {
     }
   }
 
+  async #applyInitialPreferences(): Promise<void> {
+    try {
+      await this.#applyPreferences(this.#options.model ?? null, this.#options.effort ?? null);
+      if (this.#options.contextTier) await this.setContextTier(this.#options.contextTier);
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
+  }
+
   async #applyPreferences(model: string | null, thinking: string | null): Promise<void> {
     if (model && model !== this.currentModelId()) {
       try {
@@ -404,7 +440,8 @@ export class CopilotSession {
 
   #ingestConfig(result: Record<string, unknown>): void {
     const options = Array.isArray(result.configOptions) ? result.configOptions : [];
-    if (options.length) this.#configOptions = options as CopilotConfigOption[];
+    if (Array.isArray(result.configOptions)) this.#configOptions = options as CopilotConfigOption[];
+    if (Array.isArray(result.configOptions)) this.#emit({ type: 'context.config', ...this.contextSelection() });
     const models = result.models;
     if (models && typeof models === 'object') {
       this.#catalog = mapModels(models, this.#configOptions, effortsFromConfig(this.#configOptions));

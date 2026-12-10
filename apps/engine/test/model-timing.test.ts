@@ -39,6 +39,7 @@ async function harness() {
     id: 'copilot-session-1',
     currentModelId: () => selected.at(-1) ?? 'model-a',
     catalog: () => ({ models: MODELS, currentModelId: 'model-a' }),
+    contextSelection: () => ({ contextTier: null, contextOptions: [] }),
     setModel: async (model: string) => {
       if (closed.includes(model)) throw new Error(`unknown model ${model}`);
       selected.push(model);

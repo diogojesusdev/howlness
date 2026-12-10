@@ -33,6 +33,7 @@ describe('Copilot prompt delivery', () => {
       id: 'copilot-session-2',
       currentModelId: () => 'fake-model',
       catalog: () => ({ models: [] }),
+      contextSelection: () => ({ contextTier: null, contextOptions: [] }),
       prompt: async (text: string) => {
         prompts.push(text);
         return { stopReason: 'end_turn' };

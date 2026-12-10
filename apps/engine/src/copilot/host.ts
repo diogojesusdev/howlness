@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CopilotStatus, ModelInfo } from '@howlness/protocol';
+import type { ContextTier, CopilotStatus, ModelInfo } from '@howlness/protocol';
 import { exec } from '../exec.js';
 import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
@@ -36,6 +36,7 @@ export interface CopilotOpenRequest {
   /** Model id (`claude-sonnet-5`), or a `copilot/<id>` reference. */
   model?: string | null;
   thinking?: string | null;
+  contextTier?: ContextTier | null;
   mcpServers: Array<Record<string, unknown>>;
   onEvent: (event: CopilotEvent) => void;
   onPermission: (request: CopilotPermissionRequest) => Promise<'allow_once' | 'allow_always' | 'deny'>;
@@ -134,6 +135,7 @@ export class CopilotHost {
       sessionId: request.sessionId ?? null,
       model: request.model ?? null,
       effort: request.thinking ?? null,
+      contextTier: request.contextTier ?? null,
       mcpServers: request.mcpServers,
       onEvent: request.onEvent,
       onPermission: request.onPermission,

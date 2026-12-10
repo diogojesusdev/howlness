@@ -9,6 +9,8 @@ import type {
   BackendCapabilities,
   BackendId,
   ChatPayload,
+  ContextOption,
+  ContextTier,
   GoalStatus,
   MessageOrigin,
   MessageSender,
@@ -52,6 +54,7 @@ import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES } f
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
+import { withContextLimit } from './pi/context-window.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
   createCustomTools,
@@ -145,6 +148,9 @@ export interface SessionRecord {
    */
   pendingModel?: string | null;
   thinking: string;
+  contextLimit?: number | null;
+  contextTier?: ContextTier | null;
+  contextOptions?: ContextOption[];
   skills: string[];
   /** Absent on records that predate modes: they behave as `normal`. */
   mode?: SessionMode;
@@ -579,6 +585,9 @@ export class SessionHost {
       model: record.model ?? null,
       ...(record.pendingModel ? { pendingModel: record.pendingModel } : {}),
       thinking: record.thinking,
+      contextLimit: record.contextLimit ?? null,
+      contextTier: record.contextTier ?? null,
+      contextOptions: record.contextOptions ?? [],
       mode: record.mode ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId,
       presetName: this.preset(record.presetId, record.cwd).name,
@@ -679,6 +688,8 @@ export class SessionHost {
     presetId?: string | null;
     model?: string | null;
     thinking?: string | null;
+    contextLimit?: number | null;
+    contextTier?: ContextTier | null;
     mode?: string | null;
     skills?: string[];
     /** Override the default backend for this session (tests, orchestrator tools). */
@@ -759,6 +770,17 @@ export class SessionHost {
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
     const thinkingRaw = input.thinking ?? this.#settings.get().defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
+    if (input.contextTier != null && input.contextTier !== 'default' && input.contextTier !== 'long_context') {
+      throw fail('Unknown context tier.', 400);
+    }
+    if (backend === 'copilot' && input.contextLimit != null) throw fail('Copilot uses context tiers, not token limits.', 400);
+    if (backend !== 'copilot' && input.contextTier != null) throw fail('PI uses token limits, not context tiers.', 400);
+    let cappedModel: unknown = model;
+    try {
+      cappedModel = withContextLimit(model, input.contextLimit);
+    } catch (error) {
+      throw fail(messageOf(error), 400);
+    }
     const mcp = cleanMcpRequest(input.mcp ?? preset.mcp ?? []);
 
     const record: SessionRecord = {
@@ -777,6 +799,8 @@ export class SessionHost {
       presetId: preset.id,
       model: modelId,
       thinking,
+      contextLimit: input.contextLimit ?? null,
+      contextTier: input.contextTier ?? null,
       mode: parseSessionMode(input.mode) ?? DEFAULT_SESSION_MODE,
       skills: input.skills ?? preset.skills ?? [],
       parentId: input.parentId ?? null,
@@ -796,7 +820,7 @@ export class SessionHost {
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
-      contextWindow: (model as { contextWindow?: number }).contextWindow ?? null,
+      contextWindow: (cappedModel as { contextWindow?: number }).contextWindow ?? null,
       contextTokens: 0,
       compactions: 0,
     };
@@ -806,7 +830,14 @@ export class SessionHost {
     this.#save();
     this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [] });
 
-    const live = await this.#open(record, preset, model);
+    let live: LiveSession;
+    try {
+      live = await this.#open(record, preset, model);
+    } catch (error) {
+      this.#records.delete(record.id);
+      this.#save();
+      throw error;
+    }
     this.#live.set(record.id, live);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
@@ -828,6 +859,7 @@ export class SessionHost {
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
     if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
+    model = withContextLimit(model, record.contextLimit);
     const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
     const permissionPolicy = this.#policyFor(record);
@@ -838,11 +870,14 @@ export class SessionHost {
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     const emojiAllowed = !preset.tools?.length || preset.tools.includes('set_session_emoji');
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
+    const sessionSettings = SettingsManager.inMemory(record.contextLimit == null ? {} : {
+      compaction: { reserveTokens: Math.min(16_384, Math.floor(record.contextLimit / 4)) },
+    });
 
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
       agentDir,
-      settingsManager: SettingsManager.inMemory({}),
+      settingsManager: sessionSettings,
       noExtensions: true,
       additionalSkillPaths: skillPaths(record.cwd),
       skillsOverride: (base) => {
@@ -892,7 +927,7 @@ export class SessionHost {
       thinkingLevel: record.thinking as never,
       sessionManager: manager,
       resourceLoader: loader,
-      settingsManager: SettingsManager.inMemory({}),
+      settingsManager: sessionSettings,
       customTools: customTools as never,
       tools: preset.tools?.length ? preset.tools : undefined,
       excludeTools: preset.excludeTools?.length ? preset.excludeTools : undefined,
@@ -948,6 +983,7 @@ export class SessionHost {
       sessionId: record.copilotSessionId ?? null,
       model: model?.id ?? null,
       thinking: record.thinking,
+      contextTier: record.contextTier,
       mcpServers: copilotMcpServers(record.cwd, record.mcp ?? []),
       onEvent: (event) => {
         const live = liveRef.current;
@@ -983,6 +1019,7 @@ export class SessionHost {
     };
     liveRef.current = live;
     record.copilotSessionId = session.id;
+    Object.assign(record, session.contextSelection());
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
     const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
@@ -1571,8 +1608,9 @@ export class SessionHost {
       } else {
         const model = this.#models.find(reference);
         if (!model || !live.session) throw new Error(`Model not found: ${reference}`);
-        await live.session.setModel(model as never);
-        record.contextWindow = (model as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
+        const capped = withContextLimit(model, record.contextLimit);
+        await live.session.setModel(capped as never);
+        record.contextWindow = (capped as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
       }
       record.model = reference;
     } catch (error) {
@@ -1840,6 +1878,18 @@ export class SessionHost {
     const record = live.record;
     const sessionId = record.id;
     switch (event.type) {
+      case 'context.config': {
+        if (record.contextTier !== event.contextTier) {
+          // A tier is not a token count; wait for the CLI's next usage update.
+          record.contextWindow = null;
+          this.#hub.publish({ type: 'context', sessionId, used: record.contextTokens ?? 0, size: null });
+        }
+        record.contextTier = event.contextTier;
+        record.contextOptions = event.contextOptions;
+        this.#save();
+        this.#publishSummary(record);
+        return;
+      }
       case 'text': {
         this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: event.text });
         return;
@@ -2306,6 +2356,8 @@ export class SessionHost {
     patch: {
       model?: string | null;
       thinking?: string | null;
+      contextLimit?: number | null;
+      contextTier?: ContextTier | null;
       mode?: string | null;
       presetId?: string | null;
       skills?: string[];
@@ -2319,6 +2371,42 @@ export class SessionHost {
   ): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (patch.contextLimit !== undefined || patch.contextTier !== undefined) {
+      const current = this.#live.get(sessionId);
+      if (current?.running) throw fail('Stop the current turn before changing context size.', 409);
+      if (record.backend === 'copilot') {
+        if (patch.contextLimit !== undefined) throw fail('Copilot uses context tiers, not token limits.', 400);
+        const tier = patch.contextTier;
+        if (tier !== 'default' && tier !== 'long_context') throw fail('Unknown context tier.', 400);
+        const live = current ?? await this.#ensureLive(record);
+        if (!live.copilot) throw fail('the Copilot session is not open', 409);
+        try {
+          await live.copilot.setContextTier(tier);
+        } catch (error) {
+          throw fail(`Copilot could not select that context size: ${messageOf(error)}`, 400);
+        }
+        Object.assign(record, live.copilot.contextSelection());
+      } else {
+        if (patch.contextTier !== undefined) throw fail('PI uses token limits, not context tiers.', 400);
+        const model = this.#models.find(patch.model ?? record.model);
+        let capped: unknown;
+        try {
+          capped = withContextLimit(model, patch.contextLimit);
+          if (!capped) throw new Error('Model not found.');
+        } catch (error) {
+          throw fail(messageOf(error), 400);
+        }
+        const live = current ?? await this.#ensureLive(record);
+        if (!live.session) throw fail('the PI session is not open', 409);
+        await live.session.setModel(capped as never);
+        live.session.settingsManager.applyOverrides({
+          compaction: { reserveTokens: patch.contextLimit == null ? 16_384 : Math.min(16_384, Math.floor(patch.contextLimit / 4)) },
+        });
+        record.contextLimit = patch.contextLimit ?? null;
+        record.contextWindow = (capped as { contextWindow: number }).contextWindow;
+        this.#setContext(record, record.contextTokens ?? 0, record.contextWindow);
+      }
+    }
     if (patch.mode) {
       const mode = parseSessionMode(patch.mode);
       if (!mode) throw fail(`Unknown mode: ${patch.mode}`, 400);
@@ -2380,10 +2468,13 @@ export class SessionHost {
           }
         } else {
           if (!live.session) throw fail('the PI session is not open', 409);
-          await live.session.setModel(piModel as never);
+          const capped = withContextLimit(piModel, record.contextLimit);
+          await live.session.setModel(capped as never);
         }
         record.model = reference;
-        record.contextWindow = contextWindow ?? record.contextWindow ?? null;
+        record.contextWindow = record.backend === 'copilot'
+          ? contextWindow ?? record.contextWindow ?? null
+          : record.contextLimit ?? contextWindow ?? record.contextWindow ?? null;
       }
     } else if (patch.model === null) {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.

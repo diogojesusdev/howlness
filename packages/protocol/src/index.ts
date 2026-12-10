@@ -1065,6 +1065,12 @@ export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted
 /** How freely the agent works: autopilot rarely stops, normal is the default, grilla questions everything unclear. */
 export type SessionMode = 'autopilot' | 'normal' | 'grilla';
 
+export type ContextTier = 'default' | 'long_context';
+export interface ContextOption {
+  value: ContextTier;
+  name: string;
+}
+
 export interface SessionSummary {
   id: string;
   scopeId: string;
@@ -1085,6 +1091,11 @@ export interface SessionSummary {
   /** A model picked mid-turn for the next prompt only; the running turn keeps its own. */
   pendingModel?: string | null;
   thinking?: string | null;
+  /** PI token cap; null uses the model's full window. */
+  contextLimit?: number | null;
+  /** Copilot's per-session context tier and currently advertised choices. */
+  contextTier?: ContextTier | null;
+  contextOptions?: ContextOption[];
   /** Absent on records written before modes existed, which behave as `normal`. */
   mode?: SessionMode;
   presetId?: string | null;

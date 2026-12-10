@@ -34,6 +34,7 @@ describe('SessionHost hooks', () => {
       id: 'copilot-session-1',
       currentModelId: () => 'fake-model',
       catalog: () => ({ models: [] }),
+      contextSelection: () => ({ contextTier: null, contextOptions: [] }),
       prompt: async (text: string) => {
         prompts.push(text);
         return { stopReason: 'end_turn' };

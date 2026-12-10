@@ -1,4 +1,4 @@
-import type { ModelInfo } from '@howlness/protocol';
+import type { ContextOption, ContextTier, ModelInfo } from '@howlness/protocol';
 
 /**
  * Wire shapes and pure mappers for the Copilot CLI ACP backend. Keeping the
@@ -59,6 +59,7 @@ export interface CopilotElicitationRequest {
 
 /** Normalized events the session host consumes; PI produces an analogous set. */
 export type CopilotEvent =
+  | { type: 'context.config'; contextTier: ContextTier | null; contextOptions: ContextOption[] }
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'assistant.end'; text: string }

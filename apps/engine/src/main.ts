@@ -341,6 +341,7 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
+        contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
       }>(body);
@@ -355,6 +356,8 @@ async function main(): Promise<void> {
         presetId: input.kind === 'orchestrator' ? 'orchestrator' : input.presetId,
         model: input.model,
         thinking: input.thinking,
+        contextLimit: input.contextLimit,
+        contextTier: input.contextTier,
         mode: input.mode,
         skills: input.skills ?? [],
         attachments: input.attachments ?? [],

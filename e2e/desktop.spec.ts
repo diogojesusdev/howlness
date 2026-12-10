@@ -46,8 +46,8 @@ function shellEnv(): Record<string, string> {
 
 const shellArgs = () => ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
 
-async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
-  const launched = await electron.launch({ cwd: desktopDir, args: shellArgs(), env: shellEnv() });
+async function launch(extraEnv: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
+  const launched = await electron.launch({ cwd: desktopDir, args: shellArgs(), env: { ...shellEnv(), ...extraEnv } });
   app = launched;
   // The shell opens a small loader window first; wait for it to hand over to the app window.
   await launched.firstWindow();
@@ -152,6 +152,70 @@ test('renders compact prompts and readable responses in the desktop window', asy
   await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '15px');
   await prompt.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('chat-readability.png') });
+});
+
+test('chooses context sizes for PI and Copilot in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch({
+    HOWLNESS_COPILOT_ACP_ENTRY: path.resolve('apps', 'engine', 'test', 'helpers', 'fake-copilot-acp.mjs'),
+    HOWLNESS_COPILOT_VERSION: '1.0.124',
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+  const api = async (endpoint: string, body?: object) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/${endpoint}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    expect(response.ok).toBe(true);
+    return response.json();
+  };
+  const scope = await api('scopes', { kind: 'folder', path: workspace });
+  expect((await api('models')).models.length).toBeGreaterThan(0);
+  await page.reload();
+  const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.locator('.hz-scope-new').click();
+  await page.getByRole('button', { name: /^model / }).click();
+  await page.getByRole('menuitem', { name: /^Mock Coder/ }).click();
+  const context = page.getByRole('button', { name: /^context / });
+  await context.click();
+  await page.getByRole('menuitem', { name: '32k tokens', exact: true }).click();
+  await expect(context).toContainText('32k');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Use the smaller PI window.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
+  let sessions = (await api(`scopes/${scope.id}/sessions`)).sessions;
+  expect(sessions[0].contextLimit).toBe(32_000);
+  expect((await api(`sessions/${sessions[0].id}/chat`)).metrics.contextWindow).toBe(32_000);
+  await page.reload();
+  await expect(context).toContainText('32k', { timeout: 30_000 });
+  await context.click();
+  await page.getByRole('menuitem', { name: '64k tokens', exact: true }).click();
+  await expect(context).toContainText('64k');
+  await expect(page.locator('.hl-metrics')).toContainText('/64k');
+  await page.screenshot({ path: testInfo.outputPath('pi-context.png') });
+
+  await api('settings', { backend: 'copilot' });
+  await expect.poll(async () => (await api('state')).backend, { timeout: 30_000 }).toBe('copilot');
+  await page.reload();
+  await row.locator('.hz-scope-new').click();
+  await context.click();
+  await page.getByRole('menuitem', { name: /^Long/ }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('[model] Report the selected context.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('context=long_context', { timeout: 45_000 });
+  sessions = (await api(`scopes/${scope.id}/sessions`)).sessions;
+  const copilotSession = sessions.find((session: { backend: string }) => session.backend === 'copilot');
+  expect(copilotSession.contextTier).toBe('long_context');
+  await context.click();
+  await page.getByRole('menuitem', { name: /^Default/ }).click();
+  await expect(context).toContainText('Default');
+  await page.screenshot({ path: testInfo.outputPath('copilot-context.png') });
+  expect(errors).toEqual([]);
 });
 
 test('compact spacing leaves room for chat and OpenSpec in the desktop window', async () => {

@@ -8,6 +8,7 @@ import type {
   AttachmentRef,
   BackendId,
   ChatPayload,
+  ContextTier,
   CopilotResourceStatus,
   CopilotStatus,
   EngineEvent,
@@ -120,10 +121,12 @@ class Store {
   copilotResources = $state<CopilotResourceStatus | null>(null);
   /** One-click MCP servers (`GET /api/mcp-presets`). */
   mcpPresets = $state<McpPresetInfo[]>([]);
-  picks = $state<{ presetId: string | null; model: string | null; thinking: string; mode: SessionMode; skills: string[]; approvals: ApprovalMode | null }>({
+  picks = $state<{ presetId: string | null; model: string | null; thinking: string; contextLimit: number | null; contextTier: ContextTier | null; mode: SessionMode; skills: string[]; approvals: ApprovalMode | null }>({
     presetId: null,
     model: null,
     thinking: 'high',
+    contextLimit: null,
+    contextTier: null,
     mode: 'normal',
     skills: [],
     approvals: null,
@@ -387,7 +390,7 @@ class Store {
         this.metrics = {
           ...this.metrics,
           contextTokens: event.used,
-          contextWindow: event.size ?? this.metrics.contextWindow,
+          contextWindow: event.size,
         };
         return;
       }
@@ -575,6 +578,9 @@ class Store {
     const index = this.app.sessions.findIndex((item) => item.id === session.id);
     if (index >= 0) this.app.sessions[index] = session;
     else this.app.sessions = [...this.app.sessions, session];
+    if (this.sessionId === session.id) {
+      this.picks = { ...this.picks, contextLimit: session.contextLimit ?? null, contextTier: session.contextTier ?? null };
+    }
   }
 
   session(id: string | null): SessionSummary | null {
@@ -700,6 +706,8 @@ class Store {
         presetId: session.presetId ?? 'default',
         model: session.model ?? null,
         thinking: session.thinking ?? 'medium',
+        contextLimit: session.contextLimit ?? null,
+        contextTier: session.contextTier ?? null,
         mode: session.mode ?? 'normal',
         skills: session.skills ?? [],
         approvals: session.approvals ?? null,
@@ -766,6 +774,8 @@ class Store {
       // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
       model: (this.backend === 'copilot' ? null : (settings?.defaultModel ?? null)) ?? preferredModel(this.models),
       thinking: settings?.defaultThinking ?? 'high',
+      contextLimit: null,
+      contextTier: null,
       mode: 'normal',
       skills: [],
       approvals: null,
@@ -796,14 +806,22 @@ class Store {
    * is asked whether to interrupt, defer it or apply it now (`resolveModelSwitch`).
    */
   async setPick(
-    kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills' | 'approvals',
-    value: string | string[] | null,
+    kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals',
+    value: string | string[] | number | null,
     options: { modelTiming?: 'now' | 'defer'; from?: string | null } = {},
   ): Promise<void> {
     const before = this.picks[kind];
     this.picks = { ...this.picks, [kind]: value };
     const id = this.sessionId;
-    if (!id) return;
+    if (!id) {
+      if (kind === 'model') {
+        const next = this.models.find((item) => `${item.provider}/${item.id}` === value);
+        if (this.picks.contextLimit && (!next?.contextWindow || this.picks.contextLimit > next.contextWindow)) {
+          this.picks = { ...this.picks, contextLimit: null };
+        }
+      }
+      return;
+    }
     if (kind === 'model' && !options.modelTiming && typeof value === 'string' && this.session(id)?.state === 'running') {
       this.modelSwitch = { from: typeof before === 'string' ? before : null, to: value };
       return;
@@ -901,6 +919,9 @@ class Store {
       presetId: payload.presetId ?? this.picks.presetId,
       model: backendModel,
       thinking: payload.thinking ?? this.picks.thinking,
+      ...(this.backend === 'copilot'
+        ? { contextTier: this.picks.contextTier }
+        : { contextLimit: this.picks.contextLimit }),
       mode: this.picks.mode,
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
       approvals: this.picks.approvals,

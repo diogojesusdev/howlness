@@ -59,6 +59,13 @@ function configOptions(session) {
     },
     {
       type: 'select',
+      id: 'contextTier',
+      name: 'Context Size',
+      currentValue: session.contextTier,
+      options: [{ value: 'default', name: 'Default' }, { value: 'long_context', name: 'Long' }],
+    },
+    {
+      type: 'select',
       id: 'mode',
       name: 'Mode',
       currentValue: 'https://agentclientprotocol.com/protocol/session-modes#agent',
@@ -122,7 +129,7 @@ async function runPrompt(session, promptId, text) {
   const sessionId = session.id;
   session.current = promptId;
   session.cancelled = false;
-  notify(sessionId, { sessionUpdate: 'usage_update', used: 1500, size: 128_000 });
+  notify(sessionId, { sessionUpdate: 'usage_update', used: 1500, size: session.contextTier === 'long_context' ? 1_000_000 : 128_000 });
   notify(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Fake Copilot is thinking.' } });
 
   const finish = (stopReason, extra = {}) => {
@@ -222,7 +229,7 @@ async function runPrompt(session, promptId, text) {
   }
 
   if (text.includes('[model]')) {
-    await streamText(sessionId, `model=${session.model} effort=${session.effort}`);
+    await streamText(sessionId, `model=${session.model} effort=${session.effort} context=${session.contextTier}`);
     finish('end_turn');
     return;
   }
@@ -256,6 +263,7 @@ function handleRequest(message) {
       id: `fake-session-${nextSession++}`,
       model: MODELS.currentModelId,
       effort: 'medium',
+      contextTier: 'default',
       current: null,
       cancelled: false,
       slowFinish: null,
@@ -285,6 +293,7 @@ function handleRequest(message) {
     const value = String(params.value ?? '');
     if (configId === 'model') session.model = value;
     else if (configId === 'reasoning_effort') session.effort = value;
+    else if (configId === 'contextTier' && ['default', 'long_context'].includes(value)) session.contextTier = value;
     else {
       respondError(id, -32602, `Unknown config option '${configId}'`);
       return true;

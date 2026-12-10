@@ -80,6 +80,7 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 | Queued messages, send-now | ✅ | app-owned queue; send-now cancels the turn and starts the next |
 | Steering | ❌ | ACP has no mid-turn injection (a second prompt replaces the turn). The UI never called steer anyway; the endpoint returns 409 for Copilot sessions |
 | Models, reasoning effort | ✅ | Copilot model ids + `reasoning_effort`; per-model availability read from `configOptions` |
+| Context size | ✅ on eligible models / CLI versions | The composer uses the advertised `contextTier` select control through `session/set_config_option`. Per-session Default/Long survives load, does not change global defaults, and refreshes when the CLI changes its config. A shrink requiring compaction or a managed-policy restriction is reported as an error; the previous selection stays visible |
 | Presets | partial | model/effort defaults + `systemPromptAppend` injected into the first prompt; PI tool allowlists are not translatable to Copilot tools |
 | Skills | partial | picked howlness skills are still inlined into the prompt (same mechanism as PI); Copilot's own `/skill` commands are advertised by the CLI and future work can surface them |
 | Plan panel (goal/todos) | ❌ | those are PI custom tools; Copilot has its own plan tools that ACP does not surface to us |
