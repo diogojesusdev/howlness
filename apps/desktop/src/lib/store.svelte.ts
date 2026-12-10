@@ -1158,10 +1158,11 @@ class Store {
     return api.get(`/api/scopes/${scopeId}/git`);
   }
 
-  async openIn(target: 'folder' | 'vscode'): Promise<void> {
-    if (!this.scopeId) return;
+  async openIn(target: 'folder' | 'vscode', dir?: string, scopeId?: string): Promise<void> {
+    const id = scopeId ?? this.scopeId;
+    if (!id) return;
     try {
-      await api.post(`/api/scopes/${this.scopeId}/open`, { target });
+      await api.post(`/api/scopes/${id}/open`, { target, ...(dir ? { path: dir } : {}) });
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }

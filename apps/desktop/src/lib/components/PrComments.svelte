@@ -19,12 +19,15 @@ let {
   scopeId,
   checkout,
   checkoutKey = null,
+  openCount = $bindable(null),
   onOpenSession,
 }: {
   scopeId: string;
   checkout: ScopeGitRepo;
   /** The checkout key for the routes when it is not the session id or the clone (`dir:<folder>`). */
   checkoutKey?: string | null;
+  /** The number of open comments, once read (for a tab label). */
+  openCount?: number | null;
   onOpenSession: (sessionId: string) => void;
 } = $props();
 
@@ -42,6 +45,7 @@ const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
 const open = $derived(sorted.filter((item) => !item.handledBy));
 const handled = $derived(sorted.filter((item) => item.handledBy));
+$effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
 
 async function load() {

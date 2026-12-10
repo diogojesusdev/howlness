@@ -327,8 +327,10 @@ async function main(): Promise<void> {
     .post('/api/scopes/:id/open', async ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      const target = jsonBody<{ target: 'folder' | 'vscode' }>(body).target;
-      const dir = scope.kind === 'repo' ? scope.path : scope.path;
+      const input = jsonBody<{ target: 'folder' | 'vscode'; path?: string }>(body);
+      const target = input.target;
+      // A checkout of the change in another folder (Source control columns); else the scope's own folder.
+      const dir = input.path && path.isAbsolute(input.path) && fs.existsSync(input.path) ? input.path : scope.path;
       const { exec } = await import('./exec.js');
       if (target === 'vscode') await exec('code', [dir], { timeoutMs: 15_000 });
       else if (process.platform === 'win32') await exec('explorer', [dir], { timeoutMs: 15_000 });

@@ -32,9 +32,23 @@ let {
 } = $props();
 
 let busy = $state(false);
+let tab = $state<'changes' | 'comments'>('changes');
+let openCount = $state<number | null>(null);
+let opening = $state<'folder' | 'vscode' | null>(null);
+
+async function openIn(target: 'folder' | 'vscode') {
+  if (!repo) return;
+  opening = target;
+  try {
+    await store.openIn(target, repo.path, scopeId);
+  } finally {
+    opening = null;
+  }
+}
 
 const ownerBusy = $derived(!!repo?.sessionId && store.session(repo.sessionId)?.state === 'running');
 const request = $derived(repo ? shipRequest(repo, { busy: ownerBusy }) : null);
+const showComments = $derived(!!repo && !repo.error && !!repo.pr && repo.pr.state.toUpperCase() === 'OPEN');
 const next = $derived(repo ? nextAction(repo) : null);
 
 async function ship() {
@@ -62,8 +76,14 @@ async function ship() {
 
 <section class="scm-col">
   <header class="scm-col-head">
-    <h2 title={name}><Icon name="git-branch" size={13} />{name}</h2>
+    <h2 title={repo?.path ?? name}><Icon name="git-branch" size={13} />{name}</h2>
     {#if repo}
+      <button type="button" class="ws-btn-small" title={`Open ${repo.path} in the file explorer`} disabled={opening !== null} onclick={() => openIn('folder')}>
+        {#if opening === 'folder'}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}Explorer
+      </button>
+      <button type="button" class="ws-btn-small" title={`Open ${repo.path} in VS Code`} disabled={opening !== null} onclick={() => openIn('vscode')}>
+        {#if opening === 'vscode'}<Spinner size={11} />{:else}<Icon name="code" size={13} />{/if}VS Code
+      </button>
       <button type="button" class="ws-btn-small" onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr}
         title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
         <Icon name="git-pull-request" size={13} />{repo.pr ? `PR #${repo.pr.number}` : 'no PR'}
@@ -75,35 +95,48 @@ async function ship() {
       </button>
     {/if}
   </header>
+  {#if repo && showComments}
+    <nav class="scm-subtabs" aria-label="Repo views">
+      <button type="button" class="ws-tab" class:active={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes</button>
+      <button type="button" class="ws-tab" class:active={tab === 'comments'} onclick={() => (tab = 'comments')}>
+        Review comments{openCount !== null ? ` (${openCount} open)` : ''}
+      </button>
+    </nav>
+  {/if}
   <div class="scm-col-body">
     {#if !repo}
       <p class="ws-faint small">{note ?? 'Nothing checked out for this repo yet.'}</p>
     {:else}
-      <p class="hl-git-path" title={repo.path}>{repo.path}</p>
-      {#if next}
-        <p class="hl-git-next small"><span class="hl-chip {next.tone}">Next: {next.label}</span>
-          {#if request && !request.enabled && request.why}<span class="ws-faint">{request.why}</span>{/if}</p>
-      {/if}
-      <div class="hl-chips">
-        <span class="hl-chip"><Icon name="git-branch" size={11} />{repo.branch ?? 'detached'}</span>
-        {#if repo.upstream}<span class="hl-chip"><Icon name="arrow-up" size={11} />{repo.upstream}</span>{/if}
-        {#if repo.behind > 0}<span class="hl-chip warn"><Icon name="arrow-down" size={11} />{repo.behind} behind</span>{/if}
-        {#if repo.ahead > 0}<span class="hl-chip info"><Icon name="arrow-up" size={11} />{repo.ahead} ahead</span>{/if}
-        {#if repo.changed > 0}<span class="hl-chip info"><Icon name="circle-dot" size={11} />{repo.changed} uncommitted</span>{/if}
-        {#if repo.detached}<span class="hl-chip warn">detached</span>{/if}
-        {#if repo.pr}
-          <span class="hl-chip info"><Icon name="git-pull-request" size={11} />PR #{repo.pr.number} · {repo.pr.state}{repo.pr.draft ? ' · draft' : ''}</span>
-          {#if repo.pr.checks}
-            <span class="hl-chip ok"><Icon name="check" size={11} />{repo.pr.checks.passing}</span>
-            <span class="hl-chip err"><Icon name="x" size={11} />{repo.pr.checks.failing}</span>
-            <span class="hl-chip"><Icon name="clock" size={11} />{repo.pr.checks.pending}</span>
-          {/if}
+      {#if tab === 'changes' || !showComments}
+        {#if next}
+          <p class="hl-git-next small"><span class="hl-chip {next.tone}">Next: {next.label}</span>
+            {#if request && !request.enabled && request.why}<span class="ws-faint">{request.why}</span>{/if}</p>
         {/if}
-      </div>
-      {#if repo.error}
-        <div class="banner banner-error small">{repo.error}</div>
-      {:else if repo.pr && repo.pr.state.toUpperCase() === 'OPEN'}
-        <PrComments {scopeId} checkout={repo} checkoutKey={checkout} {onOpenSession} />
+        <div class="hl-chips">
+          <span class="hl-chip" title="Local branch"><Icon name="git-branch" size={11} />{repo.branch ?? 'detached'}</span>
+          {#if repo.behind > 0}<span class="hl-chip warn"><Icon name="arrow-down" size={11} />{repo.behind} behind</span>{/if}
+          {#if repo.ahead > 0}<span class="hl-chip info"><Icon name="arrow-up" size={11} />{repo.ahead} ahead</span>{/if}
+          {#if repo.changed > 0}<span class="hl-chip info"><Icon name="circle-dot" size={11} />{repo.changed} uncommitted</span>{/if}
+          {#if repo.detached}<span class="hl-chip warn">detached</span>{/if}
+          {#if repo.pr}
+            <span class="hl-chip info"><Icon name="git-pull-request" size={11} />PR #{repo.pr.number} · {repo.pr.state}{repo.pr.draft ? ' · draft' : ''}</span>
+          {/if}
+        </div>
+        {#if repo.pr?.checks}
+          {@const c = repo.pr.checks}
+          <div class="scm-checks" role="group" aria-label="Pull request checks">
+            <span class="scm-checks-label">Checks</span>
+            <span class="hl-chip ok" title="Checks that passed"><Icon name="check" size={11} />{c.passing} passed</span>
+            <span class="hl-chip err" title="Checks that failed"><Icon name="x" size={11} />{c.failing} failed</span>
+            <span class="hl-chip" title="Checks still running or waiting"><Icon name="clock" size={11} />{c.pending} pending</span>
+          </div>
+        {/if}
+        {#if repo.error}<div class="banner banner-error small">{repo.error}</div>{/if}
+      {/if}
+      {#if showComments && !repo.error}
+        <div hidden={tab !== 'comments'}>
+          <PrComments {scopeId} checkout={repo} checkoutKey={checkout} bind:openCount {onOpenSession} />
+        </div>
       {/if}
     {/if}
   </div>
