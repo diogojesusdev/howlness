@@ -32,7 +32,6 @@ let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 // An answer can be attachments with no text, so the timestamp is the reliable flag.
 let answered = $derived(!!question.answeredAt);
 
-const chosen = $derived(choice !== null ? question.choices[choice] : null);
 /** The value the user said is not a secret, so the warning does not come back for it. */
 let notSecret = $state<string | null>(null);
 const found = $derived(findSecret(free));
@@ -68,7 +67,7 @@ function addFiles(list: FileList | File[] | null): Promise<void> {
 }
 
 async function submit() {
-  const text = free.trim() || chosen?.label || '';
+  const text = free.trim();
   if ((!text && attachments.length === 0) || leak) return;
   busy = 'answer';
   try {
@@ -141,7 +140,7 @@ async function dismiss() {
       <div class="hl-ask-choices" role="radiogroup" aria-label="Choices">
         {#each question.choices as item, index (item.label)}
           <button type="button" role="radio" aria-checked={choice === index} class="hl-ask-choice" class:on={choice === index}
-            onclick={() => { choice = index; free = ''; }}>
+            onclick={() => { choice = index; free = item.label; }}>
             <span class="hl-ask-choice-head">
               <span class="hl-ask-choice-mark"><Icon name={choice === index ? 'circle-check' : 'circle-dot'} size={14} /></span>
               {item.label}{index === 0 && !/recommended/i.test(item.label) ? ' · recommended' : ''}
@@ -161,11 +160,8 @@ async function dismiss() {
     {#if uploadNote}<div class="hl-ask-note">{uploadNote}</div>{/if}
 
     <div class="hl-ask-row">
-      {#if question.allowFreeform}
-        <textarea class="ws-setup-input" placeholder="Type an answer…" bind:value={free}
-          oninput={() => { if (free.trim()) choice = null; }}
-          onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
-      {/if}
+      <textarea class="ws-setup-input" placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={free}
+        onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
@@ -181,7 +177,7 @@ async function dismiss() {
     {/if}
 
     <div class="hl-ask-actions">
-      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && !chosen && attachments.length === 0) || !!leak} onclick={submit}>
+      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && attachments.length === 0) || !!leak} onclick={submit}>
         {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'answer' ? 'Sending…' : 'Send answer'}
       </button>
