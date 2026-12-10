@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
-import type { AttachmentRef, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openOrchestrator } from '../openspec/openspec.svelte';
@@ -24,6 +24,33 @@ let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]>
 let scroller = $state<HTMLDivElement | undefined>();
 let follow = $state(true);
 let menu = $state(false);
+/** The skills history of the open session: one row per load, newest first. */
+let skillsOpen = $state(false);
+let skillsBusy = $state(false);
+let skillLoads = $state<SkillUse[]>([]);
+
+async function toggleSkills(id: string) {
+  if (skillsOpen) {
+    skillsOpen = false;
+    return;
+  }
+  skillsOpen = true;
+  skillsBusy = true;
+  try {
+    const history = await store.sessionSkills(id);
+    skillLoads = [...history.uses].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+    skillsOpen = false;
+  } finally {
+    skillsBusy = false;
+  }
+}
+
+$effect(() => {
+  void store.sessionId;
+  skillsOpen = false;
+});
 let renaming = $state(false);
 let renameText = $state('');
 let prefill = $state(store.draft?.prompt ?? '');
@@ -454,8 +481,9 @@ const kindLabel = $derived(session
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = false;
+    if (skillsOpen && target && !target.closest('.hl-skills-wrap')) skillsOpen = false;
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') menu = false; }} />
+  onkeydown={(event) => { if (event.key === 'Escape') { menu = false; skillsOpen = false; } }} />
 
 <div class="ws-chat">
   <div class="ws-chat-head">
@@ -490,6 +518,29 @@ const kindLabel = $derived(session
               onclick={() => store.selectSession(session.launchedBy ?? session.messagedBy ?? null)}>
               <Icon name="workflow" size={12} />Back
             </button>
+          {/if}
+          {#if session.skillsUsed?.length}
+            <span class="ws-head-menu hl-skills-wrap">
+              <button type="button" class="ws-btn-tiny" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
+                <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
+              </button>
+              {#if skillsOpen}
+                <div class="ws-menu hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
+                  {#if skillsBusy}
+                    <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
+                  {:else if skillLoads.length === 0}
+                    <div class="hl-skills-empty">Nothing recorded yet.</div>
+                  {:else}
+                    {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
+                      <div class="hl-skills-load" title={`${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
+                        <span class="hl-skills-load-name">{use.name}</span>
+                        <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
+                      </div>
+                    {/each}
+                  {/if}
+                </div>
+              {/if}
+            </span>
           {/if}
           <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>
             {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
@@ -760,6 +811,11 @@ const kindLabel = $derived(session
 </div>
 
 <style>
+  .hl-skills-list { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
+  .hl-skills-empty { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 12px; }
+  .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }
+  .hl-skills-load-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-skills-load-time { flex: none; color: var(--faint); font: 11.5px var(--mono); }
   .ws-chat { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
