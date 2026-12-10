@@ -44,6 +44,8 @@ Working first implementation (0.1):
 - **Visible plan** — for multi-step work the agent sets a goal (`set_goal`) and an ordered todo list (`todo_write`).
   The session shows the objective, its status (`active`/`done`/`blocked`) and step progress above the chat, and the
   agent redefines either as the work changes, so the end state stays in view for both of you.
+- **Session artifacts** — the agent can publish a report, plan or spec (`publish_artifact`, text or a file of the folder);
+  it appears in the Artifacts tab on the right of the session, where you open and read it. OpenRouter sessions only.
 - **Scopes** — repos (app-owned clone) and folders, each with its own new-session button and the sessions nested under
   it (the chat fills the rest of the window); every session shows an emoji the agent picks for it and, on a second line,
   the agent driving it; archived sessions fold away under each one and can be cleared in one

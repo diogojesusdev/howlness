@@ -1,4 +1,4 @@
-import type { GoalStatus, SessionPlan, TodoStatus } from '@howlness/protocol';
+import type { GoalStatus, SessionArtifact, SessionPlan, TodoStatus } from '@howlness/protocol';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { MAX_SESSION_LINKS, MAX_TURN_ARCHIVES, MAX_TURN_MESSAGES, MAX_TURN_RENAMES, MAX_COORDINATED_SESSIONS, SESSION_NAME_MAX, oneLine, type CoordinationAction } from '../coordination.js';
 
@@ -69,6 +69,15 @@ export interface PlanBridge {
   writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
 }
 
+/** The Artifacts tab of this session: what the agent chose to keep in front of the user. */
+export interface ArtifactBridge {
+  /** Publishes (or updates) one artifact; the text is the tool result, a refusal included. */
+  publish(input: { id?: string; title: string; summary?: string; content?: string; filename?: string; path?: string }): {
+    text: string;
+    artifact?: SessionArtifact;
+  };
+}
+
 /** My Notes: the user's private document for this scope. Read-only to agents. */
 export interface NotesBridge {
   read(): Promise<string>;
@@ -132,6 +141,8 @@ export interface ToolHost extends ToolHostExtensions {
   sessions?: SessionBridge;
   /** The visible plan of this session (always present in production). */
   plan?: PlanBridge;
+  /** The session's Artifacts tab (always present in production). */
+  artifacts?: ArtifactBridge;
   /** The user's My Notes for this scope (always present in production). */
   notes?: NotesBridge;
   /** Sets the emoji the session is shown with; throws when the value is not one. */
@@ -346,6 +357,45 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       },
     );
+  }
+
+  if (host.artifacts) {
+    const artifacts = host.artifacts;
+    tools.push({
+      name: 'publish_artifact',
+      label: 'Publish an artifact',
+      description:
+        'Keep something you wrote in front of the user, in the Artifacts tab on the right of this session: a report, a plan, a spec, '
+        + 'an analysis, a review, a summary the user will want to open and read, or come back to. Give it a short title and either '
+        + 'the text (content, markdown by default; the app stores it, nothing is written into the repo) or the path of a file that '
+        + 'already exists in the working folder (it is read live, so later edits show). Publishing again with the same id (or the '
+        + 'same title) updates the artifact instead of adding a copy. It is not for short answers, code changes or logs: those '
+        + 'belong in your reply or in the repo.',
+      promptSnippet: 'publish_artifact: put a report, plan or spec in the user\'s Artifacts tab (text, or a file in the folder).',
+      promptGuidelines: [
+        'Publish an artifact when you produce a document the user is likely to read in full or return to; keep the chat reply short and say it is in the Artifacts tab.',
+        'Update an existing artifact (same id) as the work moves, instead of publishing several versions.',
+      ],
+      parameters: schema({
+        title: { type: 'string', description: 'Short title shown in the tab, e.g. "Migration plan".' },
+        summary: { type: 'string', description: 'One line on what it is (optional).' },
+        content: { type: 'string', description: 'The full text, markdown by default. Give this or path, not both.' },
+        filename: { type: 'string', description: 'With content: the file name to keep it under, e.g. "plan.md" (optional; an extension that is not text becomes .txt).' },
+        path: { type: 'string', description: 'Instead of content: a file inside the working folder to show as an artifact.' },
+        id: { type: 'string', description: 'The id a previous publish returned, to update that artifact.' },
+      }, ['title']),
+      async execute(_callId: string, params: any) {
+        const result = artifacts.publish({
+          id: typeof params.id === 'string' ? params.id : undefined,
+          title: String(params.title ?? ''),
+          summary: typeof params.summary === 'string' ? params.summary : undefined,
+          content: typeof params.content === 'string' ? params.content : undefined,
+          filename: typeof params.filename === 'string' ? params.filename : undefined,
+          path: typeof params.path === 'string' ? params.path : undefined,
+        });
+        return text(result.text);
+      },
+    });
   }
 
   if (host.setEmoji) {

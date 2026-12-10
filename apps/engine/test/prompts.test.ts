@@ -11,9 +11,9 @@ describe('harnessSections', () => {
   });
 
   it('keeps howlness-only tool guidance away from Copilot', () => {
-    const pi = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true }).join('\n');
-    const copilot = harnessSections({ backend: 'copilot', emoji: true, ui: true, notes: true }).join('\n');
-    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji']) {
+    const pi = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
+    const copilot = harnessSections({ backend: 'copilot', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
+    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji', 'publish_artifact']) {
       expect(pi).toContain(tool);
       expect(copilot).not.toContain(tool);
     }

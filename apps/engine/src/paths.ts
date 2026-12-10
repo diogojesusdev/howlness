@@ -22,6 +22,8 @@ export const paths = {
   sessionIndex: () => path.join(dataDir(), 'sessions', 'index.json'),
   piSessions: () => path.join(dataDir(), 'sessions', 'pi'),
   sessionMeta: (id: string) => path.join(dataDir(), 'sessions', `${id}.meta.json`),
+  /** The text of the artifacts a session published, one folder per artifact. Never inside a scope. */
+  sessionArtifacts: (id: string) => path.join(dataDir(), 'artifacts', id),
   attachments: () => path.join(dataDir(), 'attachments'),
   attachmentsIndex: () => path.join(dataDir(), 'attachments', 'index.json'),
   repos: () => path.join(dataDir(), 'repos'),

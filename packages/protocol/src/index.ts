@@ -19,6 +19,8 @@ export interface BackendCapabilities {
   questions: boolean;
   /** The agent can maintain the visible goal/todo plan. */
   plan: boolean;
+  /** The agent can publish artifacts (reports, plans, specs) to the session's Artifacts tab. */
+  artifacts: boolean;
   /** Sub-agents are drawn as their own cards. */
   subagents: boolean;
   /** Skills picked for the session reach the model. */
@@ -1463,6 +1465,8 @@ export interface ChatPayload {
   steering: string[];
   /** The visible goal and todo list of this session. */
   plan: SessionPlan;
+  /** What the session published to its Artifacts tab, newest update first. */
+  artifacts?: SessionArtifact[];
   /** Last user prompt, so the UI can offer "retry" after a failure. */
   lastPrompt?: string | null;
   /** What this session's backend can actually do. */
@@ -1524,6 +1528,41 @@ export interface SessionPlan {
   todos: TodoItem[];
 }
 
+/** How the Artifacts tab shows an artifact's text: rendered markdown, or monospace. */
+export type ArtifactKind = 'markdown' | 'text';
+
+/**
+ * Something the session decided to keep in front of the user: a report, a plan, a
+ * spec. Either the app stored the text the agent wrote (`source: 'stored'`) or the
+ * agent pointed at a file in the session's folder (`source: 'file'`, read live).
+ */
+export interface SessionArtifact {
+  id: string;
+  title: string;
+  /** One line on what it is, shown under the title in the list. */
+  summary?: string | null;
+  kind: ArtifactKind;
+  source: 'stored' | 'file';
+  /** File name for a stored artifact, path inside the session folder for a file. */
+  path: string;
+  createdAt: string;
+  updatedAt: string;
+  /** How many times the agent published it (1 = never changed). */
+  revision: number;
+}
+
+/** An artifact with its text, as the reader shows it. */
+export interface ArtifactContent {
+  artifact: SessionArtifact;
+  content: string;
+  /** The text was cut at the read limit. */
+  truncated: boolean;
+  /** The file is not text (or is gone): nothing to show. */
+  binary: boolean;
+  /** A referenced file that no longer exists. */
+  missing?: boolean;
+}
+
 export interface Statement {
   /** Engine info for the UI boot handshake (also used when running in a browser). */
   port: number;
@@ -1564,6 +1603,7 @@ export type EngineEvent =
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
+  | { type: 'artifacts'; sessionId: string; seq: number; at: string; artifacts: SessionArtifact[]; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; };
 

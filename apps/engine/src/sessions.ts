@@ -18,6 +18,8 @@ import type {
   SessionKind,
   SessionMetrics,
   SessionMode,
+  ArtifactContent,
+  SessionArtifact,
   SessionPlan,
   SessionSkills,
   SessionState,
@@ -62,6 +64,17 @@ import {
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
+import {
+  artifactFilename,
+  artifactRelPath,
+  artifactTitle,
+  describePublished,
+  MAX_ARTIFACT_CHARS,
+  publishArtifact,
+  readArtifactFile,
+  sanitizeArtifacts,
+  sortArtifacts,
+} from './artifacts.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
@@ -158,6 +171,8 @@ interface SessionMeta {
   queue: QueuedMessage[];
   /** The goal and todo list the agent keeps visible for the user. */
   plan: SessionPlan;
+  /** What the agent published to the session's Artifacts tab. */
+  artifacts: SessionArtifact[];
 }
 
 interface LiveSession {
@@ -379,6 +394,7 @@ export class SessionHost {
       // Older meta files (and queues from a previous engine) may predate a field.
       if (!Array.isArray(cached.queue)) cached.queue = [];
       if (!cached.plan) cached.plan = emptyPlan();
+      if (!Array.isArray(cached.artifacts)) cached.artifacts = [];
       return cached;
     }
     const stored = readJson<Partial<SessionMeta>>(paths.sessionMeta(record.id), {});
@@ -388,6 +404,7 @@ export class SessionHost {
       subagents: stored.subagents ?? [],
       queue: Array.isArray(stored.queue) ? stored.queue : [],
       plan: sanitizePlan(stored.plan),
+      artifacts: sanitizeArtifacts(stored.artifacts),
     };
     this.#metas.set(record.id, meta);
     return meta;
@@ -604,6 +621,7 @@ export class SessionHost {
       queue: meta.queue,
       steering: live?.steering ?? [],
       plan: meta.plan,
+      artifacts: sortArtifacts(meta.artifacts),
       lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
       capabilities: this.#capabilities(record),
     };
@@ -738,7 +756,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan() });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [] });
 
     const live = await this.#open(record, preset, model);
     this.#live.set(record.id, live);
@@ -771,6 +789,7 @@ export class SessionHost {
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     const emojiAllowed = !preset.tools?.length || preset.tools.includes('set_session_emoji');
+    const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
 
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
@@ -789,6 +808,7 @@ export class SessionHost {
         emoji: emojiAllowed,
         ui: uiTools.length > 0,
         notes: notesAllowed,
+        artifacts: artifactsAllowed,
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -1137,6 +1157,102 @@ export class SessionHost {
     this.#saveMeta(record, meta);
     this.#publishPlan(record, meta.plan);
     return { plan: meta.plan, text: 'Todo list updated.' };
+  }
+
+  // ---------- artifacts: what the session published for the user ----------
+
+  artifactsOf(sessionId: string): SessionArtifact[] {
+    return sortArtifacts(this.#metaOf(sessionId).meta.artifacts);
+  }
+
+  /**
+   * Publishes text or a file of the session folder as an artifact, or updates the one
+   * it names. The text is the tool result; a refusal says why and changes nothing.
+   */
+  publishArtifact(
+    sessionId: string,
+    input: { id?: string; title: string; summary?: string; content?: string; filename?: string; path?: string },
+  ): { text: string; artifact?: SessionArtifact } {
+    const { record, meta } = this.#metaOf(sessionId);
+    const title = artifactTitle(input.title);
+    if (!title) return { text: 'An artifact needs a title.' };
+    const hasContent = typeof input.content === 'string' && input.content.length > 0;
+    const hasPath = typeof input.path === 'string' && input.path.trim().length > 0;
+    if (hasContent === hasPath) {
+      return { text: hasContent ? 'Give either content or path, not both.' : 'Give the text in content, or a path to a file in the working folder.' };
+    }
+
+    let source: 'stored' | 'file';
+    let location: string;
+    let content = '';
+    if (hasPath) {
+      source = 'file';
+      let relative: string;
+      try {
+        const file = safeJoin(record.cwd, String(input.path));
+        relative = artifactRelPath(path.relative(record.cwd, file));
+        if (!relative || relative.startsWith('..')) return { text: 'The path must be a file inside the working folder.' };
+        if (!fs.statSync(file).isFile()) return { text: `${relative} is not a file.` };
+      } catch (error) {
+        return { text: error instanceof Error && 'status' in error ? error.message : `There is no file at ${String(input.path)} in the working folder.` };
+      }
+      location = relative;
+    } else {
+      source = 'stored';
+      content = String(input.content);
+      if (content.length > MAX_ARTIFACT_CHARS) {
+        return { text: `That text is too long for an artifact (${content.length} characters; the limit is ${MAX_ARTIFACT_CHARS}). Publish a shorter document, or write it to a file and pass its path.` };
+      }
+      location = artifactFilename(title, input.filename);
+    }
+
+    const result = publishArtifact(meta.artifacts, { id: input.id, title, summary: input.summary, source, path: location });
+    if (!result.ok) return { text: result.error };
+    if (source === 'stored') {
+      try {
+        const file = path.join(paths.sessionArtifacts(sessionId), result.artifact.id, result.artifact.path);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, content, 'utf8');
+      } catch (error) {
+        return { text: `The artifact could not be saved: ${error instanceof Error ? error.message : String(error)}` };
+      }
+    }
+    meta.artifacts = result.artifacts;
+    this.#saveMeta(record, meta);
+    this.#publishArtifacts(record, meta.artifacts);
+    return { text: describePublished(result.artifact, result.created, meta.artifacts.length), artifact: result.artifact };
+  }
+
+  /** One artifact with its text, read now (a file artifact shows what is on disk). */
+  readArtifact(sessionId: string, artifactId: string): ArtifactContent {
+    const { record, meta } = this.#metaOf(sessionId);
+    const artifact = meta.artifacts.find((item) => item.id === artifactId);
+    if (!artifact) throw fail('artifact not found', 404);
+    let file: string;
+    try {
+      file = artifact.source === 'stored'
+        ? path.join(paths.sessionArtifacts(sessionId), artifact.id, artifact.path)
+        : safeJoin(record.cwd, artifact.path);
+    } catch {
+      return { artifact, content: '', truncated: false, binary: false, missing: true };
+    }
+    return { artifact, ...readArtifactFile(file) };
+  }
+
+  /** The user dismisses an artifact: a stored one is deleted, a referenced file is only unlisted. */
+  removeArtifact(sessionId: string, artifactId: string): SessionArtifact[] {
+    const { record, meta } = this.#metaOf(sessionId);
+    const artifact = meta.artifacts.find((item) => item.id === artifactId);
+    if (!artifact) throw fail('artifact not found', 404);
+    if (artifact.source === 'stored') fs.rmSync(path.join(paths.sessionArtifacts(sessionId), artifact.id), { recursive: true, force: true });
+    meta.artifacts = meta.artifacts.filter((item) => item.id !== artifactId);
+    this.#saveMeta(record, meta);
+    this.#publishArtifacts(record, meta.artifacts);
+    return sortArtifacts(meta.artifacts);
+  }
+
+  #publishArtifacts(record: SessionRecord, artifacts: SessionArtifact[]): void {
+    this.#hub.publish({ type: 'artifacts', sessionId: record.id, artifacts: sortArtifacts(artifacts) });
   }
 
   #publishPlan(record: SessionRecord, plan: SessionPlan): void {
@@ -1879,6 +1995,7 @@ export class SessionHost {
         steering: false,
         questions: this.#copilot.cachedStatus()?.questions ?? false,
         plan: false,
+        artifacts: false,
         subagents: false,
         skills: true,
         approvals: true,
@@ -1890,6 +2007,7 @@ export class SessionHost {
       steering: true,
       questions: true,
       plan: true,
+      artifacts: true,
       subagents: true,
       skills: true,
       approvals: true,
@@ -2255,6 +2373,7 @@ export class SessionHost {
     this.#flush();
     void this.#ui?.closeSession(sessionId);
     fs.rmSync(paths.sessionMeta(sessionId), { force: true });
+    fs.rmSync(paths.sessionArtifacts(sessionId), { recursive: true, force: true });
     this.#timeline.remove(sessionId);
   }
 
@@ -2422,6 +2541,9 @@ export class SessionHost {
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
+      },
+      artifacts: {
+        publish: (input) => this.publishArtifact(record.id, input),
       },
       plan: {
         setGoal: (input) => {

@@ -17,6 +17,7 @@ import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
+import SessionArtifacts from './SessionArtifacts.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
 import Spinner from './Spinner.svelte';
@@ -146,6 +147,8 @@ function newSession(kind: 'session' | 'orchestrator') {
 }
 
 const tab = $derived(store.scopeView);
+/** The session's Artifacts tab: only for a session whose backend can publish them. */
+const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
 
 // OpenSpec folders: the change the Change progress column shows, and the step whose questions replace the chat.
 let storeSection = $state<StoreSection>('specs');
@@ -304,6 +307,7 @@ $effect(() => {
           </div>
         {/if}
       </div>
+      {#if showArtifacts}<SessionArtifacts />{/if}
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />

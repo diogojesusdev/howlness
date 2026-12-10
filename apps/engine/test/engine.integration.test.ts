@@ -318,6 +318,79 @@ describe('engine and chat flows (mock provider)', () => {
     expect(redefined.todos).toHaveLength(3);
   }, 60_000);
 
+  it('lets a session publish artifacts, updates them in place, reads them live and lets the user dismiss them', async () => {
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    type Listed = { artifacts: Array<{ id: string; title: string; source: string; revision: number; kind: string }> };
+    type Read = { artifact: { id: string; revision: number }; content: string; missing?: boolean; binary: boolean };
+    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# From the folder\n');
+
+    const session = await createSession([
+      call('publish_artifact', { title: 'Migration plan', summary: 'How we move', content: '# Plan\n\nStep one.', filename: 'plan.md' }),
+      call('publish_artifact', { title: 'The report', path: 'REPORT.md' }),
+    ].join(' '));
+    const listed = await harness.waitFor(async () => {
+      const data = await harness.api<Listed>('GET', `/api/sessions/${session.id}/artifacts`);
+      return data.artifacts.length === 2 ? data.artifacts : null;
+    });
+    const plan = listed.find((item) => item.title === 'Migration plan')!;
+    const report = listed.find((item) => item.title === 'The report')!;
+    expect(plan).toMatchObject({ source: 'stored', kind: 'markdown', revision: 1 });
+    expect(report).toMatchObject({ source: 'file', kind: 'markdown' });
+
+    // The chat payload carries the list, and the engine says the backend can publish.
+    const payload = await harness.api<{ artifacts: Listed['artifacts']; capabilities: { artifacts: boolean } }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(payload.artifacts.map((item) => item.id).sort()).toEqual([plan.id, report.id].sort());
+    expect(payload.capabilities.artifacts).toBe(true);
+
+    // Stored text lives in the app's data folder, never in the working folder.
+    const read = await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
+    expect(read.content).toBe('# Plan\n\nStep one.');
+    expect(fs.existsSync(path.join(harness.workspace, 'plan.md'))).toBe(false);
+
+    // A referenced file is read live: editing it changes what the reader shows.
+    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# Edited\n');
+    expect((await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`)).content).toBe('# Edited\n');
+
+    // Publishing again with the same id updates it instead of adding a copy.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, {
+      text: call('publish_artifact', { id: plan.id, title: 'Migration plan', content: '# Plan v2' }),
+    });
+    const updated = await harness.waitFor(async () => {
+      const data = await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
+      return data.artifact.revision === 2 ? data : null;
+    });
+    expect(updated.content).toBe('# Plan v2');
+    expect((await harness.api<Listed>('GET', `/api/sessions/${session.id}/artifacts`)).artifacts).toHaveLength(2);
+
+    // A referenced file that is deleted is reported, not an error.
+    fs.rmSync(path.join(harness.workspace, 'REPORT.md'));
+    expect((await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`)).missing).toBe(true);
+
+    // Dismissing a referenced file only unlists it; dismissing a stored one deletes its text.
+    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# Still here\n');
+    await harness.api('DELETE', `/api/sessions/${session.id}/artifacts/${report.id}`);
+    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# Still here\n');
+    const after = await harness.api<Listed>('DELETE', `/api/sessions/${session.id}/artifacts/${plan.id}`);
+    expect(after.artifacts).toHaveLength(0);
+    await expect(harness.api('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`)).rejects.toThrow();
+  }, 90_000);
+
+  it('refuses artifacts it cannot show: a path outside the folder, a missing file, both or neither of content and path', async () => {
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    const session = await createSession([
+      call('publish_artifact', { title: 'Escape', path: '../outside.md' }),
+      call('publish_artifact', { title: 'Missing', path: 'no-such-file.md' }),
+      call('publish_artifact', { title: 'Both', content: 'x', path: 'REPORT.md' }),
+      call('publish_artifact', { title: 'Neither' }),
+    ].join(' '));
+    await harness.waitFor(async () => {
+      const done = (await chat(session.id)).items.filter((item) => item.kind === 'tool' && item.name === 'publish_artifact');
+      return done.length === 4 ? done : null;
+    });
+    const data = await harness.api<{ artifacts: unknown[] }>('GET', `/api/sessions/${session.id}/artifacts`);
+    expect(data.artifacts).toHaveLength(0);
+  }, 90_000);
+
   it('stores quotes on the first and on later messages', async () => {
     const session = await createSession('Explain the quote handling.', { quotes: ['the first quoted line'] });
     const first = await waitForItem(harness, session.id, (item) => item.kind === 'user');

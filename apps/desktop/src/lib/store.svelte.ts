@@ -25,6 +25,7 @@ import type {
   RunState,
   Scope,
   SessionMetrics,
+  SessionArtifact,
   SessionPlan,
   ResourceToggleRequest,
   ResourceToggleResult,
@@ -97,6 +98,8 @@ class Store {
   steering = $state<string[]>([]);
   /** The goal and todo list the agent keeps visible for this session. */
   plan = $state<SessionPlan>({ goal: null, todos: [] });
+  /** What this session published to its Artifacts tab, newest update first. */
+  artifacts = $state<SessionArtifact[]>([]);
   /** The loaded chat payload: it says what this session's backend can do. */
   chat = $state<ChatPayload | null>(null);
   /** Text snippets the user selected in the thread and attached to the next message. */
@@ -473,6 +476,10 @@ class Store {
         }
         return;
       }
+      case 'artifacts': {
+        if (event.sessionId === this.sessionId) this.artifacts = event.artifacts;
+        return;
+      }
       case 'run.end': {
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
@@ -699,6 +706,7 @@ class Store {
     this.queueItems = [];
     this.steering = [];
     this.plan = { goal: null, todos: [] };
+    this.artifacts = [];
     this.streaming = { text: '', thinking: '' };
   }
 
@@ -717,6 +725,7 @@ class Store {
       this.queueItems = data.queue ?? [];
       this.steering = data.steering ?? [];
       this.plan = data.plan ?? { goal: null, todos: [] };
+      this.artifacts = data.artifacts ?? [];
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }

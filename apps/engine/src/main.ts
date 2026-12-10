@@ -457,6 +457,9 @@ async function main(): Promise<void> {
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
     .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
+    .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id) }))
+    .get('/api/sessions/:id/artifacts/:artifactId', ({ params }) => sessions.readArtifact(params.id, params.artifactId))
+    .delete('/api/sessions/:id/artifacts/:artifactId', ({ params }) => ({ artifacts: sessions.removeArtifact(params.id, params.artifactId) }))
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{
         text: string; attachments?: AttachmentRef[]; quotes?: string[];

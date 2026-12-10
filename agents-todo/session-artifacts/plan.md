@@ -31,8 +31,8 @@ that session chose to publish.
    `BackendCapabilities.artifacts`.
 2. Engine `artifacts.ts` (pure rules: sanitising, ids, filenames, kind) with unit tests; `paths.sessionArtifacts`.
 3. `SessionHost`: meta field, publish/list/read/remove, event, cleanup on delete, capability flag, tool bridge.
-4. `pi/tools.ts`: `publish_artifact` tool; `ARTIFACT_GUIDANCE` in `prompts.ts` (PI only); mock provider trigger
-   `[artifact]` for tests.
+4. `pi/tools.ts`: `publish_artifact` tool; `ARTIFACT_GUIDANCE` in `prompts.ts` (PI only); tests script it with the mock
+   provider's `[call publish_artifact {...}]`.
 5. Routes: `GET /api/sessions/:id/artifacts`, `GET .../artifacts/:artifactId`, `DELETE .../artifacts/:artifactId`.
 6. Desktop: store state (`artifacts`, reset, event, chat payload), `SessionArtifacts.svelte` panel (edge tab with a
    count and an "updated" dot, list on top, reader below, resizable, open/closed remembered), mounted in the

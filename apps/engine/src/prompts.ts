@@ -28,6 +28,13 @@ export const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an
   + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
   + 'the user is watching it, so keep it accurate rather than optimistic.';
 
+export const ARTIFACT_GUIDANCE = 'The session has an Artifacts tab on the right where the user opens and reads what you publish with '
+  + 'publish_artifact. Publish a document the user will want to read in full or return to: a report, a plan, a spec, an analysis, '
+  + 'a review. Give it a short title (and a one-line summary), put the text in content, or point at a file that already exists in '
+  + 'the working folder. Then keep your reply short and say it is in the Artifacts tab instead of pasting it again. Do not publish '
+  + 'short answers, code changes, command output or anything the user did not need to keep: one good artifact beats several '
+  + 'fragments. When the work moves, update the artifact (publish again with its id) instead of adding a new copy.';
+
 /**
  * My Notes is the user's private scratchpad, so the framing is deliberately
  * lower-priority than the task: present (the user can point at it) but never a
@@ -66,6 +73,8 @@ export interface HarnessOptions {
   emoji?: boolean;
   ui?: boolean;
   notes?: boolean;
+  /** The session can publish artifacts (the tool exists). */
+  artifacts?: boolean;
   /** Extra instructions contributed by features (OpenSpec and the like). */
   contributed?: string[];
 }
@@ -85,6 +94,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi ? PLAN_GUIDANCE : '',
     pi && options.ui ? UI_GUIDANCE : '',
     pi && options.notes ? NOTES_GUIDANCE : '',
+    pi && options.artifacts ? ARTIFACT_GUIDANCE : '',
     ...(options.contributed ?? []),
   ].filter(Boolean);
 }

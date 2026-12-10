@@ -51,6 +51,7 @@ const CUSTOM_TOOLS = new Set([
   'read_my_notes',
   'set_goal',
   'todo_write',
+  'publish_artifact',
   'start_session',
   'message_session',
   'rename_session',

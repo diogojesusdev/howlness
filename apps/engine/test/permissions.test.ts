@@ -23,7 +23,7 @@ describe('permission classification', () => {
   });
 
   it('always allows the visible-plan tools', () => {
-    for (const tool of ['set_goal', 'todo_write']) {
+    for (const tool of ['set_goal', 'todo_write', 'publish_artifact']) {
       expect(classify(tool, {}, policy, new Set())).toBe('allow');
     }
   });
