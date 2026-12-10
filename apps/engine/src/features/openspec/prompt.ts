@@ -28,7 +28,7 @@ Use this when the user asks how to run, test or call something locally: a servic
 
 export function openspecStoreNote(info: OpenSpecInfo): string {
   return `This folder is an OpenSpec root${info.storeId ? ` (planning store "${info.storeId}")` : ''}: changes live in openspec/changes/<id>/ and specs in openspec/specs/. `
-    + 'Use its openspec-* skills when you work on them.';
+    + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker.';
 }
 
 /** The first word of a message the app sends an orchestrator about a session it started or messaged. */

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { pickChange } from './change-picker';
 
 /**
  * OpenSpec Phase 4 extras in the Sessions tab's panel: a custom stage shows
@@ -49,7 +50,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-extras-store');
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
-  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
 
   // The custom stage is a check of the Checks row, not an entry of its step's menu.
   const checks = panel.getByRole('group', { name: 'Checks of the code' });

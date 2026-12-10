@@ -1,8 +1,11 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
+import { groupVisible, pickedChange } from './changePick';
+import { needsByChange } from './needs';
 import { fetchOverview, liveState, onOpenSpecChanged, orchestratorOf } from './openspec.svelte';
 import OrchestratorCard from './OrchestratorCard.svelte';
+import { progressView } from './progress.svelte';
 import { byAttention, iterationLabels, rowInfo } from './sessionList';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
@@ -21,7 +24,21 @@ export const OTHER_GROUP = '__other';
 /** The change list of each OpenSpec scope the rail shows, kept fresh by `openspec.changed`. */
 class RailChanges {
   byScope = $state<Record<string, ChangeSummary[]>>({});
+  archivedByScope = $state<Record<string, ChangeSummary[]>>({});
   #watched = new Set<string>();
+
+  /** The scope's archived changes, newest first (empty until loaded). */
+  archived(scopeId: string): ChangeSummary[] {
+    this.changes(scopeId);
+    return this.archivedByScope[scopeId] ?? [];
+  }
+
+  /** The change the folder shows: the pick if it exists, else the newest open change. */
+  selected(scopeId: string): string | null {
+    const active = this.changes(scopeId);
+    if (!active) return null;
+    return pickedChange(progressView.pick(scopeId), active, this.archived(scopeId));
+  }
 
   /** The scope's active changes (null until loaded); the first call starts watching the scope. */
   changes(scopeId: string): ChangeSummary[] | null {
@@ -39,7 +56,12 @@ class RailChanges {
   async load(scopeId: string): Promise<void> {
     try {
       const overview = await fetchOverview(scopeId);
+      // A change that appears after the first load (the orchestrator just created it) becomes the shown one.
+      const before = this.byScope[scopeId];
+      const added = before ? overview.changes.filter((change) => !before.some((old) => old.id === change.id)) : [];
+      if (added.length) progressView.choose(scopeId, added[0]!.id);
       this.byScope = { ...this.byScope, [scopeId]: overview.changes };
+      this.archivedByScope = { ...this.archivedByScope, [scopeId]: overview.archived };
     } catch {
       // Not (or no longer) an OpenSpec root: the rail shows the flat list.
     }
@@ -108,7 +130,10 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
     groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other), describe });
   }
-  return groups;
+  // Only the selected change's group stays (the others keep running), plus any that waits for the user.
+  const selected = railChanges.selected(scope.id);
+  const needs = needsByChange(everySession, scope.id);
+  return groups.filter((group) => group.key === OTHER_GROUP || groupVisible(group.key, selected, needs.has(group.key)));
 }
 
 let registered = false;

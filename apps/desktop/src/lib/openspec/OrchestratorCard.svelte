@@ -53,24 +53,14 @@ const dotOf = (session: SessionSummary) => {
   role="button" tabindex="0" aria-disabled={disabled}
   aria-label={orchestrator ? `Open the orchestrator of ${group.key}` : `Start an orchestrator for ${group.key}`}
   title={orchestrator
-    ? 'Knows the state of every session, the specs, the repos and the pull requests of this change'
+    ? [line.text, 'Knows the state of every session, the specs, the repos and the pull requests of this change'].filter(Boolean).join('\n')
     : `Start an orchestrator for ${group.key}: ask about the whole change, or have it run its stages`}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
   <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<span class={`ws-status ${dot}`}></span>{/if}</span>
-  <div class="ws-card-body">
-    <div class="ws-card-head">
-      <div class="ws-card-meta">
-        <span class="ws-stage-tag ws-orch-tag"><span class="os-tag-ico" aria-hidden="true">◎</span>Orchestrator</span>
-        {#if orchestrator && orchestrator.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(orchestrator.costUsd)}</span>{/if}
-      </div>
-      <span class="ws-card-title">{orchestrator ? 'Whole change' : 'Not started · click to start'}</span>
-    </div>
-    {#if orchestrator}<div class={`ws-card-sub ${line.tone}`}>{line.text}</div>{/if}
-  </div>
-  {#if orchestrator}
-    <div class="ws-card-right"><span class="ws-card-time">{fmtTime(orchestrator.state === 'running' ? orchestrator.updatedAt : orchestrator.lastTurnEndedAt ?? orchestrator.updatedAt)}</span></div>
-  {/if}
+  <span class="os-orch-name"><span class="os-tag-ico" aria-hidden="true">◎</span>{orchestrator ? 'Orchestrator' : 'Start orchestrator'}</span>
+  {#if orchestrator && orchestrator.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(orchestrator.costUsd)}</span>{/if}
+  {#if orchestrator}<span class="ws-card-time">{fmtTime(orchestrator.state === 'running' ? orchestrator.updatedAt : orchestrator.lastTurnEndedAt ?? orchestrator.updatedAt)}</span>{/if}
 </div>
 
 {#if launched.length > 0}
@@ -98,8 +88,9 @@ const dotOf = (session: SessionSummary) => {
 <style>
   .os-tag-ico { margin-right: 3px; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
-  .os-orch-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 5px 6px 5px 8px; gap: 6px; }
+  .os-orch-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
+  .os-orch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
   .os-orch-card.missing { background: #191614; border-style: dashed; border-color: var(--border-strong); }
-  .os-orch-card.missing .ws-card-title { color: var(--muted); font-weight: 500; }
+  .os-orch-card.missing .os-orch-name { color: var(--muted); }
   .os-orch-card.disabled { opacity: .5; cursor: not-allowed; }
 </style>

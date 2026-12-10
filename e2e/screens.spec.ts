@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { changeRow, pickChange } from './change-picker';
 
 /**
  * A walk over every screen: the top-bar sections, every scope view of a plain folder and of an OpenSpec store, every
@@ -148,14 +149,17 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
-  const picker = panel.getByRole('combobox', { name: 'Change' });
-  // The column fills its picker once it has read openspec/; wait for that instead of reading it mid-load.
-  await expect(picker.locator('option')).not.toHaveCount(0, { timeout: 30_000 });
-  const changes = await picker.locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  const row = changeRow(page);
+  // The rail fills its selector once it has read openspec/; wait for that instead of reading it mid-load.
+  await expect(row.locator('.hz-change-btn')).toBeVisible({ timeout: 30_000 });
+  await row.locator('.hz-change-btn').click();
+  await expect(row.locator('.hz-change-opt:not(.hz-change-new)')).not.toHaveCount(0, { timeout: 30_000 });
+  const changes = await row.locator('.hz-change-opt:not(.hz-change-new) .hz-change-name').allInnerTexts();
+  await page.keyboard.press('Escape');
   expect(changes.length).toBeGreaterThanOrEqual(2);
   for (const change of changes) {
     await views(page).getByRole('button', { name: 'Sessions' }).click();
-    await picker.selectOption(change);
+    await pickChange(page, change);
     await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
     await sane(page, `OpenSpec progress · ${change}`);
     const files = panel.getByRole('group', { name: 'Change files' });
@@ -191,7 +195,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
 
   // The change's own rows in the column: Checks and the Code row with its Repos.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  await picker.selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
   await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');

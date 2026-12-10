@@ -98,9 +98,11 @@ Working first implementation (0.1):
   the cost of its deleted sessions, and finished sessions that are no longer part of the conversation are archived
   (restore one from its change's Archived fold in the rail).
 - **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, MAI Workstation's **OpenSpec progress**
-  column, always visible beside the chat (on its right): a change picker (archived changes included), the step rail (Propose, Apply,
-  Archive: each with its state, cost, a 💬 bubble of its answered questions and a ⋯ menu of its own actions), the **Tasks** bar,
-  one **Next:** button, the **Checks** row (tick the checks to run
+  column, always visible beside the chat (on its right). The change is picked on the folder's card in the Workspaces rail
+  (a **Change** row: open changes, archived ones, and **+ New change…**, which hands the workspace orchestrator a prompt to
+  edit: there is no set-up dialog). The column shows the picked change: the step rail (Propose, Apply,
+  Archive: each with its state, cost, a 💬 bubble of its answered questions and a ⋯ menu of its own actions, one
+  **Next:** button), the **Checks** row (tick the checks to run
   again: ○ never run, ✓ up to date, ↻ out of date), the **Env** section (Runbook, Start all, then the Local | Feature env tabs),
   the **Code** row (per repo: its checkout, its local and feature env services, and one line about
   its pull request only when it has open comments or failing checks), the change's **Files** (each with your own reviewed tick; a file

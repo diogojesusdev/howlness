@@ -136,6 +136,47 @@ describe('the openspec_status digest', () => {
   });
 });
 
+describe('openspec_new_change', () => {
+  it('creates the folder with the Jira key in front, and a change orchestrator, but starts no stage', async () => {
+    const { bridge: tools } = bridge('root', null);
+    const text = await tools.newChange!({ description: 'Add rate limiting to login', jiraKey: 'SPRINT-123456' });
+    expect(text).toMatch(/^Created change "sprint-123456-add-rate-limiting-to-login" and its orchestrator \(session s1\)/);
+    expect(fs.existsSync(path.join(root, 'openspec/changes/sprint-123456-add-rate-limiting-to-login/.openspec.yaml'))).toBe(true);
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ kind: 'orchestrator', openspec: { change: 'sprint-123456-add-rate-limiting-to-login', stage: null } });
+  });
+
+  it('names a change from its description alone, adds a suffix when the name is taken, and refuses a bad Jira key or an empty description', async () => {
+    const { bridge: tools } = bridge('root', null);
+    expect(await tools.newChange!({ description: 'Harden authentication' })).toMatch(/^Created change "harden-authentication"/);
+    expect(await tools.newChange!({ description: 'Harden authentication' })).toMatch(/^Created change "harden-authentication-2"/);
+    expect(await tools.newChange!({ description: 'x', jiraKey: 'not a key' })).toMatch(/^Not created: "not a key" is not a Jira key/);
+    expect(await tools.newChange!({ description: '  ' })).toMatch(/^Not created: say what/);
+    expect(await tools.newChange!({ description: 'x', id: 'harden-auth' })).toMatch(/^Not created: /);
+  });
+
+  it('is offered as a PI tool that calls the bridge', async () => {
+    const calls: unknown[] = [];
+    const host = {
+      askUser: async () => ({ text: '', images: [] }),
+      suggestNextSteps: () => undefined,
+      linkSessions: () => undefined,
+      spawnSubagent: async () => ({ childId: '', ok: true, text: '' }),
+      openspec: {
+        change: null,
+        stages: ['Propose'],
+        status: async () => '',
+        runStage: async () => '',
+        newChange: async (input) => { calls.push(input); return 'made'; },
+      } satisfies OpenSpecBridge,
+    } satisfies ToolHost;
+    const tool = createCustomTools(host).find((item) => item.name === 'openspec_new_change')!;
+    const result = await tool.execute('c1', { description: 'D', jiraKey: 'SPRINT-1' }, undefined, undefined, undefined as never);
+    expect(result.content[0]).toEqual({ type: 'text', text: 'made' });
+    expect(calls).toEqual([{ description: 'D', jiraKey: 'SPRINT-1', id: undefined }]);
+  });
+});
+
 describe('openspec_run_stage', () => {
   it('starts the stage tagged with the change, launched by the caller, named as asked, with the notes', async () => {
     const { bridge: tools } = bridge();

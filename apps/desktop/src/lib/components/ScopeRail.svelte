@@ -8,6 +8,7 @@ import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
 
 /** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
@@ -848,6 +849,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
             {/if}
           </span>
         </div>
+
+        {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
 
         {#if showSessions && (sessions.length + archived.length > 0 || groupsKeepEmpty)}
           <ul class="hz-sess-list" aria-label={`Sessions in ${scope.label}`}>

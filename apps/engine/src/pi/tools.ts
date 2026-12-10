@@ -160,6 +160,8 @@ export interface OpenSpecBridge {
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
   runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
+  /** Creates a new change (and its orchestrator); the text is the tool result, a refusal included. */
+  newChange?(input: { description: string; jiraKey?: string; id?: string }): Promise<string>;
   /** Records the settled decision of a question (or a decision of its own) in the change's log. */
   recordDecision?(input: { change?: string; question?: string; decision: string; reason?: string }): Promise<string>;
   /** Records a fix made after the first implementation, for the change's retro (args as the tool got them). */
@@ -560,6 +562,35 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       },
     );
+    if (openspec.newChange) {
+      const newChange = openspec.newChange.bind(openspec);
+      tools.push({
+        name: 'openspec_new_change',
+        label: 'Create an OpenSpec change',
+        description:
+          'Create a new OpenSpec change in this folder: its folder under openspec/changes/ and its own orchestrator session, '
+          + 'which the user then finds in the Change picker of the workspace. It does not start any stage. '
+          + 'If the user gave a Jira key (like SPRINT-123456) and a Jira tool is available, look the issue up first and pass '
+          + 'the key as `jiraKey` and a short title as `description`. Without a key, or when the lookup fails, just use the '
+          + "user's words as `description`; never block on Jira. The id is `<jiraKey>-<slug of description>` unless you pass `id`.",
+        promptSnippet: 'openspec_new_change: create a new OpenSpec change (folder and orchestrator), without starting a stage.',
+        promptGuidelines: [
+          'Create a change only when the user asks for a new one. Afterwards offer to start Propose, and call openspec_run_stage only if they agree.',
+        ],
+        parameters: schema({
+          description: { type: 'string', description: 'What the change is about, in one or two sentences (the Jira title when there is a key).' },
+          jiraKey: { type: 'string', description: 'The Jira key, such as SPRINT-123456, when the user gave one.' },
+          id: { type: 'string', description: 'An exact change id, only when the user asked for that name.' },
+        }, ['description']),
+        async execute(_callId: string, params: any) {
+          return text(await newChange({
+            description: typeof params.description === 'string' ? params.description : '',
+            jiraKey: typeof params.jiraKey === 'string' ? params.jiraKey : undefined,
+            id: typeof params.id === 'string' && params.id.trim() ? params.id.trim() : undefined,
+          }));
+        },
+      });
+    }
     if (openspec.recordDecision) {
       const recordDecision = openspec.recordDecision.bind(openspec);
       tools.push({

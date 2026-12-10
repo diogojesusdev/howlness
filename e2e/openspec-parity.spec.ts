@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { changeRow, pickChange } from './change-picker';
 
 /**
  * OpenSpec Phase 5 parity in the Sessions tab's panel: the folder's Memory
@@ -123,18 +124,20 @@ test('the change picker says "needs you" when a session of the change asks a que
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-needs-store');
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
-  const picker = panel.getByRole('combobox', { name: 'Change' });
-  await picker.selectOption('add-dark-mode');
+  await pickChange(page, 'add-dark-mode');
   await expect(panel.locator('.os-needs-badge')).toHaveCount(0);
 
   // A stage session of harden-auth asks a question while add-dark-mode is shown.
   await api('POST', `${base}/changes/harden-auth/stages/Code%20quality`, { notes: '[ask]' });
   const other = panel.getByRole('group', { name: 'Other changes that need you' }).getByRole('button', { name: 'harden-auth needs you' });
   await expect(other).toBeVisible({ timeout: 60_000 });
-  await expect(picker.locator('option[value="harden-auth"]')).toHaveText(/needs you/);
+  const row = changeRow(page);
+  await row.locator('.hz-change-btn').click();
+  await expect(row.locator('.hz-change-opt', { hasText: 'harden-auth' }).locator('.ws-status.needs')).toHaveCount(1);
+  await page.keyboard.press('Escape');
 
   // Picking it shows the badge next to the picker.
   await other.click();
-  await expect(picker).toHaveValue('harden-auth');
+  await expect(row.locator('.hz-change-btn')).toContainText('harden-auth');
   await expect(panel.locator('.os-change-title .os-needs-badge')).toHaveText(/needs you/);
 });

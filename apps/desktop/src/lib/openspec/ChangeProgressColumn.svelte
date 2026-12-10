@@ -12,8 +12,8 @@ import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
-import NewChangeDialog from './NewChangeDialog.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
+import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChangeLog, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -37,7 +37,6 @@ let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
 let collapsed = $state(false);
 let width = $state(330);
-let creating = $state(false);
 let artifact = $state<string | null>(null);
 let log = $state<ChangeLog | null>(null);
 /** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
@@ -75,12 +74,7 @@ $effect(() => {
   if (change) progressView.choose(scopeId, change, false);
 });
 
-const selected = $derived.by(() => {
-  const changes = overview?.changes ?? [];
-  const pick = progressView.pick(scopeId);
-  if (pick && (changes.some((change) => change.id === pick) || overview?.archived.some((change) => change.id === pick))) return pick;
-  return changes[0]?.id ?? null;
-});
+const selected = $derived(pickedChange(progressView.pick(scopeId), overview?.changes ?? [], overview?.archived ?? []));
 
 $effect(() => {
   const change = selected;
@@ -156,7 +150,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
       <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={() => setCollapsed(true)}>»</button>
       <span class="ws-panel-title">OpenSpec progress</span>
       <span class="grow"></span>
-      <button type="button" class="ws-btn-tiny" title="Start a new change with Propose" onclick={() => (creating = true)}>+ New change</button>
     </div>
     <div class="ws-top">
       <div class="ws-progress-wrap">
@@ -171,21 +164,9 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
             {:else if !overview}
               <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
             {:else if overview.changes.length === 0 && overview.archived.length === 0}
-              <p class="ws-faint small">No change yet. Start one with <strong>+ New change</strong>.</p>
+              <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>+ New change…</strong> on the workspace in the left rail.</p>
             {:else}
               <div class="os-progress-stack">
-                <label class="os-change-pick" title={detail?.path}>
-                  <select aria-label="Change" value={selected ?? ''} onchange={(event) => progressView.choose(scopeId, event.currentTarget.value)}>
-                    {#each overview.changes as change (change.id)}
-                      <option value={change.id}>{needs.get(change.id) ? '● ' : ''}{change.id} · {change.label}{change.tasks ? ` ${change.tasks.done}/${change.tasks.total}` : ''}{needs.get(change.id) ? ' · needs you' : ''}</option>
-                    {/each}
-                    {#if overview.archived.length > 0}
-                      <optgroup label="Archived">
-                        {#each overview.archived as change (change.id)}<option value={change.id}>{change.name}{change.archivedOn ? ` · ${change.archivedOn}` : ''}</option>{/each}
-                      </optgroup>
-                    {/if}
-                  </select>
-                </label>
                 {#if detail}
                   <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
                   </div>
@@ -243,9 +224,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
   </aside>
 {/if}
 
-{#if creating}
-  <NewChangeDialog {scopeId} onClose={() => (creating = false)} onCreated={(change) => progressView.choose(scopeId, change)} />
-{/if}
 {#if artifact && detail}
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />
 {/if}

@@ -474,6 +474,27 @@ export class StageRunner {
   }
 
   /**
+   * Creates the change folder: the id as given, else derived from `description`
+   * (`prefix` in front of it, e.g. a Jira key), with a numeric suffix when taken.
+   */
+  async createChange(scope: Scope, root: string, input: { description: string; id?: string; prefix?: string }): Promise<string> {
+    const schemaName = scope.openspec?.schema ?? null;
+    if (input.id) return createChangeFolder(root, input.id, schemaName);
+    const slug = changeIdFrom(input.description);
+    const base = input.prefix ? `${input.prefix}-${slug}`.slice(0, 60).replace(/-+$/, '') : slug;
+    for (let n = 1; n < 50; n += 1) {
+      const candidate = n === 1 ? base : `${base}-${n}`;
+      if (this.changeSessions(scope.id, candidate).length) continue;
+      try {
+        return await createChangeFolder(root, candidate, schemaName);
+      } catch (error) {
+        if ((error as { status?: number }).status !== 409) throw error;
+      }
+    }
+    throw fail('Could not find a free name for the change');
+  }
+
+  /**
    * "New change": creates the change folder (id from the description unless
    * given) and starts Propose with the user's description.
    */
@@ -482,22 +503,7 @@ export class StageRunner {
     if (!description) throw fail('Describe the change first');
     if (description.length > MAX_DESCRIPTION) throw fail('The description is too long');
     const given = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : '';
-    const schemaName = scope.openspec?.schema ?? null;
-    let change = '';
-    if (given) {
-      change = await createChangeFolder(root, given, schemaName);
-    } else {
-      const base = changeIdFrom(description);
-      for (let n = 1; !change; n += 1) {
-        const candidate = n === 1 ? base : `${base}-${n}`;
-        if (this.changeSessions(scope.id, candidate).length) continue;
-        try {
-          change = await createChangeFolder(root, candidate, schemaName);
-        } catch (error) {
-          if ((error as { status?: number }).status !== 409 || n >= 50) throw error;
-        }
-      }
-    }
+    const change = await this.createChange(scope, root, { description, id: given || undefined });
     const notes = [`What the change is about, in my words:\n${description}`, typeof input.notes === 'string' ? input.notes.trim() : ''].filter(Boolean).join('\n\n');
     try {
       const session = await this.start(scope, root, schema, change, 'Propose', { ...input, notes });

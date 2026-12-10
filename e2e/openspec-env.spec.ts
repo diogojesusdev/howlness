@@ -4,6 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { pickChange } from './change-picker';
 
 /**
  * Phase 5.2 and 5.5 in the OpenSpec progress column's Code row, grouped by repo:
@@ -103,7 +104,7 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
-  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
 
   // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.
   const repos = panel.getByRole('region', { name: 'Repos' });

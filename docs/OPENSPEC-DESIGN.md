@@ -466,6 +466,17 @@ default templates, the template variables and the skills that can run a stage. Q
 > `OpenSpecPanel`, `ChangeSessions` and `OrchestratorButton` are gone (the rail groups sessions by change and has
 > the orchestrator card).
 >
+> **Change selector moved to the rail (12 December 2026, user-directed):** the column lost its change dropdown and its
+> **+ New change** button (and `NewChangeDialog`). The folder's card in the Workspaces rail has a **Change** row
+> (`ChangePicker.svelte`, helpers in `changePick.ts`): open changes, then archived ones, then a pinned **+ New change…**
+> that opens the workspace orchestrator with "Create a new OpenSpec change: " in its composer. The rail shows only the
+> picked change's group (plus any group that needs the user, and "Other"); the other changes' sessions keep running.
+> The orchestrator card is one compact row. Changes are created by talking to the orchestrator: the engine tool
+> `openspec_new_change` (`features/openspec/tools.ts`, `StageRunner.createChange`) creates the folder (id
+> `<jira-key>-<slug>` when the orchestrator passes a key it looked up, else a slug of the description, with a numeric
+> suffix when taken) and the change's orchestrator, starts no stage, and the rail then shows the new change. The route
+> `POST /changes` is unchanged. Not built yet: a per-change branch and worktree in the store repo, "Start Propose now",
+> "Move to a branch" and cleanup after Archive.
 > **Tidied (10 December 2026, user-directed):** the Code row is grouped **per repo** (`ChangeRepos`, with
 > `EnvLines` and `PrLine`; the state lives in `codeState.svelte.ts`, the matching in `repoGroups.ts`): under each
 > repo its local and feature env services and the links that start from them, then one compact line about its pull

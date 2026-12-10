@@ -13,10 +13,11 @@ rail, and creates new ones by talking to the workspace orchestrator.
    empty state says to ask the orchestrator.
 4. Compact orchestrator cards in the rail (icon, name, state dot).
 
-## Stage 2 (next branch, `change-master`)
-Worktree-aware change list, `openspec_new_change` tool (Jira lookup, slug fallback, branch + worktree in the
-store repo), Change Master session per change, "Start Propose now" modal, "Move to a branch" for legacy changes,
-cleanup after Archive.
+## Stage 2 (partly done here, rest in a later branch `change-master`)
+Done here: `openspec_new_change` tool (Jira key prefix with slug fallback, creates the change and its orchestrator,
+starts no stage); the rail selects a change that newly appears.
+Later: worktree-aware change list and a branch + worktree in the store repo, "Start Propose now" modal,
+"Move to a branch" for legacy changes, cleanup after Archive.
 
 ## Done when
 - The progress column has no selector and no new-change button.

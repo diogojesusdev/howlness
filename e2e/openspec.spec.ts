@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { changeRow, pickChange } from './change-picker';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -58,9 +59,8 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(panel).toBeVisible();
   await expect(openspecTab(page)).toHaveCount(1);
 
-  const picker = panel.getByRole('combobox', { name: 'Change' });
-  await expect(picker.locator('option[value="add-dark-mode"]')).toHaveCount(1);
-  await picker.selectOption('harden-auth');
+  await expect(changeRow(page)).toBeVisible({ timeout: 30_000 });
+  await pickChange(page, 'harden-auth');
   await expect(panel.locator('.os-change-title')).toContainText('Harden authentication');
   await expect(panel.locator('.os-stage.current')).toContainText('Apply');
 
@@ -81,7 +81,9 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await overlay.getByRole('button', { name: 'Close' }).click();
 
   // Archived changes are in the picker; the specs are in the OpenSpec artifacts tab.
-  await expect(picker.locator('optgroup[label="Archived"] option', { hasText: 'add-profile-photo' })).toHaveCount(1);
+  await changeRow(page).locator('.hz-change-btn').click();
+  await expect(changeRow(page).locator('.hz-change-opt.archived', { hasText: 'add-profile-photo' })).toHaveCount(1);
+  await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: '📂 OpenSpec artifacts' }).click();
   await expect(openspecTab(page)).toHaveClass(/active/);
   const specs = page.getByRole('navigation', { name: 'OpenSpec specs' });
@@ -102,6 +104,27 @@ function seedStagesStore(): void {
   fs.writeFileSync(path.join(gated, 'review.md'), '# Review: gated-change\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
 }
 
+test('the rail\'s Change selector replaces the old button: "+ New change…" hands the orchestrator a prompt, and only the shown change keeps its group', async ({ page }) => {
+  test.setTimeout(180_000);
+  seedStagesStore();
+  await addScope(stagesDir);
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, 'openspec-stages-store');
+  const panel = openspecPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: '+ New change' })).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'Change' })).toHaveCount(0);
+
+  await pickChange(page, 'add-dark-mode');
+  await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
+  await expect(page.locator('.hz-group-label', { hasText: /^gated-change$/ })).toHaveCount(0);
+
+  const row = changeRow(page);
+  await row.locator('.hz-change-btn').click();
+  await row.getByRole('button', { name: '+ New change…' }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Create a new OpenSpec change: ');
+});
+
 test('Next starts the right stage in the Sessions tab, and a closed review gate says why', async ({ page }) => {
   test.setTimeout(180_000);
   seedStagesStore();
@@ -109,10 +132,9 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-stages-store');
   const panel = openspecPanel(page);
-  const picker = panel.getByRole('combobox', { name: 'Change' });
 
   // add-dark-mode has its design: Next is Review, and it starts at once in the Sessions tab.
-  await picker.selectOption('add-dark-mode');
+  await pickChange(page, 'add-dark-mode');
   const next = panel.locator('.os-next-btn');
   await expect(next).toHaveText(/Next: Review the change and write the tasks/);
   await next.click();
@@ -128,7 +150,7 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await expect(next).toBeDisabled();
 
   // gated-change has tasks but its review says REVISE: Apply waits, with the reason.
-  await picker.selectOption('gated-change');
+  await pickChange(page, 'gated-change');
   await expect(next).toHaveText(/Next: Apply/);
   await expect(next).toHaveAttribute('aria-disabled', 'true');
   await expect(next).toHaveAttribute('title', /review verdict is REVISE/);
@@ -151,7 +173,7 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
 
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible();
-  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
   await expect(panel.locator('.os-stage.current')).toContainText('Apply');
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7 · 43%');
 
@@ -194,17 +216,18 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   // The rail groups the folder by change, each with its orchestrator card first.
   const group = page.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
   await expect(group.locator('.hz-group-hint')).toContainText('3/7');
-  await expect(group.locator('.os-orch-card')).toHaveText(/Not started/);
-  await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
+  await expect(group.locator('.os-orch-card')).toHaveText(/Start orchestrator/);
+  // Only the change the folder shows keeps its group; the others wait behind the Change selector.
+  await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toHaveCount(0);
 
   // Starting the orchestrator from its card opens it right here, and the card follows.
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
-  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
   await group.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('harden-auth');
   await expect(page.locator('.hl-orch-badge')).toBeVisible();
   await expect(page.locator('.os-chat-line')).toHaveCount(0);
-  await expect(group.locator('.os-orch-card.selected')).toHaveText(/Whole change/);
+  await expect(group.locator('.os-orch-card.selected')).toHaveText(/Orchestrator/);
   await expect(group.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
 
   // Both checks never ran (○). MAI's chips start unticked: "Tick outdated" ticks both; untick Code quality and start one.
@@ -261,7 +284,7 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   await openScope(page, 'openspec-repos-store');
 
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
-  await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
+  await pickChange(page, 'harden-auth');
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
