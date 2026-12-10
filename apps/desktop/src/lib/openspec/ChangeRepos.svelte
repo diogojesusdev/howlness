@@ -3,7 +3,6 @@ import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
-import PrChip from './PrChip.svelte';
 import { api } from '../api';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
@@ -174,18 +173,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 {#if repos}
   <section class="os-repos" aria-label="Repos">
+    {#if repos.missing > 0}
     <div class="ws-env-head">
-      <span class="hl-chip os-repos-branch" title={repos.branchSource === 'clarify' ? `The branch clarify.md records: ${repos.branch}` : `No branch in clarify.md yet: the default for the change (${repos.branch})`}>
-        <Icon name="git-branch" size={11} />{repos.branch}
-      </span>
-      {#if repos.store.pr && !repos.repos.some((target) => target.self)}<PrChip pr={repos.store.pr} label="The change's OpenSpec files" />{/if}
-      {#if repos.missing > 0}
         <button type="button" class="ws-action-bubble ws-tool-bubble" disabled={!!busy} onclick={() => void prepare()}
           title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}>
           {#if busy === 'prepare'}<Spinner size={10} />{:else}⚙{/if} Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}
         </button>
-      {/if}
     </div>
+    {/if}
     {#if envShown}
       <div class="os-envtabs" role="tablist" aria-label="Environment">
         {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
@@ -205,7 +200,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <span class="ws-env-repo-actions">
             <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="code" size={13} /></button>
             <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open the folder of ${nameOf(target)}`} aria-label={`Open the folder of ${nameOf(target)}`} onclick={() => void open(target, 'folder')}><Icon name="folder" size={13} /></button>
-            {#if target.pr}<PrChip pr={target.pr} label={nameOf(target)} />{/if}
           </span>
         </div>
         <div class="os-repo-line" title={tooltip(target, repos.branch)}>
@@ -248,7 +242,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 <style>
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .os-repos .ws-env-head { min-width: 0; }
-  .os-repos-branch { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
   .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
   .os-repo-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

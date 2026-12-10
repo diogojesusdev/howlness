@@ -135,7 +135,6 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(panel.getByRole('region', { name: 'Code reviews' })).toHaveCount(0);
 
   // The pull request (#5) has open comments: one compact line under its repo (the resolved thread is not counted), and Triage.
-  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toBeVisible({ timeout: 30_000 });
   const prLine = repos.getByRole('group', { name: 'Pull request of this folder' });
   await prLine.getByRole('button', { name: /2 open/ }).click();
   await expect(repos.locator('.os-prc-item')).toHaveCount(2);

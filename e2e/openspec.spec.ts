@@ -263,9 +263,9 @@ test('the Change progress column shows a change\'s target repos: branch, Prepare
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
   const repos = panel.getByRole('region', { name: 'Repos' });
-  await expect(repos.locator('.os-repos-branch')).toHaveText('feat/harden-auth');
-  // The fake gh has open pull request #5 for every branch.
-  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toBeVisible();
+  // The branch and the pull request chips are in the top bar and Source control, not here.
+  await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
+  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toHaveCount(0);
   const row = repos.locator('.os-repo', { hasText: 'fixture-app' });
   await expect(row.getByRole('button', { name: 'Open fixture-app in VS Code' })).toBeDisabled();
   await expect(row.locator('.os-repo-state')).toHaveText('no worktree yet');
