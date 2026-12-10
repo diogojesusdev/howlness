@@ -23,6 +23,8 @@ async function stop() {
   try {
     await onStop();
   } finally {
+    // Stopping ends the run, even while the start request is still waiting on the agent.
+    starting = false;
     busy = false;
   }
 }
@@ -38,6 +40,13 @@ async function start() {
 }
 
 const phase = $derived(run?.state ?? 'stopped');
+
+// The run ended on its own (its session was stopped or finished): the loader must not outlive it.
+let lastPhase = 'stopped';
+$effect(() => {
+  if ((lastPhase === 'starting' || lastPhase === 'running') && (phase === 'exited' || phase === 'stopped')) starting = false;
+  lastPhase = phase;
+});
 </script>
 
 <span class="hz-run" aria-live="polite">

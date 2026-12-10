@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { StagePreview } from '@howlness/protocol';
-import { shortModel } from '../format';
+import { preferredModel, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -73,6 +73,11 @@ async function start() {
   }
 }
 
+/** What "Session default" resolves to: the setting (OpenRouter), else the model new sessions prefer. */
+const defaultModel = $derived((store.backend === 'copilot' ? null : (store.app?.settings.defaultModel ?? null)) ?? preferredModel(store.models));
+/** The exact model the session will start on. */
+const effectiveModel = $derived(model || preview?.model || defaultModel);
+
 function resetPrompt() {
   edited = false;
   if (preview) prompt = preview.prompt;
@@ -125,9 +130,9 @@ function resetPrompt() {
             </select>
           </label>
           <label class="os-field">
-            <span class="os-field-label">Model <small class="ws-faint">{preview.tier} tier</small></span>
+            <span class="os-field-label">Model <small class="ws-faint">{preview.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small></span>
             <select aria-label="Model" bind:value={model}>
-              <option value="">Session default</option>
+              <option value="">Session default ({defaultModel ? shortModel(defaultModel) : 'agent default'})</option>
               {#each store.models as item (`${item.provider}/${item.id}`)}
                 <option value={`${item.provider}/${item.id}`}>{shortModel(item.id)}</option>
               {/each}
