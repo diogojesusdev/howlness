@@ -16,7 +16,6 @@ const title = $derived(`${label ? `${label}: ` : ''}#${pr.number} ${pr.title} ($
 </button>
 
 <style>
-  .os-pr-chip { cursor: pointer; background: transparent; }
-  .os-pr-chip:hover { border-color: var(--primary); }
+  .os-pr-chip { cursor: pointer; }
   .os-pr-state { opacity: .8; }
 </style>

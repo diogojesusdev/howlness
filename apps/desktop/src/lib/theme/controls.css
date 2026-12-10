@@ -1,0 +1,35 @@
+/* Shared control heights. Anything that sits next to another control uses one of two sizes, so rows line up:
+   sm = badges, tags, chips, pills, tiny and icon buttons; md = ordinary buttons and fields.
+   Loaded last: it only sets height, vertical padding and alignment, never colour (except the PR chip below). */
+:root { --ctl-sm: 24px; --ctl-md: 30px; }
+
+.pill, .pill.small, .ws-badge, .ws-tag, .ws-chip, .hl-chip, .chip, .kind-badge, .btn-small, .ws-btn-tiny,
+.icon-btn, .ws-btn-icon.ws-btn-tiny {
+  box-sizing: border-box; height: var(--ctl-sm); min-height: var(--ctl-sm); padding-block: 0; line-height: 1;
+  display: inline-flex; align-items: center; vertical-align: middle;
+}
+.ws-badge { justify-content: center; }
+.icon-btn, .ws-btn-tiny.ws-btn-icon { width: var(--ctl-sm); min-width: var(--ctl-sm); }
+
+.btn, .ws-btn-small, .ws-btn-new, .ws-btn-ghost, .ws-btn-save {
+  box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
+  display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+}
+.ws-btn-icon:not(.ws-btn-tiny) { width: var(--ctl-md); min-width: var(--ctl-md); }
+#root:has(.ws-page) .topbar-actions .btn { height: var(--ctl-md); padding-block: 0; }
+#root:has(.ws-page) .topbar-actions .icon-btn { width: var(--ctl-md); height: var(--ctl-md); }
+
+/* Pull request chip: readable at rest, clear on hover and keyboard focus */
+button.os-pr-chip.hl-chip { color: #9fc3d6; background: rgba(111, 143, 160, 0.14); border-color: rgba(111, 143, 160, 0.7); font-weight: 600; }
+button.os-pr-chip.hl-chip:hover { color: #e3d9cc; background: rgba(217, 164, 65, 0.16); border-color: var(--primary); }
+button.os-pr-chip.hl-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; box-shadow: none; }
+button.os-pr-chip.hl-chip.ok { color: #b3c37a; background: rgba(138, 154, 91, 0.14); border-color: rgba(138, 154, 91, 0.7); }
+button.os-pr-chip.hl-chip.warn { color: #e0b24a; background: rgba(201, 150, 46, 0.14); border-color: rgba(201, 150, 46, 0.7); }
+button.os-pr-chip.hl-chip.err { color: #e48a72; background: rgba(181, 83, 60, 0.14); border-color: rgba(181, 83, 60, 0.7); }
+button.os-pr-chip.hl-chip.ok:hover, button.os-pr-chip.hl-chip.warn:hover, button.os-pr-chip.hl-chip.err:hover { border-color: var(--primary); background: rgba(217, 164, 65, 0.16); }
+
+/* Markdown tables: one outline on every side, cells share single borders */
+.md-table, .hl-prose table { border-collapse: collapse; border: 1px solid var(--border-strong); }
+.hl-prose th, .hl-prose td { border: 1px solid var(--border-strong); }
+.md-table-wrap { padding-bottom: 1px; }
+.btn.btn-small { height: var(--ctl-sm); min-height: var(--ctl-sm); }
