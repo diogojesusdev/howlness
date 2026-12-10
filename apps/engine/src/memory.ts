@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
 import { paths } from './paths.js';
+import { writeFileAtomic } from './store.js';
 import type { MemoryBridge } from './pi/tools.js';
 
 /**
@@ -98,10 +99,7 @@ export class MemoryStore {
   }
 
   #write(memories: AgentMemory[]): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, `${JSON.stringify({ memories }, null, 2)}\n`);
-    fs.renameSync(temp, this.file);
+    writeFileAtomic(this.file, `${JSON.stringify({ memories }, null, 2)}\n`);
   }
 
   /** Every note, highest priority first, then the most recently updated. */

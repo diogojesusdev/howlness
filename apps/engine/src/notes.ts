@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ScopeNotes } from '@howlness/protocol';
 import { paths } from './paths.js';
+import { writeFileAtomic } from './store.js';
 
 /**
  * My Notes: one markdown document per repo/folder that only the user writes.
@@ -44,11 +45,7 @@ export function writeNotes(scopeId: string, content: string): ScopeNotes {
   if (text.length > MAX_NOTES_CHARS) {
     throw fail(`My Notes can be at most ${MAX_NOTES_CHARS.toLocaleString('en-US')} characters`, 413);
   }
-  const file = notesFile(scopeId);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, text, 'utf8');
-  fs.renameSync(tmp, file);
+  writeFileAtomic(notesFile(scopeId), text);
   return readNotes(scopeId);
 }
 
