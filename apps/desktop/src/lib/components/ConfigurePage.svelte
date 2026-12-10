@@ -50,10 +50,10 @@ onMount(() => {
     <span class="configure-spacer"></span>
     {#if copilot?.found}
       <span class="hl-chip ok" title={copilot.home}>
-        <Icon name="terminal" size={11} />Copilot CLI found · {copilot.skills} skills · {copilot.agents} agents · {copilot.mcp} MCP
+        <Icon name="terminal" size={11} />Copilot found · {copilot.skills} skills · {copilot.agents} agents · {copilot.mcp} MCP
       </span>
     {:else if copilot}
-      <span class="hl-chip" title={copilot.home}><Icon name="terminal" size={11} />Copilot CLI folder not found</span>
+      <span class="hl-chip" title={copilot.home}><Icon name="terminal" size={11} />Copilot folder not found</span>
     {/if}
   </header>
 

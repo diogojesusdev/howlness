@@ -288,11 +288,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
   </section>
 
-  <section class="ws-group" aria-label="Skills, agents and MCP servers">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="wrench" size={14} /> Skills, agents and MCP servers</span></header>
-    <p class="ws-faint small">These moved to the <button type="button" class="ws-btn-small" onclick={() => (store.tab = 'configure')}><Icon name="wrench" size={12} /> Configure</button> tab, next to this one.</p>
-  </section>
-
   <section class="ws-group" aria-label="About">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>
     <div class="hl-chips">

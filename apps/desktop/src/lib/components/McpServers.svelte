@@ -6,6 +6,8 @@ import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
 import ImportReview from './ImportReview.svelte';
 import Spinner from './Spinner.svelte';
+import CopilotImport from './CopilotImport.svelte';
+import { loadSubtab, saveSubtab } from '../subtab-store';
 
 let {
   servers,
@@ -22,9 +24,9 @@ let {
 type ToolsMode = 'all' | 'only' | 'none';
 
 const groups = $derived([
-  { origin: 'project' as const, label: 'This folder', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
+  { origin: 'project' as const, label: 'Current Session Workspace', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
   { origin: 'user' as const, label: 'Your library', note: 'Stored in your howlness data folder and shared by every folder.' },
-  { origin: 'copilot' as const, label: 'Copilot CLI', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
+  { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot folder was not found on this machine.' },
 ].map((group) => ({ ...group, items: servers.filter((server) => server.origin === group.origin) })).filter((group) => group.items.length > 0));
 
 let editing = $state<McpServerInfo | null>(null);
@@ -57,35 +59,13 @@ let importOutcomes = $state<BulkOutcome[]>([]);
 let importPreview = $state(true);
 let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
-let copilotImporting = $state<CopilotImportKind | ''>('');
-
-const copilotImports: Array<{ kind: CopilotImportKind; label: string; noun: string; count: number }> = $derived([
-  { kind: 'mcp', label: 'MCP servers', noun: 'MCP server', count: store.copilotResources?.mcp ?? 0 },
-  { kind: 'skills', label: 'Skills', noun: 'skill', count: store.copilotResources?.skills ?? 0 },
-  { kind: 'agents', label: 'Agents', noun: 'agent', count: store.copilotResources?.agents ?? 0 },
+let chosen = $state(loadSubtab('mcp'));
+const subtabs = $derived([
+  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Presets', count: store.mcpPresets.length }] : []),
+  ...groups.map((g) => ({ id: g.origin as string, label: g.label, count: g.items.length })),
 ]);
-
-/** Copy every resource of one kind from the local Copilot CLI folder into the howlness library. */
-async function importFromCopilot(item: { kind: CopilotImportKind; noun: string }): Promise<void> {
-  copilotImporting = item.kind;
-  try {
-    const result = await api.post<BulkInstallResult>('/api/copilot/import', { kind: item.kind });
-    const added = result.outcomes.filter((entry) => entry.status === 'added' || entry.status === 'replaced').length;
-    const existing = result.outcomes.filter((entry) => entry.status === 'conflict').length;
-    const failed = result.outcomes.filter((entry) => entry.status === 'invalid').length;
-    const plural = (n: number) => `${n} ${item.noun}${n === 1 ? '' : 's'}`;
-    const parts = [`Imported ${plural(added)} from the Copilot CLI`];
-    if (existing) parts.push(`${existing} already in your library`);
-    if (failed) parts.push(`${failed} could not be read`);
-    store.toast(failed ? 'error' : 'info', parts.join(', '));
-    await store.refreshLibrary();
-    await onChanged();
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    copilotImporting = '';
-  }
-}
+const activeId = $derived(subtabs.find((t) => t.id === chosen)?.id ?? subtabs[0]?.id ?? '');
+function pick(id: string): void { chosen = id; saveSubtab('mcp', id); }
 
 async function installPreset(preset: McpPresetInfo): Promise<void> {
   installingPreset = preset.id;
@@ -157,10 +137,11 @@ function startImport(): void {
 }
 
 function edit(server: McpServerInfo): void {
+  if (editing?.name === server.name) { reset(); return; }
   editing = server;
   creating = false;
   name = server.name;
-  // A Copilot CLI entry is never edited in its own file: saving makes your own copy, which wins by name.
+  // A Copilot entry is never edited in its own file: saving makes your own copy, which wins by name.
   target = server.origin === 'copilot' ? 'user' : server.origin;
   transport = server.transport;
   command = server.config.command ?? '';
@@ -243,7 +224,7 @@ async function toggle(server: McpServerInfo): Promise<void> {
 async function trust(server: McpServerInfo): Promise<void> {
   try {
     await api.post(`/api/mcp/${encodeURIComponent(server.name)}/trust`, { cwd });
-    store.toast('info', `${server.name} is trusted in this folder`);
+    store.toast('info', `${server.name} is trusted in the current session workspace`);
     await onChanged();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -338,7 +319,7 @@ async function runImport(): Promise<void> {
 }
 
 async function removeServer(server: McpServerInfo): Promise<void> {
-  const where = server.origin === 'copilot' ? 'the Copilot CLI file (the CLI loses it too)' : server.origin === 'project' ? 'this folder' : 'your library';
+  const where = server.origin === 'copilot' ? 'the Copilot file (the CLI loses it too)' : server.origin === 'project' ? 'the current session workspace' : 'your library';
   if (!window.confirm(`Delete the MCP server "${server.name}" from ${where}? This cannot be undone.`)) return;
   try {
     await api.del(`/api/mcp/${encodeURIComponent(server.name)}?cwd=${encodeURIComponent(cwd)}`);
@@ -351,10 +332,134 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 }
 </script>
 
+{#snippet editor()}
+{#if creating || editing}
+  <div class="mcp-editor">
+    <header class="mcp-editor-head">
+      <span><Icon name="plug" size={13} /> {editing ? editing.name : 'New MCP server'}</span>
+      {#if editing}<span class="ws-faint small">{editing.source}</span>{/if}
+      {#if editing?.origin === 'copilot'}<span class="ws-faint small">Saving makes your own copy that overrides this entry. The Copilot file is not changed.</span>{/if}
+    </header>
+
+    <div class="mcp-grid">
+      <label class="hl-field"><span>Name</span>
+        <input bind:value={name} disabled={Boolean(editing)} placeholder="playwright" spellcheck="false" />
+      </label>
+      {#if !editing}
+        <label class="hl-field"><span>Where</span>
+          <select bind:value={target}>
+            <option value="user">Your library</option>
+            <option value="project">Current Session Workspace</option>
+          </select>
+        </label>
+      {/if}
+      <label class="hl-field"><span>Transport</span>
+        <select bind:value={transport}>
+          <option value="stdio">STDIO (local process)</option>
+          <option value="http">HTTP (remote)</option>
+        </select>
+      </label>
+      <label class="hl-field"><span>Timeout (seconds)</span>
+        <input type="number" min="1" max="600" bind:value={timeout} />
+      </label>
+    </div>
+
+    {#if transport === 'stdio'}
+      <div class="mcp-grid">
+        <label class="hl-field"><span>Command</span>
+          <input bind:value={command} placeholder="npx" spellcheck="false" />
+        </label>
+        <label class="hl-field"><span>Arguments (one per line)</span>
+          <textarea bind:value={argsText} placeholder="-y&#10;@playwright/mcp@latest" spellcheck="false" rows="3"></textarea>
+        </label>
+        <label class="hl-field"><span>Working directory (optional)</span>
+          <input bind:value={workdir} placeholder="." spellcheck="false" />
+        </label>
+      </div>
+      <label class="hl-field"><span>Environment (KEY=VALUE, one per line; <code>{'${VAR}'}</code> is expanded)</span>
+        <textarea bind:value={envText} placeholder={'GITHUB_TOKEN=${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
+      </label>
+    {:else}
+      <div class="mcp-grid">
+        <label class="hl-field"><span>URL</span>
+          <input bind:value={url} placeholder="https://api.githubcopilot.com/mcp/" spellcheck="false" />
+        </label>
+        <label class="hl-field"><span>Headers (Name: value, one per line)</span>
+          <textarea bind:value={headersText} placeholder={'Authorization: Bearer ${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
+        </label>
+      </div>
+    {/if}
+
+    <div class="mcp-grid">
+      <label class="hl-field"><span>Tools</span>
+        <select bind:value={toolsMode}>
+          <option value="all">All tools</option>
+          <option value="only">Only listed tools</option>
+          <option value="none">None (disabled)</option>
+        </select>
+      </label>
+      {#if toolsMode === 'only'}
+        <label class="hl-field"><span>Tool names (comma separated)</span>
+          <input bind:value={toolsText} placeholder="search_code, get_file" spellcheck="false" />
+        </label>
+      {:else if toolsMode === 'all'}
+        <label class="hl-field"><span>Exposure</span>
+          <select bind:value={exposure}>
+            <option value="direct">Direct — tools declared to the model</option>
+            <option value="deferred">Searchable — loaded by tool_search</option>
+            <option value="codemode">Script only — through codemode</option>
+            <option value="hidden">Hidden</option>
+          </select>
+        </label>
+      {:else}
+        <div class="hl-field"><span>Exposure</span><small class="ws-faint">Hidden — no tools are exposed</small></div>
+      {/if}
+      <label class="hl-field"><span>Description</span>
+        <input bind:value={description} placeholder="What this server offers" />
+      </label>
+      <label class="mcp-check"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
+    </div>
+
+    <div class="mcp-editor-actions">
+      <button type="button" class="ws-btn-send" class:is-busy={busy} disabled={busy || testing} onclick={save}>
+        {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+        {editing ? 'Save changes' : 'Add server'}
+      </button>
+      {#if editing}
+        <button type="button" class="ws-btn-small" class:is-busy={testing} disabled={busy || testing} onclick={test} title="Connect using the saved configuration">
+          {#if testing}<Spinner size={12} />{:else}<Icon name="flask" size={13} />{/if}
+          {testing ? 'Connecting…' : 'Test connection'}
+        </button>
+        <button type="button" class="ws-btn-small ws-btn-danger" disabled={busy || testing} onclick={remove}>
+          <Icon name="trash" size={12} /> Delete
+        </button>
+      {/if}
+      <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={reset}>Cancel</button>
+    </div>
+
+    {#if testResult}
+      <div class="mcp-test" class:ok={testResult.ok}>
+        {#if testResult.ok}
+          <div><Icon name="check" size={12} /> Connected{testResult.server ? ` to ${testResult.server.name} ${testResult.server.version}` : ''} · {testResult.tools.length} tool{testResult.tools.length === 1 ? '' : 's'}</div>
+          {#if testResult.tools.length}
+            <div class="hl-chips">
+              {#each testResult.tools as tool (tool.name)}<span class="hl-chip" title={tool.description}>{tool.name}</span>{/each}
+            </div>
+          {/if}
+        {:else}
+          <div><Icon name="circle-x" size={12} /> {testResult.error}</div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/if}
+{/snippet}
+
 <section class="ws-group mcp" aria-label="MCP servers">
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name="plug" size={14} /> MCP servers</span>
     <span class="ws-count">{servers.length}</span>
+    <CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />
     <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
     </button>
@@ -369,25 +474,21 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same <code>mcpServers</code> format as GitHub Copilot. Tools appear as <code>mcp__server__tool</code> and go through the approval gate; changes apply to new sessions.
   </p>
 
-  {#if store.copilotResources?.found}
-    <div class="mcp-copilot-import" role="group" aria-label="Import from Copilot CLI">
-      <span class="ws-faint small">Import from Copilot CLI into your library:</span>
-      {#each copilotImports as item (item.kind)}
-        <button type="button" class="ws-btn-small" disabled={item.count === 0 || Boolean(copilotImporting) || busy}
-          title={item.count === 0 ? `No ${item.label.toLowerCase()} found in ${store.copilotResources.home}` : `Copy all ${item.count} from ${store.copilotResources.home}. Existing names are kept.`}
-          onclick={() => importFromCopilot(item)}>
-          {#if copilotImporting === item.kind}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
-          {item.label} ({item.count})
+  {#if errors.length}
+    <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> {errors.join(' · ')}</div>
+  {/if}
+
+  {#if subtabs.length > 1}
+    <div class="subtabs" role="tablist" aria-label="MCP server source">
+      {#each subtabs as tab (tab.id)}
+        <button type="button" role="tab" aria-selected={activeId === tab.id} class="subtab" class:active={activeId === tab.id} onclick={() => pick(tab.id)}>
+          {tab.label} <span class="subtab-count">{tab.count}</span>
         </button>
       {/each}
     </div>
   {/if}
 
-  {#if errors.length}
-    <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> {errors.join(' · ')}</div>
-  {/if}
-
-  {#if store.mcpPresets.length}
+  {#if store.mcpPresets.length && activeId === 'presets'}
     <div class="mcp-group">
       <div class="mcp-group-head"><span class="mcp-group-name">Presets</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
       <div class="mcp-items">
@@ -415,7 +516,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     </div>
   {/if}
 
-  {#each groups as group (group.origin)}
+  {#each groups.filter((g) => g.origin === activeId) as group (group.origin)}
     <div class="mcp-group">
       <GroupBar
         kind="mcp"
@@ -424,7 +525,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         note={group.note}
         total={group.items.length}
         off={group.items.filter((entry) => !entry.enabled).length}
-        confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot CLI MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in this folder? Each one starts the program its entry names, and counts as trusted.' : ''} />
+        confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in the current session workspace? Each one starts the program its entry names, and counts as trusted.' : ''} />
       <div class="mcp-items">
         {#each group.items as server (server.name)}
           <div class="mcp-item" class:on={editing?.name === server.name}>
@@ -441,7 +542,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
             </button>
             <div class="mcp-item-actions">
               {#if server.origin !== 'user' && !server.trusted}
-                <button type="button" class="ws-btn-tiny" title={server.origin === 'copilot' ? 'Trust this Copilot CLI configuration' : 'Trust this configuration in this folder'} onclick={() => trust(server)}>
+                <button type="button" class="ws-btn-tiny" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
                   <Icon name="shield-check" size={12} /> Trust
                 </button>
               {:else}
@@ -454,6 +555,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
               </button>
             </div>
           </div>
+          {#if editing?.name === server.name}{@render editor()}{/if}
         {/each}
       </div>
     </div>
@@ -463,126 +565,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     <p class="ws-faint small">No MCP servers here yet. Add one, import a GitHub <code>mcpServers</code> block, or drop a <code>.mcp.json</code> in the folder.</p>
   {/if}
 
-  {#if creating || editing}
-    <div class="mcp-editor">
-      <header class="mcp-editor-head">
-        <span><Icon name="plug" size={13} /> {editing ? editing.name : 'New MCP server'}</span>
-        {#if editing}<span class="ws-faint small">{editing.source}</span>{/if}
-        {#if editing?.origin === 'copilot'}<span class="ws-faint small">Saving makes your own copy that overrides this entry. The Copilot CLI file is not changed.</span>{/if}
-      </header>
-
-      <div class="mcp-grid">
-        <label class="hl-field"><span>Name</span>
-          <input bind:value={name} disabled={Boolean(editing)} placeholder="playwright" spellcheck="false" />
-        </label>
-        {#if !editing}
-          <label class="hl-field"><span>Where</span>
-            <select bind:value={target}>
-              <option value="user">Your library</option>
-              <option value="project">This folder</option>
-            </select>
-          </label>
-        {/if}
-        <label class="hl-field"><span>Transport</span>
-          <select bind:value={transport}>
-            <option value="stdio">STDIO (local process)</option>
-            <option value="http">HTTP (remote)</option>
-          </select>
-        </label>
-        <label class="hl-field"><span>Timeout (seconds)</span>
-          <input type="number" min="1" max="600" bind:value={timeout} />
-        </label>
-      </div>
-
-      {#if transport === 'stdio'}
-        <div class="mcp-grid">
-          <label class="hl-field"><span>Command</span>
-            <input bind:value={command} placeholder="npx" spellcheck="false" />
-          </label>
-          <label class="hl-field"><span>Arguments (one per line)</span>
-            <textarea bind:value={argsText} placeholder="-y&#10;@playwright/mcp@latest" spellcheck="false" rows="3"></textarea>
-          </label>
-          <label class="hl-field"><span>Working directory (optional)</span>
-            <input bind:value={workdir} placeholder="." spellcheck="false" />
-          </label>
-        </div>
-        <label class="hl-field"><span>Environment (KEY=VALUE, one per line; <code>{'${VAR}'}</code> is expanded)</span>
-          <textarea bind:value={envText} placeholder={'GITHUB_TOKEN=${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
-        </label>
-      {:else}
-        <div class="mcp-grid">
-          <label class="hl-field"><span>URL</span>
-            <input bind:value={url} placeholder="https://api.githubcopilot.com/mcp/" spellcheck="false" />
-          </label>
-          <label class="hl-field"><span>Headers (Name: value, one per line)</span>
-            <textarea bind:value={headersText} placeholder={'Authorization: Bearer ${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
-          </label>
-        </div>
-      {/if}
-
-      <div class="mcp-grid">
-        <label class="hl-field"><span>Tools</span>
-          <select bind:value={toolsMode}>
-            <option value="all">All tools</option>
-            <option value="only">Only listed tools</option>
-            <option value="none">None (disabled)</option>
-          </select>
-        </label>
-        {#if toolsMode === 'only'}
-          <label class="hl-field"><span>Tool names (comma separated)</span>
-            <input bind:value={toolsText} placeholder="search_code, get_file" spellcheck="false" />
-          </label>
-        {:else if toolsMode === 'all'}
-          <label class="hl-field"><span>Exposure</span>
-            <select bind:value={exposure}>
-              <option value="direct">Direct — tools declared to the model</option>
-              <option value="deferred">Searchable — loaded by tool_search</option>
-              <option value="codemode">Script only — through codemode</option>
-              <option value="hidden">Hidden</option>
-            </select>
-          </label>
-        {:else}
-          <div class="hl-field"><span>Exposure</span><small class="ws-faint">Hidden — no tools are exposed</small></div>
-        {/if}
-        <label class="hl-field"><span>Description</span>
-          <input bind:value={description} placeholder="What this server offers" />
-        </label>
-        <label class="mcp-check"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
-      </div>
-
-      <div class="mcp-editor-actions">
-        <button type="button" class="ws-btn-send" class:is-busy={busy} disabled={busy || testing} onclick={save}>
-          {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-          {editing ? 'Save changes' : 'Add server'}
-        </button>
-        {#if editing}
-          <button type="button" class="ws-btn-small" class:is-busy={testing} disabled={busy || testing} onclick={test} title="Connect using the saved configuration">
-            {#if testing}<Spinner size={12} />{:else}<Icon name="flask" size={13} />{/if}
-            {testing ? 'Connecting…' : 'Test connection'}
-          </button>
-          <button type="button" class="ws-btn-small ws-btn-danger" disabled={busy || testing} onclick={remove}>
-            <Icon name="trash" size={12} /> Delete
-          </button>
-        {/if}
-        <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={reset}>Cancel</button>
-      </div>
-
-      {#if testResult}
-        <div class="mcp-test" class:ok={testResult.ok}>
-          {#if testResult.ok}
-            <div><Icon name="check" size={12} /> Connected{testResult.server ? ` to ${testResult.server.name} ${testResult.server.version}` : ''} · {testResult.tools.length} tool{testResult.tools.length === 1 ? '' : 's'}</div>
-            {#if testResult.tools.length}
-              <div class="hl-chips">
-                {#each testResult.tools as tool (tool.name)}<span class="hl-chip" title={tool.description}>{tool.name}</span>{/each}
-              </div>
-            {/if}
-          {:else}
-            <div><Icon name="circle-x" size={12} /> {testResult.error}</div>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  {/if}
+  {#if creating}{@render editor()}{/if}
 
   {#if importOpen}
     <div class="mcp-editor">
@@ -613,7 +596,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         <label class="hl-field" style="min-width:180px"><span>Where</span>
           <select bind:value={importTarget} onchange={checkImport}>
             <option value="user">Your library</option>
-            <option value="project">This folder</option>
+            <option value="project">Current Session Workspace</option>
           </select>
         </label>
         <label class="import-check">

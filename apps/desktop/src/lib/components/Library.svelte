@@ -6,6 +6,8 @@ import BulkUpload from './BulkUpload.svelte';
 import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import CopilotImport from './CopilotImport.svelte';
+import { loadSubtab, saveSubtab } from '../subtab-store';
 
 export interface LibraryItem {
   /** Skill name or agent id. */
@@ -42,11 +44,15 @@ let {
 
 const base = $derived(kind === 'skill' ? '/api/skills' : '/api/agents');
 const groups = $derived([
-  { origin: 'project' as const, label: 'This folder', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
+  { origin: 'project' as const, label: 'Current Session Workspace', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
   { origin: 'user' as const, label: 'Your library', note: kind === 'skill' ? 'Installed or written by you, plus the skills already in ~/.agents/skills.' : 'Installed or written by you.' },
-  { origin: 'copilot' as const, label: 'Copilot CLI', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
+  { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
   { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on. Editing one keeps your copy; revert restores the embedded version.' },
 ].map((group) => ({ ...group, items: items.filter((item) => item.origin === group.origin) })).filter((group) => group.items.length > 0));
+
+let chosen = $state(loadSubtab(kind));
+const activeGroup = $derived(groups.find((g) => g.origin === chosen) ?? groups[0]);
+function pick(origin: string): void { chosen = origin; saveSubtab(kind, origin); }
 
 const resourceKind = $derived(kind === 'skill' ? 'skill' as const : 'agent' as const);
 
@@ -62,12 +68,13 @@ let working = $state<string | null>(null);
 
 function originLabel(origin: AssetOrigin, overridesBuiltin?: boolean): string {
   if (origin === 'builtin') return 'howlness';
-  if (origin === 'project') return 'this folder';
-  if (origin === 'copilot') return 'copilot cli';
+  if (origin === 'project') return 'current session workspace';
+  if (origin === 'copilot') return 'copilot';
   return overridesBuiltin ? 'your copy of howlness' : 'your library';
 }
 
 async function open(item: LibraryItem): Promise<void> {
+  if (editing?.id === item.id) { editing = null; return; }
   editing = item;
   loading = item.id;
   content = '';
@@ -132,7 +139,7 @@ async function revert(): Promise<void> {
 async function remove(): Promise<void> {
   if (!editing) return;
   if (editing.origin === 'builtin') return;
-  if (!window.confirm(`Delete "${editing.name}" from ${editing.origin === 'project' ? 'this folder' : 'your library'}?`)) return;
+  if (!window.confirm(`Delete "${editing.name}" from ${editing.origin === 'project' ? 'the current session workspace' : 'your library'}?`)) return;
   saving = true;
   try {
     await api.del(`${base}/${encodeURIComponent(editing.id)}?cwd=${encodeURIComponent(cwd)}`);
@@ -156,7 +163,7 @@ async function toggleItem(item: LibraryItem): Promise<void> {
 }
 
 async function removeItem(item: LibraryItem): Promise<void> {
-  const where = item.origin === 'project' ? 'this folder' : item.origin === 'copilot' ? 'the Copilot CLI folder (the CLI loses it too)' : 'your library';
+  const where = item.origin === 'project' ? 'the current session workspace' : item.origin === 'copilot' ? 'the Copilot folder (the CLI loses it too)' : 'your library';
   if (!window.confirm(`Delete "${item.name}" from ${where}? This cannot be undone.`)) return;
   working = item.id;
   try {
@@ -203,10 +210,49 @@ async function install(overwrite = false): Promise<void> {
 }
 </script>
 
+{#snippet editor()}
+{#if editing}
+  <div class="library-editor">
+    <header class="library-editor-head">
+      <span><Icon name="file-code" size={13} /> {editing.name}</span>
+      <span class="ws-faint small">{editing.path ?? (editing.id ? 'embedded' : 'new file')}</span>
+    </header>
+    <textarea bind:value={content} spellcheck="false" aria-label={`${editing.name} source`}></textarea>
+    <small class="ws-faint">
+      {#if kind === 'agent'}
+        Copilot <code>.agent.md</code> format: frontmatter <code>name</code>, <code>description</code>, <code>model</code>, <code>thinking</code>, <code>tools</code>, <code>skills</code>; the body is appended to the system prompt.
+      {:else}
+        <code>SKILL.md</code> format: <code>name</code> and <code>description</code> in the frontmatter, then the instructions. Supporting text files can sit next to it.
+      {/if}
+    </small>
+    <div class="library-editor-actions">
+      <button type="button" class="ws-btn-send" class:is-busy={saving} disabled={saving} onclick={save}>
+        {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+        Save {editing.origin === 'builtin' ? 'my copy' : ''}
+      </button>
+      <button type="button" class="ws-btn-small" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
+      {#if editing.overridesBuiltin}
+        <button type="button" class="ws-btn-small" disabled={saving} onclick={revert}>
+          <Icon name="undo" size={12} /> Revert to howlness version
+        </button>
+      {:else if editing.origin !== 'builtin' && editing.id}
+        <button type="button" class="ws-btn-small ws-btn-danger" disabled={saving} onclick={remove}>
+          <Icon name="trash" size={12} /> Delete
+        </button>
+      {/if}
+    </div>
+    {#if editing.origin === 'builtin'}
+      <small class="ws-faint">Saving writes your copy to your library; the embedded version stays untouched.</small>
+    {/if}
+  </div>
+{/if}
+{/snippet}
+
 <section class="ws-group library" aria-label={title}>
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
     <span class="ws-count">{items.length}</span>
+    <CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />
     <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
     </button>
@@ -227,7 +273,7 @@ async function install(overwrite = false): Promise<void> {
     <input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
     <select bind:value={target} aria-label="Install into">
       <option value="user">Your library</option>
-      <option value="project" disabled={!projectCwd && !cwd}>This folder</option>
+      <option value="project" disabled={!projectCwd && !cwd}>Current Session Workspace</option>
     </select>
     <button type="button" class="ws-btn-send" class:is-busy={installing} disabled={installing || !url.trim()} onclick={() => install()}>
       {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
@@ -236,7 +282,20 @@ async function install(overwrite = false): Promise<void> {
   </div>
   <small class="ws-faint">A GitHub link to a <code>{kind === 'skill' ? 'SKILL.md' : '.agent.md'}</code> file{kind === 'skill' ? ' or a skill folder' : ''}. Only github.com is accepted.</small>
 
-  {#each groups as group (group.origin)}
+  {#if groups.length > 1}
+    <div class="subtabs" role="tablist" aria-label={`${title} source`}>
+      {#each groups as group (group.origin)}
+        <button type="button" role="tab" aria-selected={activeGroup?.origin === group.origin} class="subtab" class:active={activeGroup?.origin === group.origin} onclick={() => pick(group.origin)}>
+          {group.label} <span class="subtab-count">{group.items.length}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if !editing?.id && editing}{@render editor()}{/if}
+
+  {#if activeGroup}
+    {@const group = activeGroup}
     <div class="library-group">
       <GroupBar
         kind={resourceKind}
@@ -274,50 +333,16 @@ async function install(overwrite = false): Promise<void> {
               {/if}
             </span>
           </div>
+          {#if editing?.id === item.id}{@render editor()}{/if}
         {/each}
       </div>
     </div>
-  {/each}
+  {/if}
 
   {#if items.length === 0}
     <p class="ws-faint small">Nothing here yet. Install one from a GitHub link above.</p>
   {/if}
 
-  {#if editing}
-    <div class="library-editor">
-      <header class="library-editor-head">
-        <span><Icon name="file-code" size={13} /> {editing.name}</span>
-        <span class="ws-faint small">{editing.path ?? (editing.id ? 'embedded' : 'new file')}</span>
-      </header>
-      <textarea bind:value={content} spellcheck="false" aria-label={`${editing.name} source`}></textarea>
-      <small class="ws-faint">
-        {#if kind === 'agent'}
-          Copilot <code>.agent.md</code> format: frontmatter <code>name</code>, <code>description</code>, <code>model</code>, <code>thinking</code>, <code>tools</code>, <code>skills</code>; the body is appended to the system prompt.
-        {:else}
-          <code>SKILL.md</code> format: <code>name</code> and <code>description</code> in the frontmatter, then the instructions. Supporting text files can sit next to it.
-        {/if}
-      </small>
-      <div class="library-editor-actions">
-        <button type="button" class="ws-btn-send" class:is-busy={saving} disabled={saving} onclick={save}>
-          {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-          Save {editing.origin === 'builtin' ? 'my copy' : ''}
-        </button>
-        <button type="button" class="ws-btn-small" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
-        {#if editing.overridesBuiltin}
-          <button type="button" class="ws-btn-small" disabled={saving} onclick={revert}>
-            <Icon name="undo" size={12} /> Revert to howlness version
-          </button>
-        {:else if editing.origin !== 'builtin' && editing.id}
-          <button type="button" class="ws-btn-small ws-btn-danger" disabled={saving} onclick={remove}>
-            <Icon name="trash" size={12} /> Delete
-          </button>
-        {/if}
-      </div>
-      {#if editing.origin === 'builtin'}
-        <small class="ws-faint">Saving writes your copy to your library; the embedded version stays untouched.</small>
-      {/if}
-    </div>
-  {/if}
 </section>
 
 <style>
