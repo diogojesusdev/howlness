@@ -256,7 +256,7 @@ $effect(() => {
     <button type="button" class="ws-tab" class:active={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
     </button>
-    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} title={scope?.openspec ? 'Files, with the open OpenSpec change pinned on top' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and the branch's changes, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Files
     </button>
     {#if scope?.openspec}

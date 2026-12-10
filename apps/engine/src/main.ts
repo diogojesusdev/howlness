@@ -21,7 +21,7 @@ import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from '
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
-import { diff as gitDiff } from './git.js';
+import { branchChanges, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
@@ -422,6 +422,13 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       const base = url.searchParams.get('base');
       return { changes: await gitChanges(scope.path), diff: base ? await gitDiff(scope.path, base) : [] };
+    })
+
+    // What the checked-out branch changed against its base (the Files tab of an OpenSpec folder marks M/A/D with it).
+    .get('/api/scopes/:id/branch-changes', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return branchChanges(scope.path);
     })
 
     // My Notes: the user's own document. Only this UI writes it; a session can

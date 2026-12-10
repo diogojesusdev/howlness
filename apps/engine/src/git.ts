@@ -248,3 +248,41 @@ export async function diff(dir: string, base?: string | null, staged = false): P
   }
   return files;
 }
+
+export interface BranchChange {
+  path: string;
+  status: 'M' | 'A' | 'D';
+}
+
+/**
+ * What the checked-out branch changed against its base: the merge-base with the default branch (the remote one
+ * when it exists), the working tree included. `base` is null without a default branch to compare to.
+ */
+export async function branchChanges(dir: string): Promise<{ base: string | null; files: BranchChange[] }> {
+  const def = await detectDefaultBranch(dir);
+  if (!def) return { base: null, files: [] };
+  let mergeBase: string | null = null;
+  let label = def;
+  for (const ref of [`origin/${def}`, def]) {
+    const found = await exec('git', ['merge-base', 'HEAD', ref], { cwd: dir });
+    if (found.code === 0 && found.stdout.trim()) {
+      mergeBase = found.stdout.trim();
+      label = ref;
+      break;
+    }
+  }
+  if (!mergeBase) return { base: null, files: [] };
+  const named = await exec('git', ['diff', '--name-status', '--no-renames', '--no-color', '-z', mergeBase], { cwd: dir });
+  const files = new Map<string, BranchChange>();
+  if (named.code === 0) {
+    const parts = named.stdout.split('\0');
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const letter = parts[i]!.trim()[0];
+      const path = parts[i + 1]!;
+      if (path && (letter === 'M' || letter === 'A' || letter === 'D')) files.set(path, { path, status: letter });
+    }
+  }
+  const untracked = await exec('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: dir });
+  if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path) files.set(path, { path, status: 'A' });
+  return { base: label, files: [...files.values()] };
+}

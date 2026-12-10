@@ -1,11 +1,10 @@
 <script lang="ts">
-import type { GitFileChange, OpenSpecOverview } from '@howlness/protocol';
+import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
 import { isConflict } from '../editing';
 import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
-import { fetchChange } from '../openspec/openspec.svelte';
 import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
@@ -15,43 +14,79 @@ import Spinner from './Spinner.svelte';
 
 let { scopeId, change = null, isOpenspec = false, onOpenChange }: { scopeId: string; change?: string | null; isOpenspec?: boolean; onOpenChange?: (id: string) => void } = $props();
 
-/** A file pinned on top of the rail: the open OpenSpec change's documents and deltas, then the main capabilities. */
-interface Pin { path: string; label: string; hint?: string }
-let pins = $state<{ change: Pin[]; specs: Pin[] }>({ change: [], specs: [] });
-let pinsOpen = $state(localStorage.getItem('howlness.files.pins') !== 'closed');
+/** OpenSpec folders: the tree shows what the open change and the branch touched, plus the root files. */
+type Mark = 'M' | 'A' | 'D';
+let branch = $state<{ base: string | null; files: Array<{ path: string; status: Mark }> }>({ base: null, files: [] });
+let changeFiles = $state<Entry[]>([]);
 /** The old OpenSpec artifacts tab's Validate / Settings / Memory, shown in the main pane. */
 let toolsOpen = $state(false);
 let toolsSection = $state<StoreSection>('validate');
 
-async function loadPins(): Promise<void> {
+async function loadRelated(): Promise<void> {
   if (!isOpenspec) {
-    pins = { change: [], specs: [] };
+    branch = { base: null, files: [] };
+    changeFiles = [];
     return;
   }
   const id = scopeId;
-  const [detail, overview] = await Promise.all([
-    change ? fetchChange(id, change).catch(() => null) : Promise.resolve(null),
-    api.get<OpenSpecOverview>(`/api/scopes/${encodeURIComponent(id)}/openspec`).catch(() => null),
+  const [diffed, listed] = await Promise.all([
+    api.get<typeof branch>(`/api/scopes/${encodeURIComponent(id)}/branch-changes`).catch(() => ({ base: null, files: [] })),
+    change
+      ? api.get<{ entries: Entry[] }>(`/api/scopes/${encodeURIComponent(id)}/files?path=${encodeURIComponent(`openspec/changes/${change}`)}&depth=6`).then((data) => data.entries).catch(() => [])
+      : Promise.resolve([]),
   ]);
   if (id !== scopeId) return;
-  const docs = (detail?.documents ?? []).map((doc) => ({ path: doc.path, label: doc.name }));
-  const deltas = (detail?.deltas ?? []).map((delta) => ({ path: delta.path, label: delta.capability, hint: 'delta' }));
-  const seen = new Set<string>();
-  pins = {
-    change: [...docs, ...deltas].filter((pin) => !seen.has(pin.path) && !!seen.add(pin.path)),
-    specs: (overview?.specs ?? []).map((spec) => ({ path: spec.path, label: spec.id, hint: `${spec.requirements} req` })),
-  };
+  branch = diffed;
+  changeFiles = listed;
 }
 
 $effect(() => {
   void scopeId; void change; void isOpenspec;
-  void loadPins();
+  void loadRelated();
 });
 
-function togglePins(): void {
-  pinsOpen = !pinsOpen;
-  localStorage.setItem('howlness.files.pins', pinsOpen ? 'open' : 'closed');
-}
+/** Folders the user folded in the related tree (all start open). */
+let folded = $state<Record<string, boolean>>({});
+
+const relatedRows = $derived.by<Row[]>(() => {
+  const files = new Map<string, { size: number; mark?: Mark }>();
+  for (const entry of rootEntries) if (!entry.dir) files.set(entry.path, { size: entry.size });
+  for (const entry of changeFiles) if (!entry.dir) files.set(entry.path, { size: entry.size });
+  for (const file of branch.files) files.set(file.path, { size: files.get(file.path)?.size ?? 0, mark: file.status });
+  const touchedDirs = new Set<string>();
+  for (const [path, info] of files) {
+    if (!info.mark) continue;
+    const parts = path.split('/');
+    for (let n = 1; n < parts.length; n++) touchedDirs.add(parts.slice(0, n).join('/'));
+  }
+  interface Node { name: string; path: string; dir: boolean; size: number; mark?: Mark; kids: Map<string, Node> }
+  const top: Node = { name: '', path: '', dir: true, size: 0, kids: new Map() };
+  for (const [path, info] of files) {
+    let at = top;
+    const parts = path.split('/');
+    parts.forEach((name, index) => {
+      const here = parts.slice(0, index + 1).join('/');
+      const last = index === parts.length - 1;
+      let node = at.kids.get(name);
+      if (!node) {
+        node = { name, path: here, dir: !last, size: last ? info.size : 0, mark: last ? info.mark : undefined, kids: new Map() };
+        at.kids.set(name, node);
+      }
+      at = node;
+    });
+  }
+  const out: Row[] = [];
+  const walk = (node: Node, depth: number) => {
+    const kids = [...node.kids.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+    for (const kid of kids) {
+      out.push({ entry: { path: kid.path, name: kid.name, dir: kid.dir, size: kid.size }, depth, matched: false, related: true, mark: kid.mark, touched: kid.dir && touchedDirs.has(kid.path) });
+      if (kid.dir && !folded[kid.path]) walk(kid, depth + 1);
+    }
+  };
+  walk(top, 0);
+  return out;
+});
+
 
 /** Width of the file rail and height of the terminal, as last dragged. */
 let splitWidth = $state(readSize('artifacts', 300, 200, 520));
@@ -69,6 +104,10 @@ interface Row {
   depth: number;
   /** Matched by the filter: the row shows the name with its folder dimmed behind it. */
   matched: boolean;
+  /** A row of the OpenSpec related tree: folders fold in place, files carry a mark against the branch base. */
+  related?: boolean;
+  mark?: 'M' | 'A' | 'D';
+  touched?: boolean;
 }
 
 /** Top-level entries. Children are fetched one folder at a time, on expand. */
@@ -122,6 +161,7 @@ const scope = $derived(store.activeScope);
 
 const rows = $derived.by<Row[]>(() => {
   if (filter.trim()) return matches.map((entry) => ({ entry, depth: 0, matched: true }));
+  if (isOpenspec) return relatedRows;
   // Hidden folders are tool state (.git, .worktrees, .tmp-*); hidden files (.env,
   // .gitignore) still show, and .github is worth browsing.
   const visible = (list: Entry[]): Entry[] => list.filter((entry) => !(entry.dir && entry.name.startsWith('.') && entry.name !== '.github'));
@@ -448,7 +488,7 @@ $effect(() => {
             <Icon name="message-square-plus" size={11} />In prompt · {store.quotes.length}
           </button>
         {/if}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadPins(); }}>
+        <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadRelated(); }}>
           {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         </button>
       </div>
@@ -462,42 +502,12 @@ $effect(() => {
         {/if}
       </div>
       {#if isOpenspec}
-        <section class="hl-changes hl-pins" aria-label="OpenSpec files">
-          <button type="button" class="hl-changes-head" aria-expanded={pinsOpen} onclick={togglePins}>
-            <Icon name={pinsOpen ? 'chevron-down' : 'chevron-right'} size={12} />
-            <span>{change ? `Change · ${change}` : 'OpenSpec'}</span>
-            <span class="hl-changes-count">{pins.change.length + pins.specs.length}</span>
-          </button>
-          {#if pinsOpen}
-            <div class="hl-changes-list">
-              {#each [{ title: change ? 'This change' : 'No change open', items: pins.change }, { title: 'Capabilities', items: pins.specs }] as group (group.title)}
-                {#if group.items.length > 0 || group.title === 'No change open'}
-                  <div class="hl-pin-group">{group.title}</div>
-                {/if}
-                {#each group.items as pin (pin.path)}
-                  <div class="hl-item">
-                    <button type="button" class="hl-change-row" class:on={!toolsOpen && selected === pin.path} title={pin.path}
-                      onclick={() => { toolsOpen = false; void open(pin.path); }} disabled={opening !== null}>
-                      {#if opening === pin.path}<Spinner size={11} />{:else}<Icon name="file-text" size={11} />{/if}
-                      <span class="hl-change-name">{pin.label}</span>
-                      <span class="hl-change-dir">{pin.hint ?? ''}</span>
-                    </button>
-                    <button type="button" class="hl-add" title={`Add ${pin.path} to the prompt`} aria-label={`Add ${pin.path} to the prompt`}
-                      onclick={() => addFile(pin.path)}>
-                      <Icon name="message-square-plus" size={12} />
-                    </button>
-                  </div>
-                {/each}
-              {/each}
-              <button type="button" class="hl-change-row hl-pin-tools" class:on={toolsOpen} title="Validate, OpenSpec settings and memory"
-                onclick={() => (toolsOpen = !toolsOpen)}>
-                <Icon name="list-checks" size={11} /><span class="hl-change-name">Validate · Settings · Memory</span>
-              </button>
-            </div>
-          {/if}
-        </section>
+        <button type="button" class="hl-pin-tools" class:on={toolsOpen} title="Validate, OpenSpec settings and memory" onclick={() => (toolsOpen = !toolsOpen)}>
+          <Icon name="list-checks" size={12} />Validate · Settings · Memory
+        </button>
+        {#if branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
       {/if}
-      {#if changes.length > 0}
+      {#if changes.length > 0 && !isOpenspec}
         <section class="hl-changes" aria-label="Changed files">
           <button type="button" class="hl-changes-head" aria-expanded={changesOpen} onclick={toggleChanges}>
             <Icon name={changesOpen ? 'chevron-down' : 'chevron-right'} size={12} />
@@ -538,11 +548,14 @@ $effect(() => {
             {#each rows as row (row.entry.path)}
               <div class="hl-item">
               <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path}
-                style={`--depth:${row.depth}`} disabled={opening !== null}
-                onclick={() => (row.entry.dir ? (row.matched ? void revealDir(row.entry) : void toggleDir(row.entry)) : open(row.entry.path))}>
+                class:m-M={row.mark === 'M'} class:m-A={row.mark === 'A'} class:m-D={row.mark === 'D'}
+                style={`--depth:${row.depth}`} disabled={opening !== null || row.mark === 'D'}
+                title={row.mark === 'D' ? `${row.entry.path} · deleted on this branch` : undefined}
+                onclick={() => (row.entry.dir ? (row.related ? (folded[row.entry.path] = !folded[row.entry.path]) : row.matched ? void revealDir(row.entry) : void toggleDir(row.entry)) : open(row.entry.path))}>
                 {#if row.entry.dir}
-                  <Icon name={expanded[row.entry.path] ? 'chevron-down' : 'chevron-right'} size={12} class="hl-tree-chevron" />
-                  {#if loadingDirs[row.entry.path]}<Spinner size={11} />{:else}<Icon name={expanded[row.entry.path] ? 'folder-open' : 'folder'} size={12} />{/if}
+                  {@const isOpen = row.related ? !folded[row.entry.path] : expanded[row.entry.path]}
+                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} class="hl-tree-chevron" />
+                  {#if loadingDirs[row.entry.path]}<Spinner size={11} />{:else}<Icon name={isOpen ? 'folder-open' : 'folder'} size={12} />{/if}
                 {:else}
                   <span class="hl-tree-chevron"></span>
                   {#if opening === row.entry.path}<Spinner size={11} />{:else}<Icon name="file-text" size={12} />{/if}
@@ -550,9 +563,11 @@ $effect(() => {
                 <span class="hl-file-path" title={row.entry.path}>
                   {row.entry.name}{#if row.matched}<span class="hl-tree-dir"> {row.entry.path.slice(0, Math.max(0, row.entry.path.length - row.entry.name.length - 1))}</span>{/if}
                 </span>
-                {#if !row.entry.dir}<span class="hl-tree-size">{row.entry.size > 1024 ? `${Math.round(row.entry.size / 1024)}k` : row.entry.size}</span>{/if}
+                {#if row.touched}<span class="hl-tree-touched" title="Holds changes on this branch"></span>{/if}
+                {#if row.mark}<span class={`hl-tree-mark k-${row.mark}`} title={row.mark === 'M' ? 'Modified' : row.mark === 'A' ? 'Added' : 'Deleted'}>{row.mark}</span>
+                {:else if !row.entry.dir}<span class="hl-tree-size">{row.entry.size > 1024 ? `${Math.round(row.entry.size / 1024)}k` : row.entry.size}</span>{/if}
               </button>
-              {#if !row.entry.dir}
+              {#if !row.entry.dir && row.mark !== 'D'}
                 <button type="button" class="hl-add" title={`Add ${row.entry.path} to the prompt`} aria-label={`Add ${row.entry.path} to the prompt`}
                   onclick={() => addFile(row.entry.path)}>
                   <Icon name="message-square-plus" size={12} />
@@ -704,9 +719,18 @@ $effect(() => {
   .hl-change-status.s-A, .hl-change-status.s-U { color: var(--ok); }
   .hl-change-status.s-D { color: var(--error); }
   .hl-change-status.s-R, .hl-change-status.s-C { color: var(--info); }
-  .hl-pin-group { padding: 4px 8px 1px; color: var(--faint); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
-  .hl-pins { border-color: var(--primary); }
-  .hl-pin-tools { margin-top: 2px; color: var(--muted); }
+  .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: #1d1916; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
+  .hl-pin-tools:hover, .hl-pin-tools.on { color: var(--text); border-color: var(--primary); }
+  .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-tree-row.m-M .hl-file-path { color: var(--warn); }
+  .hl-tree-row.m-A .hl-file-path { color: var(--ok); }
+  .hl-tree-row.m-D .hl-file-path { color: var(--error); text-decoration: line-through; }
+  .hl-tree-row.m-D { cursor: default; }
+  .hl-tree-mark { flex: none; width: 14px; text-align: center; font: 700 11px var(--mono); }
+  .hl-tree-mark.k-M { color: var(--warn); }
+  .hl-tree-mark.k-A { color: var(--ok); }
+  .hl-tree-mark.k-D { color: var(--error); }
+  .hl-tree-touched { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); opacity: .7; }
   .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
   .hl-file-head .hl-git-name { flex: 1; min-width: 0; }
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
