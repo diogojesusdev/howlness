@@ -25,7 +25,7 @@ function setCollapsed(next: boolean) {
           <button type="button" class="hz-strip-btn" title="Show the repos and folders panel" aria-label="Show the repos and folders panel"
             aria-expanded="false" onclick={() => setCollapsed(false)}>
             <span aria-hidden="true">»</span>
-            <span class="hz-strip-label">Repos &amp; folders</span>
+            <span class="hz-strip-label">Workspaces</span>
           </button>
         </div>
       {:else}

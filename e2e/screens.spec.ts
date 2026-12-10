@@ -109,7 +109,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await addScope(workspace);
   await addScope(storeDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   await sane(page, 'home');
 
   // The three sections of the top bar.
@@ -123,7 +123,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   }
   await sane(page, 'Settings');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
   // A plain folder: every one of its views, and none of OpenSpec's.
   await openScope(page, plainName);
@@ -199,7 +199,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   await addScope(storeDir);
   await page.setViewportSize({ width: 1000, height: 700 });
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   await sane(page, 'small · home');
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();

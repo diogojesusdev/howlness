@@ -644,21 +644,21 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
   <button type="button" class="ws-btn-new hz-new" class:is-busy={newBusy} disabled={newBusy}
     title="Start a session with no repo or folder: it runs in the app's own Scratch folder"
-    aria-label="New top-level session, with no repo or folder" onclick={() => void newTopLevel()}>
+    aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
     {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
-    New
-    <span class="hz-new-note">top level</span>
+    New Session
   </button>
 
-  <div class="ws-sessions-head">
-    <h3 class="ws-sessions-title">Repos &amp; folders</h3>
+  <!-- The whole strip collapses the panel; the buttons inside stop the click so they keep their own job. -->
+  <div class="ws-sessions-head" role="presentation" style="cursor: pointer" onclick={() => onCollapse?.()}>
+    <h3 class="ws-sessions-title">Workspaces</h3>
     <span class="hz-head-actions">
-      <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={() => (adding = !adding)} title="Add a repo or a folder">
+      <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
       {#if onCollapse}
         <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
-          aria-expanded="true" onclick={onCollapse}>«</button>
+          aria-expanded="true" onclick={(event) => { event.stopPropagation(); onCollapse(); }}>«</button>
       {/if}
     </span>
   </div>
@@ -738,7 +738,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   {/if}
 
   {#if (store.app?.scopes.length ?? 0) === 0 && !adding}
-    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a top-level session with <strong>+ New</strong>.</p>
+    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a top-level session with <strong>+ New Session</strong>.</p>
   {/if}
 
   <ul class="hz-scope-list">
@@ -757,6 +757,12 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" aria-label={scope.label}
           draggable={renaming !== scope.id}
+          onclick={(event) => {
+            const hit = (event.target as HTMLElement).closest('button, input');
+            if (hit && !hit.classList.contains('hz-scope')) return;
+            if (sessions.length + archived.length === 0 && !groupsKeepEmpty) return;
+            toggleOpen(scope);
+          }}
           class:drop-before={dropAt?.id === scope.id && dropAt.side === 'before'}
           class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
           ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}

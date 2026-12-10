@@ -44,7 +44,7 @@ async function notesMarkdown(): Promise<string> {
 async function openScope(page: Page): Promise<void> {
   await ensureScope();
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
   const scope = page.locator('.hz-scope', { hasText: scopeName }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();

@@ -45,7 +45,7 @@ test('the Change progress column shows a store\'s change, its tasks, its delta, 
   await addScope(storeDir);
   await addScope(workspace);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
   // A plain folder gets no column and no OpenSpec tabs; the store gets both and a badge in the rail.
   await openScope(page, plainName);

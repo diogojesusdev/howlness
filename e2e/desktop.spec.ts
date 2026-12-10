@@ -73,7 +73,7 @@ test.afterEach(async () => {
 
 test('starts the engine itself and the page reaches it through the bridge', async () => {
   const { page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
 
   const info = await bridgeInfo(page);
   expect(info.port).toBeGreaterThan(0);
@@ -91,7 +91,7 @@ test('starts the engine itself and the page reaches it through the bridge', asyn
 
 test('a session on the shell-started engine round-trips a question', async () => {
   const { page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   const { port, token } = await bridgeInfo(page);
 
   const scope = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
@@ -117,7 +117,7 @@ test('a session on the shell-started engine round-trips a question', async () =>
 
 test('closing the window hides it to the tray and keeps the engine running', async () => {
   const { app: shell, page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   const { port, token } = await bridgeInfo(page);
 
   const state = await shell.evaluate(({ BrowserWindow }) => {
@@ -131,7 +131,7 @@ test('closing the window hides it to the tray and keeps the engine running', asy
 
 test('Ctrl +, Ctrl - and Ctrl 0 zoom the page', async () => {
   const { app: shell, page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   const zoom = () => shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel());
   // Playwright's page.keyboard talks to the renderer over CDP and never reaches Electron's
   // before-input-event; sendInputEvent goes through the same path as a real key press.
@@ -152,7 +152,7 @@ test('Ctrl +, Ctrl - and Ctrl 0 zoom the page', async () => {
 
 test('only one copy runs per data folder; a second launch leaves and the first stays', async () => {
   const { app: shell, page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
 
   const electronBinary = createRequire(import.meta.url)('electron') as string;
   const second = spawn(electronBinary, shellArgs(), { cwd: desktopDir, env: shellEnv(), stdio: 'ignore' });
@@ -166,7 +166,7 @@ test('only one copy runs per data folder; a second launch leaves and the first s
 
 test('quitting stops the engine it started', async () => {
   const { app: shell, page } = await launch();
-  await expect(page.getByRole('heading', { name: 'Repos & folders' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   const { port, token } = await bridgeInfo(page);
 
   await shell.close();
