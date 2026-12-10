@@ -32,8 +32,11 @@ async function load(change: string) {
   }
 }
 
+/** Only the id: a reloaded `detail` of the same change must not blank the log. */
+const changeId = $derived(detail.id);
+
 $effect(() => {
-  const change = detail.id;
+  const change = changeId;
   shown = change;
   log = null;
   void load(change);

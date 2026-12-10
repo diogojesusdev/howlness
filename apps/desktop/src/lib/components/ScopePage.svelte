@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import { untrack } from 'svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { fmtUsd } from '../format';
@@ -47,20 +48,25 @@ const overview = $derived.by(() => {
   return { totals, first };
 });
 
+/** Only the id: the store replaces the scope object on every state push, which must not restart the polling. */
+const scopeKey = $derived(scope?.id ?? null);
+
 async function loadGit() {
-  if (!scope) return;
+  const id = untrack(() => scopeKey);
+  if (!id) return;
   try {
-    const data = await api.get<{ repos: ScopeGitRepo[] }>(`/api/scopes/${scope.id}/git`);
-    git = data.repos;
+    const data = await api.get<{ repos: ScopeGitRepo[] }>(`/api/scopes/${id}/git`);
+    if (id === untrack(() => scopeKey)) git = data.repos;
   } catch {
-    git = [];
+    // A failed poll keeps what is shown; only a first read that fails shows an empty list.
+    if (id === untrack(() => scopeKey) && git === null) git = [];
   }
 }
 
 $effect(() => {
-  const id = scope?.id;
+  const id = scopeKey;
   if (!id) return;
-  git = null;
+  untrack(() => { git = null; });
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
   const refresh = async () => {

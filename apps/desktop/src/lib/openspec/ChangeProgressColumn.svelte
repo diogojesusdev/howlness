@@ -101,9 +101,11 @@ const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
 
 // The questions answered during each step: the 💬 bubbles of the rail.
+// Only the id is read: a reloaded `detail` of the same change must not blank the bubbles.
+const detailId = $derived(detail?.id ?? null);
 $effect(() => {
   const id = scopeId;
-  const change = detail?.id;
+  const change = detailId;
   log = null;
   if (!change) return;
   let alive = true;
@@ -118,7 +120,7 @@ const qaStep = $derived(progressView.qa && progressView.qa.scopeId === scopeId &
 // The step menus leave out what the Checks row offers: read the change's check names once.
 $effect(() => {
   const id = scopeId;
-  const change = detail?.id;
+  const change = detailId;
   if (!change || checkNames.names(id, change).length > 0) return;
   let alive = true;
   fetchChecks(id, change).then((report) => {

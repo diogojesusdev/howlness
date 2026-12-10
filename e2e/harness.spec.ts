@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 
 /**
  * Harness parity with MAI Workstation (OPENSPEC-PLAN.md 5.7 and 5.8): images
@@ -186,6 +186,45 @@ test('Source control lists the review comments of the pull request and triages t
   await expect(first).toContainText('pr-comment-triage skill');
   await expect(first).toContainText('#3 · general comment · lead · 12');
   await expect(first).not.toContainText('#2 ·');
+});
+
+test('Source control keeps its content on screen while it polls and while the state refreshes', async ({ page }) => {
+  const repo = path.join(path.dirname(workspace), `gadgets-${Date.now() % 100000}`);
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.ts'), 'const b = 3;\n');
+  git('add', '-A');
+  git('-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'initial');
+  git('checkout', '-q', '-b', 'feature/gadgets');
+
+  const engineSockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(new RegExp(`:${process.env.E2E_ENGINE_PORT}/`), (socket) => {
+    socket.connectToServer();
+    engineSockets.push(socket);
+  });
+  await openScope(page, repo);
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
+  const chip = page.locator('.scm-col .hl-chips').first();
+  await expect(chip).toContainText('feature/gadgets', { timeout: 30_000 });
+
+  // From now on, count the times the loading line shows or the chips are rebuilt.
+  await chip.evaluate((element) => {
+    const win = window as unknown as { __flashes: number; __chips: Element };
+    win.__flashes = 0;
+    win.__chips = element;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes('Reading the repos')) win.__flashes += 1;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
+  // A state reload (what a reconnect does) replaces the scope object; the git poll runs every 10 s.
+  engineSockets.forEach((socket) => void socket.close());
+  await page.waitForTimeout(12_000);
+
+  expect(await page.evaluate(() => (window as unknown as { __flashes: number }).__flashes)).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __chips: Element }).__chips.isConnected)).toBe(true);
+  await expect(chip).toContainText('feature/gadgets');
 });
 
 test('dragging a repo or folder shows where it lands and drops it there', async ({ page }) => {
