@@ -8,7 +8,7 @@ import type { EnvGroup } from './repoGroups';
 import TextOverlay from './TextOverlay.svelte';
 
 /**
- * What is environment-wide, under the repos of the Code row: one toolbar
+ * What is environment-wide, above the repos of the Code row: one toolbar
  * (RUNBOOK.md, Start all, and the Feature env jobs: find the deployment, read
  * the cluster settings, link two services; each job is a session started with
  * one click), the services and links that match no repo, and the env.json

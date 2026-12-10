@@ -214,12 +214,12 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {/if}
                 {#if detail}
                   {#if !detail.archived}
-                    <section class="os-code" aria-label="Code and environments">
-                      <div class="ws-row-label os-code-label">Code</div>
-                      <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} />
-                    </section>
+                    <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
+                      {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
+                    </ChangeRepos>
+                  {:else}
+                    <ChecksStrip {scopeId} {detail} />
                   {/if}
-                  <ChecksStrip {scopeId} {detail} />
                   <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
                   {#if detail.taskList && detail.taskList.total > 0}
                     <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />

@@ -114,7 +114,7 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(row.locator('.os-env-state')).toHaveText('running', { timeout: 60_000 });
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
   await expect(services.getByRole('button', { name: 'Stop api' })).toBeVisible();
-  const envBar = panel.getByRole('region', { name: 'Environment' });
+  const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
   await envBar.getByRole('button', { name: /Runbook/ }).click();
   const runbook = page.getByRole('dialog', { name: 'RUNBOOK.md' });
   await expect(runbook).toContainText('Start the api with');
@@ -124,7 +124,7 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(services.getByRole('button', { name: 'Start api' })).toBeVisible();
 
   // The feature deployment and the cluster link match no repo: they are under Other services, the link read live by its check script.
-  await repos.getByRole('tab', { name: /Feature env/ }).click();
+  await panel.getByRole('region', { name: 'Environments', exact: true }).getByRole('tab', { name: /Feature env/ }).click();
   const other = envBar.getByRole('list', { name: 'Other services' });
   const cluster = other.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
   await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });

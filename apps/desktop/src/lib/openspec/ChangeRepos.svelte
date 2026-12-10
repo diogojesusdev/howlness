@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from 'svelte';
 import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -21,9 +22,10 @@ import './parity-env.css';
  * is something to do, one line about its pull request (`PrLine`). Prepare
  * creates the missing worktrees and "Add" adds a repo howlness does not know.
  * One repo of its own: this folder. The env-wide buttons and the services of
- * no repo come last (`EnvBar`).
+ * no repo (`EnvBar`) sit above the repos, in their own Env section, and the
+ * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
-let { scopeId, change, featureEnv = null }: { scopeId: string; change: string; featureEnv?: StageAction | null } = $props();
+let { scopeId, change, featureEnv = null, top }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet } = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
 const POLL_MS = 15_000;
@@ -171,6 +173,27 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 }
 </script>
 
+{@render top?.()}
+
+{#if envShown}
+  <section class="os-code" aria-label="Environments">
+    <div class="os-envtabs" role="tablist" aria-label="Environment">
+      {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
+        {@const k = kinds[key as 'local' | 'feature']}
+        <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
+          title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
+          {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
+        </button>
+      {/each}
+    </div>
+    <EnvBar {env} other={groups.other} {featureEnv} {mode} />
+  </section>
+{:else if env.error && !env.env}
+  <EnvBar {env} other={groups.other} {featureEnv} {mode} />
+{/if}
+
+<section class="os-code" aria-label="Code">
+  <div class="ws-row-label os-code-label">Code</div>
 {#if repos}
   <section class="os-repos" aria-label="Repos">
     {#if repos.missing > 0}
@@ -180,17 +203,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           {#if busy === 'prepare'}<Spinner size={10} />{:else}⚙{/if} Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}
         </button>
     </div>
-    {/if}
-    {#if envShown}
-      <div class="os-envtabs" role="tablist" aria-label="Environment">
-        {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
-          {@const k = kinds[key as 'local' | 'feature']}
-          <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
-            title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
-            {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
-          </button>
-        {/each}
-      </div>
     {/if}
     {#each repos.repos as target (target.name)}
       {@const mark = status(target, repos.branch)}
@@ -231,10 +243,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {:else if error}
   <div class="os-banner err small" role="alert">Repos: {error}</div>
 {/if}
+</section>
 
-{#if envShown || (env.error && !env.env)}
-  <EnvBar {env} other={groups.other} {featureEnv} {mode} />
-{/if}
 {#if prs.error && !prs.prs}
   <div class="ws-faint small os-prs-error" title={prs.error}>PR comments: {prs.error}</div>
 {/if}

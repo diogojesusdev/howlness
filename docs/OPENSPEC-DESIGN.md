@@ -470,7 +470,9 @@ default templates, the template variables and the skills that can run a stage. Q
 > `EnvLines` and `PrLine`; the state lives in `codeState.svelte.ts`, the matching in `repoGroups.ts`): under each
 > repo its local and feature env services and the links that start from them, then one compact line about its pull
 > request, shown only when it has open review comments, failing checks or a change request (Triage there; details stay
-> in Source control). The env-wide buttons are one toolbar (`EnvBar`), followed by the services of no repo. The Local /
+> in Source control). The env-wide buttons are one toolbar (`EnvBar`), followed by the services of no repo; since the
+> same day it is its own **Env** section, drawn above the Code row and below Checks (order: steps and Next, Checks,
+> Env, Code, Files, Tasks). The Local /
 > Feature env tabs and the **Code reviews** list are gone from the column (`LocalEnvSection`, `ChangeReviewsSection`).
 > Each **Files** chip has a reviewed tick (the user's own, in localStorage, remembering the files' etags, so an edit
 > after the tick shows ↻ "changed since review"); the overlay has the same toggle. The overlay is wider and taller, and
