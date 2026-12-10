@@ -117,7 +117,10 @@ async function integration() {
     setupFiles: ['test/helpers/no-copilot-home.ts'],
     testTimeout: 90_000,
     hookTimeout: 90_000,
-    fileParallelism: false,
+    // Each file boots its own engine on a free port with its own data dir, so files do not share state. Four at a
+    // time cuts the wall time from the sum of the files to about the longest one (engine.integration, ~65 s).
+    fileParallelism: true,
+    maxWorkers: 4,
   });
 }
 

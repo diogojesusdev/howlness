@@ -21,8 +21,18 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checksFor } from './lib/landing-checks.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const root = (() => {
+  try {
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: scriptDir, encoding: 'utf8' }).trim();
+    return path.resolve(common, '..');
+  } catch {
+    return path.resolve(scriptDir, '..');
+  }
+})();
 const worktrees = path.join(root, '.worktrees');
 const portsFile = path.join(worktrees, 'ports.json');
 
@@ -291,6 +301,39 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const queueMutex = path.join(worktrees, 'landing-queue.mutex');
+
+/**
+ * Serialises read-modify-write of the queue file. Without it a session queuing a branch could overwrite the worker's
+ * "landed" with a stale copy, and the branch would be landed twice.
+ */
+function withQueueLock(fn) {
+  fs.mkdirSync(worktrees, { recursive: true });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.mkdirSync(queueMutex);
+      break;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        // Held for milliseconds; one that is older was left by a process that died.
+        if (Date.now() - fs.statSync(queueMutex).mtimeMs > 5000) fs.rmSync(queueMutex, { recursive: true, force: true });
+      } catch {
+        // already gone
+      }
+      if (attempt > 400) throw new Error('the landing queue stayed locked');
+      sleep(25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    fs.rmSync(queueMutex, { recursive: true, force: true });
+  }
+}
+
 function readQueue() {
   try {
     return JSON.parse(fs.readFileSync(queueFile, 'utf8'));
@@ -315,30 +358,31 @@ function writeQueue(entries) {
   }
 }
 
+/** Changes one entry. `patch` is an object, or a function that edits the entry in place. */
 function updateEntry(id, patch) {
-  const entries = readQueue();
-  const entry = entries.find((item) => item.id === id);
-  if (!entry) return;
-  Object.assign(entry, patch, { at: new Date().toISOString() });
-  writeQueue(entries);
+  withQueueLock(() => {
+    const entries = readQueue();
+    const entry = entries.find((item) => item.id === id);
+    if (!entry) return;
+    if (typeof patch === 'function') patch(entry);
+    else Object.assign(entry, patch);
+    entry.at = new Date().toISOString();
+    writeQueue(entries);
+  });
 }
 
 /** Adds the branch to the queue unless it is already waiting or running. */
 function enqueue(slug) {
-  const entries = readQueue();
-  const open = entries.find((entry) => entry.slug === slug && (entry.status === 'queued' || entry.status === 'running'));
-  if (open) return open;
-  const entry = {
-    id: `${slug}-${Date.now()}`,
-    slug,
-    branch: branchOf(slug),
-    status: 'queued',
-    reason: '',
-    at: new Date().toISOString(),
-  };
-  entries.push(entry);
-  writeQueue(entries);
-  return entry;
+  return withQueueLock(() => {
+    const entries = readQueue();
+    const open = entries.find((entry) => entry.slug === slug && (entry.status === 'queued' || entry.status === 'running'));
+    if (open) return open;
+    const now = new Date().toISOString();
+    const entry = { id: `${slug}-${Date.now()}`, slug, branch: branchOf(slug), status: 'queued', reason: '', at: now, queuedAt: now };
+    entries.push(entry);
+    writeQueue(entries);
+    return entry;
+  });
 }
 
 function pidAlive(pid) {
@@ -377,50 +421,122 @@ function releaseLock() {
   fs.rmSync(lockDir, { recursive: true, force: true });
 }
 
-/** Which checks a set of changed paths needs. Anything shared or unknown gets the full verify. */
-function checksFor(changed) {
-  const scopes = new Set(
-    changed.map((file) => {
-      if (file.startsWith('docs/') || /\.md$/i.test(file)) return 'docs';
-      if (file.startsWith('apps/desktop/')) return 'desktop';
-      if (file.startsWith('apps/engine/')) return 'engine';
-      return 'shared';
-    }),
-  );
-  scopes.delete('docs');
-  if (scopes.size === 0) return { label: 'no checks (docs only)', steps: [] };
-  if (scopes.has('shared') || scopes.size > 1) return { label: 'full verify', steps: [['run', 'verify']] };
-  if (scopes.has('desktop')) {
-    return { label: 'desktop checks', steps: [['run', 'check', '-w', '@howlness/desktop'], ['run', 'test:unit']] };
-  }
-  return { label: 'engine checks', steps: [['run', 'typecheck'], ['run', 'test:unit'], ['run', 'test:integration']] };
+// Failures that come from a loaded machine or a Windows file race, not from the code. They are retried once, alone.
+const FLAKE = /EPERM|EBUSY|ECONNRESET|engine did not become ready|Test timed out|Hook timed out|timed out in \d+ms/;
+const STEP_TIMEOUT_MS = 15 * 60_000;
+const cacheDir = path.join(worktrees, 'check-cache');
+
+/** Kills a child and everything it started (npm starts the real tool). */
+function killTree(child) {
+  if (!child.pid) return;
+  if (isWindows) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else child.kill('SIGKILL');
 }
 
-/** Runs one npm check, logs it, and retries once when the failure is the Windows EPERM rename flake. */
-function runStep(id, args, cwd) {
+/**
+ * Runs one check and streams its output to the entry's log as it arrives, each line tagged with the step name.
+ * Resolves with { ok, seconds, output (the tail, to look for flakes) }; never rejects.
+ */
+function runStep(id, step, cwd, running) {
   fs.mkdirSync(logsDir, { recursive: true });
   const log = path.join(logsDir, `${id}.log`);
-  const label = `npm ${args.join(' ')}`;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const result = spawnSync(isWindows ? 'npm.cmd' : 'npm', args, {
-      cwd,
-      encoding: 'utf8',
-      shell: isWindows,
-      maxBuffer: 256 * 1024 * 1024,
+  const started = Date.now();
+  fs.appendFileSync(log, `\n### ${step.name}: ${step.command} ${step.args.join(' ')}\n`);
+  return new Promise((resolve) => {
+    const child = spawn(isWindows && step.command === 'npm' ? 'npm.cmd' : step.command, step.args, { cwd, shell: isWindows, windowsHide: true });
+    running.add(child);
+    let tail = '';
+    let pending = '';
+    const take = (chunk) => {
+      pending += chunk.toString();
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      if (lines.length === 0) return;
+      const text = lines.map((line) => `[${step.name}] ${line.replace(/\r$/, '')}\n`).join('');
+      fs.appendFileSync(log, text);
+      tail = (tail + text).slice(-20_000);
+    };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    const timer = setTimeout(() => {
+      fs.appendFileSync(log, `[${step.name}] timed out after ${STEP_TIMEOUT_MS / 60_000} min\n`);
+      killTree(child);
+    }, STEP_TIMEOUT_MS);
+    const done = (code) => {
+      clearTimeout(timer);
+      running.delete(child);
+      if (pending) take('\n');
+      const seconds = Math.round((Date.now() - started) / 100) / 10;
+      fs.appendFileSync(log, `### ${step.name} exit ${code} in ${seconds}s\n`);
+      resolve({ ok: code === 0, seconds, output: tail, killed: child.killed });
+    };
+    child.on('error', (error) => {
+      fs.appendFileSync(log, `[${step.name}] ${error.message}\n`);
+      done(1);
     });
-    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-    fs.appendFileSync(log, `\n### ${label} (attempt ${attempt}, exit ${result.status})\n${output}`);
-    if (result.status === 0) return;
-    if (attempt === 1 && /EPERM/.test(output)) continue;
-    throw new LandStop('failed', `${label} failed; log: ${toPosix(path.relative(root, log))}`);
+    child.on('close', done);
+  });
+}
+
+const cacheMark = (tree, step) => path.join(cacheDir, `${tree}-${step}.ok`);
+
+/**
+ * Runs a plan's steps all at once. A step that already passed on this exact tree (an earlier attempt, or the entry
+ * was requeued) is skipped. The first real failure stops the others; a flake is retried once, alone.
+ * Returns per-step seconds (0 for a cached pass). Throws LandStop when a step fails.
+ */
+async function runChecks(entry, plan, cwd, tree) {
+  const { id } = entry;
+  const timings = {};
+  const todo = plan.steps.filter((step) => {
+    if (!fs.existsSync(cacheMark(tree, step.name))) return true;
+    timings[step.name] = 0;
+    return false;
+  });
+  const publish = (names) => updateEntry(id, { running: names, runningSince: new Date().toISOString(), steps: { ...timings } });
+  const live = new Set();
+  let failed = null;
+  const pass = (step, result) => {
+    timings[step.name] = result.seconds;
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(cacheMark(tree, step.name), new Date().toISOString());
+  };
+
+  publish(todo.map((step) => step.name));
+  const results = await Promise.all(
+    todo.map(async (step) => {
+      const result = await runStep(id, step, cwd, live);
+      if (result.ok) pass(step, result);
+      else if (!failed && !FLAKE.test(result.output)) {
+        failed = step;
+        for (const child of live) killTree(child);
+      }
+      return { step, result };
+    }),
+  );
+  const real = failed ? results.find((item) => item.step === failed) : null;
+  if (real) {
+    throw new LandStop('failed', `${real.step.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}`);
   }
+  // Only flakes are left; nothing was killed, since a kill happens only after a real failure.
+  const failures = results.filter(({ result }) => !result.ok);
+  for (const { step, result } of failures) {
+    publish([step.name]);
+    const retry = await runStep(id, { ...step, name: `${step.name} (retry)` }, cwd, live);
+    if (!retry.ok) {
+      throw new LandStop('failed', `${step.name} failed twice (first: ${result.output.split('\n').filter(Boolean).slice(-1)[0] ?? 'see log'}); log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}`);
+    }
+    pass(step, retry);
+  }
+  updateEntry(id, { running: [], steps: { ...timings } });
+  return timings;
 }
 
 /**
  * Rebases one branch on main, runs its checks, and moves main with a compare-and-swap,
  * so a main that moved during the checks is caught instead of silently overwritten.
  */
-function landOne(entry) {
+async function landOne(entry) {
   const { slug, id } = entry;
   const destination = worktreePathOf(slug);
   const rel = toPosix(path.relative(root, destination));
@@ -447,7 +563,8 @@ function landOne(entry) {
     }
     const plan = checksFor(changed);
     updateEntry(id, { reason: `checks: ${plan.label}` });
-    for (const args of plan.steps) runStep(id, args, destination);
+    const tree = git(['rev-parse', 'HEAD^{tree}'], destination);
+    await runChecks(entry, plan, destination, tree);
 
     const head = git(['rev-parse', 'HEAD'], destination);
     // The primary checkout is synced to the new main afterwards. Refuse now if it has edits to the same files,
@@ -499,21 +616,28 @@ function finishLanding(slug, base, head) {
 }
 
 /** Works through the queue until it is empty. Caller must hold the lock. */
-function drain() {
+async function drain() {
   failThrows = true;
   try {
     for (;;) {
       const next = readQueue().find((entry) => entry.status === 'queued');
       if (!next) return;
-      updateEntry(next.id, { status: 'running' });
+      const startedAt = new Date().toISOString();
+      updateEntry(next.id, { status: 'running', startedAt, running: [], steps: {} });
+      const timing = (finishedAt) => ({
+        finishedAt,
+        waitSeconds: Math.round((Date.parse(startedAt) - Date.parse(next.queuedAt ?? next.at)) / 1000),
+        runSeconds: Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000),
+        running: [],
+      });
       try {
-        const { base, head } = landOne(next);
+        const { base, head } = await landOne(next);
         const notes = finishLanding(next.slug, base, head);
-        updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7) });
+        updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7), ...timing(new Date().toISOString()) });
         console.log(`land: ${next.branch} is on main (${head.slice(0, 7)})${notes.length ? ` — ${notes.join('; ')}` : ''}`);
       } catch (error) {
         const status = error instanceof LandStop ? error.status : 'failed';
-        updateEntry(next.id, { status, reason: error.message });
+        updateEntry(next.id, { status, reason: error.message, ...timing(new Date().toISOString()) });
         console.error(`land: ${next.slug} ${status}: ${error.message}`);
       }
     }
@@ -527,14 +651,16 @@ function drain() {
  * lock holder may run an entry, so once this process holds the lock, any `running` entry has no live worker.
  */
 function requeueOrphans() {
-  const entries = readQueue();
-  const orphans = entries.filter((entry) => entry.status === 'running');
-  if (orphans.length === 0) return;
-  for (const entry of orphans) {
-    Object.assign(entry, { status: 'queued', reason: 'requeued: the worker landing it stopped', at: new Date().toISOString() });
-    console.log(`land: ${entry.slug} requeued (its worker stopped mid-landing)`);
-  }
-  writeQueue(entries);
+  withQueueLock(() => {
+    const entries = readQueue();
+    const orphans = entries.filter((entry) => entry.status === 'running');
+    if (orphans.length === 0) return;
+    for (const entry of orphans) {
+      Object.assign(entry, { status: 'queued', reason: 'requeued: the worker landing it stopped', running: [], at: new Date().toISOString() });
+      console.log(`land: ${entry.slug} requeued (its worker stopped mid-landing)`);
+    }
+    writeQueue(entries);
+  });
 }
 
 function hasLinkedDependencies(destination) {
@@ -576,11 +702,11 @@ function installDeps(argv) {
 }
 
 /** Becomes the worker if nobody else is, and keeps going while queued entries remain. */
-function work() {
+async function work() {
   while (acquireLock()) {
     try {
       requeueOrphans();
-      drain();
+      await drain();
     } finally {
       releaseLock();
     }
@@ -589,11 +715,51 @@ function work() {
   }
 }
 
+/** Whether a live process holds the landing lock. */
+function workerAlive() {
+  try {
+    const holder = Number(fs.readFileSync(path.join(lockDir, 'pid'), 'utf8'));
+    return holder > 0 && pidAlive(holder);
+  } catch {
+    // A lock directory with no pid is a worker still starting.
+    try {
+      return Date.now() - fs.statSync(lockDir).mtimeMs < 10_000;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /**
- * Queues a landing. Returns at once unless --wait is given, in which case it works or waits
- * until this branch reaches a final status.
+ * Starts a detached worker when work is waiting and nobody is working. The worker is its own process, so closing the
+ * session that queued a branch (or a machine restart that a later call recovers from) cannot strand the queue.
+ * Spawns at most once per 15 s, since a new worker needs a moment before it holds the lock.
  */
-function land(argv) {
+function ensureWorker() {
+  const waiting = readQueue().some((entry) => entry.status === 'queued' || entry.status === 'running');
+  if (!waiting || workerAlive()) return false;
+  const marker = path.join(worktrees, 'worker-spawned');
+  try {
+    if (Date.now() - fs.statSync(marker).mtimeMs < 15_000) return false;
+  } catch {
+    // never spawned
+  }
+  fs.writeFileSync(marker, new Date().toISOString());
+  const worker = spawn(process.execPath, [path.join(root, 'scripts', 'worktree.mjs'), 'work'], {
+    cwd: root,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  worker.unref();
+  return true;
+}
+
+/**
+ * Queues a landing and makes sure a detached worker exists. Returns at once, or with --wait polls until this branch
+ * reaches a final status (exit code 1 unless it landed).
+ */
+async function land(argv) {
   const slug = slugOf(argv);
   const wait = argv.includes('--wait');
   const destination = worktreePathOf(slug);
@@ -603,33 +769,42 @@ function land(argv) {
   const line = readQueue().filter((item) => item.status === 'queued');
   const position = line.findIndex((item) => item.id === entry.id) + 1;
   console.log(position > 0 ? `land: ${slug} queued (position ${position})` : `land: ${slug} is already in the queue`);
+  ensureWorker();
 
   if (!wait) {
-    // A detached worker lands the queue while this session carries on. It exits at once if one already runs.
-    const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), 'work'], {
-      cwd: root,
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    worker.unref();
-    console.log(`land: worker started; check progress with: node scripts/worktree.mjs land-status`);
+    console.log('land: a background worker lands the queue; check progress with: node scripts/worktree.mjs land-status');
     return;
   }
+  let shown = '';
   for (;;) {
-    work();
     const current = readQueue().find((item) => item.id === entry.id);
     if (current && TERMINAL.has(current.status)) {
-      finishReport(current);
+      console.log(`land: ${slug} ${current.status}${current.runSeconds !== undefined ? ` in ${formatSeconds(current.runSeconds)} (waited ${formatSeconds(current.waitSeconds)})` : ''}${current.reason ? ` — ${current.reason}` : ''}`);
+      if (current.status !== 'landed') process.exitCode = 1;
       return;
     }
-    sleep(2000);
+    const now = current ? progressOf(current) : '';
+    if (now && now !== shown) {
+      console.log(`land: ${slug} ${now}`);
+      shown = now;
+    }
+    ensureWorker();
+    await delay(3000);
   }
 }
 
-/** The worker already printed the outcome; a waiting caller only needs the exit code. */
-function finishReport(entry) {
-  if (entry.status !== 'landed') process.exitCode = 1;
+function formatSeconds(seconds) {
+  if (seconds === undefined) return '-';
+  return seconds >= 60 ? `${Math.floor(seconds / 60)}m${String(Math.round(seconds % 60)).padStart(2, '0')}s` : `${seconds}s`;
+}
+
+/** What a queued or running entry is doing now. */
+function progressOf(entry) {
+  if (entry.status === 'queued') return 'waiting in the queue';
+  if (entry.status !== 'running') return '';
+  const since = entry.runningSince ? `, ${formatSeconds(Math.round((Date.now() - Date.parse(entry.runningSince)) / 1000))}` : '';
+  const done = Object.entries(entry.steps ?? {}).filter(([, seconds]) => seconds !== undefined).map(([name, seconds]) => `${name} ${seconds}s`);
+  return `running ${entry.running?.length ? entry.running.join(' + ') : 'rebase'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
 }
 
 function landStatus() {
@@ -639,10 +814,12 @@ function landStatus() {
     return;
   }
   for (const entry of entries) {
-    const reason = entry.reason ? `  ${entry.reason}` : '';
-    console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${reason}`);
+    const timed = entry.runSeconds !== undefined ? `  wait ${formatSeconds(entry.waitSeconds)} run ${formatSeconds(entry.runSeconds)}` : '';
+    const detail = TERMINAL.has(entry.status) ? entry.reason : progressOf(entry) || entry.reason;
+    console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${timed}${detail ? `  ${detail}` : ''}`);
   }
-  console.log(fs.existsSync(lockDir) ? '  worker: running' : '  worker: idle');
+  const revived = ensureWorker();
+  console.log(workerAlive() ? `  worker: running${revived ? ' (restarted)' : ''}` : '  worker: idle');
 }
 
 const [command, ...rest] = process.argv.slice(2);
@@ -650,9 +827,9 @@ if (command === 'add') add(rest);
 else if (command === 'list') list();
 else if (command === 'ports') portsFor(rest);
 else if (command === 'remove') remove(rest);
-else if (command === 'land') land(rest);
+else if (command === 'land') await land(rest);
 else if (command === 'land-status') landStatus();
-else if (command === 'work') work();
+else if (command === 'work') await work();
 else if (command === 'install') installDeps(rest);
 else {
   console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status   |   install <slug>');

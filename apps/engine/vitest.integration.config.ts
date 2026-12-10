@@ -11,6 +11,7 @@ export default defineConfig({
     setupFiles: ['test/helpers/no-copilot-home.ts'],
     testTimeout: 90_000,
     hookTimeout: 90_000,
-    fileParallelism: false,
+    fileParallelism: true,
+    maxWorkers: 4,
   },
 });

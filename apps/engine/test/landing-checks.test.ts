@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs script module, no declarations
+import { checksFor, scopeOf } from '../../../scripts/lib/landing-checks.mjs';
+
+const names = (files: string[]): string[] => checksFor(files).steps.map((step: { name: string }) => step.name);
+
+describe('landing checks', () => {
+  it('runs nothing for docs, plans and workflow files', () => {
+    expect(names(['README.md', 'docs/PLAN.md', 'agents-todo/x/plan.md', '.github/workflows/release.yml'])).toEqual([]);
+  });
+
+  it('checks a desktop change without touching the engine', () => {
+    expect(names(['apps/desktop/src/App.svelte'])).toEqual(['svelte-check', 'desktop-tsc', 'unit']);
+  });
+
+  it('checks an engine source change with the integration suite', () => {
+    expect(names(['apps/engine/src/main.ts'])).toEqual(['engine-typecheck', 'unit', 'integration']);
+  });
+
+  it('keeps a unit-test-only change to the unit tests, but an integration test gets the suite', () => {
+    expect(names(['apps/engine/test/store.test.ts'])).toEqual(['unit']);
+    expect(names(['apps/engine/test/engine.integration.test.ts'])).toEqual(['unit', 'integration']);
+    expect(names(['apps/engine/test/helpers/engine.ts'])).toEqual(['unit', 'integration']);
+  });
+
+  it('gives shared and unknown files every check', () => {
+    expect(scopeOf('packages/protocol/src/index.ts')).toBe('shared');
+    expect(scopeOf('scripts/chat-suite.mjs')).toBe('shared');
+    expect(names(['package.json'])).toEqual(['engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit', 'integration']);
+  });
+
+  it('adds the checks of every area a change spans, once', () => {
+    expect(names(['apps/desktop/src/a.ts', 'apps/engine/src/b.ts', 'README.md'])).toEqual([
+      'engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit', 'integration',
+    ]);
+  });
+
+  it('syntax-checks the landing script when only it changes', () => {
+    expect(names(['scripts/worktree.mjs'])).toEqual(['unit', 'script-syntax']);
+  });
+});

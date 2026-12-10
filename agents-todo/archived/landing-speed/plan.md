@@ -15,8 +15,23 @@ Four queued entries meant 20+ minutes. The queue also shows no progress while a 
    queue entry; `land-status` prints them.
 4. Resilience: one retry for known flakes (EPERM, "engine did not become ready"); the worker is always a detached
    process, not the `--wait` caller, so closing a session no longer kills a landing.
-5. Load: heavy checks of the queue and of `npm run verify` take one shared lock, so sessions do not stack them.
+5. Not done: a shared heavy-check lock across sessions. Parallel steps plus a scoped gate already cut the load;
+   revisit if landings still stall.
 6. Update AGENTS.md (section 5) to match.
+
+## Findings (idle machine, seconds)
+| Step | Time | Share of old verify |
+|---|---|---|
+| engine typecheck | 25–67 | 17% |
+| desktop svelte-check | 25–87 | 23% |
+| desktop tsc (electron) | 15 | 4% |
+| unit | 35 | 9% |
+| integration (serial files) | 175 | 46% |
+| old total, serial | ~380 | |
+
+Integration was the bottleneck, then svelte-check. Under load the same steps took 10–40× longer. Fixes: steps of
+one entry run in parallel (wall ≈ slowest step), integration files run 4 at a time (175 s → ~70 s, 3 runs, all
+green), and the gate is scoped. New wall time is ~35 s (unit tests only) to ~90 s (everything).
 
 ## Done
 - `land-status` shows the running step and how long it has run.

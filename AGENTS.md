@@ -8,7 +8,8 @@ running at the same time.
 
 1. **One session, one worktree.** Never edit files in the primary checkout.
 2. **Feature folder first.** Every new feature starts as `agents-todo/<slug>/plan.md`, committed before any code. See section 0.
-3. **`npm run verify` before you say it works.**
+3. **Check what you changed, not everything.** `land` runs the gate for you (section 5), so do not run a full
+   `npm run verify` first; run only the checks your change needs while you work.
 4. **Always land your work on `main` when you finish.** Use `node scripts/worktree.mjs land <slug>` — never by
    hand. A session that changed files is not done until it has landed; work left on a branch does not count.
 5. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
@@ -130,7 +131,9 @@ re-run `npm run app`, or use `node scripts/dev-electron.mjs --auto-relaunch`.
 | `npm run check` | Engine `tsc` + desktop `svelte-check` | ~20 s |
 | `npm run verify` | `check` + unit + integration | ~2 min |
 
-`npm run verify` is the gate. Run it before landing. It is also what `land` runs for you.
+`npm run verify` is the full suite and is **CI's job on `main`** (every push, see section 6). You do not need to run
+it before landing: `land` runs only the checks your change needs, in parallel (section 5). Run the full `verify`
+yourself only when you change shared code (`packages/`, root files, `scripts/`) and want to know early.
 
 Anything that renders is not verified until it has been looked at. Use the `ui_*` tools (`ui_open`,
 `ui_snapshot`, `ui_act`, `ui_assert`, `ui_logs`, `ui_screenshot`) against the running app and read `ui_logs`
@@ -172,16 +175,30 @@ node scripts/worktree.mjs land fix-scope-rail --wait      # or block until it ha
 node scripts/worktree.mjs land-status                     # the queue, and what needs attention
 ```
 
-`land` adds the branch to `.worktrees/landing-queue.json` and returns, so you can keep working. One worker lands
-the queue in order. For each entry it:
+`land` adds the branch to `.worktrees/landing-queue.json` and makes sure one **detached** background worker is
+running (closing your session cannot kill it; `land-status` restarts a dead one). `--wait` just polls the queue and
+prints progress. The worker lands the queue in order. For each entry it:
 
 1. **Rebases** onto current `main` — the branch must be on top of what everyone else landed.
-2. **Checks** the *rebased* tree, scoped to what changed: docs-only changes run no checks, desktop-only and
-   engine-only changes run their own checks, and anything shared (`packages/`, `scripts/`, `e2e/`, root files)
-   runs the full `npm run verify`. A check that fails with a Windows `EPERM` error is retried once.
+2. **Checks** the *rebased* tree, scoped to what changed (`scripts/lib/landing-checks.mjs`) and **in parallel**, so
+   the wall time is about the slowest step, not the sum. A step that already passed on the identical tree is
+   skipped, and a flake (`EPERM`, a load timeout, "engine did not become ready") is retried once.
+
+   | Changed | Steps (run together) | Expected |
+   |---|---|---|
+   | docs, `agents-todo/`, `.github/`, `e2e/` | none | 0 s |
+   | `apps/engine/test/**` (unit tests) | unit | ~35 s |
+   | `apps/desktop/**` | svelte-check + desktop tsc + unit | ~90 s |
+   | `apps/engine/src/**`, integration tests | engine typecheck + unit + integration | ~70 s |
+   | `packages/`, root files, `scripts/` | all five | ~90 s |
+
+   Times are for an idle machine. They grow several times over when other sessions are running tests.
 3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and
    checks again.
 4. **Syncs** the primary checkout and pushes to `origin` if one exists, then removes the worktree and branch.
+
+`land-status` shows each entry's current steps, and wait and run time once it ended. The full log, streamed
+step by step, is `.worktrees/logs/<entry>.log`.
 
 A refusal never stops the queue. An entry ends as `needs-attention` (a rebase conflict, local edits in the primary
 checkout to the same files, or a dependency change checked against linked `node_modules`, see 1.1) or `failed`
