@@ -14,6 +14,7 @@
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTestEngine, bundlePath } from './build-test-engine.mjs';
@@ -156,21 +157,38 @@ async function freePort() {
   });
 }
 
+/**
+ * Where an e2e run writes its data, profiles and temp files. Normally `.e2e-runs` in the checkout, but not when the
+ * checkout lives in a OneDrive folder: a run writes thousands of files, the sync client then spends minutes scanning
+ * them, and while it does Vite's config load has taken 76 s and an Electron launch over a minute, which timed tests
+ * out. There the runs go under the system temp folder, one folder per checkout. HOWLNESS_E2E_DIR overrides both.
+ */
+function e2eBaseDir() {
+  if (process.env.HOWLNESS_E2E_DIR) return path.resolve(process.env.HOWLNESS_E2E_DIR);
+  const synced = [process.env.OneDrive, process.env.OneDriveCommercial, process.env.OneDriveConsumer]
+    .filter(Boolean)
+    .map((dir) => path.resolve(dir).toLowerCase() + path.sep);
+  const inSynced = synced.some((dir) => (root.toLowerCase() + path.sep).startsWith(dir));
+  if (!inSynced) return path.join(root, '.e2e-runs');
+  return path.join(os.tmpdir(), 'howlness-e2e', path.basename(root));
+}
+
 async function e2e() {
   await buildTestEngine();
   // e2e/desktop.spec.ts launches the Electron shell from its built bundle.
   run(node, [path.join(root, 'scripts', 'build-electron.mjs')]);
   console.log(`\n▸ browser E2E · ${node} + system Chrome`);
-  // Playwright puts profiles and artifacts under the system temp dir, which the
-  // sandbox does not allow here; keep everything inside the repository.
-  const tmp = path.join(root, '.e2e-runs', 'tmp');
+  const base = e2eBaseDir();
+  fs.mkdirSync(base, { recursive: true });
+  const runDir = fs.mkdtempSync(path.join(base, 'run-'));
+  const tmp = path.join(runDir, 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
   const enginePort = await freePort();
   let uiPort = await freePort();
   while (uiPort === enginePort) uiPort = await freePort();
   // Ports and the workspace are chosen once here: the Playwright config is
   // re-evaluated in every worker, so generating them there would desync workers.
-  const runDir = path.join(root, '.e2e-runs', `${Date.now()}`);
+  console.log(`  run folder: ${runDir}`);
   const workspace = path.join(runDir, 'workspace');
   fs.mkdirSync(workspace, { recursive: true });
   fs.writeFileSync(path.join(workspace, 'README.md'), '# e2e workspace\n');
@@ -182,6 +200,7 @@ async function e2e() {
     E2E_UI_PORT: String(uiPort),
     E2E_WORKSPACE: workspace,
     E2E_DATA_DIR: path.join(runDir, 'data'),
+    E2E_RUN_DIR: runDir,
   });
 }
 

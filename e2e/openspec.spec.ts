@@ -91,10 +91,12 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(page.locator('.os-req-name')).toHaveText(['Login', 'Logout', 'Session timeout']);
 });
 
-// A second copy for the stage flow, with a change whose review asks for a revision.
-const stagesDir = path.join(path.dirname(workspace), 'openspec-stages-store');
+// A second copy for the stage flow, with a change whose review asks for a revision. Each attempt gets its own copy
+// and scope: a retry runs on the same engine, where the Review session attempt 1 started is still working and keeps
+// Next disabled. The retry's name must not contain the first one's, or the rail lookup could find the old scope.
+const stagesDirFor = (retry: number) => path.join(path.dirname(workspace), retry === 0 ? 'openspec-stages-store' : `openspec-stages-retry${retry}`);
 
-function seedStagesStore(): void {
+function seedStagesStore(stagesDir: string): void {
   if (fs.existsSync(stagesDir)) return;
   fs.cpSync(fixture, stagesDir, { recursive: true });
   const gated = path.join(stagesDir, 'openspec', 'changes', 'gated-change');
@@ -127,10 +129,11 @@ test('the rail\'s Change selector replaces the old button: "+ New change…" han
 
 test('Next starts the right stage in the Sessions tab, and a closed review gate says why', async ({ page }) => {
   test.setTimeout(180_000);
-  seedStagesStore();
+  const stagesDir = stagesDirFor(test.info().retry);
+  seedStagesStore(stagesDir);
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await openScope(page, 'openspec-stages-store');
+  await openScope(page, path.basename(stagesDir));
   const panel = openspecPanel(page);
 
   // add-dark-mode has its design: Next is Review, and it starts at once in the Sessions tab.

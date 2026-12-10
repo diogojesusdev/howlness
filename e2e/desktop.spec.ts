@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,12 +35,20 @@ function shellEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
   // A terminal that exports this would start Electron as plain Node.
   delete env.ELECTRON_RUN_AS_NODE;
+  // scripts/chat-suite.mjs exports the Node it found for the test servers. Passed on, it would make the shell run
+  // its engine on that Node instead of Electron's own, which is what these tests are here to prove, and make
+  // nodeStatus() spawn `node --version` with a 10 s timeout that a cold start can miss.
+  delete env.HOWLNESS_NODE;
   return {
     ...env,
     HOWLNESS_DEV_URL: pageUrl,
     HOWLNESS_USER_DATA: userData,
     HOWLNESS_FAKE_MODEL: '1',
     HOWLNESS_E2E_HIDDEN: process.env.HOWLNESS_E2E_SHOW_WINDOWS === '1' ? '0' : '1',
+    // The engine bundle scripts/chat-suite.mjs already built, as the dev launcher passes its own. Without it the
+    // shell runs the engine sources through tsx and every launch compiles the whole engine, which took most of a
+    // test's 90 s and made these tests time out.
+    ...(process.env.HOWLNESS_ENGINE_ENTRY ? { HOWLNESS_DEV_ENGINE: process.env.HOWLNESS_ENGINE_ENTRY } : {}),
   };
 }
 
@@ -49,21 +57,36 @@ const shellArgs = () => ['.', ...(process.platform === 'linux' ? ['--no-sandbox'
 async function launch(extraEnv: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const launched = await electron.launch({ cwd: desktopDir, args: shellArgs(), env: { ...shellEnv(), ...extraEnv } });
   app = launched;
-  // The shell opens a small loader window first; wait for it to hand over to the app window.
+  // The shell opens a small loader window first and closes it once the app window is revealed. Wait for that
+  // handover as one condition: a single window left, and it is the app page. "One window" alone is also true
+  // before the app window exists.
   await launched.firstWindow();
   if (process.env.HOWLNESS_E2E_SHOW_WINDOWS !== '1') {
     expect(await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((win) => !win.isVisible()))).toBe(true);
   }
-  await expect.poll(
-    () => launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
-    { timeout: 90_000 },
-  ).toBe(1);
   let page: Page | undefined;
-  await expect.poll(() => {
+  await expect.poll(async () => {
+    const count = await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
     page = launched.windows().find((candidate) => !candidate.url().startsWith('data:'));
-    return page !== undefined;
-  }, { timeout: 30_000 }).toBe(true);
+    return count === 1 && page !== undefined;
+  }, { timeout: 60_000 }).toBe(true);
   return { app: launched, page: page! };
+}
+
+/** Quits the shell, and kills it and the engine it started if it does not quit in time (a shell stuck mid-start). */
+async function closeShell(shell: ElectronApplication): Promise<void> {
+  const pid = shell.process().pid;
+  const closed = await Promise.race([
+    shell.close().then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000).unref()),
+  ]);
+  if (closed || !pid) return;
+  if (process.platform === 'win32') {
+    const result = spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'inherit' });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`Could not stop Electron process ${pid}: ${result.status}`);
+  }
+  else shell.process().kill('SIGKILL');
 }
 
 test.beforeEach(() => {
@@ -71,9 +94,16 @@ test.beforeEach(() => {
 });
 
 test.afterEach(async () => {
-  await app?.close().catch(() => undefined);
+  if (app) await closeShell(app);
   app = null;
-  fs.rmSync(userData, { recursive: true, force: true });
+  // The shell and its engine release their files a moment after they exit (and a sync client or antivirus may
+  // hold them a little longer), so a delete right away can fail with EPERM. Retry, then leave the folder: it is
+  // inside the run's own folder, and a leftover must not fail a test that passed.
+  try {
+    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) {
+    console.warn(`left ${userData} behind: ${(error as Error).message}`);
+  }
 });
 
 test('configuration source tabs work in the desktop window', async ({}, testInfo) => {
@@ -381,15 +411,20 @@ test('Ctrl +, Ctrl - and Ctrl 0 zoom the page', async () => {
 });
 
 test('only one copy runs per data folder; a second launch leaves and the first stays', async () => {
+  // Two Electron starts in one test: a second cold start of electron.exe has taken over 30 s on a loaded Windows
+  // machine, so this test gets more room than the others. The time the second copy took is recorded below.
+  test.setTimeout(150_000);
   const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
 
   const electronBinary = createRequire(import.meta.url)('electron') as string;
+  const startedAt = Date.now();
   const second = spawn(electronBinary, shellArgs(), { cwd: desktopDir, env: shellEnv(), stdio: 'ignore', windowsHide: true });
   const code = await new Promise<number | null>((resolve) => {
-    const timer = setTimeout(() => { second.kill(); resolve(-1); }, 30_000);
+    const timer = setTimeout(() => { second.kill(); resolve(-1); }, 60_000);
     second.on('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
   });
+  test.info().annotations.push({ type: 'second launch exited after', description: `${Date.now() - startedAt} ms` });
   expect(code).toBe(0);
   expect(await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
   if (process.env.HOWLNESS_E2E_SHOW_WINDOWS !== '1') {

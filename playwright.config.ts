@@ -4,7 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const runDir = path.join(root, '.e2e-runs', `${Date.now()}`);
+// scripts/chat-suite.mjs picks the run folder (outside a synced folder when it has to); a bare `playwright test` uses
+// one in the checkout.
+const runDir = process.env.E2E_RUN_DIR ?? path.join(root, '.e2e-runs', `${Date.now()}`);
 const workspace = process.env.E2E_WORKSPACE ?? path.join(runDir, 'workspace');
 fs.mkdirSync(workspace, { recursive: true });
 fs.writeFileSync(path.join(workspace, 'README.md'), '# e2e workspace\n');
