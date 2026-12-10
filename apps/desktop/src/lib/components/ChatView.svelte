@@ -4,6 +4,7 @@ import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@how
 import { fmtClock, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openOrchestrator } from '../openspec/openspec.svelte';
+import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
 import { store } from '../store.svelte';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
@@ -97,6 +98,37 @@ const visibleTimeline = $derived.by(() => {
     || (item.kind === 'approval' && !item.approval.decision));
 });
 
+// The agent's intermediate work between two prompts folds into one row. Older turns start folded, the latest one open;
+// "all" (the header button) and a click on one row each override that, the click winning.
+type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
+const entries = $derived(groupTimeline(visibleTimeline));
+const processEntries = $derived(entries.filter((entry): entry is ProcessEntry => entry.kind === 'process'));
+let foldAll = $state<'default' | 'folded' | 'open'>('default');
+let foldOverride = $state<Record<string, boolean>>({});
+$effect(() => {
+  void store.sessionId;
+  foldAll = 'default';
+  foldOverride = {};
+});
+
+function isFolded(entry: ProcessEntry): boolean {
+  const own = foldOverride[entry.id];
+  if (own !== undefined) return own;
+  if (foldAll !== 'default') return foldAll === 'folded';
+  return !entry.latest;
+}
+
+function toggleFold(entry: ProcessEntry) {
+  foldOverride = { ...foldOverride, [entry.id]: !isFolded(entry) };
+}
+
+const allFolded = $derived(processEntries.every(isFolded));
+
+function toggleAllFolds() {
+  foldAll = allFolded ? 'open' : 'folded';
+  foldOverride = {};
+}
+
 /**
  * The streaming bubble is re-rendered at most every 80ms, not on every token:
  * each render parses the whole answer (markdown, syntax highlighting and a full
@@ -188,6 +220,10 @@ $effect(() => {
   // read per change rather than per scroll, so a long session does not pay for the rail.
   const marks = promptMarks;
   const box = scroller;
+  // folding a group moves every prompt below it
+  void entries;
+  void foldAll;
+  void foldOverride;
   if (!box || marks.length < 2) {
     markOffsets = [];
     return;
@@ -468,10 +504,6 @@ const contextPct = $derived.by(() => {
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
 });
 
-function itemKey(item: TimelineItem): string {
-  return item.id;
-}
-
 const kindLabel = $derived(session
   ? session.kind === 'orchestrator'
     ? { icon: 'workflow' as const, text: 'orchestrator' }
@@ -548,6 +580,11 @@ const kindLabel = $derived(session
               {/if}
             </span>
           {/if}
+          {#if processEntries.length > 0}
+            <button type="button" class="ws-btn-tiny" title={allFolded ? 'Show the thinking and tool calls between prompts' : 'Hide the thinking and tool calls between prompts'} onclick={toggleAllFolds}>
+              <Icon name={allFolded ? 'chevron-down' : 'chevron-up'} size={12} />{allFolded ? 'Expand steps' : 'Collapse steps'}
+            </button>
+          {/if}
           <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>
             {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
           </button>
@@ -621,7 +658,7 @@ const kindLabel = $derived(session
         {#if clearedAt}
           <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <button type="button" class="ws-btn-tiny" onclick={showCleared}>Show them</button></div>
         {/if}
-        {#each visibleTimeline as item (itemKey(item))}
+        {#snippet timelineItem(item: TimelineItem)}
           {#if item.kind === 'user'}
             <div class="ws-msg-user" data-prompt-id={item.from ? undefined : item.id}>
               <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">
@@ -718,6 +755,26 @@ const kindLabel = $derived(session
                 {#if retrying}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
                 Retry
               </button>
+            </div>
+          {/if}
+        {/snippet}
+
+        {#each entries as entry (entry.kind === 'item' ? entry.item.id : `process:${entry.id}`)}
+          {#if entry.kind === 'item'}
+            {@render timelineItem(entry.item)}
+          {:else}
+            {@const folded = isFolded(entry)}
+            <div class="hl-process" class:folded>
+              <button type="button" class="hl-process-head" aria-expanded={!folded} onclick={() => toggleFold(entry)}>
+                <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
+                <span class="hl-process-label">Worked</span>
+                <span class="hl-process-sum">{processSummary(entry)}</span>
+              </button>
+              {#if !folded}
+                <div class="hl-process-body">
+                  {#each entry.items as inner (inner.id)}{@render timelineItem(inner)}{/each}
+                </div>
+              {/if}
             </div>
           {/if}
         {/each}
@@ -840,6 +897,12 @@ const kindLabel = $derived(session
   .hl-queue-send:hover:not(:disabled) { background: rgba(217, 164, 65, 0.12); }
   .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
+  .hl-process { display: grid; gap: 6px; }
+  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }
+  .hl-process-head:hover { border-color: var(--border-strong); color: var(--text); }
+  .hl-process-label { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
+  .hl-process-sum { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-process-body { display: grid; gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
   .hl-next, .hl-links { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
   .hl-next-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }

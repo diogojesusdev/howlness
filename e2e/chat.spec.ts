@@ -158,6 +158,34 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await waitForAssistant(page, 'tool call finished');
 });
 
+test('folds the steps of older turns, keeps the latest open, and the header button toggles all', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[tool] run something folded');
+  await page.getByRole('button', { name: 'Allow for this session' }).click();
+  await waitForAssistant(page, 'tool call finished');
+  const heads = page.locator('.hl-process-head');
+  // The latest turn is open: its tool call is on screen.
+  await expect(heads).toHaveCount(1);
+  await expect(heads.first()).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
+
+  // A new prompt makes that turn older: it folds, the final answer stays.
+  await page.getByRole('textbox', { name: 'Message' }).fill('Summarise this project.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.ws-bubble').last()).toContainText('Summarise this project');
+  await expect(heads.first()).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 });
+  await expect(page.locator('.hl-tool')).toHaveCount(0);
+  await expect(page.locator('.hl-msg-copilot', { hasText: 'tool call finished' })).toBeVisible();
+
+  // One row opens on its own; the header button opens and folds them all.
+  await heads.first().click();
+  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
+  await page.getByRole('button', { name: 'Collapse steps' }).click();
+  await expect(page.locator('.hl-tool')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Expand steps' }).click();
+  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
+});
+
 test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {
   await openScope(page);
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
