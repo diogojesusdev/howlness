@@ -45,6 +45,18 @@ let electron = null;
 let stopping = false;
 let intentionalRestart = false;
 
+// ---------- Vite ----------
+// Started first: it is the slowest part of a launch, and nothing it does depends on the builds below.
+const vite = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
+  cwd: desktop,
+  env: { ...process.env, HOWLNESS_UI_PORT: String(uiPort) },
+  stdio: 'inherit',
+});
+vite.on('exit', (code) => {
+  if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
+});
+// The window does not wait for Vite: it shows its loader and loads the page as soon as the server answers.
+
 const options = shellBuildOptions(root, { sourcemap: true });
 const watchPlugin = (name, onRebuilt) => ({
   name: `rebuilt-${name}`,
@@ -61,14 +73,15 @@ const watchPlugin = (name, onRebuilt) => ({
     });
   },
 });
-const contexts = await Promise.all(['main', 'preload'].map((name) => context({
+const contexts = [];
+contexts.push(...await Promise.all(['main', 'preload'].map((name) => context({
   ...options,
   entryPoints: { [name]: options.entryPoints[name] },
   plugins: [watchPlugin(name, () => (name === 'preload' ? electron?.send?.('howlness:reload-window') : autoRelaunchNow()))],
-})));
+}))));
 for (const ctx of contexts) {
   const result = await ctx.rebuild();
-  if (result.errors.length) { console.error('The desktop shell does not build.'); process.exit(1); }
+  if (result.errors.length) { console.error('The desktop shell does not build.'); killTree(vite); process.exit(1); }
 }
 for (const ctx of contexts) await ctx.watch();
 
@@ -89,18 +102,6 @@ try {
   const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
   console.error(`howlness: the engine bundle did not build (${reason}); starting the sources through tsx instead.`);
 }
-
-// ---------- Vite ----------
-const vite = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
-  cwd: desktop,
-  env: { ...process.env, HOWLNESS_UI_PORT: String(uiPort) },
-  stdio: 'inherit',
-});
-vite.on('exit', (code) => {
-  if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
-});
-
-// The window does not wait for Vite: it shows its loader and loads the page as soon as the server answers.
 
 // ---------- Electron ----------
 function killTree(child) {

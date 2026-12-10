@@ -105,7 +105,8 @@ function createSplash(): BrowserWindow {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
+    // In the taskbar, so a launch that another window covers can still be found rather than seeming to have vanished.
+    skipTaskbar: false,
     // Shown at once, in the app's background colour: waiting for the first paint would add a second of nothing.
     show: true,
     center: true,
