@@ -171,6 +171,15 @@ async function open(path: string) {
   }
 }
 
+$effect(() => {
+  const wanted = store.pendingFile;
+  if (!wanted) return;
+  store.pendingFile = null;
+  void open(wanted.path).then(() => {
+    if (selected === wanted.path && wanted.from) picked = { start: wanted.from, end: wanted.to ?? wanted.from };
+  });
+});
+
 function toggleChanges(): void {
   changesOpen = !changesOpen;
   localStorage.setItem('howlness.artifacts.changes', changesOpen ? 'open' : 'closed');

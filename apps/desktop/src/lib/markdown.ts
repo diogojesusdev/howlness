@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
+import { parseInternalHref } from './internalLinks';
 
 /**
  * Two parsers: one that highlights code and one that only escapes it. A
@@ -35,6 +36,7 @@ function createMarked(highlight: boolean): Marked {
       },
       link({ href, title, tokens }: { href: string; title?: string | null; tokens: unknown[] }) {
         const text = this.parser.parseInline(tokens as never);
+        if (parseInternalHref(href)) return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(href)}"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
         const safeHref = /^https?:\/\//i.test(href) || href.startsWith('#') || href.startsWith('mailto:') ? href : '#';
         return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
       },

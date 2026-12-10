@@ -769,6 +769,7 @@ export class SessionHost {
         preset.systemPromptAppend ?? '',
         emojiAllowed ? EMOJI_GUIDANCE : '',
         ASK_GUIDANCE,
+        RICH_GUIDANCE,
         PLAN_GUIDANCE,
         uiTools.length ? UI_GUIDANCE : '',
         notesAllowed ? NOTES_GUIDANCE : '',
@@ -1170,7 +1171,7 @@ export class SessionHost {
     const record = live.record;
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
     if (record.backend === 'copilot' && !record.copilotGreeted) {
-      const append = [this.preset(record.presetId, record.cwd).systemPromptAppend?.trim(), ...this.#contributedPrompt(record)]
+      const append = [this.preset(record.presetId, record.cwd).systemPromptAppend?.trim(), RICH_GUIDANCE, ...this.#contributedPrompt(record)]
         .filter(Boolean)
         .join('\n\n');
       if (append) prompt = `${append}\n\n${prompt}`;
@@ -2454,6 +2455,19 @@ export class SessionHost {
 const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
   + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
   + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
+
+const RICH_GUIDANCE = [
+  'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
+  'Rich blocks are fenced code blocks whose info string is mai-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
+  '- mai-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder.',
+  '- mai-diff: a unified diff. Keys: title, file, why.',
+  '- mai-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',
+  '- mai-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
+  '- mai-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
+  '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
+  'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>). Paths are relative to the session folder. Only link to files, sessions and changes you know exist.',
+  'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
+].join('\n');
 
 const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '
   + 'set_session_emoji with exactly one emoji that captures what this session is for (the work, not the app: 🐛 for a bug hunt, '

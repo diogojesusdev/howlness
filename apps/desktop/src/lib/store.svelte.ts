@@ -74,6 +74,8 @@ class Store {
   node = $state<NodeStatus | null>(null);
   tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
   scopeView = $state<Tab>('sessions');
+  /** A file a message linked to: the Artifacts tab opens it, then clears this. */
+  pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);
   scopeId = $state<string | null>(null);
   sessionId = $state<string | null>(null);
   /** The folder whose project skills/agents the pickers and library show. */

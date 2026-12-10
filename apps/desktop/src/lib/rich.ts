@@ -1,4 +1,4 @@
-export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs';
+export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs' | 'refs';
 
 export interface RichBlock {
   kind: RichKind;
@@ -25,7 +25,7 @@ export interface TabPane {
   body: string;
 }
 
-const OPEN = /^\s*(`{3,}|~{3,})\s*mai-(code|tasks|details|diff|tabs)\s*$/;
+const OPEN = /^\s*(`{3,}|~{3,})\s*mai-(code|tasks|details|diff|tabs|refs)\s*$/;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
 /**

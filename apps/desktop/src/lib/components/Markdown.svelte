@@ -1,4 +1,6 @@
 <script lang="ts">
+import { parseInternalHref } from '../internalLinks';
+import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
 
 let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
@@ -35,6 +37,14 @@ async function drawMermaid(root: HTMLDivElement) {
   }
 }
 
+function onLink(event: MouseEvent) {
+  const link = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[data-hl]');
+  const target = link ? parseInternalHref(link.dataset.hl ?? '') : null;
+  if (!target) return;
+  event.preventDefault();
+  openInternal(target);
+}
+
 $effect(() => {
   const html = rendered;
   if (!host) return;
@@ -44,7 +54,8 @@ $effect(() => {
 });
 </script>
 
-<div class={`hl-prose ${proseClass}`} bind:this={host}>{@html rendered}</div>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class={`hl-prose ${proseClass}`} bind:this={host} onclick={onLink}>{@html rendered}</div>
 
 <style>
   :global(.hl-mermaid) { margin: 8px 0; padding: 8px; border: 1px solid var(--border); background: #17140f; overflow-x: auto; }
