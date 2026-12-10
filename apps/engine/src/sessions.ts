@@ -588,7 +588,7 @@ export class SessionHost {
       contextLimit: record.contextLimit ?? null,
       contextTier: record.contextTier ?? null,
       contextOptions: record.contextOptions ?? [],
-      mode: record.mode ?? DEFAULT_SESSION_MODE,
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId,
       presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
@@ -1642,7 +1642,7 @@ export class SessionHost {
     const forced = forceSkillPrompt(record.cwd, record.skills);
     if (forced) parts.push(forced);
     // Composed per turn, so a mode picked mid-session applies from the next message.
-    const mode = record.mode ?? DEFAULT_SESSION_MODE;
+    const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
     const guidance = modeGuidance(mode, record.modeAnnounced);
     if (guidance) parts.push(guidance);
     if (record.modeAnnounced !== mode) {

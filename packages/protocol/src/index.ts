@@ -1062,8 +1062,8 @@ export interface MessageSender {
   kind?: SessionKind;
 }
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
-/** How freely the agent works: autopilot rarely stops, normal is the default, grilla questions everything unclear. */
-export type SessionMode = 'autopilot' | 'normal' | 'grilla';
+/** How freely the agent works: autopilot rarely stops, normal is the default, grill questions everything unclear. */
+export type SessionMode = 'autopilot' | 'normal' | 'grill';
 
 export type ContextTier = 'default' | 'long_context';
 export interface ContextOption {

@@ -719,7 +719,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
           model: { type: 'string', description: 'Model reference, as list_sessions prints it (default: the user\'s default model).' },
           effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
-          mode: { type: 'string', description: 'Session mode: autopilot (rarely stops), normal, grilla (questions everything unclear).' },
+          mode: { type: 'string', description: 'Session mode: autopilot (rarely stops), normal, grill (questions everything unclear).' },
           backend: { type: 'string', description: 'Agent loop: openrouter (PI) or copilot, as list_sessions prints them.' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
         }, ['prompt']),
@@ -1050,7 +1050,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       name: 'configure_session',
       label: 'Configure a session',
       description:
-        'Change another session\'s model, reasoning effort, mode (autopilot / normal / grilla), tool-approval mode or skills, in any '
+        'Change another session\'s model, reasoning effort, mode (autopilot / normal / grill), tool-approval mode or skills, in any '
         + 'repo or folder. A running session keeps its model until its turn ends. Use the exact values list_sessions prints; anything '
         + `else is refused and the result says what is valid. The backend (PI or Copilot) is fixed once a session exists. At most ${MAX_TURN_CONFIGURES} per turn. `
         + 'Only when the user asked, or for sessions you started or messaged.',
@@ -1059,7 +1059,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
         session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
         model: { type: 'string', description: 'Model reference, as list_sessions prints it.' },
         effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
-        mode: { type: 'string', description: 'autopilot, normal or grilla.' },
+        mode: { type: 'string', description: 'autopilot, normal or grill.' },
         approvals: { type: 'string', description: 'Tool approvals: ask, safe or all.' },
         skills: { type: 'array', items: { type: 'string' }, description: 'The skills it should load (replaces its list).' },
       }, ['session_id']),

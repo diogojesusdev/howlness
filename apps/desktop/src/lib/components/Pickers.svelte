@@ -32,7 +32,7 @@ const contextLabel = $derived(copilot
 const MODES: Array<{ id: SessionMode; hint: string }> = [
   { id: 'autopilot', hint: 'Keeps going until the goal is done; asks only when it truly cannot continue.' },
   { id: 'normal', hint: 'The default behaviour.' },
-  { id: 'grilla', hint: 'Adversarial: thinks harder about each decision and asks whenever something is unclear.' },
+  { id: 'grill', hint: 'Adversarial: thinks harder about each decision and asks whenever something is unclear.' },
 ];
 
 const models = $derived.by(() => {

@@ -5,7 +5,8 @@ describe('session modes', () => {
   it('accepts only the three known modes', () => {
     expect(parseSessionMode('autopilot')).toBe('autopilot');
     expect(parseSessionMode('normal')).toBe('normal');
-    expect(parseSessionMode('grilla')).toBe('grilla');
+    expect(parseSessionMode('grill')).toBe('grill');
+    expect(parseSessionMode('grilla')).toBe('grill'); // legacy saved value
     expect(parseSessionMode('turbo')).toBeNull();
     expect(parseSessionMode(undefined)).toBeNull();
   });
@@ -16,13 +17,13 @@ describe('session modes', () => {
   });
 
   it('tells the agent when a session goes back to normal', () => {
-    expect(modeGuidance('normal', 'grilla')).toContain('NORMAL');
+    expect(modeGuidance('normal', 'grill')).toContain('NORMAL');
   });
 
-  it('gives autopilot and grilla opposite instructions about asking', () => {
+  it('gives autopilot and grill opposite instructions about asking', () => {
     expect(modeGuidance('autopilot', undefined)).toContain('AUTOPILOT');
     expect(modeGuidance('autopilot', undefined)).toContain('truly cannot proceed');
-    expect(modeGuidance('grilla', 'normal')).toContain('GRILLA');
-    expect(modeGuidance('grilla', 'normal')).toContain('call ask_user before going further');
+    expect(modeGuidance('grill', 'normal')).toContain('GRILL');
+    expect(modeGuidance('grill', 'normal')).toContain('call ask_user before going further');
   });
 });
