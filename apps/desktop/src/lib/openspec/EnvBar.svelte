@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { StageAction } from '@howlness/protocol';
+import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangeEnv } from './codeState.svelte';
@@ -12,9 +13,11 @@ import TextOverlay from './TextOverlay.svelte';
  * (RUNBOOK.md, Start all, and the Feature env jobs: find the deployment, read
  * the cluster settings, link two services; each job is a session started with
  * one click), the services and links that match no repo, and the env.json
- * problems. The services themselves are listed under their repo.
+ * problems. The services themselves are listed under their repo. `tabs` (the
+ * Local | Feature env switch) is drawn under the toolbar: its buttons apply to
+ * both environments, each behaving a little differently.
  */
-let { env, other, featureEnv = null, mode = null }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null } = $props();
+let { env, other, featureEnv = null, mode = null, tabs }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; tabs?: Snippet } = $props();
 
 const status = $derived(env.env);
 const remote = $derived(status?.services.filter((service) => service.remote) ?? []);
@@ -84,6 +87,7 @@ function startPair() {
         </button>
       {/if}
     </div>
+    {@render tabs?.()}
     {#if env.pair}
       <div class="os-env-pair" role="group" aria-label="Link two services">
         <select aria-label="Service that calls" bind:value={env.pair.from}>

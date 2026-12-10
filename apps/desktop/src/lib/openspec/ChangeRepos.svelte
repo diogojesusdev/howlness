@@ -176,18 +176,19 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {@render top?.()}
 
 {#if envShown}
-  <section class="os-code" aria-label="Environments">
-    <div class="os-envtabs" role="tablist" aria-label="Environment">
-      {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
-        {@const k = kinds[key as 'local' | 'feature']}
-        <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
-          title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
-          {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
-        </button>
-      {/each}
-    </div>
-    <EnvBar {env} other={groups.other} {featureEnv} {mode} />
-  </section>
+  <EnvBar {env} other={groups.other} {featureEnv} {mode}>
+    {#snippet tabs()}
+      <div class="os-envtabs" role="tablist" aria-label="Environment">
+        {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
+          {@const k = kinds[key as 'local' | 'feature']}
+          <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
+            title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
+            {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
+          </button>
+        {/each}
+      </div>
+    {/snippet}
+  </EnvBar>
 {:else if env.error && !env.env}
   <EnvBar {env} other={groups.other} {featureEnv} {mode} />
 {/if}

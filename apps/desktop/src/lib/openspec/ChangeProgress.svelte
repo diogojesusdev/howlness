@@ -29,6 +29,7 @@ let {
   qaStep = null,
   onQa,
   after,
+  beforeNext,
 }: {
   scopeId: string;
   change: string;
@@ -40,6 +41,8 @@ let {
   qaStep?: OpenSpecStep | null;
   onQa?: (step: OpenSpecStep) => void;
   after?: Snippet<[ChangeDetail]>;
+  /** Drawn between the step rail and the Next button (the task bar). */
+  beforeNext?: Snippet<[ChangeDetail]>;
 } = $props();
 
 const watch = new ChangeWatch();
@@ -172,6 +175,7 @@ async function setOverride(on: boolean) {
       {/each}
     </ol>
 
+    {#if beforeNext}{@render beforeNext(detail)}{/if}
     {#if !detail.archived}
       <div class="ws-next-row os-next" role="group" aria-label="What to do">
         {#if detail.next}

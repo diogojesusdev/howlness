@@ -210,7 +210,13 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {:else}
                 {#if selected}
                   <ChangeProgress {scopeId} change={selected} {detail} compact qa={answered} {qaStep}
-                    onQa={(step) => detail && progressView.toggleQa(scopeId, detail.id, step)} />
+                    onQa={(step) => detail && progressView.toggleQa(scopeId, detail.id, step)}>
+                    {#snippet beforeNext(shown)}
+                      {#if shown.taskList && shown.taskList.total > 0}
+                        <TaskChecklist list={shown.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
+                      {/if}
+                    {/snippet}
+                  </ChangeProgress>
                 {/if}
                 {#if detail}
                   {#if !detail.archived}
@@ -221,9 +227,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                     <ChecksStrip {scopeId} {detail} />
                   {/if}
                   <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
-                  {#if detail.taskList && detail.taskList.total > 0}
-                    <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
-                  {/if}
                 {:else if selected && !watch.error}
                   <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
                 {/if}
