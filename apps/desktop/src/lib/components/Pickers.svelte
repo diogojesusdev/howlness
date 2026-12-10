@@ -78,13 +78,13 @@ async function chooseModel(item: ModelInfo) {
         <div class="hl-picker-pop" role="menu">
           {#each store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)) as item (item.id)}
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
+              title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
               onclick={() => apply('preset', 'presetId', item.id)}>
               <span>{item.name}</span>
-              <small>{originLabel(item.origin)}{item.description ? ` · ${item.description}` : ''}</small>
             </button>
           {/each}
-          <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { open = null; store.tab = 'settings'; }}>
-            <span><Icon name="settings" size={12} /> Manage skills & agents</span><small>Install from GitHub, edit, revert.</small>
+          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
+            <span><Icon name="settings" size={12} /> Manage skills & agents</span>
           </button>
         </div>
       {/if}
@@ -141,25 +141,26 @@ async function chooseModel(item: ModelInfo) {
         {#if store.skills.length > 8}
           <input class="hl-picker-search" placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} />
         {/if}
-        <button type="button" class="hl-picker-item" onclick={() => apply('skills', 'skills', [])}>
-          <span>Automatic</span><small>PI picks the skill from its name and description.</small>
+        <button type="button" class="hl-picker-item" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [])}>
+          <span>Automatic</span>
         </button>
         {#each skills as skill (skill.path)}
           <button type="button" class="hl-picker-item" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
+            title={`${skill.source} · ${skill.description || skill.name}`}
             onclick={() => {
               const next = store.picks.skills.includes(skill.name)
                 ? store.picks.skills.filter((name: string) => name !== skill.name)
                 : [...store.picks.skills, skill.name];
               void apply('skills', 'skills', next);
             }}>
-            <span>{skill.name}</span><small>{skill.source} · {skill.description || skill.name}</small>
+            <span>{skill.name}</span>
           </button>
         {/each}
         {#if skills.length === 0}
           <div class="hl-picker-item"><small>{store.skills.length === 0 ? 'No skills found in this folder.' : 'No skills match.'}</small></div>
         {/if}
-        <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { open = null; store.tab = 'settings'; }}>
-          <span><Icon name="settings" size={12} /> Manage skills & agents</span><small>Install from GitHub, edit, revert.</small>
+        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
+          <span><Icon name="settings" size={12} /> Manage skills & agents</span>
         </button>
       </div>
     {/if}
