@@ -16,6 +16,7 @@ import Pickers from './Pickers.svelte';
 import PlanPanel from './PlanPanel.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
+import Thinking from './Thinking.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
 
@@ -638,10 +639,7 @@ const kindLabel = $derived(session
               <RichMessage text={item.text} sessionId={store.sessionId} />
             </div>
           {:else if item.kind === 'thinking'}
-            <details class="hl-thinking">
-              <summary>thinking</summary>
-              <Markdown text={item.text} />
-            </details>
+            <Thinking text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
           {:else if item.kind === 'question'}
@@ -721,7 +719,7 @@ const kindLabel = $derived(session
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking}<details class="hl-thinking" open><summary>thinking…</summary><Markdown text={rendered.thinking} streaming /></details>{/if}
+            {#if rendered.thinking}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={liveText} streaming />{/if}
             <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
