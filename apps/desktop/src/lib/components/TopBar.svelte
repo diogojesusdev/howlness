@@ -8,6 +8,11 @@ let busyTab = $state<'reviews' | null>(null);
 /** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'openrouter');
 const copilot = $derived(store.app?.copilot ?? null);
+/** The runtime the open session runs on, or the one new sessions get when none is open. */
+const runtime = $derived(store.activeSession?.backend ?? backend);
+const runtimeTitle = $derived(`${store.activeSession ? 'This session runs' : 'New sessions run'} on ${runtime === 'copilot'
+  ? 'the GitHub Copilot CLI'
+  : 'the PI agent loop (OpenRouter)'}`);
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
 const copilotWarning = $derived.by(() => {
   if (!copilot || !copilot.installed) return 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.';
@@ -67,6 +72,9 @@ async function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     <span class="hl-conn" title={store.connected ? 'Engine connected' : 'Reconnecting to the engine'}>
       <span class="hl-dot" class:ok={store.connected} class:err={!store.connected && !store.loading}></span>
       {store.connected ? 'engine' : 'offline'}
+    </span>
+    <span class="hl-conn hl-runtime" title={runtimeTitle}>
+      <Icon name={runtime === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtime === 'copilot' ? 'Copilot' : 'PI'}
     </span>
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>

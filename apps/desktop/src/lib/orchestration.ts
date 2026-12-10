@@ -77,7 +77,7 @@ export function launchedLine(session: SessionSummary): { text: string; tone: '' 
  * are; everything else keeps its order.
  */
 export function nestLaunched(sessions: SessionSummary[]): Array<{ session: SessionSummary; nested: boolean }> {
-  const orchestrators = new Set(sessions.filter((session) => session.kind === 'orchestrator').map((session) => session.id));
+  const orchestrators = new Set(sessions.filter(isOrchestrator).map((session) => session.id));
   const childrenOf = new Map<string, SessionSummary[]>();
   for (const session of sessions) {
     const by = session.launchedBy;
@@ -94,4 +94,24 @@ export function nestLaunched(sessions: SessionSummary[]): Array<{ session: Sessi
     for (const child of childrenOf.get(session.id) ?? []) out.push({ session: child, nested: true });
   }
   return out;
+}
+
+/**
+ * Whether a session is an orchestrator: one opened as such (`kind`), or a work session that runs the
+ * Orchestrator agent preset.
+ */
+export const isOrchestrator = (session: Pick<SessionSummary, 'kind' | 'presetId'>): boolean =>
+  session.kind === 'orchestrator' || session.presetId === 'orchestrator';
+
+/**
+ * Where "Back" goes from a session: the session that started it (`launchedBy`), or else the orchestrator
+ * that last messaged it (`messagedBy`). Null when neither is known or still exists.
+ */
+export function parentOf(session: SessionSummary, sessions: SessionSummary[]): { session: SessionSummary; orchestrator: boolean } | null {
+  for (const id of [session.launchedBy, session.messagedBy]) {
+    if (!id || id === session.id) continue;
+    const parent = sessions.find((item) => item.id === id);
+    if (parent) return { session: parent, orchestrator: isOrchestrator(parent) };
+  }
+  return null;
 }

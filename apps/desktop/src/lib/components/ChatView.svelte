@@ -6,9 +6,11 @@ import { openExternal } from '../shell';
 import { openOrchestrator } from '../openspec/openspec.svelte';
 import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
 import { store } from '../store.svelte';
+import { isOrchestrator, parentOf } from '../orchestration';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
+import ClearSessionDialog from './ClearSessionDialog.svelte';
 import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
@@ -27,6 +29,8 @@ let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]>
 let scroller = $state<HTMLDivElement | undefined>();
 let follow = $state(true);
 let menu = $state(false);
+/** The "Clear…" dialog of the session menu. */
+let clearOpen = $state(false);
 /** The skills history of the open session: one row per load, newest first. */
 let skillsOpen = $state(false);
 let skillsBusy = $state(false);
@@ -489,6 +493,7 @@ async function remove() {
 /** Hides what the chat shows now; the history stays and the agent still remembers it. */
 function clearVisually() {
   menu = false;
+  clearOpen = false;
   if (!session) return;
   const stamps = store.timeline.map((item) => item.at).filter((at) => typeof at === 'string');
   const newest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : new Date().toISOString();
@@ -502,19 +507,22 @@ function showCleared() {
   clearedAt = null;
 }
 
+/** The change a change's orchestrator belongs to: forgetting it starts a fresh orchestrator for that change. */
+const forgetsOrchestratorOf = $derived(session?.kind === 'orchestrator' && session.openspec && !session.openspec.stage ? session.openspec.change : null);
+const forgetNote = $derived(forgetsOrchestratorOf
+  ? `Forgets this conversation: the session is removed and a new orchestrator for ${forgetsOrchestratorOf} starts from the current state of the change.`
+  : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
+
 /**
  * Forgets the conversation (a running turn is stopped): the session is removed and a fresh one takes its place. A
  * change's orchestrator starts again from the up-to-date state of the change; any other session reopens as a new draft
- * in its folder. Its cost stays in its change's total.
+ * in its folder. Its cost stays in its change's total. The "Clear…" dialog is the confirmation.
  */
 async function clearAndForget() {
   menu = false;
+  clearOpen = false;
   if (!session) return;
-  const orchestratorOf = session.kind === 'orchestrator' && session.openspec && !session.openspec.stage ? session.openspec.change : null;
-  const text = orchestratorOf
-    ? `Forget this conversation? The session is removed and a new orchestrator for ${orchestratorOf} starts from the current state of the change.`
-    : `Forget this conversation? ${running ? 'The running turn is stopped. ' : ''}The session is removed and a new one opens in its place. This cannot be undone.`;
-  if (!window.confirm(text)) return;
+  const orchestratorOf = forgetsOrchestratorOf;
   actionBusy = 'delete';
   const scopeId = session.scopeId;
   try {
@@ -542,10 +550,12 @@ const contextPct = $derived.by(() => {
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
 });
 
-const kindLabel = $derived(session
-  ? session.kind === 'orchestrator'
-    ? { icon: 'workflow' as const, text: 'orchestrator' }
-    : session.kind === 'temporary'
+const orchestrator = $derived(!!session && isOrchestrator(session));
+/** Where "Back" above the prompt box goes: the session that started this one, or the orchestrator that messaged it. */
+const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
+
+const kindLabel = $derived(session && !orchestrator
+  ? session.kind === 'temporary'
       ? { icon: 'play' as const, text: 'run' }
       : session.kind === 'review'
         ? { icon: 'scan-search' as const, text: 'review' }
@@ -562,7 +572,7 @@ const kindLabel = $derived(session
   onkeydown={(event) => { if (event.key === 'Escape') { menu = false; skillsOpen = false; } }} />
 
 <div class="ws-chat">
-  <div class="ws-chat-head">
+  <div class="ws-chat-head" class:hl-head-orch={orchestrator && !draft}>
     {#if draft}
       <div class="hz-id">
         <span class="ws-key">
@@ -584,17 +594,16 @@ const kindLabel = $derived(session
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{session.title}</h2>
         {/if}
+        {#if orchestrator}
+          <span class="hl-orch-badge" title="An orchestrator: it starts and messages the other sessions of this scope">
+            <Icon name="workflow" size={13} stroke={2.2} />Orchestrator
+          </span>
+        {/if}
         {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
         {#if session.state === 'needs'}<span class="ws-tag warn"><Icon name="circle-alert" size={12} />needs you</span>{/if}
         {#if session.state === 'interrupted'}<span class="ws-tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</span>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
-          {#if session.launchedBy || session.messagedBy}
-            <button type="button" class="ws-btn-tiny" title={session.launchedBy ? 'Back to the session that started this' : 'Back to the orchestrator that messaged this'}
-              onclick={() => store.selectSession(session.launchedBy ?? session.messagedBy ?? null)}>
-              <Icon name="workflow" size={12} />Back
-            </button>
-          {/if}
           {#if session.skillsUsed?.length}
             <span class="ws-head-menu hl-skills-wrap">
               <button type="button" class="ws-btn-tiny" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
@@ -638,11 +647,8 @@ const kindLabel = $derived(session
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
                   <Icon name="archive" size={14} />Archive
                 </button>
-                <button type="button" class="ws-menu-item" role="menuitem" title="Hide what the chat shows now; the history stays and the agent still remembers it" onclick={clearVisually}>
-                  <Icon name="eye" size={14} />Clear view
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" title="Forget this conversation: the session is removed and a new one takes its place" onclick={clearAndForget}>
-                  <Icon name="undo" size={14} />Clear and forget…
+                <button type="button" class="ws-menu-item" role="menuitem" title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
+                  <Icon name="eraser" size={14} />Clear…
                 </button>
                 <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
                   <Icon name="trash" size={14} />Delete…
@@ -656,8 +662,7 @@ const kindLabel = $derived(session
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
         {#if session.branch}<span class="hl-chip"><Icon name="git-branch" size={12} />{session.branch}</span>{/if}
         {#if session.model}<span class="hl-chip info"><Icon name="cpu" size={12} />{shortModel(session.model)}</span>{/if}
-        {#if session.backend === 'copilot'}<span class="hl-chip info" title="This session runs on the GitHub Copilot CLI backend"><Icon name="terminal" size={12} />Copilot</span>{/if}
-        {#if session.presetName}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
+        {#if session.presetName && !(orchestrator && session.presetId === 'orchestrator')}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
         {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<span class="hl-chip ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</span>{/if}
       </div>
@@ -880,8 +885,22 @@ const kindLabel = $derived(session
         {/each}
       </div>
     {/if}
+    {#if parent && !draft}
+      <div class="hl-back-line">
+        <button type="button" class="hl-back-btn" class:orch={parent.orchestrator}
+          title={parent.orchestrator ? `Open ${parent.session.title}, the orchestrator that ${session?.launchedBy === parent.session.id ? 'started' : 'messaged'} this session` : `Open ${parent.session.title}, the session that started this one`}
+          onclick={() => store.selectSession(parent.session.id)}>
+          <Icon name="arrow-left" size={12} />
+          {#if parent.orchestrator}<Icon name="workflow" size={12} />Back to orchestrator{:else}Back to {parent.session.title}{/if}
+        </button>
+      </div>
+    {/if}
     <div class="hl-pickers-line"><Pickers compact /></div>
     <ModelSwitchDialog />
+    {#if session}
+      <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
+        onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
+    {/if}
     {#key composerKey}
       <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} initial={prefill}
         placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
@@ -917,6 +936,23 @@ const kindLabel = $derived(session
 </div>
 
 <style>
+  /* An orchestrator's header: an accent edge and tint, and a badge next to the title. */
+  .ws-chat-head.hl-head-orch {
+    box-shadow: inset 3px 0 0 var(--primary);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 13%, transparent), transparent 70%);
+  }
+  .hl-orch-badge {
+    display: inline-flex; align-items: center; gap: 5px; flex: none;
+    padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--bg); background: var(--primary); border: 1px solid var(--primary-2);
+  }
+  .hl-back-line { display: flex; margin: 0 0 6px; }
+  .hl-back-btn {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; cursor: pointer;
+    color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  }
+  .hl-back-btn:hover { border-color: var(--primary); }
+  .hl-back-btn.orch { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); }
   .hl-skills-list { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
   .hl-skills-empty { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 12px; }
   .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }

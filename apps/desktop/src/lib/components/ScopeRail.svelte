@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtTime } from '../format';
-import { nestLaunched, waitingFor } from '../orchestration';
+import { isOrchestrator, nestLaunched, waitingFor } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { splitRepoInput, pickFolder } from '../shell';
 import { store } from '../store.svelte';
@@ -87,7 +87,7 @@ const sessionsByScope = $derived.by(() => {
     list.push(session);
     map.set(session.scopeId, list);
   }
-  const rank = (session: SessionSummary) => (session.kind === 'orchestrator' ? 0 : session.kind === 'temporary' ? 2 : 1);
+  const rank = (session: SessionSummary) => (isOrchestrator(session) ? 0 : session.kind === 'temporary' ? 2 : 1);
   for (const list of map.values()) {
     list.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }

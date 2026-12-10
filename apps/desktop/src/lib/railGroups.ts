@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
+import { isOrchestrator } from './orchestration';
 
 /**
  * A generic way for a feature to group the sessions of a scope in the rail
@@ -65,10 +66,18 @@ export function railGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[
   for (const grouper of groupers) {
     try {
       const groups = grouper(scope, sessions);
-      if (groups) return groups;
+      if (groups) return groups.map((group) => ({ ...group, sessions: orchestratorsFirst(group.sessions) }));
     } catch (error) {
       console.error('[rail] a session grouper failed', error);
     }
   }
   return null;
+}
+
+/**
+ * The same sessions with the orchestrators moved to the top. Stable: whatever order the caller sorted
+ * them in (newest first, a grouper's own order) holds among the orchestrators and among the rest.
+ */
+export function orchestratorsFirst(sessions: SessionSummary[]): SessionSummary[] {
+  return [...sessions.filter(isOrchestrator), ...sessions.filter((session) => !isOrchestrator(session))];
 }
