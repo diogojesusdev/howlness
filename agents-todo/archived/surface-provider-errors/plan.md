@@ -91,4 +91,4 @@ Desktop:
 - `/api/state` carries `openrouterKeyHint` (`sk-or-v1-…VVNa`), shown in the Settings status block.
 - Mock provider: `[fail]` in a prompt answers 401 like OpenRouter does, for the integration test.
 - Not verified: the Electron window (IPC refusal and the credential-manager path). The Settings toast was checked in the browser dev server.
-- Found, not fixed: `apps/engine/vitest.integration.config.ts` lists files that do not exist and omits `engine.integration.test.ts`, so `npm run verify` never runs that file.
+- Found while landing: the test lists in `scripts/chat-suite.mjs` were hand-written and ten test files, including this feature's own, were on no list. Fixed in `fix-test-lists`. (An earlier version of this note wrongly blamed `vitest.integration.config.ts` for keeping `engine.integration.test.ts` out of `verify`; that file is only used by the per-package script.)

@@ -32,3 +32,9 @@ A test that is not listed passes by not running, which is worse than no test.
 - `npm run verify` runs every non-browser test file in the repo, and passes.
 - The three vitest configs and `chat-suite.mjs` agree, with the exclusions written down once.
 - Anything a newly included file turned up is fixed or recorded here.
+
+## Outcome
+
+- The lists are globs now, in `chat-suite.mjs` and the three vitest configs. `verify` went from 49 to 54 engine unit files (546 → 586 tests)
+  and from 14 to 17 UI files (104 → 116 tests); the ten unlisted files all passed. The integration set is unchanged: the same ten files.
+- The browser suites (`ui-browser`, `ui-agent`) stay out of the gate on purpose, and the reason is written next to the glob.

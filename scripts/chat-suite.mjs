@@ -81,7 +81,9 @@ function unit() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
-    include: ['test/permissions.test.ts', 'test/store.test.ts', 'test/files.test.ts', 'test/notes.test.ts', 'test/memory.test.ts', 'test/timeline.test.ts', 'test/secrets.test.ts', 'test/core.test.ts', 'test/plan.test.ts', 'test/ui-tools.test.ts', 'test/session-tools.test.ts', 'test/skills.test.ts', 'test/agents.test.ts', 'test/asset-github.test.ts', 'test/mcp.test.ts', 'test/mcp-probe.test.ts', 'test/mcp-kubernetes.test.ts', 'test/emoji.test.ts', 'test/copilot.test.ts', 'test/reviews.test.ts', 'test/tool-images.test.ts', 'test/attachments.test.ts', 'test/git.test.ts', 'test/source-control.test.ts', 'test/openspec/*.test.ts'],
+    // Every unit file by glob: a list written by hand drops new files without a sound.
+    include: ['test/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '**/*.integration.test.ts'],
     environment: 'node',
     // Keep the developer's real ~/.copilot out of the run: the engine reads the
     // Copilot CLI's MCP, skills and agents folders, and a real one lands in the
@@ -94,7 +96,7 @@ function unit() {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI + desktop shell unit tests');
   vitestProject('unit-ui', uiRoot, {
-    include: ['src/lib/rich.test.ts', 'src/lib/notifyPolicy.test.ts', 'src/lib/notifyText.test.ts', 'src/lib/format.test.ts', 'src/lib/reviewLinks.test.ts', 'src/lib/secretDetect.test.ts', 'src/lib/sourceControl.test.ts', 'src/lib/openspec/*.test.ts', 'electron/*.test.ts'],
+    include: ['src/**/*.test.ts', 'electron/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
   });
@@ -105,7 +107,10 @@ async function integration() {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
   vitestProject('integration', engineRoot, {
-    include: ['test/engine.integration.test.ts', 'test/openspec.integration.test.ts', 'test/reviews.integration.test.ts', 'test/openspec-orchestrator.integration.test.ts', 'test/source-control.integration.test.ts', 'test/openspec-extras.integration.test.ts', 'test/openspec-repos.integration.test.ts', 'test/openspec-parity.integration.test.ts', 'test/mcp-on-request.integration.test.ts', 'test/openspec-env.integration.test.ts'],
+    // Every integration file by glob, except the two that drive a real Chrome (ui-browser, ui-agent):
+    // those are slow and need a browser, so they run on their own, not in the gate.
+    include: ['test/**/*.integration.test.ts'],
+    exclude: ['**/node_modules/**', '**/ui-browser.integration.test.ts', '**/ui-agent.integration.test.ts'],
     environment: 'node',
     // The engine these tests boot inherits this environment, so the same sandbox
     // keeps a real ~/.copilot out of it.
