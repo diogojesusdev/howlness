@@ -11,11 +11,14 @@ import { tempDir } from './helpers/tmp.js';
 let dataDir = '';
 let previous: string | undefined;
 
-beforeAll(() => {
+beforeAll(async () => {
   previous = process.env.HOWLNESS_DATA_DIR;
   dataDir = tempDir('attachments-');
   process.env.HOWLNESS_DATA_DIR = dataDir;
-});
+  // The extractors import their libraries on first use. Load them here, so a cold load of mammoth or pdf.js on a
+  // busy machine (it has taken over 10 s) is not charged to whichever test happens to run first.
+  await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('mammoth'), import('xlsx'), import('jszip')]);
+}, 120_000);
 
 afterAll(() => {
   if (previous === undefined) delete process.env.HOWLNESS_DATA_DIR;
