@@ -55,11 +55,33 @@ $effect(() => {
   }
 });
 
+/** Fit the box to its text: all of it shows, up to 70% of the window, and only then does it scroll. */
+function fit() {
+  if (!area) return;
+  area.style.height = 'auto';
+  const cap = Math.round(window.innerHeight * 0.7);
+  area.style.height = `${Math.min(area.scrollHeight, cap)}px`;
+  area.style.overflowY = area.scrollHeight > cap ? 'auto' : 'hidden';
+}
+
+// Reading `text` re-runs this when the text changes: typing, paste, edit-and-resend, clearing on send.
 $effect(() => {
-  if (area) {
-    area.style.height = 'auto';
-    area.style.height = `${Math.min(area.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
-  }
+  void text;
+  fit();
+});
+
+// A new width re-wraps the text, so the height has to follow the window and panel size too.
+$effect(() => {
+  if (!area) return;
+  let width = area.clientWidth;
+  const observer = new ResizeObserver(() => {
+    if (area && area.clientWidth !== width) {
+      width = area.clientWidth;
+      fit();
+    }
+  });
+  observer.observe(area);
+  return () => observer.disconnect();
 });
 
 let uploads: Promise<void> = Promise.resolve();
@@ -208,7 +230,8 @@ function stored(name: string) {
     color: var(--text);
     font: 13.5px/1.5 var(--sans);
     padding: 6px 2px;
-    max-height: 40vh;
+    max-height: 70vh;
+    overflow-y: hidden;
   }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
   .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
