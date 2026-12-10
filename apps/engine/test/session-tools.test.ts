@@ -43,6 +43,85 @@ const outputOf = (result: unknown): string => {
 };
 
 describe('session tools', () => {
+  describe('inter-session primitives', () => {
+    function full(overrides: Partial<SessionBridge> = {}) {
+      const limits = new CoordinationLimits();
+      limits.begin('me', true);
+      const bridge = makeBridge({
+        claim: (action, count) => limits.claim('me', action, { count }),
+        release: (action, count) => limits.release('me', action, count),
+        readSession: vi.fn(async ({ sessionId, part }: { sessionId: string; part: string }) => `${part} of ${sessionId}`),
+        readSessionArtifact: vi.fn(async ({ artifactId }: { artifactId?: string }) => (artifactId ? `text of ${artifactId}` : 'list')),
+        waitForSession: vi.fn(async ({ until }: { until: string }) => `waited ${until}`),
+        watchSession: vi.fn(async () => 'Watching'),
+        configureSession: vi.fn(async () => 'Changed'),
+        sessionCatalog: () => ({ ...catalog, models: ['mock/mock-coder'], efforts: ['low', 'high'], modes: ['normal'], backends: ['openrouter'] }),
+        ...overrides,
+      });
+      return { bridge, tools: createCustomTools(makeHost(bridge)) };
+    }
+
+    it('gives every session the read, wait, watch and configure tools', () => {
+      const { tools } = full();
+      for (const name of ['read_session', 'read_session_artifacts', 'wait_for_session', 'watch_session', 'configure_session']) {
+        expect(tools.some((entry) => entry.name === name)).toBe(true);
+      }
+    });
+
+    it('reads a session by id or by the copied link, with sane limits', async () => {
+      const { bridge, tools } = full();
+      expect(outputOf(await findTool(tools, 'read_session').execute('c', { session_id: 'howlness://session/s2', part: 'transcript', limit: 9999 }))).toBe('transcript of s2');
+      expect(bridge.readSession).toHaveBeenCalledWith({ sessionId: 's2', part: 'transcript', limit: 200, before: undefined });
+      expect(outputOf(await findTool(tools, 'read_session').execute('c', { session_id: 's2', part: 'bogus' }))).toBe('summary of s2');
+      expect(outputOf(await findTool(tools, 'read_session').execute('c', { session_id: 'not an id' }))).toMatch(/^Not read: give session_id/);
+      expect(outputOf(await findTool(tools, 'read_session_artifacts').execute('c', { session_id: 's2', artifact_id: 'art1', max_chars: 1e9 }))).toBe('text of art1');
+      expect(bridge.readSessionArtifact).toHaveBeenCalledWith({ sessionId: 's2', artifactId: 'art1', offset: 0, maxChars: 100_000 });
+    });
+
+    it('waits with a bounded timeout, and refuses until=text without text', async () => {
+      const { bridge, tools } = full();
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' }))).toBe('waited idle');
+      expect(bridge.waitForSession).toHaveBeenCalledWith({ sessionId: 's2', until: 'idle', text: undefined, timeoutSeconds: 300 }, undefined);
+      await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', until: 'turn_end', timeout_seconds: 99999 });
+      expect(bridge.waitForSession).toHaveBeenLastCalledWith({ sessionId: 's2', until: 'turn_end', text: undefined, timeoutSeconds: 1800 }, undefined);
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', until: 'text' }))).toMatch(/needs the text/);
+      // Five waits per turn: the sixth is refused before it blocks anything.
+      for (let index = 0; index < 3; index += 1) await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' });
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' }))).toMatch(/^Not waited: 5 waits were already made/);
+    });
+
+    it('messages any session with notify_me, and says how the answer comes back', async () => {
+      const { bridge, tools } = full();
+      const sent = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 'howlness:session/s7', text: 'Check the parser', notify_me: true }));
+      expect(bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Check the parser', notifyMe: true });
+      expect(sent).toMatch(/arrives as your next message/);
+      const plain = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 's8', text: 'FYI' }));
+      expect(plain).toMatch(/wait_for_session/);
+    });
+
+    it('passes model, effort, mode and backend when it starts or configures a session', async () => {
+      const { bridge, tools } = full();
+      await findTool(tools, 'start_session').execute('c', { prompt: 'Go', model: 'mock/mock-coder', effort: 'high', mode: 'autopilot', backend: 'openrouter', notify_me: true });
+      expect(bridge.startSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'mock/mock-coder', effort: 'high', mode: 'autopilot', backend: 'openrouter', notifyMe: true }));
+      expect(outputOf(await findTool(tools, 'configure_session').execute('c', { session_id: 's2', effort: 'low', skills: ['ui-check'] }))).toBe('Changed');
+      expect(bridge.configureSession).toHaveBeenCalledWith({ sessionId: 's2', effort: 'low', approvals: undefined, skills: ['ui-check'] });
+      expect(outputOf(await findTool(tools, 'configure_session').execute('c', { session_id: 's2' }))).toMatch(/give at least one/);
+      expect(outputOf(await findTool(tools, 'configure_session').execute('c', { session_id: 's2', backend: 'copilot' }))).toMatch(/backend of a session cannot change/);
+      const listed = outputOf(await findTool(tools, 'list_sessions').execute('c', {}));
+      expect(listed).toContain('Models: mock/mock-coder');
+      expect(listed).toContain('Efforts: low, high');
+    });
+
+    it('lets the task tool pick a model and run in the background', async () => {
+      const spawn = vi.fn(async () => ({ childId: 'kid', ok: true, text: '' }));
+      const host = { ...makeHost(makeBridge()), spawnSubagent: spawn };
+      const tools = createCustomTools(host);
+      const out = outputOf(await findTool(tools, 'task').execute('c', { task: 'Look', model: 'mock/mock-alt', effort: 'low', background: true }));
+      expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ model: 'mock/mock-alt', effort: 'low', background: true }), undefined);
+      expect(out).toMatch(/^Sub-agent kid started in the background/);
+    });
+  });
+
   it('gives every session the tools to coordinate other sessions', () => {
     const tools = createCustomTools(makeHost(makeBridge()));
     for (const name of ['start_session', 'message_session', 'rename_session', 'archive_sessions', 'list_sessions']) {
@@ -71,6 +150,7 @@ describe('session tools', () => {
       preset: 'developer',
       skills: ['ui-check'],
       worktree: true,
+      notifyMe: false,
     });
     expect(outputOf(result)).toContain('Started session s1');
   });

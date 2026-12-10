@@ -10,6 +10,8 @@ import type {
   BackendId,
   ChatPayload,
   GoalStatus,
+  MessageOrigin,
+  MessageSender,
   ModelInfo,
   OpenSpecSessionTag,
   Preset,
@@ -46,19 +48,35 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
-import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode } from './session-mode.js';
+import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
-import { createCustomTools, type ArchiveOutcome, type AskUserReply, type NextStep, type SubagentRequest, type SubagentResult, type ToolHostExtensions } from './pi/tools.js';
+import {
+  createCustomTools,
+  type ArchiveOutcome,
+  type AskUserReply,
+  type NextStep,
+  type SessionCatalog,
+  type SessionPart,
+  type SubagentRequest,
+  type SubagentResult,
+  type ToolHostExtensions,
+  type WaitCondition,
+} from './pi/tools.js';
 import {
   archiveRefusal,
+  configureRefusal,
   CoordinationLimits,
   CoordinatorReports,
+  lastAssistantText,
   messageRefusal,
   oneLine,
   renameRefusal,
+  senderNote,
+  transcriptText,
+  WaitGraph,
   type CoordinatedSession,
   type ReportContributor,
 } from './coordination.js';
@@ -320,6 +338,8 @@ export class SessionHost {
   #reports: CoordinatorReports;
   /** Sessions whose next turn another session asked for (message_session): not a request of the user. */
   #sentBySession = new Set<string>();
+  /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
+  #waits = new WaitGraph();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -339,8 +359,9 @@ export class SessionHost {
         return record ? this.summary(record) : null;
       },
       items: (id) => this.chat(id).items,
-      send: async (id, text) => {
-        await this.message(id, text, [], { from: 'app' });
+      send: async (id, text, childId) => {
+        const child = this.#records.get(childId);
+        await this.message(id, text, [], { from: 'app', sender: child ? this.#senderOf(child) : undefined });
       },
     });
     this.#hub.subscribe((event) => {
@@ -656,6 +677,9 @@ export class SessionHost {
     worktree?: boolean;
     cwd?: string;
     quotes?: string[];
+    /** Who wrote the first prompt, when another session started this one. */
+    from?: MessageOrigin;
+    sender?: MessageSender;
     parentId?: string | null;
     launchedBy?: string | null;
     reviewId?: string | null;
@@ -779,7 +803,7 @@ export class SessionHost {
 
     let settled: Promise<void> | undefined;
     if (input.prompt) {
-      const started = await this.#startRun(live, input.prompt, input.attachments ?? [], undefined, input.quotes);
+      const started = await this.#startRun(live, input.prompt, input.attachments ?? [], input.from, input.quotes, undefined, input.sender);
       settled = started.settled;
       if (!input.wait) settled.catch((error) => this.#failRun(live, error));
     }
@@ -989,9 +1013,11 @@ export class SessionHost {
     options: {
       mode?: 'queue' | 'now' | 'steer';
       steer?: boolean;
-      from?: 'orchestrator' | 'app' | 'review' | 'resend';
+      from?: MessageOrigin;
       quotes?: string[];
       note?: string;
+      /** The session that wrote it (message_session), or the one an app report is about. */
+      sender?: MessageSender;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -1008,14 +1034,14 @@ export class SessionHost {
         }
         const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
         await live.session!.steer(prompt);
-        this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes);
+        this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes, options.sender);
         return { queued: false };
       }
-      if (mode === 'queue') return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes) };
+      if (mode === 'queue') return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender) };
       // Send now: stop the running turn, then send this message as the next one.
       await this.abort(sessionId);
     }
-    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note);
+    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note, options.sender);
     started.settled.catch((error) => this.#failRun(live, error));
     return { queued: false };
   }
@@ -1035,8 +1061,9 @@ export class SessionHost {
     live: LiveSession,
     text: string,
     attachments: AttachmentRef[],
-    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    from?: MessageOrigin,
     quotes?: string[],
+    sender?: MessageSender,
   ): QueuedMessage {
     const item: QueuedMessage = {
       id: shortId('qm'),
@@ -1045,6 +1072,7 @@ export class SessionHost {
       attachments: attachments.length ? attachments : undefined,
       quotes: quotes?.length ? quotes : undefined,
       from: from ?? null,
+      sender: sender ?? null,
     };
     live.meta.queue.push(item);
     this.#saveMeta(live.record, live.meta);
@@ -1112,6 +1140,7 @@ export class SessionHost {
         mode: 'now',
         from: item.from ?? undefined,
         quotes: item.quotes,
+        sender: item.sender ?? undefined,
       });
     } finally {
       if (live) live.holdQueue = false;
@@ -1135,7 +1164,7 @@ export class SessionHost {
     this.#publishQueue(live);
     this.#publishSummary(live.record);
     try {
-      const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes);
+      const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes, undefined, next.sender ?? undefined);
       started.settled.catch((error) => this.#failRun(live, error));
     } catch (error) {
       this.#failRun(live, error);
@@ -1323,15 +1352,17 @@ export class SessionHost {
     live: LiveSession,
     text: string,
     attachments: AttachmentRef[],
-    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    from?: MessageOrigin,
     quotes?: string[],
     note?: string,
+    sender?: MessageSender,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     // A model deferred from a previous turn takes effect now, before the prompt composes,
     // so the turn it was picked during finished on its own model.
     await this.#applyPendingModel(live);
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
+    if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
     const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
       prompt = `${context}\n\n${prompt}`;
@@ -1353,7 +1384,7 @@ export class SessionHost {
     live.lastPrompt = text;
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
-    this.#appendUser(live, text, attachments, from, quotes);
+    this.#appendUser(live, text, attachments, from, quotes, sender);
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const bySession = this.#sentBySession.delete(record.id);
     const byUser = !bySession && (!from || from === 'resend');
@@ -1627,8 +1658,9 @@ export class SessionHost {
     live: LiveSession,
     text: string,
     attachments: AttachmentRef[],
-    from?: 'orchestrator' | 'app' | 'review' | 'resend',
+    from?: MessageOrigin,
     quotes?: string[],
+    sender?: MessageSender,
   ): void {
     const item: TimelineItem = {
       kind: 'user',
@@ -1638,6 +1670,7 @@ export class SessionHost {
       attachments: attachments.length ? attachments : undefined,
       quotes: quotes?.length ? quotes : undefined,
       from,
+      sender,
     };
     this.#timeline.append(live.record.id, item);
     this.#hub.publish({
@@ -1645,6 +1678,7 @@ export class SessionHost {
       sessionId: live.record.id,
       text,
       from: from ?? null,
+      sender: sender ?? null,
       quotes: quotes?.length ? quotes : undefined,
     });
   }
@@ -2440,6 +2474,13 @@ export class SessionHost {
     if (!scope) return { childId: '', ok: false, text: 'The scope of this session is gone.' };
     const name = request.name?.trim() || 'sub-agent';
     const presetId = request.readOnly ? 'explorer' : (request.preset ?? 'explorer');
+    const backend: BackendId = parent.record.backend ?? 'openrouter';
+    let choices: ReturnType<SessionHost['validChoices']>;
+    try {
+      choices = this.validChoices({ model: request.model, effort: request.effort }, backend);
+    } catch (error) {
+      return { childId: '', ok: false, text: messageOf(error) };
+    }
     const child = await this.create({
       scope,
       title: `${name} · ${request.task.slice(0, 40)}`,
@@ -2451,6 +2492,12 @@ export class SessionHost {
       depth,
       wait: true,
       prompt: request.task,
+      backend,
+      // A sub-agent runs on the parent's model and effort unless the task call picks others.
+      model: choices.model ?? parent.record.model ?? null,
+      thinking: choices.thinking ?? parent.record.thinking ?? null,
+      from: 'session',
+      sender: this.#senderOf(parent.record),
     });
     parent.meta.subagents.push({
       childId: child.record.id,
@@ -2476,6 +2523,13 @@ export class SessionHost {
     });
     this.#publishSummary(parent.record);
 
+    if (request.background) {
+      // The parent carries on; its card updates when the child settles, and the child's
+      // turn end arrives as the parent's next message (the same report coordinators get).
+      this.#reports.asked(child.record.id, parent.record.id);
+      void (child.settled ?? Promise.resolve()).catch(() => undefined).then(() => this.#subagentEnded(parent, child.record, name, request.task));
+      return { childId: child.record.id, ok: true, text: '' };
+    }
     const onAbort = () => void this.abort(child.record.id);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -2485,30 +2539,34 @@ export class SessionHost {
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }
-    const childLive = this.#live.get(child.record.id);
+    return this.#subagentEnded(parent, child.record, name, request.task);
+  }
+
+  #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string): SubagentResult {
+    const childLive = this.#live.get(childRecord.id);
     const text = childLive?.lastText ?? '';
-    const ok = child.record.state !== 'error';
-    const subagent = parent.meta.subagents.find((item) => item.childId === child.record.id);
+    const ok = childRecord.state !== 'error';
+    const subagent = parent.meta.subagents.find((item) => item.childId === childRecord.id);
     if (subagent) {
       subagent.state = ok ? 'done' : 'error';
       subagent.endedAt = nowIso();
       subagent.text = text;
-      subagent.tokens = child.record.tokens;
+      subagent.tokens = childRecord.tokens;
     }
     this.#saveMeta(parent.record, parent.meta);
-    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: child.record.id, ok, text });
+    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, text });
     this.#timeline.replace(parent.record.id, {
       kind: 'subagent',
-      id: `sa_${child.record.id}`,
+      id: `sa_${childRecord.id}`,
       at: nowIso(),
-      childId: child.record.id,
+      childId: childRecord.id,
       name,
-      task: request.task,
+      task: task,
       state: ok ? 'done' : 'error',
       text,
     });
     this.#publishSummary(parent.record);
-    return { childId: child.record.id, ok, text };
+    return { childId: childRecord.id, ok, text };
   }
 
   // ---------- other sessions ----------
@@ -2607,9 +2665,16 @@ export class SessionHost {
       // archive sessions of its own scope. The Orchestrator preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
-        startSession: async ({ prompt, title, worktree, preset, skills }) => {
+        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe }) => {
           const target = scope();
           if (!target) throw new Error('the scope of this session is gone');
+          const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
+          if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), copilot`);
+          const choices = this.validChoices({ model, effort, mode }, wantedBackend);
+          const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd).some((skill) => skill.name === name));
+          if (unknownSkills.length) {
+            throw new Error(`unknown skill${unknownSkills.length === 1 ? '' : 's'} ${unknownSkills.join(', ')}; available skills: ${listSkills(record.cwd).map((skill) => skill.name).join(', ') || 'none'}`);
+          }
           const wanted = preset?.trim();
           if (wanted) {
             const known = listAgents(record.cwd).find((item) => item.id === wanted && !item.hidden);
@@ -2627,19 +2692,31 @@ export class SessionHost {
             presetId: wanted || undefined,
             skills,
             launchedBy: record.id,
+            backend: wantedBackend,
+            model: choices.model,
+            thinking: choices.thinking,
+            mode: choices.mode,
+            from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+            sender: this.#senderOf(record),
           });
+          // Orchestrators hear every turn of what they launched; others ask for the first one.
+          if (notifyMe && record.kind !== 'orchestrator') this.#reports.asked(created.record.id, record.id);
           return created.record.id;
         },
-        messageSession: async ({ sessionId, text }) => {
+        messageSession: async ({ sessionId, text, notifyMe }) => {
           const refused = messageRefusal(record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
-          this.#reports.asked(sessionId, record.id);
+          const subscribe = notifyMe === true || record.kind === 'orchestrator';
+          if (subscribe) this.#reports.asked(sessionId, record.id);
           this.#sentBySession.add(sessionId);
           try {
-            await this.message(sessionId, text, [], { from: record.kind === 'orchestrator' ? 'orchestrator' : undefined });
+            await this.message(sessionId, text, [], {
+              from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+              sender: this.#senderOf(record),
+            });
           } catch (error) {
-            this.#reports.unask(sessionId, record.id);
+            if (subscribe) this.#reports.unask(sessionId, record.id);
             this.#sentBySession.delete(sessionId);
             throw error;
           }
@@ -2669,21 +2746,267 @@ export class SessionHost {
         coordinator: record.kind === 'orchestrator',
         claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'orchestrator' }),
         release: (action, count) => this.#limits.release(record.id, action, count),
-        sessionRoster: () => this.records()
-          .filter((item) => item.scopeId === record.scopeId && !item.archivedAt && item.kind !== 'orchestrator')
+        sessionRoster: (input) => this.records()
+          .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
+            && (input?.allScopes || (item.scopeId === record.scopeId && item.kind !== 'orchestrator')))
           .map((item) => {
             const coordinated = this.#coordinated(item.id);
             const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : item.state;
-            return { id: item.id, title: item.title, state, branch: item.branch };
+            const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
+            return { id: item.id, title: item.title, state, branch: item.branch, model: item.model ?? null, scope: other };
           }),
-        sessionCatalog: () => ({
-          presets: listAgents(record.cwd)
-            .filter((item) => !item.hidden)
-            .map((item) => ({ id: item.id, name: item.name, description: item.description })),
-          skills: listSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
-        }),
+        sessionCatalog: () => this.#catalog(record),
+        readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
+        readSessionArtifact: ({ sessionId, artifactId, offset, maxChars }) => this.#readSessionArtifact(sessionId, artifactId, offset ?? 0, maxChars ?? 20_000),
+        waitForSession: (input, signal) => this.#waitForSession(record, input, signal),
+        watchSession: ({ sessionId }) => {
+          const target = this.#records.get(sessionId);
+          if (!target) throw new Error('there is no session with this id');
+          if (target.id === record.id) throw new Error('that is this session');
+          if (target.archivedAt) throw new Error('that session is archived');
+          this.#reports.asked(target.id, record.id);
+          const running = this.#live.get(target.id)?.running;
+          return `Watching "${target.title}" (${target.id}): when it ${running ? 'ends the turn it is working on' : 'ends its next turn'}, its last message `
+            + 'arrives as your next message (after you end your turn).';
+        },
+        configureSession: async ({ sessionId, model, effort, mode, approvals, skills }) => {
+          const refused = configureRefusal(record, this.#coordinated(sessionId));
+          if (refused) throw new Error(refused);
+          const target = this.#records.get(sessionId)!;
+          const choices = this.validChoices({ model, effort, mode }, target.backend ?? 'openrouter');
+          if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, all`);
+          if (skills) {
+            const known = listSkills(target.cwd).map((skill) => skill.name);
+            const unknown = skills.filter((name) => !known.includes(name));
+            if (unknown.length) throw new Error(`unknown skill ${unknown.join(', ')}; available skills: ${known.join(', ') || 'none'}`);
+          }
+          const running = this.#live.get(sessionId)?.running ?? false;
+          const summary = await this.configure(sessionId, {
+            model: choices.model,
+            thinking: choices.thinking,
+            mode: choices.mode,
+            approvals: approvals as ApprovalMode | undefined,
+            skills,
+            modelTiming: running ? 'defer' : 'now',
+          });
+          const changed = [
+            choices.model ? `model ${choices.model}${running ? ' (from its next turn; it is working now)' : ''}` : '',
+            choices.thinking ? `effort ${summary.thinking}` : '',
+            choices.mode ? `mode ${summary.mode}` : '',
+            approvals ? `approvals ${approvals}` : '',
+            skills ? `skills ${skills.join(', ') || 'none'}` : '',
+          ].filter(Boolean).join(', ');
+          return `Changed "${target.title}" (${target.id}): ${changed}.`;
+        },
       },
     };
+  }
+
+  /** The structured sender of a message another session wrote (or an app report is about). */
+  #senderOf(record: SessionRecord): MessageSender {
+    return { sessionId: record.id, title: record.title, emoji: record.emoji ?? null, kind: record.kind };
+  }
+
+  /** The models a session can be started or configured with, by backend: `provider/id` (PI) and `copilot/id`. */
+  #modelRefs(backend: BackendId | 'all'): string[] {
+    const pi = backend === 'copilot' ? [] : this.#models.cached().map((model) => `${model.provider}/${model.id}`);
+    const copilot = backend === 'openrouter' ? [] : this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
+    return [...pi.slice(0, 60), ...copilot.slice(0, 60)];
+  }
+
+  #catalog(record: SessionRecord): SessionCatalog {
+    const backends: string[] = ['openrouter'];
+    if (this.#copilot.cachedModels().length) backends.push('copilot');
+    return {
+      presets: listAgents(record.cwd)
+        .filter((item) => !item.hidden)
+        .map((item) => ({ id: item.id, name: item.name, description: item.description })),
+      skills: listSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
+      models: this.#modelRefs('all'),
+      efforts: [...THINKING],
+      modes: [...SESSION_MODES],
+      backends,
+      approvals: [...APPROVAL_MODES],
+    };
+  }
+
+  /**
+   * The model, effort and mode a tool asked for, checked against what the
+   * backend offers; throws with the valid values so the agent can correct itself.
+   */
+  validChoices(
+    input: { model?: string; effort?: string; mode?: string },
+    backend: BackendId,
+  ): { model?: string; thinking?: string; mode?: SessionMode } {
+    const out: { model?: string; thinking?: string; mode?: SessionMode } = {};
+    const model = input.model?.trim();
+    if (model) {
+      if (backend === 'copilot') {
+        const found = this.#copilot.findModel(model);
+        if (!found) throw new Error(`unknown Copilot model "${model}"; models: ${this.#modelRefs('copilot').join(', ') || 'none (is Copilot signed in?)'}`);
+        out.model = `copilot/${found.id}`;
+      } else {
+        if (model.startsWith('copilot/') || !this.#models.find(model)) {
+          throw new Error(`unknown model "${model}" for the PI backend; models: ${this.#modelRefs('openrouter').join(', ') || 'none'}`);
+        }
+        out.model = model;
+      }
+    }
+    const effort = input.effort?.trim();
+    if (effort) {
+      if (!THINKING.has(effort)) throw new Error(`unknown effort "${effort}"; efforts: ${[...THINKING].join(', ')}`);
+      out.thinking = effort;
+    }
+    const mode = input.mode?.trim();
+    if (mode) {
+      const parsed = parseSessionMode(mode);
+      if (!parsed) throw new Error(`unknown mode "${mode}"; modes: ${SESSION_MODES.join(', ')}`);
+      out.mode = parsed;
+    }
+    return out;
+  }
+
+  /** read_session: what another session holds, in any scope. */
+  async #readSession(sessionId: string, part: SessionPart, options: { limit?: number; before?: number }): Promise<string> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw new Error('there is no session with this id');
+    const { meta } = this.#metaOf(sessionId);
+    const scope = this.#scopes.get(record.scopeId);
+    const scopeLabel = scope?.label || record.scopeId;
+    switch (part) {
+      case 'transcript':
+        return transcriptText(this.#timeline.list(sessionId), { limit: options.limit ?? 30, before: options.before });
+      case 'plan':
+        return describePlan(meta.plan);
+      case 'artifacts':
+        return this.#artifactList(sessionId);
+      case 'notes':
+        return notesForSession(record.scopeId, scopeLabel);
+      default: {
+        const coordinated = this.#coordinated(sessionId);
+        const state = coordinated?.waitingOn
+          ? `waiting for the user (${oneLine(coordinated.waitingOn, 200)})`
+          : coordinated?.running ? 'running' : record.state;
+        const last = lastAssistantText(this.#timeline.list(sessionId));
+        const lines = [
+          `Session "${record.title}" (${record.id})`,
+          `Scope: ${scopeLabel} · folder ${record.cwd}${record.branch ? ` · branch ${record.branch}` : ''}`,
+          `Kind: ${record.kind} · state: ${state}${record.archivedAt ? ' · archived' : ''}`,
+          `Backend: ${record.backend ?? 'openrouter'} · model ${record.model ?? 'default'} · effort ${record.thinking} · mode ${record.mode ?? DEFAULT_SESSION_MODE} · preset ${record.presetId ?? 'default'}`,
+          record.skills?.length ? `Skills: ${record.skills.join(', ')}` : '',
+          record.parentId ? `Sub-agent of ${record.parentId}` : record.launchedBy ? `Started by ${record.launchedBy}` : '',
+          meta.queue.length ? `Queued messages: ${meta.queue.length}` : '',
+          '',
+          describePlan(meta.plan),
+          '',
+          this.#artifactList(sessionId),
+          '',
+          last ? `Last message:\n${last.length > 4000 ? `${last.slice(0, 4000)}… (cut; read part=transcript for more)` : last}` : 'It has written no message yet.',
+        ];
+        return lines.filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\n').trim();
+      }
+    }
+  }
+
+  #artifactList(sessionId: string): string {
+    const artifacts = this.artifactsOf(sessionId);
+    if (!artifacts.length) return 'Artifacts: none.';
+    return ['Artifacts (read one with read_session_artifacts):', ...artifacts.map((item) => `- ${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · updated ${item.updatedAt}`)].join('\n');
+  }
+
+  /** read_session_artifacts: the list, or one artifact's text from `offset`. */
+  #readSessionArtifact(sessionId: string, artifactId: string | undefined, offset: number, maxChars: number): string {
+    if (!this.#records.has(sessionId)) throw new Error('there is no session with this id');
+    if (!artifactId) return this.#artifactList(sessionId);
+    let read: ArtifactContent;
+    try {
+      read = this.readArtifact(sessionId, artifactId);
+    } catch {
+      throw new Error(`that session has no artifact ${artifactId}. ${this.#artifactList(sessionId)}`);
+    }
+    if (read.missing) return `"${read.artifact.title}" points to ${read.artifact.path}, which no longer exists.`;
+    if (read.binary) return `"${read.artifact.title}" is a binary file (${read.artifact.path}); it cannot be read as text.`;
+    const slice = read.content.slice(offset, offset + maxChars);
+    const end = offset + slice.length;
+    const more = end < read.content.length
+      ? `\n\n(characters ${offset}–${end} of ${read.content.length}; pass offset=${end} to read on)`
+      : read.truncated ? '\n\n(the file is longer than the read limit; the rest cannot be read here)' : '';
+    return `# ${read.artifact.title} (${read.artifact.id}, ${read.artifact.path})\n\n${slice}${more}`;
+  }
+
+  /**
+   * wait_for_session: resolves when `target` meets the condition, stops to wait
+   * for the user, is archived, or the timeout or the waiter's abort comes first.
+   */
+  async #waitForSession(
+    waiter: SessionRecord,
+    input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number },
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const target = this.#records.get(input.sessionId);
+    if (!target) throw new Error('there is no session with this id');
+    const refused = this.#waits.refusal(waiter.id, target.id);
+    if (refused) throw new Error(refused);
+    const since = this.#timeline.list(target.id).length;
+    const startedAt = Date.now();
+    const idle = () => {
+      const live = this.#live.get(target.id);
+      return !live?.running && !(live?.meta ?? this.#meta(target)).queue.length;
+    };
+    const report = (outcome: string) => {
+      const items = this.#timeline.list(target.id);
+      const coordinated = this.#coordinated(target.id);
+      const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : target.state;
+      const last = lastAssistantText(items.slice(since)) || lastAssistantText(items);
+      const text = last ? (last.length > 2500 ? `${last.slice(0, 2500)}…` : last) : '(no message yet)';
+      return `Session "${target.title}" (${target.id}) ${outcome} after ${Math.round((Date.now() - startedAt) / 1000)} s. State: ${state}.\n`
+        + `Its last message:\n${text.split('\n').map((line) => `> ${line}`).join('\n')}`;
+    };
+    if (input.until === 'idle' && idle()) return report('is idle');
+    if (target.archivedAt) return report('is archived, so it will not work again');
+    const wanted = (input.text ?? '').toLowerCase();
+    this.#waits.add(waiter.id, target.id);
+    try {
+      return await new Promise<string>((resolve) => {
+        let turnEnded: string | null = null;
+        let done = false;
+        const unsubscribe = this.#hub.subscribe((event) => {
+          if (event.type === 'run.end' && event.sessionId === target.id) turnEnded = event.reason;
+        });
+        const finish = (text: string) => {
+          if (done) return;
+          done = true;
+          clearInterval(timer);
+          clearTimeout(timeout);
+          unsubscribe();
+          signal?.removeEventListener('abort', onAbort);
+          resolve(text);
+        };
+        const check = () => {
+          if (target.archivedAt) return finish(report('was archived'));
+          const waitingOn = this.#coordinated(target.id)?.waitingOn;
+          if (waitingOn) return finish(report(`stopped to wait for the user (${oneLine(waitingOn, 200)}); only the user can answer it`));
+          if (input.until === 'turn_end' && turnEnded) {
+            return finish(report(turnEnded === 'done' ? 'ended its turn' : turnEnded === 'aborted' ? 'was stopped' : 'failed its turn'));
+          }
+          if (input.until === 'idle' && idle()) return finish(report(turnEnded === 'error' ? 'failed its turn and is idle' : 'is idle'));
+          if (input.until === 'text') {
+            const found = this.#timeline.list(target.id).slice(since)
+              .some((item) => item.kind === 'assistant' && item.text.toLowerCase().includes(wanted));
+            if (found) return finish(report(`wrote "${oneLine(input.text, 80)}"`));
+          }
+        };
+        // Polling keeps the conditions simple; the final assistant item lands a moment after run.end.
+        const timer = setInterval(check, 300);
+        const timeout = setTimeout(() => finish(report(`did not meet the condition (${input.until}) within the ${input.timeoutSeconds} s timeout`)), input.timeoutSeconds * 1000);
+        timer.unref?.();
+        const onAbort = () => finish('The wait was stopped: the user stopped this turn.');
+        if (signal?.aborted) return onAbort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    } finally {
+      this.#waits.remove(waiter.id);
+    }
   }
 
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
@@ -2863,4 +3186,12 @@ function uiTitle(name: string, value: Record<string, unknown>): string {
 function readOnlyScope(record: SessionRecord): ReadOnlyScope | null {
   if (record.kind !== 'review' && !record.writableDirs) return null;
   return { cwd: record.cwd, writableDirs: record.writableDirs ?? [] };
+}
+
+/** A backend name a tool gives: `pi` and `openrouter` are the same loop. */
+function parseBackend(value: string): BackendId | null {
+  const name = value.trim().toLowerCase();
+  if (name === 'openrouter' || name === 'pi') return 'openrouter';
+  if (name === 'copilot') return 'copilot';
+  return null;
 }

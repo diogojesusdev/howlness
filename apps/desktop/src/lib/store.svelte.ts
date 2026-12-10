@@ -1,5 +1,6 @@
 import type {
   AddressedStatus,
+  MessageOrigin,
   AppState,
   Approval,
   ApprovalDecision,
@@ -525,7 +526,8 @@ class Store {
             at: event.at,
             text: event.text,
             quotes: event.quotes,
-            from: event.from === 'orchestrator' ? 'orchestrator' : undefined,
+            from: isOrigin(event.from) ? event.from : undefined,
+            sender: event.sender ?? undefined,
           });
         }
         const session = this.session(event.sessionId);
@@ -1360,3 +1362,9 @@ class Store {
 }
 
 export const store = new Store();
+
+const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'review', 'resend']);
+/** `message.user` carries the origin as a plain string; only the known ones reach the transcript. */
+function isOrigin(value: unknown): value is MessageOrigin {
+  return typeof value === 'string' && ORIGINS.has(value);
+}

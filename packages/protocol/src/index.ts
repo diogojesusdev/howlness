@@ -1027,6 +1027,23 @@ export interface PullRequest {
 }
 
 export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
+
+/**
+ * Where a message that the user did not type came from: an orchestrator or another session (message_session), the app
+ * itself (a report on a session that ended its turn), a review, or a resend of the user's own message.
+ */
+export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'review' | 'resend';
+
+/**
+ * The session behind a message another session wrote (or, for an app report, the session it is about). Structured, so
+ * the transcript can name and link it instead of parsing the text.
+ */
+export interface MessageSender {
+  sessionId: string;
+  title: string;
+  emoji?: string | null;
+  kind?: SessionKind;
+}
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
 /** How freely the agent works: autopilot rarely stops, normal is the default, grilla questions everything unclear. */
 export type SessionMode = 'autopilot' | 'normal' | 'grilla';
@@ -1449,7 +1466,7 @@ export interface ToolImage {
 }
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: 'orchestrator' | 'app' | 'review' | 'resend'; }
+  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; }
   | { kind: 'assistant'; id: string; at: string; text: string; model?: string; }
   | { kind: 'thinking'; id: string; at: string; text: string; }
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
@@ -1522,7 +1539,9 @@ export interface QueuedMessage {
   attachments?: AttachmentRef[];
   quotes?: string[];
   /** Set when the message was not typed in the composer (orchestrator, review…). */
-  from?: 'orchestrator' | 'app' | 'review' | 'resend' | null;
+  from?: MessageOrigin | null;
+  /** The session that sent it, when another session did. */
+  sender?: MessageSender | null;
 }
 
 export type GoalStatus = 'active' | 'done' | 'blocked';
@@ -1626,7 +1645,7 @@ export type EngineEvent =
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
-  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; quotes?: string[]; }
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }

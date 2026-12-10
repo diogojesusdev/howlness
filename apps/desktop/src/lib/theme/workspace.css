@@ -568,6 +568,15 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* the first prompt of a session the orchestrator started: same purple as the messages it sends later */
 .ws-bubble-orchestrator { border-style: dashed; border-left: 3px solid #8c7fd1; }
 .ws-msg-from-orchestrator { color: #b9aef0; margin-bottom: 4px; }
+/* a message another session wrote (message_session, start_session, a sub-agent's task): teal, dashed, names the sender */
+.ws-bubble-agent { border-style: dashed; border-left: 3px solid #5fb3a6; background: #1c2321; }
+/* the app's report on a session that ended its turn */
+.ws-bubble-report { border-style: dotted; border-left: 3px solid #8a7f72; }
+.ws-msg-sender { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; text-transform: none; }
+.ws-bubble-agent .ws-msg-sender { color: #9ad8cd; }
+.ws-msg-sender-link { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 0; cursor: pointer; }
+.ws-msg-sender-link:hover:not(:disabled) { background: rgba(95, 179, 166, 0.18); }
+.ws-msg-sender-link:disabled { opacity: .6; cursor: default; }
 /* quotes: pieces of the chat that go into the next prompt (blue marks them everywhere: the text, the message, the chips) */
 ::highlight(ws-quote) { background-color: rgba(111, 143, 160, 0.55); color: #fff; }
 .ws-quotable { position: relative; }

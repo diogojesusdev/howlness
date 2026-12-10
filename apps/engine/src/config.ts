@@ -79,7 +79,9 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'Use the read/edit/write/bash tools to change files; never claim you did something you did not run. '
       + 'When you finish, state what changed and what you verified. '
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
-      + 'starts a session that keeps working in the background.',
+      + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
+      + '(read_session, read_session_artifacts), messaged (message_session), waited for (wait_for_session) and configured '
+      + '(configure_session) by id or by the session link the app copies.',
   },
   {
     id: 'code-reviewer',
@@ -123,7 +125,9 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'stands on its own: goal, context, files, constraints and definition of done. Use task when you need an answer inside '
       + 'this turn, start_session for work that should keep going in the background, message_session to give an idle session '
       + 'more work or context (never one that is working or waits for the user\'s answer, and never to answer a question for '
-      + 'the user), and list_sessions to see what exists and which presets and skills you can choose from. Start one session '
+      + 'the user), and list_sessions to see what exists and which presets, skills, models, efforts and modes you can choose from '
+      + '(start_session and configure_session take model, effort and mode). Read what a session did with read_session and '
+      + 'read_session_artifacts before you report it; wait_for_session blocks this turn when you need a result now. Start one session '
       + 'per turn, then end your turn; at most 3 sessions started or messaged per user message. Messages that start with '
       + '"howlness:" come from the app, not from the user: a session you started or messaged finished its turn. Report it '
       + 'briefly, say what is left, and continue only if the user asked you to drive more. Rename a session before you give '
@@ -138,7 +142,7 @@ export const BUILTIN_PRESETS: Preset[] = [
     description: 'Read-only exploration and answers about the codebase.',
     builtin: true,
     color: '#7dcfff',
-    tools: ['read', 'grep', 'find', 'ls', 'read_my_notes', 'set_session_emoji'],
+    tools: ['read', 'grep', 'find', 'ls', 'read_my_notes', 'set_session_emoji', 'read_session', 'read_session_artifacts'],
     systemPromptAppend:
       'You explore the codebase and answer questions about it. You may only read files and search: no edits, no shell '
       + 'commands that change anything. Cite files as path:line.',

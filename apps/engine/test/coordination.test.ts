@@ -3,6 +3,16 @@ import type { SessionSummary, TimelineItem } from '@howlness/protocol';
 import {
   archiveRefusal,
   childReport,
+  configureRefusal,
+  MAX_TURN_CONFIGURES,
+  MAX_TURN_WAITS,
+  READ_TOTAL_MAX,
+  senderNote,
+  sessionIdOf,
+  TOO_MANY_CONFIGURES,
+  TOO_MANY_WAITS,
+  transcriptText,
+  WaitGraph,
   COORDINATION_LIMIT,
   CoordinationLimits,
   CoordinatorReports,
@@ -84,13 +94,13 @@ describe('coordination limits (MAI askServer.js)', () => {
 describe('who may be messaged, renamed or archived', () => {
   const me = { id: 'o', scopeId: 'scope' };
 
-  it('never messages a session that waits for the user or works, nor one of another scope', () => {
+  it('never messages a session that waits for the user or works; any scope is fine', () => {
     expect(messageRefusal(me, target())).toBeNull();
     expect(messageRefusal(me, target({ waitingOn: 'Which approach?' })))
       .toBe('that session waits for the user\'s answer to "Which approach?". Only the user answers it: tell them to answer it in that session');
     expect(messageRefusal(me, target({ running: true }))).toMatch(/^that session is working right now\. Wait for its result/);
-    expect(messageRefusal(me, target({ scopeId: 'other' }))).toBe('no session with this id belongs to this repo or folder');
-    expect(messageRefusal(me, null)).toBe('no session with this id belongs to this repo or folder');
+    expect(messageRefusal(me, target({ scopeId: 'other' }))).toBeNull();
+    expect(messageRefusal(me, null)).toBe('there is no session with this id');
     expect(messageRefusal(me, target({ id: 'o' }))).toBe('that is this session; just answer here');
     expect(messageRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
   });
@@ -135,26 +145,34 @@ describe('child-finished reports', () => {
       ['plain', { id: 'plain', scopeId: 'scope', kind: 'work' }],
     ]);
     const items = new Map<string, TimelineItem[]>();
-    const sent: Array<{ to: string; text: string }> = [];
+    const sent: Array<{ to: string; text: string; about: string }> = [];
     const reports = new CoordinatorReports({
       record: (id) => records.get(id) ?? null,
       summary: (id) => (records.has(id) ? summary({ ...records.get(id)!, title: `Title ${id}` }) : null),
       items: (id) => items.get(id) ?? [],
-      send: async (to, text) => { sent.push({ to, text }); },
+      send: async (to, text, about) => { sent.push({ to, text, about }); },
       delayMs: 10,
     });
     return { reports, items, sent };
   }
 
-  it('reports to the orchestrator that launched the session, every turn, and to one that messaged it, once', () => {
+  it('reports to the orchestrator that launched the session, every turn, and to any session that subscribed, once', () => {
     const { reports } = setup();
     expect(reports.coordinatorsOf('launched')).toEqual(['orch']);
     expect(reports.coordinatorsOf('launched')).toEqual(['orch']);
-    // A work session that started or messaged a session is not told (it is not an orchestrator), nor an archived orchestrator.
+    // Launching alone tells only an orchestrator, and never an archived one.
     expect(reports.coordinatorsOf('byWork')).toEqual([]);
     expect(reports.coordinatorsOf('byGone')).toEqual([]);
+    // A work session that asked (notify_me, watch_session) hears the one next turn.
     reports.asked('plain', 'work');
+    expect(reports.isAsked('plain', 'work')).toBe(true);
+    expect(reports.coordinatorsOf('plain')).toEqual(['work']);
     expect(reports.coordinatorsOf('plain')).toEqual([]);
+    // Several subscribers each hear it; an archived one does not.
+    reports.asked('plain', 'work');
+    reports.asked('plain', 'orch');
+    reports.asked('plain', 'gone');
+    expect(reports.coordinatorsOf('plain')).toEqual(['work', 'orch']);
     reports.asked('plain', 'orch');
     expect(reports.coordinatorsOf('plain')).toEqual(['orch']);
     expect(reports.coordinatorsOf('plain')).toEqual([]);
@@ -181,9 +199,85 @@ describe('child-finished reports', () => {
     expect(sent).toEqual([{
       to: 'orch',
       text: 'howlness: The session "Title launched" (`launched`) for orch finished its turn.\n\nIts last message:\n> It is done.\n\nEXTRA launched',
+      about: 'launched',
     }]);
     reports.ended('plain', 'done', null);
     await vi.advanceTimersByTimeAsync(20);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('inter-session helpers', () => {
+  it('takes a session id or the link the app copies', () => {
+    expect(sessionIdOf('abc-123')).toBe('abc-123');
+    expect(sessionIdOf(' howlness://session/abc-123 ')).toBe('abc-123');
+    expect(sessionIdOf('howlness:session/abc-123')).toBe('abc-123');
+    expect(sessionIdOf('<howlness://session/abc-123>')).toBe('abc-123');
+    expect(sessionIdOf('howlness://file/x')).toBe('');
+    expect(sessionIdOf('two words')).toBe('');
+    expect(sessionIdOf(undefined)).toBe('');
+  });
+
+  it('refuses a wait that would close a cycle', () => {
+    const waits = new WaitGraph();
+    expect(waits.refusal('a', 'a')).toBe('that is this session');
+    waits.add('b', 'a');
+    expect(waits.refusal('a', 'b')).toMatch(/waiting \(directly or through others\) for this one/);
+    waits.add('c', 'b');
+    expect(waits.refusal('a', 'c')).toMatch(/waiting/);
+    expect(waits.refusal('d', 'c')).toBeNull();
+    waits.remove('b');
+    expect(waits.refusal('a', 'c')).toBeNull();
+    expect(waits.of('c')).toBe('b');
+  });
+
+  it('bounds waits and configures per turn, without touching the per-request cap', () => {
+    const limits = new CoordinationLimits();
+    limits.begin('s', true);
+    for (let index = 0; index < MAX_TURN_WAITS; index += 1) expect(limits.claim('s', 'wait')).toBeNull();
+    expect(limits.claim('s', 'wait')).toBe(TOO_MANY_WAITS);
+    limits.release('s', 'wait');
+    expect(limits.claim('s', 'wait')).toBeNull();
+    for (let index = 0; index < MAX_TURN_CONFIGURES; index += 1) expect(limits.claim('s', 'configure')).toBeNull();
+    expect(limits.claim('s', 'configure')).toBe(TOO_MANY_CONFIGURES);
+    // Neither counts as starting or messaging a session.
+    expect(limits.claim('s', 'message')).toBeNull();
+  });
+
+  it('lets anyone change another session but not an archived one', () => {
+    expect(configureRefusal({ id: 'o' }, target({ scopeId: 'elsewhere' }))).toBeNull();
+    expect(configureRefusal({ id: 'o' }, target({ archivedAt: NOW }))).toBe('that session is archived');
+    expect(configureRefusal({ id: 'o' }, null)).toBe('there is no session with this id');
+  });
+
+  it('writes a numbered transcript that names who wrote each message and pages back', () => {
+    const items: TimelineItem[] = [
+      { kind: 'user', id: 'u1', at: NOW, text: 'Fix it' },
+      { kind: 'thinking', id: 't1', at: NOW, text: 'hmm' },
+      { kind: 'tool', id: 'x1', at: NOW, callId: 'c', name: 'bash', title: 'npm test', resultText: 'ok', ok: true },
+      { kind: 'assistant', id: 'a1', at: NOW, text: 'Fixed.' },
+      { kind: 'user', id: 'u2', at: NOW, text: 'Also this', from: 'session', sender: { sessionId: 's9', title: 'Planner' } },
+      { kind: 'user', id: 'u3', at: NOW, text: 'howlness: …', from: 'app', sender: { sessionId: 's8', title: 'Child' } },
+    ];
+    const all = transcriptText(items, { limit: 30 });
+    expect(all).toBe([
+      'Items 0–5 of 6.',
+      '[0] user: Fix it',
+      '[2] tool bash (npm test): ok → ok',
+      '[3] assistant: Fixed.',
+      '[4] session "Planner" (s9): Also this',
+      '[5] howlness, about session "Child" (s8): howlness: …',
+    ].join('\n'));
+    expect(transcriptText(items, { limit: 2 })).toBe('Items 4–5 of 6; pass before=4 for earlier ones.\n[4] session "Planner" (s9): Also this\n[5] howlness, about session "Child" (s8): howlness: …');
+    expect(transcriptText(items, { limit: 2, before: 4 })).toMatch(/^Items 2–3 of 6; pass before=2/);
+    expect(transcriptText([], { limit: 5 })).toBe('The transcript is empty.');
+    const long = Array.from({ length: 40 }, (_, index): TimelineItem => ({ kind: 'assistant', id: `a${index}`, at: NOW, text: 'x'.repeat(2000) }));
+    const cut = transcriptText(long, { limit: 40 });
+    expect(cut.length).toBeLessThanOrEqual(READ_TOTAL_MAX + 200);
+    expect(cut).toMatch(/^Items \d+–39 of 40; pass before=/);
+  });
+
+  it('tells the model who wrote a message', () => {
+    expect(senderNote({ sessionId: 's9', title: 'Planner' })).toMatch(/^<session_sender>\nhowlness: this message comes from the session "Planner" \(`s9`\), not from the user\./);
   });
 });

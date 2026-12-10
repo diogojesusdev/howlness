@@ -137,6 +137,8 @@ export interface TimelineLike {
   steps?: Array<{ label: string; prompt: string; kind?: string }>;
   sessionIds?: string[];
   note?: string;
+  from?: string;
+  sender?: { sessionId: string; title: string } | null;
 }
 
 export async function waitForItem(

@@ -15,6 +15,7 @@ import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
+import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import Pickers from './Pickers.svelte';
 import PlanPanel from './PlanPanel.svelte';
@@ -705,8 +706,8 @@ const kindLabel = $derived(session && !orchestrator
         {#snippet timelineItem(item: TimelineItem)}
           {#if item.kind === 'user'}
             <div class="ws-msg-user" data-prompt-id={item.from ? undefined : item.id}>
-              <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : ''}">
-                {#if item.from}<span class="ws-msg-label">{item.from === 'orchestrator' ? 'from orchestrator' : item.from === 'app' ? 'from howlness' : item.from}</span>{/if}
+              <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
+                <MessageFrom from={item.from} sender={item.sender} />
                 <div class="hl-user-text">{item.text}</div>
                 {#if item.quotes?.length}
                   <div class="hl-chips">

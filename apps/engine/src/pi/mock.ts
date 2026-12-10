@@ -117,7 +117,7 @@ export async function startMockProvider(): Promise<MockProvider> {
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model = MOCK_MODEL_IDS[0] as string): Promise<void> {
   const last = [...messages].reverse().find((message) => message.role === 'user');
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
-  const text = (textOf(last?.content) ?? '').replace(/<session_(?:state|context)>[\s\S]*?<\/session_(?:state|context)>/g, '');
+  const text = (textOf(last?.content) ?? '').replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '');
   const lastMessage = messages[messages.length - 1];
   const hasToolResult = lastMessage?.role === 'tool';
   const toolResults = messages.filter((message) => message.role === 'tool').length;

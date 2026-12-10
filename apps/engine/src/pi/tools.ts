@@ -1,6 +1,20 @@
 import type { GoalStatus, SessionArtifact, SessionPlan, TodoStatus } from '@howlness/protocol';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { MAX_SESSION_LINKS, MAX_TURN_ARCHIVES, MAX_TURN_MESSAGES, MAX_TURN_RENAMES, MAX_COORDINATED_SESSIONS, SESSION_NAME_MAX, oneLine, type CoordinationAction } from '../coordination.js';
+import {
+  MAX_COORDINATED_SESSIONS,
+  MAX_SESSION_LINKS,
+  MAX_TURN_ARCHIVES,
+  MAX_TURN_CONFIGURES,
+  MAX_TURN_MESSAGES,
+  MAX_TURN_RENAMES,
+  MAX_TURN_WAITS,
+  SESSION_NAME_MAX,
+  WAIT_DEFAULT_SECONDS,
+  WAIT_MAX_SECONDS,
+  oneLine,
+  sessionIdOf,
+  type CoordinationAction,
+} from '../coordination.js';
 
 export interface ArchiveOutcome {
   archived: string[];
@@ -19,6 +33,12 @@ export interface SubagentRequest {
   name?: string;
   preset?: string;
   readOnly?: boolean;
+  /** Model reference for the sub-agent (as list_sessions prints it); default: the parent's. */
+  model?: string;
+  /** Reasoning effort; default: the parent's. */
+  effort?: string;
+  /** Return at once; the result arrives as this session's next message. */
+  background?: boolean;
 }
 
 export interface SubagentResult {
@@ -46,8 +66,33 @@ export interface SessionBridge {
     preset?: string;
     /** Skill names the new session should load. */
     skills?: string[];
+    /** Model reference, reasoning effort, session mode and backend (validated against `sessionCatalog`). */
+    model?: string;
+    effort?: string;
+    mode?: string;
+    backend?: string;
+    /** Hear when its first turn ends (orchestrators always do). */
+    notifyMe?: boolean;
   }): Promise<string>;
-  messageSession(input: { sessionId: string; text: string }): Promise<void>;
+  /** `notifyMe`: the target's next turn end arrives as this session's next message. */
+  messageSession(input: { sessionId: string; text: string; notifyMe?: boolean }): Promise<void>;
+  /** What another session (any scope) holds: a summary, its transcript, plan, artifacts or its scope's notes. */
+  readSession?(input: { sessionId: string; part: SessionPart; limit?: number; before?: number }): Promise<string> | string;
+  /** The text of one artifact of another session (or the list, without an id). */
+  readSessionArtifact?(input: { sessionId: string; artifactId?: string; offset?: number; maxChars?: number }): Promise<string> | string;
+  /** Blocks until the condition holds, the timeout passes or the turn is stopped; the text says which. */
+  waitForSession?(input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number }, signal?: AbortSignal): Promise<string>;
+  /** Subscribes to the next turn end of a session: its report arrives as this session's next message. */
+  watchSession?(input: { sessionId: string }): Promise<string> | string;
+  /** Changes model, effort, mode, approvals or skills of another session; the text is the tool result. */
+  configureSession?(input: {
+    sessionId: string;
+    model?: string;
+    effort?: string;
+    mode?: string;
+    approvals?: string;
+    skills?: string[];
+  }): Promise<string>;
   renameSession(input: { sessionId: string; title: string }): Promise<void> | void;
   /** Archives what it may; the rest comes back with the reason. */
   archiveSessions(input: { sessionIds: string[] }): Promise<ArchiveOutcome> | ArchiveOutcome | void;
@@ -55,13 +100,31 @@ export interface SessionBridge {
   claim?(action: CoordinationAction, count?: number): string | null;
   /** The claimed action did not happen: give its room back. */
   release?(action: CoordinationAction, count?: number): void;
-  sessionRoster(): Array<{ id: string; title: string; state: string; branch?: string | null }>;
-  /** The presets and skills a new session can be started with. */
-  sessionCatalog(): {
-    presets: Array<{ id: string; name: string; description: string }>;
-    skills: Array<{ name: string; description: string }>;
-  };
+  sessionRoster(input?: { allScopes?: boolean }): Array<{ id: string; title: string; state: string; branch?: string | null; scope?: string; model?: string | null }>;
+  /** The presets and skills a new session can be started with, and the models, efforts, modes and backends it can use. */
+  sessionCatalog(): SessionCatalog;
 }
+
+export interface SessionCatalog {
+  presets: Array<{ id: string; name: string; description: string }>;
+  skills: Array<{ name: string; description: string }>;
+  models?: string[];
+  efforts?: string[];
+  modes?: string[];
+  backends?: string[];
+  approvals?: string[];
+}
+
+export type SessionPart = 'summary' | 'transcript' | 'plan' | 'artifacts' | 'notes';
+export const SESSION_PARTS: SessionPart[] = ['summary', 'transcript', 'plan', 'artifacts', 'notes'];
+export type WaitCondition = 'idle' | 'turn_end' | 'text';
+export const WAIT_CONDITIONS: WaitCondition[] = ['idle', 'turn_end', 'text'];
+/** Transcript items read_session returns by default, and at most. */
+export const READ_ITEMS_DEFAULT = 30;
+export const READ_ITEMS_MAX = 200;
+/** Characters read_session_artifacts returns by default, and at most. */
+export const READ_ARTIFACT_DEFAULT = 20_000;
+export const READ_ARTIFACT_MAX = 100_000;
 
 /** The goal and todo list the user watches while the session works. */
 export interface PlanBridge {
@@ -247,22 +310,40 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         'Delegate a self-contained piece of work to a sub-agent that runs in its own session with its own context. '
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
         + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
-        + 'The sub-agent cannot ask the user; give it everything it needs and expect a written result.',
-      promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result.',
+        + 'The sub-agent cannot ask the user; give it everything it needs and expect a written result. '
+        + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
+        + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
+      promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result (parallel when called several times in one message).',
+      promptGuidelines: [
+        'Independent pieces of work go out as several task calls in the same message, so they run in parallel.',
+        'Use a cheaper model or a lower effort for reading and searching; keep the strong model for design and verification.',
+      ],
       parameters: schema({
         task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done.' },
         name: { type: 'string', description: 'Short name shown on the sub-agent card.' },
         preset: { type: 'string', description: `Agent id for the sub-agent (default: explorer)${agentList ? `. Available: ${agentList}` : ''}.` },
         read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
+        model: { type: 'string', description: 'Model reference for the sub-agent, as list_sessions prints it (default: this session\'s model).' },
+        effort: { type: 'string', description: 'Reasoning effort: off, minimal, low, medium, high, xhigh (default: this session\'s).' },
+        background: { type: 'boolean', description: 'Return at once and get the result as your next message, instead of waiting for it here.' },
       }, ['task']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const optional = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
         const result = await host.spawnSubagent({
           task: String(params.task ?? ''),
           name: typeof params.name === 'string' ? params.name : undefined,
           preset: typeof params.preset === 'string' ? params.preset : undefined,
           readOnly: params.read_only === true,
+          model: optional(params.model),
+          effort: optional(params.effort),
+          background: params.background === true,
         }, signal);
-        return text(result.ok ? result.text || '(the sub-agent finished without a final message)' : `The sub-agent failed: ${result.text}`);
+        if (!result.ok) return text(`The sub-agent failed: ${result.text}`);
+        if (params.background === true) {
+          return text(`Sub-agent ${result.childId} started in the background. Carry on; its result arrives as your next message `
+            + '(or call wait_for_session with its id when you need it in this turn).');
+        }
+        return text(result.text || '(the sub-agent finished without a final message)');
       },
     },
   ];
@@ -618,16 +699,17 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
           + 'constraints and definition of done. Use task instead when you need the result inside this turn. '
+          + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
           + (coordinator
             ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message. '
-            : '')
+            : 'With notify_me, its first turn\'s result arrives as your next message. ')
           + `At most ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
         promptSnippet: coordinator
           ? 'start_session: start a background session with the right preset and skills (one per turn; its result comes back).'
           : 'start_session: start a background session with the right preset and skills, and get its id.',
         promptGuidelines: [
           'Delegate work that is independent and does not fit in this conversation; keep decisions and verification here.',
-          'Never invent preset or skill names: list_sessions returns the ones this scope offers.',
+          'Never invent preset, skill, model, effort or mode names: list_sessions returns the ones this scope offers.',
         ],
         parameters: schema({
           prompt: { type: 'string', description: 'Full instructions for the new session.' },
@@ -635,6 +717,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer…).' },
           skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
+          model: { type: 'string', description: 'Model reference, as list_sessions prints it (default: the user\'s default model).' },
+          effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
+          mode: { type: 'string', description: 'Session mode: autopilot (rarely stops), normal, grilla (questions everything unclear).' },
+          backend: { type: 'string', description: 'Agent loop: openrouter (PI) or copilot, as list_sessions prints them.' },
+          notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {
           const prompt = String(params.prompt ?? '').trim();
@@ -649,11 +736,15 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               preset: typeof params.preset === 'string' ? params.preset : undefined,
               skills: Array.isArray(params.skills) ? params.skills.map(String) : undefined,
               worktree: params.worktree === true,
+              ...optionalChoices(params),
+              notifyMe: params.notify_me === true,
             });
             return text(coordinator
               ? `Started session ${id}. It works on its own. End your turn now without calling any other tool and without writing more than `
                 + 'a short note to the user: when that session finishes, its last message arrives as the next message.'
-              : `Started session ${id}. It works in the background; list_sessions shows its state.`);
+              : params.notify_me === true
+                ? `Started session ${id}. It works in the background; when its first turn ends, its last message arrives as your next message.`
+                : `Started session ${id}. It works in the background; read_session or wait_for_session follow it.`);
           } catch (error) {
             bridge.release?.('start');
             return text(`Could not start that session: ${failure(error)}.`);
@@ -664,29 +755,37 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'message_session',
         label: 'Message a session',
         description:
-          'Send a message to another session of this scope, as the user would type it; it continues that session. The call '
+          'Send a message to another session, as the user would type it; it continues that session and is shown there as coming '
+          + 'from this session. Any session in any repo or folder, by id or by the session link the app copies. The call '
           + 'returns immediately and does not wait for an answer. Never for a session that is working or waits for the user\'s '
           + 'answer (the tool refuses both and says why), and never to answer a question for the user. The other session does not '
           + 'see your conversation: write the whole request. '
-          + (coordinator ? 'Then end your turn: when that session finishes, its last message arrives as the next message. ' : '')
+          + (coordinator
+            ? 'Then end your turn: when that session finishes, its last message arrives as the next message. '
+            : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here). ')
           + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
-        promptSnippet: 'message_session: hand work or context to another idle session (async, no reply).',
+        promptSnippet: 'message_session: hand work or context to another idle session, any scope (async; notify_me or wait_for_session for the reply).',
         parameters: schema({
-          session_id: { type: 'string', description: 'The id of the session, exactly as in your state.' },
+          session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
           text: { type: 'string', description: 'The whole request, as the user would write it.' },
+          notify_me: { type: 'boolean', description: `Hear when it ends its next turn: its last message arrives as your next message${coordinator ? ' (always on for orchestrators)' : ''}.` },
         }, ['session_id', 'text']),
         async execute(_callId: string, params: any) {
-          const sessionId = String(params.session_id ?? '').trim();
+          const sessionId = sessionIdOf(params.session_id);
           const body = String(params.text ?? '').trim();
           if (!sessionId || !body) return text('Not sent: give the session_id (from your state) and the text of the message, then call message_session again.');
           const refused = bridge.claim?.('message') ?? null;
           if (refused) return text(`Not sent: ${refused}`);
           try {
-            await bridge.messageSession({ sessionId, text: body });
+            const notifyMe = coordinator || params.notify_me === true;
+            await bridge.messageSession({ sessionId, text: body, notifyMe });
             return text(coordinator
               ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
                 + 'turn needs, then end your turn without calling other tools.'
-              : 'Message sent.');
+              : notifyMe
+                ? 'Message sent. When that session ends its turn, its last message arrives as your next message; end your turn to receive it, '
+                  + 'or call wait_for_session to block until then.'
+                : 'Message sent. Call wait_for_session to block until it answers, or read_session later.');
           } catch (error) {
             bridge.release?.('message');
             return text(`Could not message that session: ${failure(error)}. Do not retry it blindly: tell the user, or fix what this says.`);
@@ -760,23 +859,233 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'list_sessions',
         label: 'List sessions',
         description:
-          'List the other sessions of this scope with their state and branch, followed by the presets and skills a new '
-          + 'session can be started with.',
-        parameters: schema({}),
-        async execute() {
-          const roster = bridge.sessionRoster();
+          'List the other sessions of this scope (or of every repo and folder, with all_scopes) with their state, branch and model, '
+          + 'followed by what a session can be started or configured with: presets, skills, models, efforts, modes, backends.',
+        promptSnippet: 'list_sessions: other sessions (this scope or all) and the presets, skills, models, efforts and modes to pick from.',
+        parameters: schema({
+          all_scopes: { type: 'boolean', description: 'List the sessions of every repo and folder, not only this one.' },
+        }),
+        async execute(_callId: string, params: any) {
+          const roster = bridge.sessionRoster({ allScopes: params?.all_scopes === true });
           const catalog = bridge.sessionCatalog();
           const sessions = roster.length
-            ? roster.map((entry) => `${entry.id} · ${entry.title} · ${entry.state}${entry.branch ? ` · ${entry.branch}` : ''}`).join('\n')
+            ? roster.map((entry) => [entry.id, entry.title, entry.state, entry.branch, entry.model, entry.scope].filter(Boolean).join(' · ')).join('\n')
             : 'No other sessions.';
           const presets = catalog.presets.length
             ? catalog.presets.map((preset) => `${preset.id} (${preset.name})`).join(', ')
             : 'none';
-          const skills = catalog.skills.length ? catalog.skills.map((skill) => skill.name).join(', ') : 'none';
-          return text(`${sessions}\n\nPresets: ${presets}\nSkills: ${skills}`);
+          const list = (values?: string[]) => (values?.length ? values.join(', ') : 'none');
+          const lines = [`Presets: ${presets}`, `Skills: ${list(catalog.skills.map((skill) => skill.name))}`];
+          if (catalog.models) lines.push(`Models: ${list(catalog.models)}`);
+          if (catalog.efforts) lines.push(`Efforts: ${list(catalog.efforts)}`);
+          if (catalog.modes) lines.push(`Modes: ${list(catalog.modes)}`);
+          if (catalog.backends) lines.push(`Backends: ${list(catalog.backends)}`);
+          if (catalog.approvals) lines.push(`Approvals: ${list(catalog.approvals)}`);
+          return text(`${sessions}\n\n${lines.join('\n')}`);
         },
       },
     );
+    tools.push(...interSessionTools(bridge, coordinator));
+  }
+
+  return tools;
+}
+
+/** The model, effort, mode and backend a tool call names, without the empty ones. */
+function optionalChoices(params: any): { model?: string; effort?: string; mode?: string; backend?: string } {
+  const out: { model?: string; effort?: string; mode?: string; backend?: string } = {};
+  for (const key of ['model', 'effort', 'mode', 'backend'] as const) {
+    const value = params?.[key];
+    if (typeof value === 'string' && value.trim()) out[key] = value.trim();
+  }
+  return out;
+}
+
+/**
+ * Reading, waiting for, watching and configuring other sessions. Every session
+ * has them, in any repo or folder: the session link the app copies is enough.
+ */
+function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDefinition<any>[] {
+  const tools: ToolDefinition<any>[] = [];
+  const failure = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
+  const idOf = (params: any) => sessionIdOf(params?.session_id);
+  const noId = 'give session_id: a session id from list_sessions or your state, or the session link the app copies (howlness://session/<id>)';
+
+  if (bridge.readSession) {
+    const readSession = bridge.readSession.bind(bridge);
+    tools.push({
+      name: 'read_session',
+      label: 'Read a session',
+      description:
+        'Read another session, in any repo or folder, by id or by the session link the app copies. part: summary (default: state, '
+        + 'model, goal and todos, artifacts, its last result), transcript (the last `limit` messages and tool calls, '
+        + `default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}; \`before\` pages back), plan, artifacts (the list; read one with `
+        + 'read_session_artifacts) or notes (the user\'s My Notes of its repo or folder). Read-only; long texts are cut and say so.',
+      promptSnippet: 'read_session: read another session (summary, transcript, plan, artifacts, notes) by id or link, any scope.',
+      promptGuidelines: [
+        'When the user or a message names another session (an id or a howlness://session/ link), read it with read_session instead of guessing what it did.',
+      ],
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+        part: { type: 'string', enum: SESSION_PARTS, description: 'What to read (default summary).' },
+        limit: { type: 'number', description: `transcript: how many items, newest last (default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}).` },
+        before: { type: 'number', description: 'transcript: read the items before this index (the result names the indexes), to page back.' },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not read: ${noId}.`);
+        const part = SESSION_PARTS.includes(params.part) ? params.part as SessionPart : 'summary';
+        const limit = Number.isFinite(params.limit) ? Math.max(1, Math.min(READ_ITEMS_MAX, Math.floor(params.limit))) : READ_ITEMS_DEFAULT;
+        const before = Number.isFinite(params.before) ? Math.max(0, Math.floor(params.before)) : undefined;
+        try {
+          return text(await readSession({ sessionId, part, limit, before }));
+        } catch (error) {
+          return text(`Could not read that session: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  if (bridge.readSessionArtifact) {
+    const readArtifact = bridge.readSessionArtifact.bind(bridge);
+    tools.push({
+      name: 'read_session_artifacts',
+      label: 'Read session artifacts',
+      description:
+        'Read what another session published in its Artifacts tab (any repo or folder): without artifact_id the list, with it the text '
+        + `of that artifact (${READ_ARTIFACT_DEFAULT} characters by default, at most ${READ_ARTIFACT_MAX}; offset reads further).`,
+      promptSnippet: 'read_session_artifacts: list or read the artifacts (reports, plans, specs) another session published.',
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+        artifact_id: { type: 'string', description: 'The artifact to read; omit for the list.' },
+        offset: { type: 'number', description: 'Start at this character (to read on where the last read stopped).' },
+        max_chars: { type: 'number', description: `How many characters (default ${READ_ARTIFACT_DEFAULT}, at most ${READ_ARTIFACT_MAX}).` },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not read: ${noId}.`);
+        const artifactId = typeof params.artifact_id === 'string' && params.artifact_id.trim() ? params.artifact_id.trim() : undefined;
+        const offset = Number.isFinite(params.offset) ? Math.max(0, Math.floor(params.offset)) : 0;
+        const maxChars = Number.isFinite(params.max_chars) ? Math.max(1, Math.min(READ_ARTIFACT_MAX, Math.floor(params.max_chars))) : READ_ARTIFACT_DEFAULT;
+        try {
+          return text(await readArtifact({ sessionId, artifactId, offset, maxChars }));
+        } catch (error) {
+          return text(`Could not read that artifact: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  if (bridge.waitForSession) {
+    const waitForSession = bridge.waitForSession.bind(bridge);
+    tools.push({
+      name: 'wait_for_session',
+      label: 'Wait for a session',
+      description:
+        'Block this turn until another session (any repo or folder) meets a condition, then return its state and last message. '
+        + 'until: idle (default: it is not working and has nothing queued; returns at once if it already is), turn_end (the next '
+        + 'time one of its turns ends), text (a new message of it contains `text`). It returns early, saying so, when the session '
+        + `stops to wait for the user, when the timeout passes (default ${WAIT_DEFAULT_SECONDS} s, at most ${WAIT_MAX_SECONDS} s) or when the `
+        + `user stops this turn. At most ${MAX_TURN_WAITS} per turn. Refused when that session is waiting for this one.`,
+      promptSnippet: 'wait_for_session: block until another session is idle, ends a turn or writes a text (with a timeout).',
+      promptGuidelines: [
+        'After message_session or a background task, call wait_for_session when you need the answer in this turn; otherwise prefer notify_me and end your turn.',
+        'Never wait on a session that waits for the user; tell the user instead.',
+      ],
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+        until: { type: 'string', enum: WAIT_CONDITIONS, description: 'The condition (default idle).' },
+        text: { type: 'string', description: 'until=text: the words to wait for, case ignored.' },
+        timeout_seconds: { type: 'number', description: `Give up after this long (default ${WAIT_DEFAULT_SECONDS}, at most ${WAIT_MAX_SECONDS}).` },
+      }, ['session_id']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not waited: ${noId}.`);
+        const until = WAIT_CONDITIONS.includes(params.until) ? params.until as WaitCondition : 'idle';
+        const wanted = typeof params.text === 'string' ? params.text.trim() : '';
+        if (until === 'text' && !wanted) return text('Not waited: until=text needs the text to wait for.');
+        const timeoutSeconds = Number.isFinite(params.timeout_seconds)
+          ? Math.max(1, Math.min(WAIT_MAX_SECONDS, Math.floor(params.timeout_seconds)))
+          : WAIT_DEFAULT_SECONDS;
+        const refused = bridge.claim?.('wait') ?? null;
+        if (refused) return text(`Not waited: ${refused}`);
+        try {
+          return text(await waitForSession({ sessionId, until, text: wanted || undefined, timeoutSeconds }, signal));
+        } catch (error) {
+          bridge.release?.('wait');
+          return text(`Could not wait for that session: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  if (bridge.watchSession) {
+    const watchSession = bridge.watchSession.bind(bridge);
+    tools.push({
+      name: 'watch_session',
+      label: 'Watch a session',
+      description:
+        'Subscribe to the next turn end of another session (any repo or folder) without messaging it: when it ends that turn, '
+        + 'its last message arrives as your next message (after you end your turn). One report per call; call again to keep watching.'
+        + (coordinator ? ' Orchestrators already hear every turn of the sessions they started.' : ''),
+      promptSnippet: 'watch_session: get another session\'s next result as your next message.',
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not watched: ${noId}.`);
+        try {
+          return text(await watchSession({ sessionId }));
+        } catch (error) {
+          return text(`Could not watch that session: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  if (bridge.configureSession) {
+    const configureSession = bridge.configureSession.bind(bridge);
+    tools.push({
+      name: 'configure_session',
+      label: 'Configure a session',
+      description:
+        'Change another session\'s model, reasoning effort, mode (autopilot / normal / grilla), tool-approval mode or skills, in any '
+        + 'repo or folder. A running session keeps its model until its turn ends. Use the exact values list_sessions prints; anything '
+        + `else is refused and the result says what is valid. The backend (PI or Copilot) is fixed once a session exists. At most ${MAX_TURN_CONFIGURES} per turn. `
+        + 'Only when the user asked, or for sessions you started or messaged.',
+      promptSnippet: 'configure_session: change another session\'s model, effort, mode, approvals or skills.',
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+        model: { type: 'string', description: 'Model reference, as list_sessions prints it.' },
+        effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
+        mode: { type: 'string', description: 'autopilot, normal or grilla.' },
+        approvals: { type: 'string', description: 'Tool approvals: ask, safe or all.' },
+        skills: { type: 'array', items: { type: 'string' }, description: 'The skills it should load (replaces its list).' },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not changed: ${noId}.`);
+        const choices = optionalChoices(params);
+        delete choices.backend;
+        const approvals = typeof params.approvals === 'string' && params.approvals.trim() ? params.approvals.trim() : undefined;
+        const skills = Array.isArray(params.skills) ? params.skills.map(String) : undefined;
+        if (typeof params.backend === 'string' && params.backend.trim()) {
+          return text('Not changed: the backend of a session cannot change. Start a new session with start_session and backend instead.');
+        }
+        if (!choices.model && !choices.effort && !choices.mode && !approvals && !skills) {
+          return text('Not changed: give at least one of model, effort, mode, approvals or skills.');
+        }
+        const refused = bridge.claim?.('configure') ?? null;
+        if (refused) return text(`Not changed: ${refused}`);
+        try {
+          return text(await configureSession({ sessionId, ...choices, approvals, skills }));
+        } catch (error) {
+          bridge.release?.('configure');
+          return text(`Could not change that session: ${failure(error)}.`);
+        }
+      },
+    });
   }
 
   return tools;

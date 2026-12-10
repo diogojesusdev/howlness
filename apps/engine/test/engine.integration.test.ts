@@ -521,6 +521,58 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(parent.id);
   }, 90_000);
 
+  it('lets any session message another, wait for its answer, read it and hear its report, with a structured sender', async () => {
+    type Summary = { id: string; lastResult?: string | null; state: string };
+    const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    const helper = await createSession('Look around', { title: 'Helper' });
+    await harness.waitFor(async () => ((await sessions()).find((item) => item.id === helper.id)?.lastResult ? true : null), 45_000);
+
+    // An ordinary session (not an orchestrator) messages it by its copied link, waits for it, then reads its transcript.
+    const asker = await createSession([
+      'Ask the helper.',
+      call('message_session', { session_id: `howlness://session/${helper.id}`, text: 'Summarise the folder please', notify_me: true }),
+      call('wait_for_session', { session_id: helper.id, until: 'idle', timeout_seconds: 60 }),
+      call('read_session', { session_id: helper.id, part: 'transcript', limit: 4 }),
+      call('configure_session', { session_id: helper.id, effort: 'nonsense' }),
+    ].join(' '), { title: 'Asker' });
+
+    const tools = await harness.waitFor(async () => {
+      const found = (await chat(asker.id)).items.filter((item) => item.kind === 'tool' && item.resultText !== undefined);
+      return found.length >= 4 ? found : null;
+    }, 90_000);
+    expect(tools.map((item) => item.name)).toEqual(['message_session', 'wait_for_session', 'read_session', 'configure_session']);
+    expect(tools[0]!.resultText).toMatch(/^Message sent\. When that session ends its turn/);
+    expect(tools[1]!.resultText).toMatch(new RegExp(`^Session "Helper" \\(${helper.id}\\) is idle after \\d+ s\\. State: idle\\.\\nIts last message:\\n> You said:`));
+    expect(tools[2]!.resultText).toMatch(/session "Asker" \(\S+\): Summarise the folder please/);
+    expect(tools[3]!.resultText).toMatch(/^Could not change that session: unknown effort "nonsense"; efforts: off, minimal/);
+
+    // The helper shows who wrote the message, as structured data rather than text.
+    const received = (await chat(helper.id)).items.find((item) => item.kind === 'user' && item.from === 'session');
+    expect(received?.sender).toMatchObject({ sessionId: asker.id, title: 'Asker' });
+    expect(received?.text).toBe('Summarise the folder please');
+
+    // notify_me: the helper's turn end reaches the asker as an app report about the helper.
+    const report = await waitForItem(harness, asker.id, (item) => item.kind === 'user' && item.from === 'app');
+    expect(report.sender).toMatchObject({ sessionId: helper.id, title: 'Helper' });
+    expect(report.text).toMatch(/^howlness: The session "Helper"/);
+  }, 150_000);
+
+  it('runs a sub-agent in the background on the model the task names, and reports it back', async () => {
+    const parent = await createSession(`Delegate. [call task ${JSON.stringify({ task: 'Explore the folder', name: 'Scout', model: 'mock/mock-alt', effort: 'low', background: true })}]`, { title: 'Parent' });
+    const started = await waitForItem(harness, parent.id, (item) => item.kind === 'tool' && item.name === 'task' && item.resultText !== undefined);
+    expect(started.resultText).toMatch(/^Sub-agent \S+ started in the background/);
+    const child = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; parentId?: string | null; model?: string | null; thinking?: string | null }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.parentId === parent.id) ?? null;
+    }, 45_000);
+    expect(child.model).toBe('mock/mock-alt');
+    expect(child.thinking).toBe('low');
+    const report = await waitForItem(harness, parent.id, (item) => item.kind === 'user' && item.from === 'app');
+    expect(report.sender?.sessionId).toBe(child.id);
+    await harness.waitFor(async () => ((await chat(parent.id)).items.some((item) => item.kind === 'subagent' && (item as { state?: string }).state === 'done') ? true : null), 30_000);
+  }, 150_000);
+
   it('holds an orchestrator to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
     type Summary = { id: string; title: string; launchedBy?: string | null; messagedBy?: string | null; lastResult?: string | null; hasQuestions?: boolean; requestAt?: string | null };
     const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;

@@ -50,6 +50,12 @@ const INTERNAL_TOOLS = new Set([
   'rename_session',
   'archive_sessions',
   'list_sessions',
+  // Other sessions: reading them, waiting for them and changing their model/effort/mode only touch howlness's own state.
+  'read_session',
+  'read_session_artifacts',
+  'wait_for_session',
+  'watch_session',
+  'configure_session',
   // The visible plan: it only writes the session's own goal and todo list.
   'set_goal',
   'todo_write',

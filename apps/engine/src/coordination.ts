@@ -20,6 +20,13 @@ export const MAX_TURN_ARCHIVES = 10;
 export const MAX_TURN_RENAMES = 10;
 /** Session buttons one `link_sessions` call may show. */
 export const MAX_SESSION_LINKS = 5;
+/** Model, effort, mode or skill changes one turn may make to other sessions. */
+export const MAX_TURN_CONFIGURES = 10;
+/** wait_for_session calls one turn may make (each blocks the turn until its timeout at most). */
+export const MAX_TURN_WAITS = 5;
+/** How long one wait_for_session may block, by default and at most. */
+export const WAIT_DEFAULT_SECONDS = 300;
+export const WAIT_MAX_SECONDS = 1800;
 /** Session names the coordinator gives are one short line. */
 export const SESSION_NAME_MAX = 60;
 
@@ -31,20 +38,25 @@ export const TOO_MANY_MESSAGES = `${MAX_TURN_MESSAGES} messages were already sen
   + 'calling any other tool; send it when you get the next message.';
 export const TOO_MANY_ARCHIVES = `${MAX_TURN_ARCHIVES} sessions were already archived in this turn, so these were not. End your turn now `
   + 'without calling any other tool and tell the user what is left to archive.';
+export const TOO_MANY_CONFIGURES = `${MAX_TURN_CONFIGURES} sessions were already reconfigured in this turn, so this one was not. Carry on without changing more.`;
+export const TOO_MANY_WAITS = `${MAX_TURN_WAITS} waits were already made in this turn, so this one was not. End your turn and say what you are waiting for; `
+  + 'ask to be told with notify_me (message_session) or watch_session instead.';
 export const TOO_MANY_RENAMES = `${MAX_TURN_RENAMES} sessions were already renamed in this turn, so this one was not. Carry on without renaming more.`;
 
-export type CoordinationAction = 'start' | 'stage' | 'message' | 'rename' | 'archive';
+export type CoordinationAction = 'start' | 'stage' | 'message' | 'rename' | 'archive' | 'configure' | 'wait';
 
 interface Counters {
   starts: number;
   messages: number;
   renames: number;
   archives: number;
+  configures: number;
+  waits: number;
   /** Started or messaged since the user's last message (MAI's "coordination"). */
   coordinated: number;
 }
 
-const fresh = (coordinated = 0): Counters => ({ starts: 0, messages: 0, renames: 0, archives: 0, coordinated });
+const fresh = (coordinated = 0): Counters => ({ starts: 0, messages: 0, renames: 0, archives: 0, configures: 0, waits: 0, coordinated });
 
 /** One line, cut to `max` characters. */
 export const oneLine = (value: unknown, max: number): string => {
@@ -101,6 +113,15 @@ export class CoordinationLimits {
         if (counters.archives + count > MAX_TURN_ARCHIVES) return TOO_MANY_ARCHIVES;
         counters.archives += count;
         return null;
+      case 'configure':
+        if (counters.configures >= MAX_TURN_CONFIGURES) return TOO_MANY_CONFIGURES;
+        counters.configures += 1;
+        return null;
+      case 'wait':
+        // Waiting starts nothing, so it does not count towards the per-request cap; only the turn's own budget.
+        if (counters.waits >= MAX_TURN_WAITS) return TOO_MANY_WAITS;
+        counters.waits += 1;
+        return null;
     }
   }
 
@@ -113,6 +134,8 @@ export class CoordinationLimits {
     if (action === 'message') counters.messages = down(counters.messages);
     if (action === 'rename') counters.renames = down(counters.renames);
     if (action === 'archive') counters.archives = down(counters.archives);
+    if (action === 'configure') counters.configures = down(counters.configures);
+    if (action === 'wait') counters.waits = down(counters.waits);
     if (action === 'start' || action === 'stage' || action === 'message') counters.coordinated = down(counters.coordinated);
   }
 
@@ -135,10 +158,12 @@ export interface CoordinatedSession {
 
 /**
  * Why `by` may not message `target` now, or null when it may (MAI's rules:
- * never a session that waits for the user's answer or is working).
+ * never a session that waits for the user's answer or is working). Any session
+ * may message any other, in any repo or folder: the session link the app
+ * copies works everywhere, and the per-request cap bounds what it can set off.
  */
 export function messageRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
-  if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
+  if (!target) return 'there is no session with this id';
   if (target.id === by.id) return 'that is this session; just answer here';
   if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
   if (target.waitingOn) {
@@ -156,6 +181,58 @@ export function archiveRefusal(by: { id: string; scopeId: string }, target: Coor
   if (target.waitingOn) return 'it waits for the user\'s answer';
   if (target.running) return 'it is working right now';
   return null;
+}
+
+/** Why `by` may not change the model, effort, mode or skills of `target` (any repo or folder, like messages). */
+export function configureRefusal(by: { id: string }, target: CoordinatedSession | null): string | null {
+  if (!target) return 'there is no session with this id';
+  if (target.archivedAt) return 'that session is archived';
+  return null;
+}
+
+/**
+ * Accepts a session id or the link the app copies (`howlness://session/<id>`,
+ * `howlness:session/<id>`) and returns the id, or '' when it is neither.
+ */
+export function sessionIdOf(value: unknown): string {
+  const text = String(value ?? '').trim().replace(/^<|>$/g, '');
+  const link = /^howlness:(?:\/\/)?session\/([^\s/?#]+)/i.exec(text);
+  const id = link ? decodeURIComponent(link[1]!) : text;
+  return /^[\w.-]{1,128}$/.test(id) ? id : '';
+}
+
+/**
+ * Who waits on whom (wait_for_session), so two sessions cannot wait on each
+ * other until both time out. `chain` follows the waits from `target`.
+ */
+export class WaitGraph {
+  #waits = new Map<string, string>();
+
+  /** Why `waiter` may not wait on `target`, or null. */
+  refusal(waiterId: string, targetId: string): string | null {
+    if (waiterId === targetId) return 'that is this session';
+    const seen = new Set<string>([targetId]);
+    let next = this.#waits.get(targetId);
+    while (next && !seen.has(next)) {
+      if (next === waiterId) return 'that session is waiting (directly or through others) for this one, so both would only time out. Do not wait: end your turn, or message it';
+      seen.add(next);
+      next = this.#waits.get(next);
+    }
+    return null;
+  }
+
+  add(waiterId: string, targetId: string): void {
+    this.#waits.set(waiterId, targetId);
+  }
+
+  remove(waiterId: string): void {
+    this.#waits.delete(waiterId);
+  }
+
+  /** The session `id` waits on, or null. */
+  of(id: string): string | null {
+    return this.#waits.get(id) ?? null;
+  }
 }
 
 /** Why `by` may not rename `target`. */
@@ -227,20 +304,22 @@ export interface ReporterDeps {
   record(id: string): { id: string; scopeId: string; kind: SessionKind; launchedBy?: string | null; archivedAt?: string | null } | null;
   summary(id: string): SessionSummary | null;
   items(id: string): TimelineItem[];
-  /** Sends the report to the coordinator (queued when it works). */
-  send(coordinatorId: string, text: string): Promise<void>;
+  /** Sends the report to the coordinator (queued when it works); `childId` is the session it is about. */
+  send(coordinatorId: string, text: string, childId: string): Promise<void>;
   /** How long to wait for the final assistant item after `run.end`. */
   delayMs?: number;
 }
 
 /**
- * Tells coordinators when a session they started or messaged ends a turn. A
- * coordinator is an orchestrator session: it hears every turn of the sessions
- * it launched, and the one turn it asked for with message_session.
+ * Tells coordinators when a session they started or messaged ends a turn. An
+ * orchestrator hears every turn of the sessions it launched. Any session (an
+ * orchestrator by default, others when they ask with notify_me or
+ * watch_session) hears the one next turn it subscribed to, in any scope.
  */
 export class CoordinatorReports {
   #deps: ReporterDeps;
-  #asked = new Map<string, string>();
+  /** child id → the sessions that hear its next turn end. */
+  #asked = new Map<string, Set<string>>();
   #contributors: ReportContributor[] = [];
 
   constructor(deps: ReporterDeps) {
@@ -256,25 +335,37 @@ export class CoordinatorReports {
 
   /** `by` asked `target` for its next turn (message_session); its end is reported to `by` once. */
   asked(targetId: string, byId: string): void {
-    this.#asked.set(targetId, byId);
+    const set = this.#asked.get(targetId) ?? new Set<string>();
+    set.add(byId);
+    this.#asked.set(targetId, set);
   }
 
   /** The message did not go out after all. */
   unask(targetId: string, byId: string): void {
-    if (this.#asked.get(targetId) === byId) this.#asked.delete(targetId);
+    const set = this.#asked.get(targetId);
+    if (!set) return;
+    set.delete(byId);
+    if (!set.size) this.#asked.delete(targetId);
+  }
+
+  /** Whether `byId` hears the next turn end of `targetId`. */
+  isAsked(targetId: string, byId: string): boolean {
+    return this.#asked.get(targetId)?.has(byId) ?? false;
   }
 
   /** Who hears about the turn of `childId` that just ended (and forgets the one-off ask). */
   coordinatorsOf(childId: string): string[] {
     const child = this.#deps.record(childId);
-    const asked = this.#asked.get(childId) ?? null;
+    const asked = [...(this.#asked.get(childId) ?? [])];
     this.#asked.delete(childId);
     if (!child) return [];
     const out: string[] = [];
-    for (const id of [child.launchedBy ?? null, asked]) {
-      if (!id || id === childId || out.includes(id)) continue;
-      const coordinator = this.#deps.record(id);
-      if (coordinator && coordinator.kind === 'orchestrator' && !coordinator.archivedAt && coordinator.scopeId === child.scopeId) out.push(id);
+    const launcher = child.launchedBy ? this.#deps.record(child.launchedBy) : null;
+    if (launcher && launcher.id !== childId && launcher.kind === 'orchestrator' && !launcher.archivedAt && launcher.scopeId === child.scopeId) out.push(launcher.id);
+    for (const id of asked) {
+      if (id === childId || out.includes(id)) continue;
+      const subscriber = this.#deps.record(id);
+      if (subscriber && !subscriber.archivedAt) out.push(id);
     }
     return out;
   }
@@ -311,7 +402,93 @@ export class CoordinatorReports {
           console.error(`[coordination] report contributor failed: ${failure instanceof Error ? failure.message : String(failure)}`);
         }
       }
-      await this.#deps.send(id, childReport({ child, reason, error, last, ...added }));
+      await this.#deps.send(id, childReport({ child, reason, error, last, ...added }), child.id);
     }
   }
+}
+
+// ---------- reading another session ----------
+
+/** read_session's transcript: one item at most this long, and the whole text at most this long. */
+export const READ_ITEM_MAX = 3000;
+export const READ_TOTAL_MAX = 40_000;
+
+const clipText = (value: unknown, max: number): string => {
+  const text = String(value ?? '').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}… (cut, ${text.length} characters)` : text;
+};
+
+/** Who wrote a user item, as the transcript names it. */
+export function authorOf(item: Extract<TimelineItem, { kind: 'user' }>): string {
+  if (item.sender) {
+    const who = `"${oneLine(item.sender.title, 80)}" (${item.sender.sessionId})`;
+    return item.from === 'app' ? `howlness, about session ${who}` : `session ${who}`;
+  }
+  if (item.from === 'app') return 'howlness';
+  if (item.from === 'review') return 'review';
+  if (item.from === 'orchestrator' || item.from === 'session') return 'another session';
+  return 'user';
+}
+
+/** One transcript item on a line or a few, or null for items that say nothing to a reader. */
+export function transcriptLine(item: TimelineItem): string | null {
+  switch (item.kind) {
+    case 'user':
+      return `${authorOf(item)}: ${clipText(item.text, READ_ITEM_MAX)}`;
+    case 'assistant':
+      return `assistant: ${clipText(item.text, READ_ITEM_MAX)}`;
+    case 'tool': {
+      const state = item.ok === false ? 'failed' : item.resultText === undefined ? 'running' : 'ok';
+      const result = item.resultText ? ` → ${clipText(oneLine(item.resultText, 600), 600)}` : '';
+      return `tool ${item.name}${item.title && item.title !== item.name ? ` (${oneLine(item.title, 120)})` : ''}: ${state}${result}`;
+    }
+    case 'question':
+      return `question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt ? ` → answered: ${oneLine(item.question.answer ?? '', 400)}` : ' (unanswered)'}`;
+    case 'approval':
+      return `approval: ${oneLine(item.approval.title, 200)} → ${item.approval.decision ?? 'pending'}`;
+    case 'subagent':
+      return `sub-agent ${item.name} (${item.childId}) ${item.state}${item.text ? `: ${clipText(item.text, 800)}` : ''}`;
+    case 'error':
+      return `error: ${clipText(item.text, 800)}`;
+    case 'cancelled':
+      return `cancelled message: ${clipText(item.text, 400)}`;
+    case 'compaction':
+      return 'the context was compacted';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The transcript as read_session returns it: the `limit` items before
+ * `before` (default: the end), numbered so a reader can page back, cut from
+ * the oldest when the text grows past READ_TOTAL_MAX.
+ */
+export function transcriptText(items: TimelineItem[], options: { limit: number; before?: number }): string {
+  const end = Math.max(0, Math.min(items.length, options.before ?? items.length));
+  let start = Math.max(0, end - Math.max(1, options.limit));
+  const lines: Array<{ index: number; text: string }> = [];
+  for (let index = start; index < end; index += 1) {
+    const text = transcriptLine(items[index]!);
+    if (text) lines.push({ index, text: `[${index}] ${text}` });
+  }
+  let total = lines.reduce((sum, line) => sum + line.text.length + 1, 0);
+  while (lines.length > 1 && total > READ_TOTAL_MAX) {
+    total -= lines.shift()!.text.length + 1;
+    start = lines[0]!.index;
+  }
+  if (!items.length) return 'The transcript is empty.';
+  const head = `Items ${start}–${Math.max(start, end - 1)} of ${items.length}`
+    + (start > 0 ? `; pass before=${start} for earlier ones.` : '.');
+  return [head, ...lines.map((line) => line.text)].join('\n');
+}
+
+/**
+ * The line the model sees before a message another session wrote, so it knows
+ * the user did not write it and how to answer.
+ */
+export function senderNote(sender: { sessionId: string; title: string }): string {
+  return `<session_sender>\n${APP_MESSAGE_PREFIX} this message comes from the session "${oneLine(sender.title, 80)}" (\`${sender.sessionId}\`), not from the user. `
+    + 'Do the work it asks for as you would for the user; when you end your turn, that session is told your last message if it asked to be. '
+    + 'To answer it directly, use message_session with that id.\n</session_sender>';
 }
