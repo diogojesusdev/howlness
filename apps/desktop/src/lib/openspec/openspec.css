@@ -152,6 +152,13 @@
 .os-archived-note { margin: 0; }
 /* What the whole change spent, under the step rail: credits (Copilot) and USD, when either exists. */
 .os-cost-total { display: flex; gap: 4px 12px; flex-wrap: wrap; margin: 4px 0 0; }
+.os-cost-sessions { margin: 2px 0 0; }
+.os-cost-sessions summary { cursor: pointer; }
+.os-cost-sessions ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.os-cost-sessions li { display: flex; align-items: baseline; gap: 8px; font-size: 12px; min-width: 0; }
+.os-cost-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; }
+button.os-cost-name { cursor: pointer; }
+button.os-cost-name:hover { text-decoration: underline; }
 .os-step-label { font: 600 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
 .os-steps .ws-stage-sub { font-size: 11px; }
 .os-progress-block:not(.compact) .ws-stepper.ws-rail-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }

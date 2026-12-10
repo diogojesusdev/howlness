@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
-import { fmtClock, fmtTime } from '../format';
+import { fmtClock, fmtCredits, fmtTime } from '../format';
 import { isOrchestrator, nestLaunched, waitingFor } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { api } from '../api';
@@ -9,6 +9,9 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import { untrack } from 'svelte';
+
+/** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
+const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (session.credits ?? 0) > 0 ? `${fmtCredits(session.credits)} spent` : ''].filter(Boolean).join('\n');
 
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
@@ -509,7 +512,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}>
     {#if selecting}
-      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={session.title}
+      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={hoverTitle(session, session.title)}
         onclick={() => toggleSelected(session.id)}>
         <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
         <span class="hz-sess-body">
@@ -523,7 +526,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         </span>
       </button>
     {:else}
-      <button type="button" class="hz-sess-open" title={session.title}
+      <button type="button" class="hz-sess-open" title={hoverTitle(session, session.title)}
         onclick={() => void openSession(scopeId, session)}>
         <span class="hz-sess-mark">
           {#if openingId === session.id}
@@ -573,7 +576,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
     <div class="ws-card hz-card" class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
       role="button" tabindex="0" aria-current={active ? 'true' : undefined}
-      title={[shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? ''].filter(Boolean).join('\n')}
+      title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
       onclick={() => void openSession(scopeId, session)}
       onkeydown={(event) => {
         if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {

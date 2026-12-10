@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChangeCost, OpenSpecStep, SessionSummary } from '@howlness/protocol';
+import type { ChangeCost, ChangeCostSession, OpenSpecStep, SessionSummary } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
@@ -22,6 +22,9 @@ const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 export interface CostedItem {
   costUsd: number;
   credits?: number | null;
+  /** For the per-session breakdown: absent on a deleted session's kept cost. */
+  id?: string;
+  title?: string;
 }
 
 /** `stageOf(session)` is the stage a session runs, when known. */
@@ -35,12 +38,21 @@ export function creditsByStep<T extends CostedItem>(
   let other = 0;
   let otherCredits = 0;
   let sawCredits = false;
+  const rows: ChangeCostSession[] = [];
+  let removedUsd = 0;
+  let removedCredits = 0;
   for (const session of sessions) {
     const usd = Number(session.costUsd) || 0;
     const credits = Number(session.credits) || 0;
     if (!(usd > 0) && !(credits > 0)) continue;
     if (credits > 0) sawCredits = true;
     const step = stepOfAction(stageOf(session), stages);
+    if (session.id) rows.push({ id: session.id, title: session.title ?? '', stage: stageOf(session) ?? null, usd: round(usd), ...(credits > 0 ? { credits: roundCredits(credits) } : {}) });
+    else {
+      // Kept costs of deleted sessions come per stage: show them as one row
+      removedUsd += usd;
+      removedCredits += credits;
+    }
     if (step >= 0) {
       steps[step]! += usd;
       stepCredits[step]! += credits;
@@ -58,6 +70,7 @@ export function creditsByStep<T extends CostedItem>(
     other: round(other),
     total: round(steps.reduce((sum, usd) => sum + usd, other)),
     ...(sawCredits ? { credits: roundCredits(stepCredits.reduce((sum, value) => sum + value, otherCredits)) } : {}),
+    sessions: [...rows, ...(removedUsd > 0 || removedCredits > 0 ? [{ title: 'Deleted sessions', stage: null, usd: round(removedUsd), ...(removedCredits > 0 ? { credits: roundCredits(removedCredits) } : {}), removed: true }] : [])].sort((a, b) => (b.credits ?? 0) - (a.credits ?? 0) || b.usd - a.usd),
   };
 }
 
@@ -72,7 +85,7 @@ export function changeCostSessions(all: SessionSummary[], change: string): Array
   const out: Array<CostedItem & { stage: string | null }> = [];
   for (const session of all) {
     const tag = tagOf(session, byId);
-    if (tag?.change === change) out.push({ costUsd: session.costUsd, credits: session.credits || undefined, stage: tag.stage });
+    if (tag?.change === change) out.push({ id: session.id, title: session.title, costUsd: session.costUsd, credits: session.credits || undefined, stage: tag.stage });
   }
   return out;
 }

@@ -190,6 +190,24 @@ async function setOverride(on: boolean) {
           <span title="What every session of this change cost">Total: {fmtUsd(detail.cost?.total ?? 0)}</span>
         {/if}
       </p>
+      {#if (detail.cost?.sessions?.length ?? 0) > 1}
+        <details class="os-cost-sessions">
+          <summary class="ws-faint small">Per session ({detail.cost?.sessions?.length})</summary>
+          <ul>
+            {#each detail.cost?.sessions ?? [] as row (row.id ?? 'removed')}
+              <li>
+                {#if row.id}
+                  <button type="button" class="os-cost-name" title="Open this session" onclick={() => openSession(row.id!)}>{row.title || 'Session'}</button>
+                {:else}
+                  <span class="os-cost-name" title="Sessions that were deleted still count towards the total">{row.title}</span>
+                {/if}
+                {#if row.stage}<span class="ws-faint">{row.stage}</span>{/if}
+                <span class="ws-credits">{(row.credits ?? 0) > 0 ? fmtCredits(row.credits) : fmtUsd(row.usd)}</span>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     {/if}
 
     {#if !detail.archived}

@@ -709,6 +709,19 @@ export interface ChangeCost {
   total: number;
   /** GitHub Copilot AI credits in total, when any of the change's sessions used Copilot. */
   credits?: number;
+  /** What each session of the change cost, most credits (then USD) first; deleted sessions are one row. */
+  sessions?: ChangeCostSession[];
+}
+
+/** One session's share of a change's cost. */
+export interface ChangeCostSession {
+  /** Absent for the row that stands for deleted sessions. */
+  id?: string;
+  title: string;
+  stage: string | null;
+  usd: number;
+  credits?: number;
+  removed?: boolean;
 }
 
 /** The human summary of a change (`summary.md` in its folder). */

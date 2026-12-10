@@ -102,7 +102,8 @@ import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { APPROVAL_MODES, notesWriteDenial, policyFor, readOnlyDenial, type ReadOnlyScope } from './policy.js';
-import { sessionCredits, type CopilotHost } from './copilot/host.js';
+import { readSessionCredits } from './copilot/credits.js';
+import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
   effortFromThinking,
@@ -547,7 +548,15 @@ export class SessionHost {
     return listAgents(cwd);
   }
 
+  /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
+  #refreshCredits(record: SessionRecord): void {
+    if (record.backend !== 'copilot' || !record.copilotSessionId) return;
+    const credits = readSessionCredits(record.copilotSessionId);
+    if (credits != null) record.credits = credits;
+  }
+
   summary(record: SessionRecord): SessionSummary {
+    this.#refreshCredits(record);
     const live = this.#live.get(record.id);
     const meta = live?.meta ?? this.#meta(record);
     const pendingQuestions = meta.questions.filter((question) => !question.answeredAt).length;
@@ -627,6 +636,7 @@ export class SessionHost {
   chat(sessionId: string): ChatPayload {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    this.#refreshCredits(record);
     const live = this.#live.get(sessionId);
     const meta = live?.meta ?? this.#meta(record);
     const metrics: SessionMetrics = {
@@ -1932,7 +1942,7 @@ export class SessionHost {
   /**
    * Copilot token usage is reported as prompt/response token counts; there is no
    * USD price over ACP, so the ledger stays in tokens. The AI credits the CLI has
-   * actually spent come from its own event log (`sessionCredits`), which is the
+   * actually spent come from its own event log (`readSessionCredits`), which is the
    * only authoritative figure: it counts subagents and compaction too.
    *
    * The prompt result sums every model call of the turn, so its `input` is not the
@@ -1947,8 +1957,7 @@ export class SessionHost {
     record.cacheReadTokens = (record.cacheReadTokens ?? 0) + cacheRead;
     record.cacheWriteTokens = (record.cacheWriteTokens ?? 0) + usage.cacheWrite;
     record.tokens += uncachedInput + cacheRead + usage.output;
-    const credits = sessionCredits(record.copilotSessionId);
-    if (credits != null) record.credits = credits;
+    this.#refreshCredits(record);
     record.updatedAt = nowIso();
     this.#save();
     this.#hub.publish({

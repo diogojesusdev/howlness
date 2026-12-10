@@ -20,7 +20,7 @@ describe('creditsByStep', () => {
     const cost = creditsByStep(byStage([
       [1.23456, 'Propose'], [0.5, 'Review'], [2, 'Apply'], [0.25, 'Code review'], [1, 'Sync'], [0.3, null], [0.2, 'Mystery'],
     ]), (item) => item.stage);
-    expect(cost).toEqual({
+    expect(cost).toMatchObject({
       steps: [{ step: 'Propose', usd: 1.7346 }, { step: 'Apply', usd: 2.25 }, { step: 'Archive', usd: 1 }],
       other: 0.5,
       total: 5.4846,
@@ -31,14 +31,14 @@ describe('creditsByStep', () => {
     const cost = creditsByStep(byStage([[0, 'Apply'], [-5, 'Apply'], [Number.NaN, 'Apply'], [0.1, 'Apply']]), (item) => item.stage);
     expect(cost.steps[1]).toEqual({ step: 'Apply', usd: 0.1 });
     expect(cost.total).toBe(0.1);
-    expect(creditsByStep([], () => null)).toEqual({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 0 }, { step: 'Archive', usd: 0 }], other: 0, total: 0 });
+    expect(creditsByStep([], () => null)).toMatchObject({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 0 }, { step: 'Archive', usd: 0 }], other: 0, total: 0 });
   });
 
   it('counts a custom stage on its step when the folder\'s stages are given', () => {
     const items = byStage([[1, 'SonarQube'], [2, 'Market fit']]);
     const stages = mergeStages([], parseCustomStages([{ name: 'SonarQube', task: 'x', check: true }, { name: 'Market fit', step: 'Propose', task: 'y' }]));
     expect(creditsByStep(items, (item) => item.stage)).toMatchObject({ other: 3, total: 3 });
-    expect(creditsByStep(items, (item) => item.stage, stages)).toEqual({
+    expect(creditsByStep(items, (item) => item.stage, stages)).toMatchObject({
       steps: [{ step: 'Propose', usd: 2 }, { step: 'Apply', usd: 1 }, { step: 'Archive', usd: 0 }], other: 0, total: 3,
     });
   });
@@ -50,7 +50,7 @@ describe('creditsByStep', () => {
       { costUsd: 1, credits: 2, stage: 'Propose' },
       { costUsd: 0, credits: 1, stage: null },
     ], (item) => item.stage);
-    expect(cost).toEqual({
+    expect(cost).toMatchObject({
       steps: [{ step: 'Propose', usd: 1, credits: 2 }, { step: 'Apply', usd: 0, credits: 16.5 }, { step: 'Archive', usd: 0 }],
       other: 0,
       total: 1,
@@ -60,7 +60,27 @@ describe('creditsByStep', () => {
 
   it('leaves credits out when no session reported any', () => {
     const cost = creditsByStep([{ costUsd: 2, credits: 0, stage: 'Apply' }, { costUsd: 1, stage: 'Apply' }], (item) => item.stage);
-    expect(cost).toEqual({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 3 }, { step: 'Archive', usd: 0 }], other: 0, total: 3 });
+    expect(cost).toMatchObject({ steps: [{ step: 'Propose', usd: 0 }, { step: 'Apply', usd: 3 }, { step: 'Archive', usd: 0 }], other: 0, total: 3 });
+  });
+});
+
+describe('per-session breakdown of a change', () => {
+  it('lists every costed session, most credits first, with deleted sessions as one row', () => {
+    const cost = creditsByStep([
+      { id: 'a', title: 'Apply run', costUsd: 0, credits: 12.5, stage: 'Apply' },
+      { id: 'b', title: 'Propose run', costUsd: 0, credits: 40.004, stage: 'Propose' },
+      { id: 'c', title: 'Free', costUsd: 0, stage: 'Apply' },
+      { title: 'x', costUsd: 0, credits: 1, stage: 'Apply' },
+      { title: 'y', costUsd: 0, credits: 2, stage: 'Review' },
+    ], (item) => item.stage);
+    expect(cost.credits).toBe(55.5);
+    expect(cost.sessions).toEqual([
+      { id: 'b', title: 'Propose run', stage: 'Propose', usd: 0, credits: 40.0 },
+      { id: 'a', title: 'Apply run', stage: 'Apply', usd: 0, credits: 12.5 },
+      { title: 'Deleted sessions', stage: null, usd: 0, credits: 3, removed: true },
+    ]);
+    // the rows add up to the total
+    expect(cost.sessions!.reduce((sum, row) => sum + (row.credits ?? 0), 0)).toBeCloseTo(cost.credits!, 2);
   });
 });
 
@@ -78,7 +98,7 @@ describe('changeCostSessions', () => {
       session('lone', 7),
       session('orphan', 6, { parentId: 'missing' }),
     ];
-    expect(changeCostSessions(all, 'c1')).toEqual([
+    expect(changeCostSessions(all, 'c1')).toMatchObject([
       { costUsd: 1, stage: 'Apply' },
       { costUsd: 2, stage: 'Apply' },
       { costUsd: 0.5, stage: 'Apply' },
@@ -86,7 +106,7 @@ describe('changeCostSessions', () => {
       { costUsd: 0.1, stage: null },
       { costUsd: 0.7, stage: 'Code review' },
     ]);
-    expect(changeCostSessions(all, 'c2')).toEqual([{ costUsd: 9, stage: 'Apply' }, { costUsd: 4, stage: 'Apply' }]);
+    expect(changeCostSessions(all, 'c2')).toMatchObject([{ costUsd: 9, stage: 'Apply' }, { costUsd: 4, stage: 'Apply' }]);
     expect(changeCostSessions(all, 'c3')).toEqual([]);
   });
 
@@ -97,7 +117,7 @@ describe('changeCostSessions', () => {
 
   it('carries a Copilot session\'s credits beside its dollars', () => {
     const all = [session('cop', 0, { ...tagged('c1', 'Apply'), credits: 9.25 }), session('pi', 1, tagged('c1', 'Apply'))];
-    expect(changeCostSessions(all, 'c1')).toEqual([{ costUsd: 0, credits: 9.25, stage: 'Apply' }, { costUsd: 1, stage: 'Apply' }]);
+    expect(changeCostSessions(all, 'c1')).toMatchObject([{ costUsd: 0, credits: 9.25, stage: 'Apply' }, { costUsd: 1, stage: 'Apply' }]);
   });
 });
 
