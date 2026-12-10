@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitHubHosts } from '../src/hosts.js';
-import { suggestRepos } from '../src/github.js';
+import { listHosts, suggestRepos } from '../src/github.js';
 import { tempDir } from './helpers/tmp.js';
 
 /** A gh that records what it was asked and answers like the REST API: GH_HOST says which host it speaks for. */
@@ -13,6 +13,7 @@ const host = process.env.GH_HOST || 'github.com';
 fs.appendFileSync(process.env.FAKE_GH_LOG, host + ' ' + args.join(' ') + '\\n');
 const out = (value) => process.stdout.write(JSON.stringify(value));
 if (args[0] === '--version') process.stdout.write('gh version 2 (fake)\\n');
+else if (args[0] === 'auth') process.stderr.write('ghe.example\\n  ✓ Logged in to ghe.example account octocat (keyring)\\n  - Active account: true\\n');
 else if (host === 'broken.example') { process.stderr.write('gh: HTTP 401\\n'); process.exit(1); }
 else if (args[1] === '-X' && args.includes('user/repos')) out([{ full_name: 'PRICE/price-commons', description: 'Shared code', private: true }, { full_name: 'me/dotfiles' }, { full_name: 'bad name/x y' }]);
 else if (args.includes('search/repositories')) out({ items: [{ full_name: 'PRICE/price-api' }] });
@@ -36,6 +37,10 @@ describe('repo suggestions for the Add form', () => {
     if (saved.log === undefined) delete process.env.FAKE_GH_LOG; else process.env.FAKE_GH_LOG = saved.log;
   });
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
+
+  it('reads the hosts gh is signed in to, not the user names', async () => {
+    expect(await listHosts()).toEqual(['ghe.example']);
+  });
 
   it('lists the account\'s recent repos when nothing is typed, skipping names that cannot be a repo', async () => {
     expect(await suggestRepos({ host: 'ghe.example', query: '' })).toEqual([

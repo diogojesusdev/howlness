@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitRepoInput } from './shell';
+import { repoSearchOf, splitRepoInput } from './shell';
 
 describe('splitRepoInput', () => {
   const expected = { host: 'atc-github.azure.cloud.bmw', repo: 'PRICE/price-commons' };
@@ -34,5 +34,22 @@ describe('splitRepoInput', () => {
     for (const bad of ['', 'service', 'https://github.com/acme', 'https://github.com/', 'git@github.com:acme', 'a/b/c/d', 'not a url/x y', 'https://']) {
       expect(splitRepoInput(bad), bad).toBeNull();
     }
+  });
+});
+
+describe('repoSearchOf', () => {
+  const hosts = ['github.com', 'atc-github.azure.cloud.bmw'];
+
+  it('takes the host from a URL or from a known host followed by a slash', () => {
+    expect(repoSearchOf('https://atc-github.azure.cloud.bmw/PRICE/price-commons', hosts)).toEqual({ host: 'atc-github.azure.cloud.bmw', query: 'PRICE/price-commons' });
+    expect(repoSearchOf('atc-github.azure.cloud.bmw/PRICE/pri', hosts)).toEqual({ host: 'atc-github.azure.cloud.bmw', query: 'PRICE/pri' });
+    expect(repoSearchOf('atc-github.azure.cloud.bmw/PRICE', hosts)).toEqual({ host: 'atc-github.azure.cloud.bmw', query: 'PRICE' });
+    expect(repoSearchOf('https://atc-github.azure.cloud.bmw/', hosts)).toEqual({ host: 'atc-github.azure.cloud.bmw', query: '' });
+  });
+
+  it('searches every host when the text names none', () => {
+    expect(repoSearchOf('', hosts)).toEqual({ host: '', query: '' });
+    expect(repoSearchOf('  price-com ', hosts)).toEqual({ host: '', query: 'price-com' });
+    expect(repoSearchOf('PRICE/pri', hosts)).toEqual({ host: '', query: 'PRICE/pri' });
   });
 });

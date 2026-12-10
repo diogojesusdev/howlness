@@ -67,3 +67,17 @@ export function splitRepoInput(value: string): { host: string; repo: string } | 
   if (!NAME.test(owner) || !NAME.test(name)) return null;
   return { host: host.toLowerCase(), repo: `${owner}/${name}` };
 }
+
+/**
+ * What to search for while a repo is being typed: the host when the text names one (a URL, or a host this
+ * machine knows followed by a slash) and the rest as the query. Empty `host` means "ask every host".
+ */
+export function repoSearchOf(text: string, knownHosts: string[]): { host: string; query: string } {
+  const value = text.trim();
+  const parsed = splitRepoInput(value);
+  if (parsed?.host) return { host: parsed.host, query: parsed.repo };
+  const typed = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]+@)?([\w.-]+(?::\d+)?)\/(.*)$/i.exec(value);
+  const known = typed ? knownHosts.find((host) => host.toLowerCase() === typed[1]!.toLowerCase()) : undefined;
+  if (typed && known) return { host: known.toLowerCase(), query: typed[2]!.replace(/\.git$/, '') };
+  return { host: '', query: (parsed?.repo ?? value).replace(/\.git$/, '') };
+}

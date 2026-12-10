@@ -1,9 +1,10 @@
 <script lang="ts">
-import type { Scope, SessionSummary } from '@howlness/protocol';
+import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtTime } from '../format';
 import { isOrchestrator, nestLaunched, waitingFor } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
-import { splitRepoInput, pickFolder } from '../shell';
+import { api } from '../api';
+import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -21,6 +22,14 @@ let repoInput = $state('');
 let busy = $state(false);
 let browsing = $state(false);
 let formError = $state<string | null>(null);
+/** The repos offered under the repo input, filtered by what is typed. */
+let suggestions = $state<RepoSuggestion[]>([]);
+let suggestNote = $state<string | null>(null);
+let suggestBusy = $state(false);
+let listOpen = $state(false);
+/** The highlighted option, -1 when none is. */
+let active = $state(-1);
+let suggestSeq = 0;
 /** The single ··· menu that is open: on a scope, a session, or an archived session. */
 let menu = $state<{ kind: 'scope' | 'session' | 'archived'; id: string } | null>(null);
 let renaming = $state<string | null>(null);
@@ -234,25 +243,88 @@ function toggleMenu(kind: 'scope' | 'session' | 'archived', id: string) {
   menu = next;
 }
 
+const repoSearch = $derived(repoSearchOf(repoInput, store.app?.settings.hosts ?? []));
+
+/** The engine's answer already matches the text; this keeps a slow answer for an older text from showing stale rows. */
+const shownRepos = $derived.by(() => {
+  const words = repoSearch.query.toLowerCase().split(/\s+/).filter(Boolean);
+  return suggestions.filter((item) => words.every((word) => item.repo.toLowerCase().includes(word))).slice(0, 30);
+});
+
+// Ask the engine for repos while the repo input has focus; a short pause after each keystroke, and only the newest answer counts.
+$effect(() => {
+  if (!adding || addingKind !== 'repo' || !listOpen) {
+    suggestBusy = false;
+    return;
+  }
+  const { host, query: text } = repoSearch;
+  const seq = ++suggestSeq;
+  suggestBusy = true;
+  const timer = setTimeout(async () => {
+    try {
+      const params = new URLSearchParams({ q: text });
+      if (host) params.set('host', host);
+      const result = await api.get<RepoSuggestions>(`/api/repos?${params}`);
+      if (seq !== suggestSeq) return;
+      suggestions = result.repos;
+      suggestNote = result.note;
+    } catch (error) {
+      if (seq !== suggestSeq) return;
+      suggestions = [];
+      suggestNote = error instanceof Error ? error.message : String(error);
+    } finally {
+      if (seq === suggestSeq) suggestBusy = false;
+    }
+  }, 250);
+  return () => clearTimeout(timer);
+});
+
+function pickRepo(item: RepoSuggestion) {
+  repoInput = `${item.host}/${item.repo}`;
+  listOpen = false;
+  active = -1;
+}
+
+function repoKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (shownRepos.length === 0) return;
+    event.preventDefault();
+    listOpen = true;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    active = (active + step + shownRepos.length) % shownRepos.length;
+  } else if (event.key === 'Enter' && listOpen && active >= 0 && shownRepos[active]) {
+    // Enter on a highlighted row fills the input; the next Enter adds it.
+    event.preventDefault();
+    pickRepo(shownRepos[active]!);
+  } else if (event.key === 'Escape' && listOpen) {
+    event.preventDefault();
+    listOpen = false;
+  }
+}
+
+/** The native picker: a chosen folder is added at once, with nothing more to confirm. */
 async function browse() {
   browsing = true;
   try {
     const picked = await pickFolder();
-    if (picked) folder = picked;
+    if (picked) {
+      folder = picked;
+      await add(picked);
+    }
   } finally {
     browsing = false;
   }
 }
 
-async function add() {
+async function add(pickedFolder?: string) {
   busy = true;
   formError = null;
   try {
     if (addingKind === 'folder') {
-      await store.addScope({ kind: 'folder', path: folder.trim() });
+      await store.addScope({ kind: 'folder', path: (pickedFolder ?? folder).trim() });
     } else {
       const parsed = splitRepoInput(repoInput);
-      if (!parsed) throw new Error('Type host/owner/name, e.g. github.com/acme/service');
+      if (!parsed) throw new Error('Paste a repo URL, or type host/owner/name, e.g. github.com/acme/service');
       const host = parsed.host || (store.app?.settings.hosts[0] ?? '');
       if (!host) throw new Error('Type host/owner/name: no host is configured yet');
       await store.addScope({ kind: 'repo', host, repo: parsed.repo });
@@ -260,6 +332,7 @@ async function add() {
     adding = false;
     folder = '';
     repoInput = '';
+    listOpen = false;
   } catch (error) {
     formError = error instanceof Error ? error.message : String(error);
   } finally {
@@ -602,7 +675,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         <button type="button" role="radio" aria-checked={addingKind === 'folder'} class="ws-chip" class:on={addingKind === 'folder'} onclick={() => (addingKind = 'folder')}>
           <Icon name="folder" size={12} />Local folder
         </button>
-        <button type="button" role="radio" aria-checked={addingKind === 'repo'} class="ws-chip" class:on={addingKind === 'repo'} onclick={() => (addingKind = 'repo')}>
+        <button type="button" role="radio" aria-checked={addingKind === 'repo'} class="ws-chip" class:on={addingKind === 'repo'} onclick={() => { addingKind = 'repo'; listOpen = true; }}>
           <Icon name="git-branch" size={12} />Repo
         </button>
       </div>
@@ -617,8 +690,35 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         </div>
         <span class="ws-faint small">Sessions run in the folder itself (no worktree), even when it is a git repo.</span>
       {:else}
-        <input class="ws-setup-input" value={repoInput} placeholder="host/owner/name" aria-label="Repository" spellcheck="false"
-          oninput={(event) => (repoInput = event.currentTarget.value)} />
+        <div class="hz-combo">
+          <input class="ws-setup-input" value={repoInput} placeholder="Paste a repo URL, or type to search" aria-label="Repository" spellcheck="false" autocomplete="off"
+            role="combobox" aria-expanded={listOpen} aria-controls="hz-repo-list" aria-autocomplete="list"
+            aria-activedescendant={active >= 0 ? `hz-repo-${active}` : undefined}
+            use:focusOnMount
+            onfocus={() => (listOpen = true)}
+            onblur={() => (listOpen = false)}
+            oninput={(event) => { repoInput = event.currentTarget.value; listOpen = true; active = -1; }}
+            onkeydown={repoKeydown} />
+          {#if listOpen}
+            <ul class="hz-repo-list" id="hz-repo-list" role="listbox" aria-label="Repos you can add">
+              {#each shownRepos as item, index (`${item.host}/${item.repo}`)}
+                <!-- mousedown, not click: the input must not lose focus (and close the list) before the pick lands. -->
+                <li id={`hz-repo-${index}`} role="option" aria-selected={index === active} class="hz-repo-opt" class:on={index === active}
+                  onmousedown={(event) => { event.preventDefault(); pickRepo(item); }} onmouseenter={() => (active = index)}>
+                  <span class="hz-repo-name">{item.repo}{#if item.private}<span class="hz-repo-tag">private</span>{/if}</span>
+                  <span class="hz-repo-meta">{item.host}{item.description ? ` · ${item.description}` : ''}</span>
+                </li>
+              {/each}
+              {#if suggestBusy}
+                <li class="hz-repo-note" role="presentation"><Spinner size={10} />Looking up repos…</li>
+              {:else if shownRepos.length === 0}
+                <li class="hz-repo-note" role="presentation">{suggestNote ?? (repoSearch.query ? 'No matching repos. A pasted URL still works.' : 'Nothing to suggest yet. A pasted URL still works.')}</li>
+              {:else if suggestNote}
+                <li class="hz-repo-note" role="presentation">{suggestNote}</li>
+              {/if}
+            </ul>
+          {/if}
+        </div>
         <span class="ws-faint small">Sessions run in the app's own clone of this repo, or in a git worktree when you ask for one.</span>
       {/if}
       <div class="hz-add-row">

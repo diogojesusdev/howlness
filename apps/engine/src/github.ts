@@ -44,7 +44,8 @@ export async function listHosts(): Promise<string[]> {
   const text = `${result.stdout}\n${result.stderr}`;
   const hosts = new Set<string>();
   for (const match of text.matchAll(/Logged in to (\S+) account/g)) hosts.add(match[1]!);
-  for (const match of text.matchAll(/account (\S+) \(/g)) hosts.add(match[1]!);
+  // Older gh prints "Logged in to HOST as USER". (A bare `account USER (` is the user, never a host.)
+  for (const match of text.matchAll(/Logged in to (\S+) as /g)) hosts.add(match[1]!);
   return [...hosts];
 }
 

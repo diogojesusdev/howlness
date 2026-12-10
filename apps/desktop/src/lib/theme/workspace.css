@@ -1302,6 +1302,14 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-add { display: grid; gap: 6px; padding: 6px; border: 1px solid var(--border-strong); background: rgba(41, 35, 31, 0.9); }
 .hz-add-kinds, .hz-add-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hz-add-row .grow { flex: 1; min-width: 0; }
+.hz-combo { display: grid; gap: 0; min-width: 0; }
+.hz-repo-list { list-style: none; margin: 2px 0 0; padding: 0; max-height: 196px; overflow-y: auto; border: 1px solid var(--border-strong); background: #201c19; }
+.hz-repo-opt { display: grid; gap: 0; padding: 4px 8px; cursor: pointer; }
+.hz-repo-opt.on { background: rgba(217, 164, 65, 0.14); }
+.hz-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px/1.4 var(--mono, monospace); color: var(--text); }
+.hz-repo-tag { margin-left: 6px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px/14px var(--mono, monospace); }
+.hz-repo-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
+.hz-repo-note { display: flex; align-items: center; gap: 6px; padding: 5px 8px; color: var(--muted); font-size: 11.5px; }
 .hz-offer { display: grid; gap: 4px; }
 .ws-branch-field { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ws-branch-field input { background: #201c19; color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: 13px; }
