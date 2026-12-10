@@ -9,6 +9,8 @@ import {
   APP_CSP,
   APP_ORIGIN,
   APP_SCHEME,
+  appDetails,
+  appUserModelId,
   buildLaunch,
   isAppUrl,
   isSafeExternalUrl,
@@ -47,7 +49,8 @@ const userData = process.env.HOWLNESS_USER_DATA?.trim() || path.join(app.getPath
 app.setPath('userData', userData);
 app.setPath('sessionData', path.join(userData, 'electron'));
 app.setName('howlness');
-app.setAppUserModelId('com.howlness.app');
+// Taskbar grouping: see appUserModelId() and setTaskbarDetails().
+app.setAppUserModelId(appUserModelId(app.isPackaged));
 
 const cdpPort = process.env.HOWLNESS_CDP_PORT?.trim();
 if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort);
@@ -68,6 +71,21 @@ const origins = devUrl ? [originOf(devUrl) ?? devUrl] : [APP_ORIGIN];
 function iconPath(): string {
   const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
   return app.isPackaged ? path.join(process.resourcesPath, name) : path.join(appDir, 'build', name);
+}
+
+/** Gives a window the howlness taskbar icon and a relaunch command, so it groups with (and can be pinned as) howlness. */
+function setTaskbarDetails(win: BrowserWindow): void {
+  if (process.platform !== 'win32') return;
+  const localAppData = process.env.LOCALAPPDATA;
+  const launcher = localAppData ? path.join(localAppData, 'howlness', 'launch.vbs') : null;
+  win.setAppDetails(appDetails({
+    packaged: app.isPackaged,
+    execPath: process.execPath,
+    iconPath: iconPath(),
+    devLauncher: !app.isPackaged && launcher && fs.existsSync(launcher) ? launcher : null,
+    systemRoot: process.env.SystemRoot ?? 'C:\\Windows',
+    fakeModel: process.env.HOWLNESS_FAKE_MODEL === '1',
+  }));
 }
 
 function showWindow(): void {
@@ -114,6 +132,7 @@ function createSplash(): BrowserWindow {
     icon: iconPath(),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
+  setTaskbarDetails(win);
   win.webContents.once('did-finish-load', () => trace('splash painted'));
   win.on('closed', () => {
     if (splash === win) splash = null;
@@ -181,6 +200,7 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
+  setTaskbarDetails(win);
   win.once('ready-to-show', () => {
     trace('main window ready to show');
     windowReadyAt = Date.now();

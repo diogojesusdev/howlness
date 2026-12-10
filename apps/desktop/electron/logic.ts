@@ -181,3 +181,50 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     env,
   };
 }
+
+/**
+ * Windows groups taskbar buttons and pins by AppUserModelID. The installed app uses electron-builder's `appId`
+ * (its NSIS shortcuts carry it); the dev window gets its own ID, which `scripts/create-shortcut.ps1` stamps on the
+ * dev shortcuts, so a dev pin and an installed pin never collect each other's windows.
+ */
+export const APP_USER_MODEL_ID = 'com.howlness.app';
+export const DEV_APP_USER_MODEL_ID = 'com.howlness.app.dev';
+
+export function appUserModelId(packaged: boolean): string {
+  return packaged ? APP_USER_MODEL_ID : DEV_APP_USER_MODEL_ID;
+}
+
+export interface AppDetailsInput {
+  packaged: boolean;
+  execPath: string;
+  iconPath: string;
+  /** The dev launcher (`%LOCALAPPDATA%\howlness\launch.vbs`) when it exists, null otherwise. */
+  devLauncher: string | null;
+  systemRoot: string;
+  fakeModel: boolean;
+}
+
+export interface AppDetails {
+  appId: string;
+  appIconPath: string;
+  appIconIndex: number;
+  relaunchCommand?: string;
+  relaunchDisplayName?: string;
+}
+
+/**
+ * Per-window taskbar properties. With an explicit AppUserModelID and no shortcut carrying it, Windows draws the
+ * button with the process exe's icon (electron.exe in development); the relaunch icon fixes that, and the relaunch
+ * command is what a pin made from the running window starts. Electron uses the command only with a display name.
+ */
+export function appDetails(input: AppDetailsInput): AppDetails {
+  const base = { appId: appUserModelId(input.packaged), appIconPath: input.iconPath, appIconIndex: 0 };
+  if (input.packaged) return { ...base, relaunchCommand: `"${input.execPath}"`, relaunchDisplayName: 'howlness' };
+  if (!input.devLauncher) return base;
+  const wscript = path.win32.join(input.systemRoot, 'System32', 'wscript.exe');
+  return {
+    ...base,
+    relaunchCommand: `"${wscript}" "${input.devLauncher}"${input.fakeModel ? ' -Fake' : ''}`,
+    relaunchDisplayName: input.fakeModel ? 'howlness (dev, mock)' : 'howlness (dev)',
+  };
+}

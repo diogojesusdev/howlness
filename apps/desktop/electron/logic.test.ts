@@ -1,7 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   APP_CSP,
+  APP_USER_MODEL_ID,
+  appDetails,
+  appUserModelId,
   originOf,
   atLeast,
   buildLaunch,
@@ -186,5 +190,51 @@ describe('how the engine is launched', () => {
     const spec = buildLaunch({ ...base, packaged: true, apiKey: null, customNode: '/opt/node22/node' });
     expect(spec.command).toBe('/app/howlness.exe');
     expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+});
+
+describe('taskbar identity', () => {
+  const input = {
+    packaged: false,
+    execPath: 'C:\\app\\howlness.exe',
+    iconPath: 'C:\\repo\\apps\\desktop\\build\\icon.ico',
+    devLauncher: 'C:\\Users\\me\\AppData\\Local\\howlness\\launch.vbs',
+    systemRoot: 'C:\\Windows',
+    fakeModel: false,
+  };
+
+  it('keeps the installed and dev windows in separate taskbar groups', () => {
+    expect(appUserModelId(true)).toBe('com.howlness.app');
+    expect(appUserModelId(false)).toBe('com.howlness.app.dev');
+  });
+
+  it('matches the appId the installer stamps on its shortcuts', () => {
+    const yml = fs.readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8');
+    expect(/^appId:\s*(\S+)/m.exec(yml)?.[1]).toBe(APP_USER_MODEL_ID);
+  });
+
+  it('relaunches the installed exe with the howlness icon', () => {
+    expect(appDetails({ ...input, packaged: true })).toEqual({
+      appId: 'com.howlness.app',
+      appIconPath: input.iconPath,
+      appIconIndex: 0,
+      relaunchCommand: '"C:\\app\\howlness.exe"',
+      relaunchDisplayName: 'howlness',
+    });
+  });
+
+  it('relaunches the dev window through the hidden launcher, mock flag included', () => {
+    expect(appDetails(input).relaunchCommand).toBe('"C:\\Windows\\System32\\wscript.exe" "C:\\Users\\me\\AppData\\Local\\howlness\\launch.vbs"');
+    const mock = appDetails({ ...input, fakeModel: true });
+    expect(mock.relaunchCommand?.endsWith(' -Fake')).toBe(true);
+    expect(mock.relaunchDisplayName).toBe('howlness (dev, mock)');
+  });
+
+  it('sets only the icon when there is no dev launcher to relaunch', () => {
+    expect(appDetails({ ...input, devLauncher: null })).toEqual({
+      appId: 'com.howlness.app.dev',
+      appIconPath: input.iconPath,
+      appIconIndex: 0,
+    });
   });
 });
