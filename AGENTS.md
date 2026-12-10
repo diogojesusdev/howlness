@@ -195,7 +195,8 @@ prints progress. The worker lands the queue in order. For each entry it:
    Times are for an idle machine. They grow several times over when other sessions are running tests.
 3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and
    checks again.
-4. **Syncs** the primary checkout and pushes to `origin` if one exists, then removes the worktree and branch.
+4. **Syncs** the primary checkout and pushes to `origin` if one exists. The worktree and branch remain; remove them
+   later with `node scripts/worktree.mjs remove <slug>` when no longer needed.
 
 `land-status` shows each entry's current steps, and wait and run time once it ended. The full log, streamed
 step by step, is `.worktrees/logs/<entry>.log`.

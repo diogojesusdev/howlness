@@ -579,11 +579,11 @@ async function landOne(entry) {
   throw new LandStop('failed', 'main kept moving during verification; land it again');
 }
 
-/** Seconds spent pushing and tearing down, filled in by finishLanding for the entry being landed. */
+/** Seconds spent pushing, filled in by finishLanding for the entry being landed. */
 const finishTimes = {};
 
-/** After main has moved: sync the primary checkout, push, and tear down. Never throws. */
-function finishLanding(slug, base, head) {
+/** After main has moved: sync the primary checkout and push. Never throws. */
+function finishLanding(base, head) {
   const notes = [];
   try {
     if (git(['rev-parse', '--abbrev-ref', 'HEAD']) === 'main') {
@@ -617,14 +617,7 @@ function finishLanding(slug, base, head) {
   } catch (error) {
     notes.push(`push skipped: ${error.message}`);
   }
-  const teardownStarted = Date.now();
-  try {
-    teardown(slug, true);
-  } catch (error) {
-    notes.push(`landed, but cleanup failed: ${error.message}`);
-  }
-  finishTimes.pushSeconds = Math.round((teardownStarted - pushStarted) / 100) / 10;
-  finishTimes.teardownSeconds = Math.round((Date.now() - teardownStarted) / 100) / 10;
+  finishTimes.pushSeconds = Math.round((Date.now() - pushStarted) / 100) / 10;
   return notes;
 }
 
@@ -647,7 +640,7 @@ async function drain() {
       try {
         const { base, head } = await landOne(next);
         updateEntry(next.id, { phase: 'finish' });
-        const notes = finishLanding(next.slug, base, head);
+        const notes = finishLanding(base, head);
         updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7), ...finishTimes, ...timing(new Date().toISOString()) });
         console.log(`land: ${next.branch} is on main (${head.slice(0, 7)})${notes.length ? ` — ${notes.join('; ')}` : ''}`);
       } catch (error) {
@@ -819,7 +812,7 @@ function formatSeconds(seconds) {
 function progressOf(entry) {
   if (entry.status === 'queued') return 'waiting in the queue';
   if (entry.status !== 'running') return '';
-  if (entry.phase !== 'checks') return entry.phase === 'finish' ? 'finishing (sync, push, cleanup)' : 'rebasing';
+  if (entry.phase !== 'checks') return entry.phase === 'finish' ? 'finishing (sync, push)' : 'rebasing';
   const since = entry.runningSince ? `, ${formatSeconds(Math.round((Date.now() - Date.parse(entry.runningSince)) / 1000))}` : '';
   const done = Object.entries(entry.steps ?? {}).filter(([, seconds]) => seconds !== undefined).map(([name, seconds]) => `${name} ${seconds}s`);
   return `running ${entry.running?.length ? entry.running.join(' + ') : 'checks'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
@@ -829,7 +822,8 @@ function progressOf(entry) {
 function breakdownOf(entry) {
   if (entry.runSeconds === undefined || entry.checkSeconds === undefined) return '';
   const rest = Math.max(0, Math.round(entry.runSeconds - entry.checkSeconds - (entry.pushSeconds ?? 0) - (entry.teardownSeconds ?? 0)));
-  return ` [checks ${formatSeconds(entry.checkSeconds)}, push ${formatSeconds(entry.pushSeconds)}, cleanup ${formatSeconds(entry.teardownSeconds)}, other ${formatSeconds(rest)}]`;
+  const cleanup = entry.teardownSeconds === undefined ? '' : `, cleanup ${formatSeconds(entry.teardownSeconds)}`;
+  return ` [checks ${formatSeconds(entry.checkSeconds)}, push ${formatSeconds(entry.pushSeconds)}${cleanup}, other ${formatSeconds(rest)}]`;
 }
 
 function landStatus() {

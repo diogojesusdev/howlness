@@ -255,7 +255,8 @@ npm run verify           # check + unit + integration (the gate before landing)
 ```
 
 Landing runs in the background. Use `node scripts/worktree.mjs land-status` to see progress and failures;
-the detailed output is in `.worktrees/logs/`. Electron end-to-end tests keep their windows and notifications
+the detailed output is in `.worktrees/logs/`. Landed worktrees and branches remain until manually removed with
+`node scripts/worktree.mjs remove <slug>`. Electron end-to-end tests keep their windows and notifications
 hidden by default. To watch them, set `HOWLNESS_E2E_SHOW_WINDOWS=1` before running the suite.
 
 The suite is built to stay quick and offline:
