@@ -158,8 +158,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
       <div class="ws-progress-wrap">
         <section class="ws-progress" aria-label="Change progress">
           <div class="ws-progress-main">
-            <div class="ws-block-label ws-progress-title">
-              <span>CHANGE PROGRESS{#if detail?.archived} <span class="ws-faint">· archived</span>{/if}</span>
+            <div class="os-progress-actions">
               <button type="button" class="ws-btn-tiny ws-files-button" aria-pressed={store.scopeView === 'artifacts'}
                 title="Browse the files of this change and the folder, validate, OpenSpec settings and memory" onclick={() => (store.scopeView = 'artifacts')}>📂 Files</button>
             </div>
