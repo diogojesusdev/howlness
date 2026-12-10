@@ -140,13 +140,15 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await expect(panel.locator('.os-wait')).toContainText('the review verdict is REVISE: fix the findings and run Review again');
   await expect(panel.locator('.ws-lock-row')).toContainText('Apply is locked');
 
-  // Ticking a missing task writes tasks.md, and the task leaves the list.
+  // The checklist is read-only: the agent ticks its own lines, so the box refuses the click and tasks.md
+  // is left alone. Expanding it still lists only the missing tasks.
   await panel.getByRole('button', { name: /Tasks:/ }).click();
   const task = panel.getByRole('checkbox', { name: '1.1 Write a failing test for reset token creation' });
-  await task.click();
-  await expect(panel.locator('.os-tasks-count')).toHaveText('1/7');
-  await expect(task).toHaveCount(0);
-  expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).toContain('- [x] 1.1 Write a failing test');
+  await expect(task).toBeVisible();
+  await expect(task).not.toBeEnabled();
+  await expect(task).toHaveAttribute('aria-checked', 'false');
+  await expect(panel.locator('.os-tasks-count')).toHaveText('0/7');
+  expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).not.toContain('- [x] 1.1 Write a failing test');
 });
 
 test('the Sessions tab of a store has the OpenSpec panel: progress, tasks, Next and artifacts without leaving the tab', async ({ page }) => {
