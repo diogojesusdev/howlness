@@ -1,21 +1,30 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import { untrack } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
+import MarkdownSurface from '../components/MarkdownSurface.svelte';
 import Spinner from '../components/Spinner.svelte';
+import { keepFormatting } from './keepFormatting';
 import { openspec, saveArtifact } from './openspec.svelte';
 
 /**
- * One file of an OpenSpec root, shown rendered (or through `children`, for
- * tasks and deltas) with an Edit toggle. A save quotes the etag the editor
- * started from; when the file changed on disk meanwhile the engine refuses
- * and the user chooses: reload theirs away, or overwrite.
+ * One file of an OpenSpec root, on one surface that is both the viewer and the
+ * editor: a Markdown file is edited where it is rendered (WYSIWYG), any other
+ * text file in place as text. `children` (a delta's diff) is a second view next
+ * to the document. A save writes back only the lines the user changed
+ * (`keepFormatting`), so the editor's Markdown style does not reformat the
+ * rest of the file. It quotes the etag the edit started from; when the file
+ * changed on disk meanwhile the engine refuses and the user chooses: load
+ * theirs, or overwrite. A reload of the file while there are unsaved edits
+ * never replaces them.
  */
 let {
   doc,
   children,
   scopeId,
   onConflict,
+  onDirty,
 }: {
   doc: { path: string; text: string; etag: string; editable: boolean };
   children?: Snippet;
@@ -23,54 +32,91 @@ let {
   scopeId?: string;
   /** Reload the document after a conflict (with `scopeId`). */
   onConflict?: () => Promise<void> | void;
+  /** Unsaved edits appeared or went away. */
+  onDirty?: (dirty: boolean) => void;
 } = $props();
 
-let editing = $state(false);
-let draft = $state('');
-let baseEtag = $state('');
+const isMarkdown = $derived(/\.md$/i.test(doc.path));
+const same = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+
+/** What the surface was built from, and a counter that rebuilds it. */
+let seed = $state(untrack(() => doc.text));
+let version = $state(0);
+/** The seed as the editor writes it (null until the surface is ready). */
+let baseline = $state<string | null>(untrack(() => (/\.md$/i.test(doc.path) ? null : doc.text)));
+let draft = $state<string | null>(null);
+let baseEtag = $state(untrack(() => doc.etag));
+let shownPath = untrack(() => doc.path);
+/** The last text known to be on disk (loaded or saved by us), to tell our own save's echo from someone else's change. */
+let known = untrack(() => doc.text);
 let saving = $state(false);
 let error = $state<string | null>(null);
 let conflict = $state(false);
+/** The file changed on disk while there were unsaved edits. */
+let external = $state(false);
+let view = $state<'diff' | 'doc'>('diff');
 
-const dirty = $derived(editing && draft !== doc.text);
-const isMarkdown = $derived(/\.md$/i.test(doc.path));
+const dirty = $derived(draft !== null && baseline !== null && draft !== baseline);
 
-// A file replaced on disk (or another file opened) while not editing shows the new text.
+function reseed(text: string, etag: string) {
+  seed = text;
+  known = text;
+  baseEtag = etag;
+  draft = null;
+  baseline = isMarkdown ? null : text;
+  external = false;
+  conflict = false;
+  error = null;
+  version += 1;
+}
+
+// A file reloaded from disk: our own save's echo changes nothing, someone else's change
+// is loaded when nothing is unsaved, and is only flagged when something is.
 $effect(() => {
-  void doc.path;
-  void doc.etag;
-  if (!editing) {
-    error = null;
-    conflict = false;
-  }
+  const path = doc.path;
+  const text = doc.text;
+  const etag = doc.etag;
+  untrack(() => {
+    if (path !== shownPath) {
+      shownPath = path;
+      reseed(text, etag);
+      return;
+    }
+    if (etag === baseEtag) return;
+    if (same(text, known)) {
+      baseEtag = etag;
+      known = text;
+    } else if (!dirty) {
+      reseed(text, etag);
+    } else {
+      external = true;
+    }
+  });
 });
 
-function startEdit() {
-  draft = doc.text;
-  baseEtag = doc.etag;
-  error = null;
-  conflict = false;
-  editing = true;
-}
-
-function cancel() {
-  editing = false;
-  error = null;
-  conflict = false;
-}
+$effect(() => {
+  const value = dirty;
+  untrack(() => onDirty?.(value));
+});
 
 async function save(force = false) {
+  const edited = draft;
+  if (edited === null || baseline === null || saving || (!force && !dirty)) return;
+  // The editor's Markdown only where the user edited; the rest of the file stays as it was written.
+  const text = isMarkdown ? keepFormatting(known, baseline, edited) : edited;
   saving = true;
   error = null;
   try {
-    if (scopeId) await saveArtifact(scopeId, doc.path, draft, baseEtag, force);
-    else await openspec.save(doc.path, draft, baseEtag, force);
-    editing = false;
+    const result = scopeId ? await saveArtifact(scopeId, doc.path, text, baseEtag, force) : await openspec.save(doc.path, text, baseEtag, force);
+    known = text;
+    baseline = edited;
+    baseEtag = result.etag;
     conflict = false;
+    external = false;
   } catch (err) {
-    const text = err instanceof Error ? err.message : String(err);
-    conflict = /changed on disk/i.test(text);
-    error = text;
+    const message = err instanceof Error ? err.message : String(err);
+    conflict = /changed on disk/i.test(message);
+    error = message;
     // Load the version on disk so "load theirs" shows what is really there.
     if (conflict) await (scopeId ? onConflict?.() : openspec.refresh());
   } finally {
@@ -78,26 +124,32 @@ async function save(force = false) {
   }
 }
 
-function reloadTheirs() {
-  draft = doc.text;
-  baseEtag = doc.etag;
-  conflict = false;
-  error = null;
+function onKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    void save();
+  }
 }
 </script>
 
 <section class="os-doc">
   <header class="os-doc-head">
     <code class="os-doc-path" title={doc.path}>{doc.path}</code>
-    {#if dirty}<span class="ws-faint small">unsaved</span>{/if}
+    {#if children}
+      <div class="ws-seg" role="group" aria-label="View">
+        <button type="button" aria-pressed={view === 'diff'} onclick={() => (view = 'diff')}>Diff</button>
+        <button type="button" aria-pressed={view === 'doc'} onclick={() => (view = 'doc')}>Document</button>
+      </div>
+    {/if}
     <span class="grow"></span>
-    {#if editing}
-      <button type="button" class="ws-btn-small" onclick={cancel} disabled={saving}>Cancel</button>
-      <button type="button" class="ws-btn-small" class:is-busy={saving} onclick={() => save(false)} disabled={saving || !dirty}>
+    {#if doc.editable}
+      {#if dirty}<span class="os-doc-state warn">unsaved</span>{:else if !saving}<span class="os-doc-state" title="Type in the document to edit it">editable · Ctrl+S saves</span>{/if}
+      {#if dirty}
+        <button type="button" class="ws-btn-small" disabled={saving} onclick={() => reseed(doc.text, doc.etag)} title="Throw away the unsaved edits">Discard</button>
+      {/if}
+      <button type="button" class="ws-btn-small" class:is-busy={saving} onclick={() => void save(false)} disabled={saving || !dirty} title="Save (Ctrl+S)">
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
       </button>
-    {:else if doc.editable}
-      <button type="button" class="ws-btn-small" onclick={startEdit} title="Edit the file as text"><Icon name="pencil" size={12} />Edit</button>
     {/if}
   </header>
   {#if error}
@@ -105,18 +157,29 @@ function reloadTheirs() {
       <span>{error}</span>
       {#if conflict}
         <span class="os-banner-actions">
-          <button type="button" class="ws-btn-small" onclick={reloadTheirs}>Discard mine and load theirs</button>
-          <button type="button" class="ws-btn-small" onclick={() => save(true)} disabled={saving}>Overwrite with mine</button>
+          <button type="button" class="ws-btn-small" onclick={() => reseed(doc.text, doc.etag)}>Discard mine and load theirs</button>
+          <button type="button" class="ws-btn-small" onclick={() => void save(true)} disabled={saving}>Overwrite with mine</button>
         </span>
       {/if}
     </div>
+  {:else if external}
+    <div class="os-banner warn" role="status">
+      <span>The file changed on disk while you were editing.</span>
+      <span class="os-banner-actions">
+        <button type="button" class="ws-btn-small" onclick={() => reseed(doc.text, doc.etag)}>Load theirs</button>
+      </span>
+    </div>
   {/if}
-  {#if editing}
-    <textarea class="hl-file-editor os-editor" bind:value={draft} spellcheck="false" aria-label={`Edit ${doc.path}`}></textarea>
-  {:else if children}
+  {#if children && view === 'diff'}
     {@render children()}
+  {:else if isMarkdown && doc.editable}
+    <MarkdownSurface text={seed} {version} label={`Edit ${doc.path}`} onChange={(markdown) => (draft = markdown)}
+      onReady={(markdown) => (baseline = markdown)} onSave={() => void save()} />
   {:else if isMarkdown}
     <Markdown text={doc.text} />
+  {:else if doc.editable}
+    <textarea class="hl-file-editor os-editor" value={draft ?? seed} spellcheck="false" aria-label={`Edit ${doc.path}`}
+      oninput={(event) => (draft = event.currentTarget.value)} onkeydown={onKeydown}></textarea>
   {:else}
     <pre class="os-raw">{doc.text}</pre>
   {/if}

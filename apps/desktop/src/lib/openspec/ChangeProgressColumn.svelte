@@ -9,10 +9,8 @@ import Spinner from '../components/Spinner.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
-import ChangeReviewsSection from './ChangeReviewsSection.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
-import LocalEnvSection from './LocalEnvSection.svelte';
 import NewChangeDialog from './NewChangeDialog.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import { needsByChange } from './needs';
@@ -23,8 +21,8 @@ import './openspec.css';
 /**
  * MAI Workstation's "Change progress" column, on the left of the chat in an
  * OpenSpec folder's Sessions tab: everything about the change at once, no
- * tabs. The step rail with Next, then a Code row (repos, environments, code
- * reviews), a Checks row, the change's files folded in one row and the task
+ * tabs. The step rail with Next, then a Code row (per repo: its checkout,
+ * environment and what its pull request asks), a Checks row, the change's files folded in one row and the task
  * bar. The column can be resized and hidden to a strip; both are remembered
  * per folder. The change follows the active session's tag, else the last
  * pick for this folder, else the newest change.
@@ -204,14 +202,12 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                     <div class="ws-row ws-env-row" role="group" aria-label="Code">
                       <span class="ws-row-label">Code</span>
                       <div class="ws-env-body os-code-body">
-                        <ChangeRepos {scopeId} change={detail.name} />
-                        <LocalEnvSection {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} />
-                        <ChangeReviewsSection {scopeId} change={detail.name} />
+                        <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} />
                       </div>
                     </div>
                   {/if}
                   <ChecksStrip {scopeId} {detail} />
-                  <FilesRow {detail} onOpen={(id) => (artifact = id)} />
+                  <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
                   {#if detail.taskList && detail.taskList.total > 0}
                     <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
                   {/if}

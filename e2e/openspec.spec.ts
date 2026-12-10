@@ -73,7 +73,7 @@ test('the Change progress column shows a store\'s change, its tasks, its delta, 
 
   // The files are folded in one row; the delta on auth has one requirement of each kind.
   await panel.getByRole('button', { name: /Files \d+/ }).click();
-  await panel.getByRole('group', { name: 'Change files' }).getByRole('button', { name: /specs/ }).click();
+  await panel.getByRole('group', { name: 'Change files' }).getByRole('button', { name: /^specs( \d+)?$/ }).click();
   const overlay = page.getByRole('dialog', { name: 'specs of harden-auth' });
   for (const label of ['ADDED Password reset', 'MODIFIED Login', 'REMOVED Session timeout', 'RENAMED Sign out']) {
     await expect(overlay.getByRole('article', { name: label })).toBeVisible();

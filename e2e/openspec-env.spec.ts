@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Phase 5.2 and 5.5 in the Sessions-tab OpenSpec panel: the change's local
- * environment (a running service with Stop, from env.json), its code-review
- * documents (opened in an overlay), and the review comments of its pull
- * request (the fake gh's #5) with a read-only triage session.
+ * Phase 5.2 and 5.5 in the Change progress column's Code row, grouped by repo:
+ * the change's environment (a service of the repo with Start / Stop, from
+ * env.json; what matches no repo under Other services) and the open review
+ * comments of the repo's pull request (the fake gh's #5) as one compact line
+ * with a read-only triage session.
  */
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -64,7 +65,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('.hz-id h2').first()).toHaveText(name);
 }
 
-test('the Change progress column shows the change\'s local env with Stop, its code review in an overlay, and its PR comments with Triage', async ({ page }) => {
+test('the Code row lists the env services and the PR comments under their repo, with Start/Stop and Triage', async ({ page }) => {
   test.setTimeout(240_000);
   // The store is its own code repo, on the change's branch, with a GitHub remote (the fake gh has PR #5 for it).
   const git = (args: string[]) => execFileSync('git', ['-C', storeDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
@@ -98,55 +99,47 @@ test('the Change progress column shows the change\'s local env with Stop, its co
     // A cluster setting the app reads itself with its check script (the recorded state is the opposite on purpose).
     links: [{ from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ft', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', state: 'unlinked', check: 'check-ft-ui.cjs' }],
   }));
-  // A code review Code review wrote for the store.
-  const { folder } = await api<{ folder: string }>('GET', `${changeBase}/reviews`);
-  fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(path.join(folder, 'openspec-env-store.md'), '# Code review of harden-auth\n\nNo blocking findings.\n\nVERDICT: APPROVE\n');
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await panel.getByRole('combobox', { name: 'Change' }).selectOption('harden-auth');
 
-  // Local env: Start the service from the column's Code row; once it answers it shows running with Stop.
-  const envSection = panel.getByRole('region', { name: 'Local env' });
-  const row = envSection.locator('.os-env-svc', { hasText: 'api' });
+  // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.
+  const repos = panel.getByRole('region', { name: 'Repos' });
+  const services = repos.getByRole('list', { name: 'Environment' });
+  const row = services.locator('[data-service="api"]');
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
-  await envSection.getByRole('button', { name: 'Start api' }).click();
+  await services.getByRole('button', { name: 'Start api' }).click();
   await expect(row.locator('.os-env-state')).toHaveText('running', { timeout: 60_000 });
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
-  await expect(envSection.getByRole('button', { name: 'Stop api' })).toBeVisible();
-  await envSection.getByRole('button', { name: /Runbook/ }).click();
+  await expect(services.getByRole('button', { name: 'Stop api' })).toBeVisible();
+  const envBar = panel.getByRole('region', { name: 'Environment' });
+  await envBar.getByRole('button', { name: /Runbook/ }).click();
   const runbook = page.getByRole('dialog', { name: 'RUNBOOK.md' });
   await expect(runbook).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
-  await envSection.getByRole('button', { name: 'Stop api' }).click();
+  await services.getByRole('button', { name: 'Stop api' }).click();
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
-  await expect(envSection.getByRole('button', { name: 'Start api' })).toBeVisible();
+  await expect(services.getByRole('button', { name: 'Start api' })).toBeVisible();
 
-  // Feature env tab: the cluster link is read live by its check script (the recorded state said "not linked").
-  await envSection.getByRole('tab', { name: /Feature env/ }).click();
-  const cluster = envSection.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
+  // The feature deployment and the cluster link match no repo: they are under Other services, the link read live by its check script.
+  const other = envBar.getByRole('list', { name: 'Other services' });
+  const cluster = other.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
   await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
   await expect(cluster.locator('.os-env-state')).toHaveText('linked');
-  await expect(envSection.locator('.os-env-svc', { hasText: 'ft-api' })).toBeVisible();
-  await envSection.getByRole('tab', { name: /Local/ }).click();
-  // Code reviews: the document opens in an overlay, rendered.
-  const reviews = panel.getByRole('region', { name: 'Code reviews' });
-  await reviews.getByRole('button', { name: /openspec-env-store/ }).click();
-  const overlay = page.getByRole('dialog', { name: 'openspec-env-store.md' });
-  await expect(overlay.getByRole('heading', { name: 'Code review of harden-auth' })).toBeVisible();
-  await expect(overlay).toContainText('VERDICT: APPROVE');
-  await page.keyboard.press('Escape');
-  await expect(overlay).toHaveCount(0);
+  await expect(other.locator('[data-service="ft-api"]')).toBeVisible();
 
-  // PR comments: the open ones of #5 (the resolved thread is not counted), and Triage starts the read-only session.
-  const comments = panel.getByRole('region', { name: 'PR comments' });
-  await expect(comments.getByRole('button', { name: 'Pull request #5, open' })).toBeVisible({ timeout: 30_000 });
-  await comments.getByRole('button', { name: '2 open' }).click();
-  await expect(comments.locator('.os-prc-item')).toHaveCount(2);
-  await expect(comments.locator('.os-prc-item').first()).toContainText('Please rename b to something clearer');
-  await comments.getByRole('button', { name: 'Triage the comments of this folder' }).click();
+  // No Code reviews list in the column any more.
+  await expect(panel.getByRole('region', { name: 'Code reviews' })).toHaveCount(0);
+
+  // The pull request (#5) has open comments: one compact line under its repo (the resolved thread is not counted), and Triage.
+  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toBeVisible({ timeout: 30_000 });
+  const prLine = repos.getByRole('group', { name: 'Pull request of this folder' });
+  await prLine.getByRole('button', { name: /2 open/ }).click();
+  await expect(repos.locator('.os-prc-item')).toHaveCount(2);
+  await expect(repos.locator('.os-prc-item').first()).toContainText('Please rename b to something clearer');
+  await prLine.getByRole('button', { name: 'Triage the comments of this folder' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 · harden-auth', { timeout: 30_000 });
   await expect(page.getByText(/Triage the review comments of pull request #5/).first()).toBeVisible({ timeout: 30_000 });
 });

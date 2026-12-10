@@ -1,7 +1,5 @@
 import type {
   ChangePrComments,
-  ChangeReviews,
-  ChangeReviewText,
   LocalEnvActionInput,
   LocalEnvActionResult,
   LocalEnvSessionInput,
@@ -10,7 +8,7 @@ import type {
 } from '@howlness/protocol';
 import { api } from '../api';
 
-/** Client calls of the change's local environment, code-review documents and PR comments (Phase 5.2/5.5). */
+/** Client calls of the change's local environment and PR comments (Phase 5.2/5.5). */
 
 const changeBase = (scopeId: string, change: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}`;
 
@@ -34,14 +32,6 @@ export async function fetchRunbook(scopeId: string, change: string): Promise<{ t
 
 export async function fetchServiceLog(scopeId: string, change: string, service: string): Promise<{ text: string; path: string }> {
   return api.get<{ text: string; path: string }>(`${changeBase(scopeId, change)}/env/log?service=${encodeURIComponent(service)}`);
-}
-
-export async function fetchReviews(scopeId: string, change: string): Promise<ChangeReviews> {
-  return api.get<ChangeReviews>(`${changeBase(scopeId, change)}/reviews`);
-}
-
-export async function fetchReview(scopeId: string, change: string, name: string): Promise<ChangeReviewText> {
-  return api.get<ChangeReviewText>(`${changeBase(scopeId, change)}/reviews/${encodeURIComponent(name)}`);
 }
 
 export async function fetchPrComments(scopeId: string, change: string): Promise<ChangePrComments> {

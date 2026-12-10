@@ -1,21 +1,30 @@
 <script lang="ts">
-import type { ChangeRepos, TargetRepo } from '@howlness/protocol';
+import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import PrChip from './PrChip.svelte';
 import { api } from '../api';
+import { ChangeEnv, ChangePrs } from './codeState.svelte';
+import EnvBar from './EnvBar.svelte';
+import EnvLines from './EnvLines.svelte';
+import PrLine from './PrLine.svelte';
 import { addTargetScope, fetchRepos, onOpenSpecChanged, prepareRepos } from './openspec.svelte';
+import { groupEnv, prAttention, prEntryOf } from './repoGroups';
+import './parity-env.css';
 
 /**
- * The code repos of a change, the top of MAI Workstation's Code block: the
- * change's branch, then per repo its short name with VS Code and folder
- * buttons (its checkout for the change) and its pull request, and a line
- * saying where that checkout stands (on the branch, no worktree yet, not a
- * howlness repo or folder). Prepare creates the missing worktrees and "Add"
- * adds a repo howlness does not know. One repo of its own: this folder.
+ * The Code row of the Change progress column, per repo: the change's branch,
+ * then per repo its short name with VS Code and folder buttons (its checkout
+ * for the change) and its pull request, a line saying where that checkout
+ * stands (on the branch, no worktree yet, not a howlness repo or folder), its
+ * environment services (local and feature, `EnvLines`) and, only when there
+ * is something to do, one line about its pull request (`PrLine`). Prepare
+ * creates the missing worktrees and "Add" adds a repo howlness does not know.
+ * One repo of its own: this folder. The env-wide buttons and the services of
+ * no repo come last (`EnvBar`).
  */
-let { scopeId, change }: { scopeId: string; change: string } = $props();
+let { scopeId, change, featureEnv = null }: { scopeId: string; change: string; featureEnv?: StageAction | null } = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
 const POLL_MS = 15_000;
@@ -50,6 +59,28 @@ $effect(() => {
     stop();
   };
 });
+
+const env = new ChangeEnv();
+const prs = new ChangePrs();
+$effect(() => env.attach(scopeId, change));
+$effect(() => prs.attach(scopeId, change));
+
+/** Hidden until the Local env stage wrote something (or the Feature env stage is on for this folder). */
+const envShown = $derived(!!env.env && (env.env.manifest || !!env.env.error || env.env.runbook || !!featureEnv));
+/** The store's own repo when it is not one of the change's targets: its services and its PR go under "this folder". */
+const STORE = '\u0000store';
+const storeTarget = $derived.by((): TargetRepo | null => {
+  if (!repos || repos.repos.some((target) => target.self) || !repos.store.repo) return null;
+  return {
+    name: STORE, self: false, source: 'store', scopeId: null, scopeLabel: null, host: repos.store.host, repo: repos.store.repo, dir: null,
+    worktree: null, state: 'ready', current: repos.store.current, changed: 0, note: null, suggest: null, pr: repos.store.pr,
+  };
+});
+const groups = $derived(groupEnv([...(repos?.repos ?? []), ...(storeTarget ? [storeTarget] : [])], envShown ? env.env!.services : [], envShown ? env.env!.links : []));
+const storeGroup = $derived(groups.byRepo.get(STORE) ?? null);
+const entries = $derived(prs.prs?.prs ?? []);
+const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
+const storeShown = $derived(!!storeGroup || !!prAttention(repos?.store.pr ?? null, storeEntry));
 
 async function prepare() {
   if (!repos || busy) return;
@@ -142,8 +173,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     </div>
     {#each repos.repos as target (target.name)}
       {@const mark = status(target, repos.branch)}
-      <div class="os-repo" data-state={target.state} title={tooltip(target, repos.branch)}>
-        <div class="ws-env-repo">
+      <div class="os-repo" data-state={target.state}>
+        <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>
           <span class="ws-env-repo-actions">
             <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="code" size={13} /></button>
@@ -151,7 +182,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {#if target.pr}<PrChip pr={target.pr} label={nameOf(target)} />{/if}
           </span>
         </div>
-        <div class="os-repo-line">
+        <div class="os-repo-line" title={tooltip(target, repos.branch)}>
           <span class={`os-repo-state ${mark.cls}`}>{repos.decided || !target.self ? mark.text : 'until the proposal names the repos'}</span>
           {#if target.state === 'no-scope' && target.suggest}
             <button type="button" class="ws-btn-tiny" disabled={!!busy} onclick={() => void add(target)}
@@ -160,11 +191,32 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             </button>
           {/if}
         </div>
+        {#if envShown}
+          {@const group = groups.byRepo.get(target.name)}
+          {#if group}<EnvLines {env} {group} {featureEnv} />{/if}
+        {/if}
+        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
     {/each}
+    {#if !repos.repos.some((target) => target.self)}
+      {#if storeShown}
+        <div class="os-repo">
+          <div class="ws-env-repo" title="This folder: the change's OpenSpec files"><span class="ws-env-repo-name">this folder</span></div>
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} />{/if}
+          <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
+        </div>
+      {/if}
+    {/if}
   </section>
 {:else if error}
   <div class="os-banner err small" role="alert">Repos: {error}</div>
+{/if}
+
+{#if envShown || (env.error && !env.env)}
+  <EnvBar {env} other={groups.other} {featureEnv} />
+{/if}
+{#if prs.error && !prs.prs}
+  <div class="ws-faint small os-prs-error" title={prs.error}>PR comments: {prs.error}</div>
 {/if}
 
 <style>

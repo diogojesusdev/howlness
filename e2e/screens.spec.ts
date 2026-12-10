@@ -152,7 +152,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await sane(page, `Change progress · ${change}`);
     const files = panel.getByRole('group', { name: 'Change files' });
     if (await files.count() === 0) await panel.getByRole('button', { name: /Files \d+/ }).click();
-    const chips = files.getByRole('button');
+    // The file chips, not their reviewed ticks.
+    const chips = files.locator('.ws-file-bubble');
     const count = await chips.count();
     for (let index = 0; index < count; index += 1) {
       const chip = chips.nth(index);

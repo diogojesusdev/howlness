@@ -465,6 +465,17 @@ default templates, the template variables and the skills that can run a stage. Q
 > decisions and corrections). The scope header carries an `OpenSpec · <step> x/y` tag and the store version.
 > `OpenSpecPanel`, `ChangeSessions` and `OrchestratorButton` are gone (the rail groups sessions by change and has
 > the orchestrator card).
+>
+> **Tidied (10 December 2026, user-directed):** the Code row is grouped **per repo** (`ChangeRepos`, with
+> `EnvLines` and `PrLine`; the state lives in `codeState.svelte.ts`, the matching in `repoGroups.ts`): under each
+> repo its local and feature env services and the links that start from them, then one compact line about its pull
+> request, shown only when it has open review comments, failing checks or a change request (Triage there; details stay
+> in Source control). The env-wide buttons are one toolbar (`EnvBar`), followed by the services of no repo. The Local /
+> Feature env tabs and the **Code reviews** list are gone from the column (`LocalEnvSection`, `ChangeReviewsSection`).
+> Each **Files** chip has a reviewed tick (the user's own, in localStorage, remembering the files' etags, so an edit
+> after the tick shows ↻ "changed since review"); the overlay has the same toggle. The overlay is wider and taller, and
+> `ArtifactDoc` is one surface for reading and editing: Markdown in a TipTap editor (`MarkdownSurface`), saved through
+> `keepFormatting` so only the lines the user changed are rewritten; a reload under unsaved edits never replaces them.
 
 The **OpenSpec tab** in `ScopePage.svelte` only appears when `scope.openspec` is set. It sits next to Sessions,
 Source control, Artifacts and My Notes. Store scopes also show a small badge in the rail.

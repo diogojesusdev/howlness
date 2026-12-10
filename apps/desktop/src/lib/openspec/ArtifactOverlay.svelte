@@ -3,8 +3,13 @@ import type { ChangeDetail } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
+import { reviewedFiles, reviewTitle } from './reviewed.svelte';
 
-/** One artifact of a change in an overlay, so it can be read (and edited) without leaving the Sessions tab. */
+/**
+ * One artifact of a change in an overlay, so it can be read, edited in place
+ * and ticked as reviewed without leaving the Sessions tab. Closing it with
+ * unsaved edits asks first.
+ */
 let { scopeId, detail, artifact, onClose, onReload }: {
   scopeId: string;
   detail: ChangeDetail;
@@ -21,16 +26,32 @@ const docs = $derived(info
   : detail.documents.filter((doc) => doc.path === artifact || doc.name === `${artifact}.md`));
 const heading = $derived(info ? artifact : (docs[0]?.name.replace(/\.md$/, '') ?? artifact));
 const isDelta = (path: string) => detail.deltas.some((delta) => delta.path === path);
+const mark = $derived(reviewedFiles.mark(scopeId, detail, artifact));
+
+let unsaved = $state<Record<string, boolean>>({});
+const anyUnsaved = $derived(Object.values(unsaved).some(Boolean));
+
+function close() {
+  if (anyUnsaved && !window.confirm('Close without saving your edits?')) return;
+  onClose();
+}
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
+<svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
 
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
   <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={`${heading} of ${detail.name}`}>
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{heading} <span class="os-id">{detail.name}</span></h2>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Close" onclick={onClose}><Icon name="x" size={13} /></button>
+      {#if docs.length}
+        <button type="button" class="ws-btn-small os-review-toggle" data-review={mark} aria-pressed={mark === 'reviewed'} title={reviewTitle[mark]}
+          onclick={() => reviewedFiles.toggle(scopeId, detail, artifact)}>
+          <Icon name={mark === 'reviewed' ? 'circle-check' : mark === 'changed' ? 'rotate-cw' : 'eye'} size={12} />
+          {mark === 'reviewed' ? 'Reviewed' : mark === 'changed' ? 'Changed since review' : 'Mark reviewed'}
+        </button>
+      {/if}
+      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Close" onclick={close}><Icon name="x" size={13} /></button>
     </header>
     <div class="hl-modal-body">
       {#if docs.length === 0}
@@ -38,9 +59,9 @@ const isDelta = (path: string) => detail.deltas.some((delta) => delta.path === p
       {/if}
       {#each docs as doc (doc.path)}
         {#if isDelta(doc.path)}
-          <ArtifactDoc {doc} {scopeId} onConflict={onReload}><DeltaDiff {scopeId} change={detail.id} path={doc.path} /></ArtifactDoc>
+          <ArtifactDoc {doc} {scopeId} onConflict={onReload} onDirty={(dirty) => (unsaved[doc.path] = dirty)}><DeltaDiff {scopeId} change={detail.id} path={doc.path} /></ArtifactDoc>
         {:else}
-          <ArtifactDoc {doc} {scopeId} onConflict={onReload} />
+          <ArtifactDoc {doc} {scopeId} onConflict={onReload} onDirty={(dirty) => (unsaved[doc.path] = dirty)} />
         {/if}
       {/each}
     </div>

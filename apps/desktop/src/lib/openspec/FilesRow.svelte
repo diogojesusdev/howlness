@@ -1,13 +1,15 @@
 <script lang="ts">
 import type { ChangeDetail } from '@howlness/protocol';
+import { reviewedFiles, reviewTitle } from './reviewed.svelte';
 
 /**
  * The files of the change as one folded row, MAI Workstation's FilesRow:
  * "▸ 📄 Files N" opens a row of chips, one per written artifact (the delta
  * specs as one "specs N" chip), then the human summary and any other
- * document of the change. A chip opens the file over the page.
+ * document of the change. A chip opens the file over the page; its tick is
+ * the user's own note that they reviewed it (☐ / ✓ / ↻ changed since).
  */
-let { detail, onOpen }: { detail: ChangeDetail; onOpen: (id: string) => void } = $props();
+let { scopeId, detail, onOpen }: { scopeId: string; detail: ChangeDetail; onOpen: (id: string) => void } = $props();
 
 let expanded = $state(false);
 
@@ -39,21 +41,52 @@ const chips = $derived.by((): Chip[] => {
   }
   return out;
 });
+
+const marks = $derived(new Map(chips.map((chip) => [chip.id, reviewedFiles.mark(scopeId, detail, chip.id)])));
+const reviewedCount = $derived([...marks.values()].filter((mark) => mark === 'reviewed').length);
+const changedCount = $derived([...marks.values()].filter((mark) => mark === 'changed').length);
 </script>
 
 {#if chips.length}
   <div class="ws-files-row">
-    <button type="button" class="ws-btn-tiny" aria-expanded={expanded} title={expanded ? 'Hide the files' : 'Show the files of the change'} onclick={() => (expanded = !expanded)}>
-      {expanded ? '▾' : '▸'} 📄 Files {chips.length}
-    </button>
+    <div class="os-files-head">
+      <button type="button" class="ws-btn-tiny" aria-expanded={expanded} title={expanded ? 'Hide the files' : 'Show the files of the change'} onclick={() => (expanded = !expanded)}>
+        {expanded ? '▾' : '▸'} 📄 Files {chips.length}
+      </button>
+      <span class="os-files-reviewed" class:done={reviewedCount === chips.length} class:changed={changedCount > 0}
+        title={`${reviewedCount} of ${chips.length} files reviewed${changedCount ? `, ${changedCount} changed since you reviewed them` : ''}`}>
+        ✓ {reviewedCount}/{chips.length}{#if changedCount} · ↻ {changedCount}{/if}
+      </span>
+    </div>
     {#if expanded}
       <div class="ws-row-items ws-files-items" role="group" aria-label="Change files">
         {#each chips as chip (chip.id)}
-          <button type="button" class="ws-action-bubble ws-file-bubble" class:stale={chip.stale} title={chip.title} onclick={() => onOpen(chip.id)}>
-            <span aria-hidden="true">{chip.dir ? '▸' : '📄'}</span> {chip.label}{#if chip.stale}<span class="os-chip-note"> out of date</span>{/if}
-          </button>
+          {@const mark = marks.get(chip.id) ?? 'none'}
+          <span class="os-file-chip" data-review={mark}>
+            <button type="button" class="os-file-tick" aria-pressed={mark === 'reviewed'} title={reviewTitle[mark]}
+              aria-label={`${chip.label} reviewed`}
+              onclick={() => reviewedFiles.toggle(scopeId, detail, chip.id)}>{mark === 'reviewed' ? '✓' : mark === 'changed' ? '↻' : ''}</button>
+            <button type="button" class="ws-action-bubble ws-file-bubble" class:stale={chip.stale} title={chip.title} onclick={() => onOpen(chip.id)}>
+              <span aria-hidden="true">{chip.dir ? '▸' : '📄'}</span> {chip.label}{#if chip.stale}<span class="os-chip-note"> out of date</span>{/if}
+            </button>
+          </span>
         {/each}
       </div>
     {/if}
   </div>
 {/if}
+
+<style>
+  .os-files-head { display: flex; align-items: center; }
+  .os-files-reviewed { margin-left: 6px; font: 11px var(--mono); color: var(--faint); }
+  .os-files-reviewed.done { color: var(--ok); }
+  .os-files-reviewed.changed { color: var(--warn); }
+  .os-file-chip { display: inline-flex; align-items: stretch; }
+  .os-file-chip .ws-file-bubble { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .os-file-tick { width: 20px; padding: 0; display: inline-grid; place-items: center; font: 11px var(--mono); line-height: 1;
+    background: transparent; color: var(--faint); border: 1px solid var(--border-strong); border-right: 0; cursor: pointer; }
+  .os-file-tick:hover { color: var(--text); border-color: var(--primary); }
+  .os-file-chip[data-review='reviewed'] .os-file-tick { color: var(--ok); border-color: var(--ok); background: rgba(120, 170, 100, 0.12); }
+  .os-file-chip[data-review='reviewed'] .ws-file-bubble { color: var(--muted); }
+  .os-file-chip[data-review='changed'] .os-file-tick { color: var(--warn); border-color: var(--warn); }
+</style>

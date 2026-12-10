@@ -1,0 +1,188 @@
+import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus } from '@howlness/protocol';
+import { store } from '../store.svelte';
+import { envAction, envSession, fetchEnv, fetchPrComments, fetchRunbook, fetchServiceLog, triagePrComments } from './envApi';
+import { onOpenSpecChanged } from './openspec.svelte';
+
+/**
+ * The live state behind the Code row of the Change progress column, shared by
+ * the per-repo lines and the environment toolbar: the change's environment
+ * (Phase 5.2: services from `env.json` probed now, the links between them, the
+ * runbook and logs, Feature env sessions) and the review comments of its pull
+ * requests (Phase 5.5, gh asked once a minute). Each `attach` follows one
+ * change and returns its cleanup.
+ */
+
+const message = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
+
+/** Services start and stop outside the app: probe again now and then. */
+const ENV_POLL_MS = 10_000;
+
+export type EnvDoc = { title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null };
+
+export class ChangeEnv {
+  env = $state<LocalEnvStatus | null>(null);
+  error = $state<string | null>(null);
+  busy = $state<string | null>(null);
+  pair = $state<{ from: string; to: string; note: string } | null>(null);
+  doc = $state<EnvDoc | null>(null);
+  #scopeId = '';
+  #change: string | null = null;
+  #seq = 0;
+
+  attach(scopeId: string, change: string): () => void {
+    this.#scopeId = scopeId;
+    this.#change = change;
+    this.env = null;
+    this.error = null;
+    this.pair = null;
+    void this.load();
+    const timer = setInterval(() => { if (!document.hidden) void this.load(); }, ENV_POLL_MS);
+    const stop = onOpenSpecChanged(scopeId, (changed) => { if (!changed || changed === change) void this.load(); }, 400);
+    return () => {
+      if (this.#change === change) this.#change = null;
+      clearInterval(timer);
+      stop();
+    };
+  }
+
+  async load(): Promise<void> {
+    const change = this.#change;
+    if (!change) return;
+    const mine = ++this.#seq;
+    try {
+      const next = await fetchEnv(this.#scopeId, change);
+      if (change !== this.#change || mine !== this.#seq) return;
+      this.env = next;
+      this.error = null;
+    } catch (failure) {
+      if (change === this.#change && mine === this.#seq) this.error = message(failure);
+    }
+  }
+
+  async act(key: string, input: Parameters<typeof envAction>[2], after?: (restart: string | null) => void): Promise<void> {
+    const change = this.#change;
+    if (this.busy || !change) return;
+    this.busy = key;
+    try {
+      const result = await envAction(this.#scopeId, change, input);
+      this.#seq += 1;
+      if (change === this.#change) this.env = result.status;
+      after?.(result.restart);
+    } catch (failure) {
+      store.toast('error', message(failure));
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  /** A Feature env session for one job: the click is the confirmation of the change it names. */
+  async session(key: string, input: LocalEnvSessionInput): Promise<void> {
+    const change = this.#change;
+    if (this.busy || !change) return;
+    this.busy = key;
+    try {
+      const started = await envSession(this.#scopeId, change, input);
+      this.pair = null;
+      await store.openSession(this.#scopeId, started.id);
+    } catch (failure) {
+      store.toast('error', message(failure));
+    } finally {
+      this.busy = null;
+    }
+  }
+
+  start(service: LocalEnvService | null): Promise<void> {
+    return this.act(`start:${service?.name ?? '*'}`, { action: 'start', service: service?.name ?? null });
+  }
+
+  stop(service: LocalEnvService): Promise<void> {
+    return this.act(`stop:${service.name}`, { action: 'stop', service: service.name });
+  }
+
+  toggle(link: LocalEnvLink): void {
+    if (typeof link.id !== 'number') return;
+    const action = link.status === 'linked' ? 'unlink' : 'link';
+    void this.act(`link:${link.id}`, { action, link: link.id, from: link.from, to: link.to }, (restart) => {
+      if (restart) store.toast('info', `${action === 'link' ? 'Linked' : 'Unlinked'} ${link.from} → ${link.to}: restart ${restart} so it reads the new setting.`);
+    });
+  }
+
+  /** A cluster setting changes only inside a session. */
+  toggleCluster(link: LocalEnvLink): void {
+    if (typeof link.id !== 'number') return;
+    void this.session(`cluster:${link.id}`, { kind: link.status === 'linked' ? 'unlink' : 'link', link: link.id, from: link.from, to: link.to });
+  }
+
+  async #openDoc(title: string, subtitle: string | null, markdown: boolean, read: () => Promise<{ text: string }>): Promise<void> {
+    this.doc = { title, subtitle, text: '', markdown, loading: true, error: null };
+    try {
+      const result = await read();
+      if (this.doc?.title === title) this.doc = { ...this.doc, text: result.text, loading: false };
+    } catch (failure) {
+      if (this.doc?.title === title) this.doc = { ...this.doc, loading: false, error: message(failure) };
+    }
+  }
+
+  openRunbook(): void {
+    const change = this.#change;
+    if (change) void this.#openDoc('RUNBOOK.md', change, true, () => fetchRunbook(this.#scopeId, change));
+  }
+
+  openLog(service: LocalEnvService): void {
+    const change = this.#change;
+    if (change) void this.#openDoc(`${service.name} log`, change, false, () => fetchServiceLog(this.#scopeId, change, service.name));
+  }
+}
+
+/** GitHub is asked through gh: less often than the local files. */
+const PR_POLL_MS = 60_000;
+
+export class ChangePrs {
+  prs = $state<ChangePrComments | null>(null);
+  error = $state<string | null>(null);
+  busy = $state<string | null>(null);
+  #scopeId = '';
+  #change: string | null = null;
+
+  attach(scopeId: string, change: string): () => void {
+    this.#scopeId = scopeId;
+    this.#change = change;
+    this.prs = null;
+    this.error = null;
+    void this.load();
+    const timer = setInterval(() => { if (!document.hidden) void this.load(); }, PR_POLL_MS);
+    return () => {
+      if (this.#change === change) this.#change = null;
+      clearInterval(timer);
+    };
+  }
+
+  async load(): Promise<void> {
+    const change = this.#change;
+    if (!change) return;
+    try {
+      const next = await fetchPrComments(this.#scopeId, change);
+      if (change !== this.#change) return;
+      this.prs = next;
+      this.error = null;
+    } catch (failure) {
+      if (change === this.#change) this.error = message(failure);
+    }
+  }
+
+  /** The read-only `pr-comment-triage` session of one pull request, tagged with the change. */
+  async triage(entry: ChangePrCommentsEntry): Promise<void> {
+    const change = this.#change;
+    if (this.busy || !change) return;
+    this.busy = entry.name;
+    try {
+      const session = await triagePrComments(this.#scopeId, change, entry.name);
+      store.upsertSession(session);
+      await store.openSession(this.#scopeId, session.id);
+    } catch (failure) {
+      store.toast('error', message(failure));
+    } finally {
+      this.busy = null;
+    }
+  }
+}

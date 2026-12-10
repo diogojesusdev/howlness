@@ -89,8 +89,10 @@ Working first implementation (0.1):
 - **OpenSpec folders** — a folder with `openspec/` gets, in the Sessions tab, MAI Workstation's **Change progress**
   column, always visible beside the chat: a change picker (archived changes included), the step rail (Propose, Apply,
   Archive: each with its state, cost, a 💬 bubble of its answered questions and a ⋯ menu of its own actions, one
-  **Next:** button), the **Code** row (repos, envs, code reviews, PR comments), the **Checks** row (tick the checks to
-  run again: ○ never run, ✓ up to date, ↻ out of date), the change's **Files** and a **Tasks** bar. Two page tabs
+  **Next:** button), the **Code** row (per repo: its checkout, its local and feature env services, and one line about
+  its pull request only when it has open comments or failing checks), the **Checks** row (tick the checks to run
+  again: ○ never run, ✓ up to date, ↻ out of date), the change's **Files** (each with your own reviewed tick; a file
+  opens in a wide overlay where it is read and edited in place, WYSIWYG) and a **Tasks** bar. Two page tabs
   hold the rest: **OpenSpec artifacts** (specs, validation, settings and memory of the whole `openspec/` folder) and
   **Retro** (the change's questions, decisions and corrections). The rail is grouped by
   change, after MAI Workstation's workspace:

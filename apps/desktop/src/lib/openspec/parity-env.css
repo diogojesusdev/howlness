@@ -1,6 +1,6 @@
-/* OpenSpec Phase 5.2/5.5: local env, code reviews and PR comments in the panel. */
+/* OpenSpec Phase 5.2/5.5: environment services and PR status under each repo of the Code row. */
 
-.os-env, .os-reviews, .os-prc { display: flex; flex-direction: column; gap: 4px; }
+.os-env { display: flex; flex-direction: column; gap: 4px; }
 .os-env-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .os-env-sub { font-size: 10.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
 .os-env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -15,12 +15,6 @@
 .os-env-dot.running { background: var(--ok); }
 .os-env-dot.unhealthy { background: var(--warn); }
 .os-env-dot.starting { background: var(--warn); animation: os-env-pulse 1.2s ease-in-out infinite; }
-.os-env-tabs { display: inline-flex; gap: 2px; }
-.os-env-tab { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; font-size: 11.5px; background: transparent; border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
-.os-env-tab.on { color: var(--text); border-color: var(--border-strong); background: rgba(255, 255, 255, 0.04); }
-.os-env-tabdot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
-.os-env-tabdot.all { background: var(--ok); }
-.os-env-tabdot.some { background: var(--warn); }
 .os-env-chip { font-size: 10px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--faint); white-space: nowrap; }
 .os-env-chip.warn { color: var(--warn); border-color: var(--warn); }
 .os-env-pair { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
@@ -29,16 +23,23 @@
 @keyframes os-env-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .os-env-dot.starting { animation: none; } }
 
-.os-review-doc { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; font-size: 12px; text-align: left; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
-.os-review-doc:hover { border-color: var(--border); }
-.os-review-doc.stale .os-env-name { color: var(--warn); }
-
-.os-prc-pr { display: flex; flex-direction: column; gap: 2px; }
-.os-prc-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; }
-.os-prc-count { font: 11px var(--mono); padding: 0 5px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); cursor: pointer; }
 .os-prc-list { list-style: none; margin: 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
 .os-prc-item { display: flex; flex-direction: column; gap: 1px; font-size: 12px; border-left: 2px solid var(--border); padding-left: 6px; }
 .os-prc-where { font: 11px var(--mono); color: var(--faint); }
 .os-prc-body { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .os-log-text { font: 11.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+/* Under a repo of the Code row: its services, links and pull-request line, indented under the repo's name. */
+.os-repo-env { gap: 0; }
+.os-repo .os-env-svc, .os-repo .os-env-link { min-height: 20px; font-size: 11.5px; }
+.os-env-kind { display: inline-flex; align-items: center; gap: 3px; font: 10.5px var(--mono); color: var(--faint); flex: none; }
+.os-env-kind.feature { color: var(--info); }
+.os-env-hint { margin: 0; }
+.os-pr-line { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 11.5px; color: var(--muted); }
+.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); padding: 0 5px; border: 1px solid var(--border-strong); background: transparent; color: var(--warn); cursor: pointer; }
+.os-pr-count:hover { border-color: var(--primary); }
+.os-pr-flag { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); white-space: nowrap; }
+.os-pr-flag.err { color: var(--error); }
+.os-pr-flag.warn { color: var(--warn); }
+.os-prs-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
