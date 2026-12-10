@@ -7,6 +7,7 @@ import { splitRepoInput, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import { untrack } from 'svelte';
 
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
@@ -31,8 +32,39 @@ let dropAt = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 let busyId = $state<string | null>(null);
 /** The session whose conversation is loading. */
 let openingId = $state<string | null>(null);
-/** Scopes the user explicitly expanded or collapsed. The selected one is open by default. */
-let expanded = $state<Record<string, boolean>>({});
+/**
+ * Which repos and folders show their sessions. Selecting one opens it, and it
+ * stays open when another is selected: only its caret folds it. Remembered on
+ * this machine, so a reload keeps the rail as it was.
+ */
+const EXPANDED_KEY = 'howlness.rail.expanded';
+let expanded = $state<Record<string, boolean>>(readExpanded());
+
+function readExpanded(): Record<string, boolean> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? '{}') as unknown;
+    return stored && typeof stored === 'object' ? (stored as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setExpanded(next: Record<string, boolean>) {
+  // Forget repos and folders that were removed.
+  const known = store.app ? new Set(store.app.scopes.map((scope) => scope.id)) : null;
+  expanded = known ? Object.fromEntries(Object.entries(next).filter(([id]) => known.has(id))) : next;
+  try {
+    localStorage.setItem(EXPANDED_KEY, JSON.stringify(expanded));
+  } catch {
+    // Storage blocked: the rail still remembers until the window closes.
+  }
+}
+
+// The selected repo or folder opens (it stays open after the selection moves on).
+$effect(() => {
+  const id = store.scopeId;
+  if (id) untrack(() => { if (expanded[id] !== true) setExpanded({ ...expanded, [id]: true }); });
+});
 /** Scopes whose archived sessions are showing. */
 let archivedOpen = $state<Record<string, boolean>>({});
 /** The session whose skill history is open, its data, and the one being fetched. */
@@ -126,12 +158,12 @@ function stateDot(session: SessionSummary) {
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
   if (query.trim()) return true;
-  return expanded[scope.id] ?? scope.id === store.scopeId;
+  return expanded[scope.id] ?? false;
 }
 
 function toggleOpen(scope: Scope) {
   const next = !isOpen(scope);
-  expanded = { ...expanded, [scope.id]: next };
+  setExpanded({ ...expanded, [scope.id]: next });
   if (!next && selectingFor === scope.id) stopSelecting();
 }
 
@@ -141,7 +173,7 @@ function startSelecting(scopeId: string) {
   closeSkills();
   selectingFor = scopeId;
   selected = [];
-  expanded = { ...expanded, [scopeId]: true };
+  setExpanded({ ...expanded, [scopeId]: true });
 }
 
 function stopSelecting() {
