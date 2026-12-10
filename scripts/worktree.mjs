@@ -493,7 +493,7 @@ async function runChecks(entry, plan, cwd, tree) {
     timings[step.name] = 0;
     return false;
   });
-  const publish = (names) => updateEntry(id, { running: names, runningSince: new Date().toISOString(), steps: { ...timings } });
+  const publish = (names) => updateEntry(id, { running: names, phase: 'checks', runningSince: new Date().toISOString(), steps: { ...timings } });
   const live = new Set();
   let failed = null;
   const pass = (step, result) => {
@@ -503,11 +503,17 @@ async function runChecks(entry, plan, cwd, tree) {
   };
 
   publish(todo.map((step) => step.name));
+  const started = Date.now();
   const results = await Promise.all(
     todo.map(async (step) => {
-      const result = await runStep(id, step, cwd, live);
+      let result = await runStep(id, step, cwd, live);
+      // A flake is retried at once, alone, while the other steps carry on.
+      if (!result.ok && !failed && FLAKE.test(result.output)) {
+        const retry = await runStep(id, { ...step, name: `${step.name} (retry)` }, cwd, live);
+        result = { ...retry, seconds: Math.round((result.seconds + retry.seconds) * 10) / 10, output: retry.output };
+      }
       if (result.ok) pass(step, result);
-      else if (!failed && !FLAKE.test(result.output)) {
+      else if (!failed) {
         failed = step;
         for (const child of live) killTree(child);
       }
@@ -518,17 +524,7 @@ async function runChecks(entry, plan, cwd, tree) {
   if (real) {
     throw new LandStop('failed', `${real.step.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}`);
   }
-  // Only flakes are left; nothing was killed, since a kill happens only after a real failure.
-  const failures = results.filter(({ result }) => !result.ok);
-  for (const { step, result } of failures) {
-    publish([step.name]);
-    const retry = await runStep(id, { ...step, name: `${step.name} (retry)` }, cwd, live);
-    if (!retry.ok) {
-      throw new LandStop('failed', `${step.name} failed twice (first: ${result.output.split('\n').filter(Boolean).slice(-1)[0] ?? 'see log'}); log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}`);
-    }
-    pass(step, retry);
-  }
-  updateEntry(id, { running: [], steps: { ...timings } });
+  updateEntry(id, { running: [], steps: { ...timings }, checkSeconds: Math.round((Date.now() - started) / 1000) });
   return timings;
 }
 
@@ -583,6 +579,9 @@ async function landOne(entry) {
   throw new LandStop('failed', 'main kept moving during verification; land it again');
 }
 
+/** Seconds spent pushing and tearing down, filled in by finishLanding for the entry being landed. */
+const finishTimes = {};
+
 /** After main has moved: sync the primary checkout, push, and tear down. Never throws. */
 function finishLanding(slug, base, head) {
   const notes = [];
@@ -599,19 +598,26 @@ function finishLanding(slug, base, head) {
   } catch (error) {
     notes.push(`primary checkout not updated: ${error.message}`);
   }
+  const pushStarted = Date.now();
   try {
     if (git(['remote'], root).split('\n').includes('origin')) {
-      const push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8' });
-      if (push.status !== 0) notes.push('landed locally, but the push to origin failed; push main yourself');
+      const push = spawnSync('git', ['push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
+      if (push.status !== 0) {
+        const why = `${push.stderr ?? ''}`.trim().split('\n').pop() || `exit ${push.status}`;
+        notes.push(`landed locally, but the push to origin failed (${why}); sign in to GitHub in a terminal, then run git push origin main`);
+      }
     }
   } catch (error) {
     notes.push(`push skipped: ${error.message}`);
   }
+  const teardownStarted = Date.now();
   try {
     teardown(slug, true);
   } catch (error) {
     notes.push(`landed, but cleanup failed: ${error.message}`);
   }
+  finishTimes.pushSeconds = Math.round((teardownStarted - pushStarted) / 100) / 10;
+  finishTimes.teardownSeconds = Math.round((Date.now() - teardownStarted) / 100) / 10;
   return notes;
 }
 
@@ -623,17 +629,19 @@ async function drain() {
       const next = readQueue().find((entry) => entry.status === 'queued');
       if (!next) return;
       const startedAt = new Date().toISOString();
-      updateEntry(next.id, { status: 'running', startedAt, running: [], steps: {} });
+      updateEntry(next.id, { status: 'running', startedAt, running: [], steps: {}, phase: 'rebase', checkSeconds: undefined, pushSeconds: undefined, teardownSeconds: undefined });
       const timing = (finishedAt) => ({
         finishedAt,
         waitSeconds: Math.round((Date.parse(startedAt) - Date.parse(next.queuedAt ?? next.at)) / 1000),
         runSeconds: Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000),
         running: [],
+        phase: '',
       });
       try {
         const { base, head } = await landOne(next);
+        updateEntry(next.id, { phase: 'finish' });
         const notes = finishLanding(next.slug, base, head);
-        updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7), ...timing(new Date().toISOString()) });
+        updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7), ...finishTimes, ...timing(new Date().toISOString()) });
         console.log(`land: ${next.branch} is on main (${head.slice(0, 7)})${notes.length ? ` — ${notes.join('; ')}` : ''}`);
       } catch (error) {
         const status = error instanceof LandStop ? error.status : 'failed';
@@ -784,9 +792,11 @@ async function land(argv) {
       return;
     }
     const now = current ? progressOf(current) : '';
-    if (now && now !== shown) {
+    // The elapsed time changes every poll; print only when the phase or the running steps change.
+    const key = current ? `${current.status}|${current.phase}|${(current.running ?? []).join(',')}|${Object.keys(current.steps ?? {}).length}` : '';
+    if (now && key !== shown) {
       console.log(`land: ${slug} ${now}`);
-      shown = now;
+      shown = key;
     }
     ensureWorker();
     await delay(3000);
@@ -802,9 +812,17 @@ function formatSeconds(seconds) {
 function progressOf(entry) {
   if (entry.status === 'queued') return 'waiting in the queue';
   if (entry.status !== 'running') return '';
+  if (entry.phase !== 'checks') return entry.phase === 'finish' ? 'finishing (sync, push, cleanup)' : 'rebasing';
   const since = entry.runningSince ? `, ${formatSeconds(Math.round((Date.now() - Date.parse(entry.runningSince)) / 1000))}` : '';
   const done = Object.entries(entry.steps ?? {}).filter(([, seconds]) => seconds !== undefined).map(([name, seconds]) => `${name} ${seconds}s`);
-  return `running ${entry.running?.length ? entry.running.join(' + ') : 'rebase'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
+  return `running ${entry.running?.length ? entry.running.join(' + ') : 'checks'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
+}
+
+/** Where a finished entry's run time went: checks, push, cleanup, and the rest (rebase, compare-and-swap, sync). */
+function breakdownOf(entry) {
+  if (entry.runSeconds === undefined || entry.checkSeconds === undefined) return '';
+  const rest = Math.max(0, Math.round(entry.runSeconds - entry.checkSeconds - (entry.pushSeconds ?? 0) - (entry.teardownSeconds ?? 0)));
+  return ` [checks ${formatSeconds(entry.checkSeconds)}, push ${formatSeconds(entry.pushSeconds)}, cleanup ${formatSeconds(entry.teardownSeconds)}, other ${formatSeconds(rest)}]`;
 }
 
 function landStatus() {
@@ -814,7 +832,7 @@ function landStatus() {
     return;
   }
   for (const entry of entries) {
-    const timed = entry.runSeconds !== undefined ? `  wait ${formatSeconds(entry.waitSeconds)} run ${formatSeconds(entry.runSeconds)}` : '';
+    const timed = entry.runSeconds !== undefined ? `  wait ${formatSeconds(entry.waitSeconds)} run ${formatSeconds(entry.runSeconds)}${breakdownOf(entry)}` : '';
     const detail = TERMINAL.has(entry.status) ? entry.reason : progressOf(entry) || entry.reason;
     console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${timed}${detail ? `  ${detail}` : ''}`);
   }
