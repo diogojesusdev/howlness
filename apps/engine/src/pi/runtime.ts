@@ -80,6 +80,17 @@ export class ModelHost {
                 contextWindow: 128_000,
                 maxTokens: 8_192,
               },
+              // A second model, so a model switch is possible at all in fake mode: the
+              // mid-turn switch dialog cannot otherwise be reached or tested.
+              {
+                id: 'mock-alt',
+                name: 'Mock Alt',
+                reasoning: false,
+                input: ['text'],
+                cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 },
+                contextWindow: 200_000,
+                maxTokens: 8_192,
+              },
             ],
           },
         },

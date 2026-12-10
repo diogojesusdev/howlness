@@ -12,6 +12,12 @@ export interface MockProvider {
   close: () => Promise<void>;
 }
 
+/**
+ * Two models, because a single one makes "switch model mid-turn" impossible to reach in
+ * fake mode — and that is a path the app has to be able to show.
+ */
+export const MOCK_MODEL_IDS = ['mock-coder', 'mock-alt'] as const;
+
 interface ChatMessage {
   role: string;
   content?: unknown;
@@ -77,20 +83,20 @@ export async function startMockProvider(): Promise<MockProvider> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (url.pathname === '/v1/models' || url.pathname === '/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-coder', object: 'model', owned_by: 'howlness' }] }));
+      res.end(JSON.stringify({ object: 'list', data: MOCK_MODEL_IDS.map((id) => ({ id, object: 'model', owned_by: 'howlness' })) }));
       return;
     }
     if (url.pathname.endsWith('/chat/completions')) {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => {
-        let payload: { messages?: ChatMessage[] } = {};
+        let payload: { messages?: ChatMessage[]; model?: string } = {};
         try {
           payload = JSON.parse(body || '{}');
         } catch {
           payload = {};
         }
-        void streamReply(res, payload.messages ?? []);
+        void streamReply(res, payload.messages ?? [], payload.model ?? MOCK_MODEL_IDS[0]);
       });
       return;
     }
@@ -108,7 +114,7 @@ export async function startMockProvider(): Promise<MockProvider> {
   };
 }
 
-async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): Promise<void> {
+async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model = MOCK_MODEL_IDS[0] as string): Promise<void> {
   const last = [...messages].reverse().find((message) => message.role === 'user');
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
   const text = (textOf(last?.content) ?? '').replace(/<session_(?:state|context)>[\s\S]*?<\/session_(?:state|context)>/g, '');
@@ -157,7 +163,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
       id: 'chatcmpl-mock',
       object: 'chat.completion.chunk',
       created: Math.floor(Date.now() / 1000),
-      model: 'mock-coder',
+      model,
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`);
   };
@@ -328,7 +334,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[]): P
     id: 'chatcmpl-mock',
     object: 'chat.completion.chunk',
     created: Math.floor(Date.now() / 1000),
-    model: 'mock-coder',
+    model,
     choices: [],
     usage: { prompt_tokens: 420, completion_tokens: 260, total_tokens: 680 },
   })}\n\n`);

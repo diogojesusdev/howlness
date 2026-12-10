@@ -378,6 +378,84 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
   await expect(cancelled).toHaveCount(0);
 });
 
+/** The model the engine has stored for the session this test is driving: the most
+ *  recently touched one in the shared scope. There is no `GET /api/sessions`; the state
+ *  lists sessions per scope. */
+async function liveModel(): Promise<{ model: string | null; pending: string | null }> {
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const state = await (await fetch(`${ENGINE}/api/state`, { headers: auth })).json() as {
+    scopes: Array<{ id: string; path: string }>;
+  };
+  const scope = state.scopes.find((item) => item.path.toLowerCase() === workspace.toLowerCase());
+  if (!scope) throw new Error('the test scope is not registered');
+  const listed = await (await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, { headers: auth })).json() as {
+    sessions: Array<{ model?: string | null; pendingModel?: string | null; updatedAt: string }>;
+  };
+  const newest = [...listed.sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  if (!newest) throw new Error('the scope has no session yet');
+  return { model: newest.model ?? null, pending: newest.pendingModel ?? null };
+}
+
+/** Picks a model in the composer's model picker, while a turn is running. The prompt
+ *  marks in the rail also match a loose "model" name, so this targets the picker. */
+async function pickModelWhileRunning(page: Page, name: string): Promise<void> {
+  await page.locator('.hl-pickers .hl-picker-btn[title="Model"]').click();
+  await page.locator('.hl-picker-item', { hasText: name }).first().click();
+}
+
+test('asks what a mid-turn model switch should do, and defers it to the next prompt', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+  // `mock-coder` is the model the engine starts these sessions on.
+  expect((await liveModel()).model).toContain('mock-coder');
+
+  // A slow turn, so the pick happens while the model is still thinking.
+  await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming while I pick a model');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 20_000 });
+
+  await pickModelWhileRunning(page, 'Mock Alt');
+  const dialog = page.getByRole('dialog', { name: 'Switch model mid-turn' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Switch to mock-alt?');
+  await expect(dialog).toContainText('A turn is running on mock-coder');
+
+  // Deferring keeps the running turn on its own model, and records what comes next.
+  await dialog.getByRole('button', { name: /Use it on the next prompt/ }).click();
+  await expect(dialog).toHaveCount(0);
+  const deferred = await liveModel();
+  expect(deferred.model).toContain('mock-coder');
+  expect(deferred.pending).toContain('mock-alt');
+
+  // The running turn finishes on the old model; the next prompt takes the new one.
+  await waitForAssistant(page, /Step \d+/);
+  await page.getByRole('textbox', { name: 'Message' }).fill('Which model is this now?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(async () => (await liveModel()).model, { timeout: 30_000 }).toContain('mock-alt');
+  expect((await liveModel()).pending).toBeNull();
+});
+
+test('applying the switch now closes the dialog and leaves the turn to the new model', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming while I pick a model');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 20_000 });
+
+  await pickModelWhileRunning(page, 'Mock Alt');
+  const dialog = page.getByRole('dialog', { name: 'Switch model mid-turn' });
+  await expect(dialog).toBeVisible();
+  // The regression this covers: answering the dialog reopened it, because the answer
+  // went through the same `setPick` that had armed it.
+  await dialog.getByRole('button', { name: /Apply now/ }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.hl-pickers .hl-picker-btn[title="Model"]')).toContainText('mock-alt');
+  expect((await liveModel()).model).toContain('mock-alt');
+});
+
 test('drops and pastes attachments into the composer', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Say hello first.');
