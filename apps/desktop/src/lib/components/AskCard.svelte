@@ -5,6 +5,7 @@ import { findSecret } from '../secretDetect';
 import AttachmentChips from './AttachmentChips.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
+import Pickers from './Pickers.svelte';
 import SecretsButton from './SecretsButton.svelte';
 import SecretWarning from './SecretWarning.svelte';
 import Spinner from './Spinner.svelte';
@@ -159,6 +160,8 @@ async function dismiss() {
     {/if}
     {#if uploadNote}<div class="hl-ask-note">{uploadNote}</div>{/if}
 
+    <div class="hl-ask-pickers"><Pickers compact /></div>
+
     <div class="hl-ask-row">
       <textarea class="ws-setup-input" placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={free}
         onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
@@ -200,6 +203,7 @@ async function dismiss() {
   .hl-ask-choice-mark { color: var(--faint); }
   .hl-ask-choice.on .hl-ask-choice-mark { color: var(--warn); }
   .hl-ask-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .hl-ask-pickers { display: flex; gap: 6px; }
   .hl-ask.drag { border-color: var(--primary); }
   .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
 </style>

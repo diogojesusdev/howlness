@@ -8,6 +8,8 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
+let { onCollapse }: { onCollapse?: () => void } = $props();
+
 let adding = $state(false);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
 let newBusy = $state(false);
@@ -641,6 +643,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={() => (adding = !adding)} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
+      {#if onCollapse}
+        <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
+          aria-expanded="true" onclick={onCollapse}>«</button>
+      {/if}
     </span>
   </div>
 

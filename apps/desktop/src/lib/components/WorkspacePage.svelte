@@ -8,15 +8,36 @@ import ScopeRail from './ScopeRail.svelte';
 
 const scope = $derived(store.activeScope);
 let railWidth = $state(readSize('rail', 300, 200, 560));
+/** The repos and folders panel folded into a narrow strip; remembered across restarts. */
+let collapsed = $state(readSize('railCollapsed', 0, 0, 1) === 1);
+
+function setCollapsed(next: boolean) {
+  collapsed = next;
+  writeSize('railCollapsed', next ? 1 : 0);
+}
 </script>
 
 <div class="hl-view">
-  <section class="hz-layout" style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
+  <section class="hz-layout" class:rail-collapsed={collapsed} style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
     <div class="ws-rail hz-rail">
-      <ScopeRail />
+      {#if collapsed}
+        <div class="hz-strip">
+          <button type="button" class="hz-strip-btn" title="Show the repos and folders panel" aria-label="Show the repos and folders panel"
+            aria-expanded="false" onclick={() => setCollapsed(false)}>
+            <span aria-hidden="true">»</span>
+            <span class="hz-strip-label">Repos &amp; folders</span>
+          </button>
+        </div>
+      {:else}
+        <ScopeRail onCollapse={() => setCollapsed(true)} />
+      {/if}
     </div>
-    <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"
-      onchange={(value) => { railWidth = value; writeSize('rail', value); }} />
+    {#if collapsed}
+      <div class="ws-divider" aria-hidden="true"></div>
+    {:else}
+      <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"
+        onchange={(value) => { railWidth = value; writeSize('rail', value); }} />
+    {/if}
     {#if scope}
       {#key scope.id}
         <ScopePage />

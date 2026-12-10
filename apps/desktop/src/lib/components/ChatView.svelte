@@ -54,6 +54,8 @@ $effect(() => {
   const id = session?.id;
   clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
 });
+/** An agent question waits for an answer: the main prompt box is not the place to reply. */
+const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt));
 const visibleTimeline = $derived.by(() => {
   const cutoff = clearedAt;
   if (!cutoff) return store.timeline;
@@ -730,7 +732,7 @@ const kindLabel = $derived(session
     {/if}
     <div class="hl-pickers-line"><Pickers compact /></div>
     {#key composerKey}
-      <Composer busy={running && !draft} initial={prefill}
+      <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} initial={prefill}
         placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
         onSend={send} onStop={stop}
         onDraftChange={(text) => { if (store.draft) store.draft = { ...store.draft, prompt: text }; }} />

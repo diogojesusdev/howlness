@@ -13,6 +13,7 @@ import Spinner from './Spinner.svelte';
 let {
   placeholder = 'Message the agent…',
   busy = false,
+  disabled = false,
   initial = '',
   onSend,
   onStop,
@@ -20,6 +21,8 @@ let {
 }: {
   placeholder?: string;
   busy?: boolean;
+  /** Not usable now (an agent question waits for an answer): dimmed and inert. */
+  disabled?: boolean;
   initial?: string;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
@@ -82,7 +85,7 @@ function upload(list: FileList | File[] | null): Promise<void> {
 async function submit() {
   const value = text.trim();
   const quotes = [...store.quotes];
-  if (!value && attachments.length === 0) return;
+  if (disabled || (!value && attachments.length === 0)) return;
   if (sending || leak) return;
   sending = true;
   try {
@@ -126,7 +129,7 @@ function stored(name: string) {
 }
 </script>
 
-<div class="ws-composer" class:drag={dragOver}
+<div class="ws-composer" class:drag={dragOver} class:is-disabled={disabled} inert={disabled}
   role="group" aria-label="Message composer"
   ondragover={(event) => { event.preventDefault(); dragOver = true; }}
   ondragleave={() => (dragOver = false)}
@@ -158,7 +161,7 @@ function stored(name: string) {
   {/if}
 
   <div class="hl-composer-row">
-    <textarea bind:this={area} bind:value={text} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder}
+    <textarea bind:this={area} bind:value={text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder}
       rows="1" spellcheck="true" aria-label="Message"
       oninput={(event) => { text = event.currentTarget.value; onDraftChange?.(text); }}
       onkeydown={keydown}></textarea>
@@ -210,6 +213,7 @@ function stored(name: string) {
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
   .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .ws-composer.drag { border-color: var(--primary); }
+  .ws-composer.is-disabled { opacity: .4; filter: grayscale(.4); cursor: not-allowed; }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;
