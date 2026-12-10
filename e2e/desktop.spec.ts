@@ -76,6 +76,30 @@ test.afterEach(async () => {
   fs.rmSync(userData, { recursive: true, force: true });
 });
 
+test('configuration source tabs work in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.route('**/api/agents?*', (route) => route.fulfill({ json: {
+    agents: ['project', 'copilot'].map((origin) => ({
+      id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null,
+    })),
+  } }));
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('button', { name: 'Configure', exact: true }).click();
+  await page.getByRole('tab', { name: /^Agents/ }).click();
+  const tabs = page.getByRole('tablist', { name: 'Agents source' });
+  const copilot = tabs.getByRole('tab', { name: /Copilot/ });
+  await expect(copilot).toHaveCSS('cursor', 'pointer');
+  await expect(copilot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.screenshot({ path: testInfo.outputPath('configuration-tabs.png') });
+  await copilot.click();
+  await expect(copilot).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: /^copilot-agent\b/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('starts the engine itself and the page reaches it through the bridge', async () => {
   const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
