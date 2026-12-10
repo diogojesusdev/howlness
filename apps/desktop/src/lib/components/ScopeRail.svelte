@@ -1003,7 +1003,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-group-empty { margin: 0; padding: 2px 4px 4px; list-style: none; }
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
-  .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 7px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 15px; }
+  .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 3px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 8px; }
   .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; border-left: 2px solid transparent; }
   .hz-sess:hover { background: rgba(240, 228, 212, 0.05); }
   .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
@@ -1020,7 +1020,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-sess-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-orch-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid rgba(164, 192, 74, 0.45); color: #a4c04a; font: 9.5px var(--mono); line-height: 14px; }
-  .hz-sess-nested { margin-left: 12px; border-left: 1px solid var(--border-strong); }
+  .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; }
