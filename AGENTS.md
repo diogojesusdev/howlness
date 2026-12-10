@@ -9,7 +9,8 @@ running at the same time.
 1. **One session, one worktree.** Never edit files in the primary checkout.
 2. **Feature folder first.** Every new feature starts as `agents-todo/<slug>/plan.md`, committed before any code. See section 0.
 3. **`npm run verify` before you say it works.**
-4. **Land with `node scripts/worktree.mjs land <slug>`** — never by hand.
+4. **Always land your work on `main` when you finish.** Use `node scripts/worktree.mjs land <slug>` — never by
+   hand. A session that changed files is not done until it has landed; work left on a branch does not count.
 5. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
 6. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
    feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
@@ -157,6 +158,13 @@ before claiming a UI change works. A passing unit test says nothing about a butt
 
 There are no pull requests here: a finished session merges to `main` itself. Do it only through the script,
 which enforces the conditions that make that safe.
+
+**Landing is mandatory, not optional.** When your work is finished, you land it on `main` — do not stop at a
+committed branch, and do not wait to be asked. Use `--wait` so you see the outcome, and if the entry ends as
+`needs-attention` or `failed`, fix it and land again until it is on `main`. Report the session as done only after
+`land-status` shows it landed. The only exceptions are work the user explicitly says not to land, and a landing
+blocked by something you must not touch (see "When the tree is dirty and it is not yours"); in both cases say so
+plainly instead of leaving the work silently unlanded.
 
 ```powershell
 node scripts/worktree.mjs land fix-scope-rail             # queue it; a background worker lands it
