@@ -47,6 +47,9 @@ if (args[0] === '--version') {
 } else if (args[0] === 'api' && args.some((arg) => /\/compare\//.test(arg))) {
   // What a push did: the first line of src/a.ts was edited.
   out({ files: [{ filename: 'src/a.ts', status: 'modified', patch: '@@ -1,2 +1,2 @@\n-const a = 1;\n+const a = 9;\n const b = 3;' }] });
+} else if (args[0] === 'api' && /^users\//.test(args[1] ?? '')) {
+  // A profile name lookup (`--jq .name`): the fake users have no display name, so the login shows.
+  out('');
 } else if (args[0] === 'api') {
   out([]);
 } else {

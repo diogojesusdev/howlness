@@ -10,7 +10,7 @@
 import type { PrCommentItem, PrComments, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { openExternal } from '../shell';
-import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments } from '../sourceControl';
+import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -166,7 +166,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <input type="checkbox" checked={picked.includes(item.id)} onchange={() => toggle(item.id)} aria-label={`Pick comment #${item.n}`} />
       {/if}
       <span class="hl-prc-n">#{item.n}</span>
-      <span class="hl-prc-author">{item.author}{item.bot ? ' (bot)' : ''}</span>
+      <span class="hl-prc-author">{userLabel(item.author, item.authorName)}{item.bot ? ' (bot)' : ''}</span>
       <span class="hl-prc-where" title={where(item)}>{where(item)}</span>
       {#if item.outdated}<span class="hl-chip warn" title="Later commits moved the code under it">outdated</span>{/if}
       {#if item.handledBy}<span class="hl-chip ok">{HANDLED_LABELS[item.handledBy]}</span>{/if}
@@ -191,7 +191,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       <details class="hl-prc-thread">
         <summary>{item.messages.length - 1} more message{item.messages.length === 2 ? '' : 's'}</summary>
         {#each item.messages.slice(1) as message, index (index)}
-          <div class="hl-prc-reply"><b>{message.author}</b>: {message.body}</div>
+          <div class="hl-prc-reply"><b>{userLabel(message.author, message.authorName)}</b>: {message.body}</div>
         {/each}
       </details>
     {/if}

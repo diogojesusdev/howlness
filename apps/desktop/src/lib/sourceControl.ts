@@ -82,6 +82,14 @@ export function shipRequest(repo: ScopeGitRepo, { busy = false }: { busy?: boole
 
 // ---------- review comments ----------
 
+/**
+ * How a GitHub user is shown: the person's name when GitHub has one, else the login (which on an enterprise host can
+ * be an internal code, so the name is preferred), else `someone` for a deleted account.
+ */
+export function userLabel(login: string | null | undefined, name?: string | null): string {
+  return name?.trim() || login?.trim() || 'someone';
+}
+
 /** Open first (oldest first), then handled ones. */
 export function sortComments(items: PrCommentItem[]): PrCommentItem[] {
   return [...items].sort((a, b) => Number(!!a.handledBy) - Number(!!b.handledBy) || a.n - b.n);

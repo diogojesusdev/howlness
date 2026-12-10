@@ -40,7 +40,7 @@ interface ReviewsFile {
 
 /** What the review store needs from GitHub; tests give it a fake so nothing reaches GitHub. */
 export type ReviewGithub = Pick<typeof github,
-  'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin'
+  'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
   | 'compareCommits' | 'postReviewComment' | 'postIssueComment'>;
 
 /** What the review store needs from the session host. */
@@ -720,7 +720,10 @@ export class ReviewStore {
       this.#github.prReviewComments(ref(review)),
       this.#github.viewerLogin({ host: review.host }).catch(() => null),
     ]);
-    return { viewer, threads: buildThreads(comments, review, viewer) };
+    const logins = [...new Set(comments.map((comment) => comment.user?.login).filter((login): login is string => !!login))];
+    const names = new Map(await Promise.all(logins.map(async (login) =>
+      [login, await this.#github.userName({ host: review.host, login }).catch(() => null)] as const)));
+    return { viewer, threads: buildThreads(comments, review, viewer, names) };
   }
 
   /** Marks a posted comment or a GitHub thread by hand; `null` clears it. */
@@ -941,6 +944,7 @@ export function buildThreads(
   comments: github.GhReviewComment[],
   review: Pick<StoredReview, 'posted' | 'threadStatus'>,
   viewer: string | null,
+  names: ReadonlyMap<string, string | null> = new Map(),
 ): ReviewThread[] {
   const roots = comments.filter((comment) => !comment.in_reply_to_id);
   return roots.map((root) => {
@@ -953,11 +957,18 @@ export function buildThreads(
       outdated: root.line === null || root.line === undefined,
       url: root.html_url ?? null,
       author,
+      authorName: author ? names.get(author) ?? null : null,
       body: root.body,
       createdAt: root.created_at ?? null,
       replies: comments
         .filter((comment) => comment.in_reply_to_id === root.id)
-        .map((reply) => ({ author: reply.user?.login ?? null, body: reply.body, createdAt: reply.created_at ?? null, url: reply.html_url ?? null })),
+        .map((reply) => ({
+          author: reply.user?.login ?? null,
+          authorName: reply.user?.login ? names.get(reply.user.login) ?? null : null,
+          body: reply.body,
+          createdAt: reply.created_at ?? null,
+          url: reply.html_url ?? null,
+        })),
       postedId: posted?.id ?? null,
       mine: !!posted || (!!viewer && author === viewer),
       addressed: posted?.addressed ?? review.threadStatus[String(root.id)] ?? null,

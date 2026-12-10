@@ -35,7 +35,7 @@ interface Checkout {
 
 // ---------- GitHub data ----------
 
-interface GqlAuthor { login?: string | null; __typename?: string | null }
+interface GqlAuthor { login?: string | null; __typename?: string | null; name?: string | null }
 interface GqlComment {
   id: string;
   databaseId?: number | null;
@@ -65,7 +65,7 @@ export interface GqlPullRequest {
   comments?: { pageInfo?: PageInfo; nodes?: (GqlComment | null)[] };
 }
 
-const COMMENT_FIELDS = 'id databaseId url body createdAt author { login __typename }';
+const COMMENT_FIELDS = 'id databaseId url body createdAt author { login __typename ... on User { name } }';
 const THREADS = (after: boolean) => `reviewThreads(first: 100${after ? ', after: $after' : ''}) {
   pageInfo { hasNextPage endCursor }
   nodes { id isResolved isOutdated path line originalLine comments(first: 100) { totalCount nodes { ${COMMENT_FIELDS} diffHunk } } } }`;
@@ -122,8 +122,10 @@ export async function fetchPrComments(graphql: Graphql, repo: string, number: nu
 
 const login = (author: GqlAuthor | null | undefined) => author?.login ?? 'ghost';
 const isBot = (author: GqlAuthor | null | undefined) => author?.__typename === 'Bot';
+const nameOf = (author: GqlAuthor | null | undefined) => author?.name?.trim() || null;
 const messageOf = (comment: GqlComment): PrCommentMessage => ({
   author: login(comment.author),
+  authorName: nameOf(comment.author),
   bot: isBot(comment.author),
   body: String(comment.body ?? ''),
   createdAt: comment.createdAt ?? null,
@@ -157,6 +159,7 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
       outdated: !!thread.isOutdated || !current,
       resolved: !!thread.isResolved,
       author: messages[0]!.author,
+      authorName: messages[0]!.authorName,
       bot: messages[0]!.bot,
       body: messages[0]!.body,
       createdAt: root.createdAt ?? null,
@@ -178,6 +181,7 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
       outdated: false,
       resolved: false,
       author: message.author,
+      authorName: message.authorName,
       bot: message.bot,
       body: message.body,
       createdAt: comment.createdAt ?? null,

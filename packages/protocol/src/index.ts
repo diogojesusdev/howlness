@@ -986,6 +986,8 @@ export interface ScopeGitRepo {
 /** One message of a pull request comment thread. */
 export interface PrCommentMessage {
   author: string;
+  /** The person's name on GitHub, when known: shown instead of `author` (a login can be an internal code). */
+  authorName?: string | null;
   bot: boolean;
   body: string;
   createdAt: string | null;
@@ -1007,6 +1009,8 @@ export interface PrCommentItem {
   outdated: boolean;
   resolved: boolean;
   author: string;
+  /** The person's name on GitHub, when known: shown instead of `author`. */
+  authorName?: string | null;
   bot: boolean;
   body: string;
   createdAt: string | null;
@@ -1896,9 +1900,11 @@ export interface ReviewThread {
   outdated: boolean;
   url: string | null;
   author: string | null;
+  /** The person's name on GitHub, when known: shown instead of `author`. */
+  authorName?: string | null;
   body: string;
   createdAt: string | null;
-  replies: { author: string | null; body: string; createdAt: string | null; url: string | null }[];
+  replies: { author: string | null; authorName?: string | null; body: string; createdAt: string | null; url: string | null }[];
   /** The posted comment of this app the thread started from. */
   postedId: string | null;
   /** The thread was started by the signed-in user (in this app or on GitHub). */

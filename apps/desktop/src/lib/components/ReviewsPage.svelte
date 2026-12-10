@@ -5,6 +5,7 @@ import { api } from '../api';
 import { fmtTime } from '../format';
 import { readSize, writeSize } from '../layout';
 import { findingComment, findingSuggestion, githubBlobUrl, newSideLines, vscodeUrl } from '../reviewLinks';
+import { userLabel } from '../sourceControl';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -772,9 +773,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     </button>
                   {/if}
                 </div>
-                <div class="ws-faint small">{thread.author ?? 'someone'}: {thread.body.slice(0, 200)}</div>
+                <div class="ws-faint small">{userLabel(thread.author, thread.authorName)}: {thread.body.slice(0, 200)}</div>
                 {#each thread.replies as reply}
-                  <div class="ws-faint small hl-review-reply">↳ {reply.author ?? 'someone'}: {reply.body.slice(0, 160)}</div>
+                  <div class="ws-faint small hl-review-reply">↳ {userLabel(reply.author, reply.authorName)}: {reply.body.slice(0, 160)}</div>
                 {/each}
                 <div class="hl-row">
                   <span class="grow"></span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
-import { discussPrompt, handoffPrompt, nextAction, shipRequest, sortComments } from './sourceControl';
+import { discussPrompt, handoffPrompt, nextAction, shipRequest, sortComments, userLabel } from './sourceControl';
 
 const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
   sessionId: 's1', path: 'C:/wt/feature', branch: 'howl/feature', upstream: 'origin/howl/feature', defaultBranch: 'main',
@@ -83,6 +83,13 @@ const item = (n: number, over: Partial<PrCommentItem> = {}): PrCommentItem => ({
 
 describe('review comment prompts', () => {
   const ctx = { repo: 'o/ui', pr: { number: 4, title: 'Login' }, branch: 'howl/feature', items: [item(1), item(2, { kind: 'general', path: null, line: null, outdated: false })] };
+
+  it('shows the name of a GitHub user, and the login when there is none', () => {
+    expect(userLabel('qxz2fa9', 'Diogo-Jesus')).toBe('Diogo-Jesus');
+    expect(userLabel('qxz2fa9', null)).toBe('qxz2fa9');
+    expect(userLabel('qxz2fa9', '  ')).toBe('qxz2fa9');
+    expect(userLabel(null)).toBe('someone');
+  });
 
   it('lists open comments before handled ones', () => {
     const sorted = sortComments([item(1, { handledBy: 'resolved' }), item(3), item(2)]);

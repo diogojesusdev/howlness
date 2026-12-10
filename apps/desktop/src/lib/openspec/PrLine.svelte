@@ -4,6 +4,7 @@ import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangePrs } from './codeState.svelte';
 import { prAttention } from './repoGroups';
+import { userLabel } from '../sourceControl';
 
 /**
  * One repo's pull request in a single line, only when it asks for something:
@@ -47,7 +48,7 @@ const where = (item: { path: string | null; line: number | null; kind: string })
     <ul class="os-prc-list">
       {#each items as item (item.id)}
         <li class="os-prc-item">
-          <span class="os-prc-where">{where(item)}{item.outdated ? ' · outdated' : ''} · {item.author}</span>
+          <span class="os-prc-where">{where(item)}{item.outdated ? ' · outdated' : ''} · {userLabel(item.author, item.authorName)}</span>
           <span class="os-prc-body">{item.body.length > 160 ? `${item.body.slice(0, 160)}…` : item.body}</span>
         </li>
       {/each}

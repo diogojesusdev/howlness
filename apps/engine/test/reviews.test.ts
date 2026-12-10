@@ -104,6 +104,7 @@ function setup() {
     },
     replyToComment: async () => undefined,
     viewerLogin: async () => 'me',
+    userName: async () => null,
     compareCommits: async (input) => {
       compared.push(input);
       if (compareFails) throw new Error('404 Not Found');
@@ -426,6 +427,18 @@ describe('review helpers', () => {
   it('a thread without a posted comment takes its stored status', () => {
     const threads = buildThreads([{ id: 1, path: 'a', line: 3, body: 'x', user: { login: 'me' } }], { posted: [], threadStatus: { 1: { status: 'unclear', evidence: '', at: '' } } }, 'me');
     expect(threads[0]).toMatchObject({ mine: true, addressed: { status: 'unclear' } });
+  });
+
+  it('carries the display name of the author and repliers, and keeps the login for matching', () => {
+    const comments = [
+      { id: 1, path: 'a', line: 3, body: 'x', user: { login: 'qxz2fa9' } },
+      { id: 2, path: 'a', line: 3, body: 'y', in_reply_to_id: 1, user: { login: 'me' } },
+      { id: 3, path: 'a', line: 4, body: 'z', user: { login: 'zzz' } },
+    ];
+    const threads = buildThreads(comments, { posted: [], threadStatus: {} }, 'qxz2fa9', new Map([['qxz2fa9', 'Diogo-Jesus']]));
+    expect(threads[0]).toMatchObject({ author: 'qxz2fa9', authorName: 'Diogo-Jesus', mine: true });
+    expect(threads[0]!.replies[0]).toMatchObject({ author: 'me', authorName: null });
+    expect(threads[1]).toMatchObject({ author: 'zzz', authorName: null });
   });
 });
 

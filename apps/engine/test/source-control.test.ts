@@ -50,6 +50,17 @@ describe('pull request comments', () => {
     expect(byId.g2!.handledBy).toBe('own');
   });
 
+  it('shows the person behind a login: the name from the profile, null when there is none', () => {
+    const pr = pullRequest();
+    pr.reviewThreads!.nodes![0]!.comments!.nodes![0]!.author = { login: 'qxz2fa9', __typename: 'User', name: 'Diogo-Jesus' };
+    pr.reviewThreads!.nodes![2]!.comments!.nodes![1]!.author = { login: 'me', __typename: 'User', name: '  ' };
+    const byId = Object.fromEntries(prCommentItems(pr).map((item) => [item.id, item]));
+    expect(byId.T_open).toMatchObject({ author: 'qxz2fa9', authorName: 'Diogo-Jesus' });
+    expect(byId.T_open!.messages[0]).toMatchObject({ author: 'qxz2fa9', authorName: 'Diogo-Jesus' });
+    expect(byId.T_replied!.messages[1]).toMatchObject({ author: 'me', authorName: null });
+    expect(byId.g2).toMatchObject({ author: 'me', authorName: null });
+  });
+
   it('keeps what a reply, a resolve and the triage need', () => {
     const byId = Object.fromEntries(prCommentItems(pullRequest()).map((item) => [item.id, item]));
     expect(byId.T_open).toMatchObject({ kind: 'thread', commentId: 101, path: 'src/a.ts', line: 12, outdated: false, author: 'rev', diffHunk: '@@ hunk' });
