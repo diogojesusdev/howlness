@@ -74,7 +74,8 @@ async function chooseModel(item: ModelInfo) {
 }} />
 
 <div class="hl-pickers" class:compact>
-  {#if store.presets.length > 0}
+  <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
+  {#if store.presets.length > 0 && !preset?.hidden}
     <div class="hl-picker">
       <button type="button" class="hl-picker-btn" class:on={open === 'preset'} title="Agent preset: the system prompt and tools the agent starts with" onclick={() => toggle('preset')}>
         {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
