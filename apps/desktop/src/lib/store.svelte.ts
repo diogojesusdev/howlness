@@ -29,6 +29,7 @@ import type {
   ResourceToggleRequest,
   ResourceToggleResult,
   SessionSkills,
+  SessionMode,
   SessionSummary,
   Settings,
   SkillInfo,
@@ -112,10 +113,11 @@ class Store {
   copilotResources = $state<CopilotResourceStatus | null>(null);
   /** One-click MCP servers (`GET /api/mcp-presets`). */
   mcpPresets = $state<McpPresetInfo[]>([]);
-  picks = $state<{ presetId: string | null; model: string | null; thinking: string; skills: string[] }>({
+  picks = $state<{ presetId: string | null; model: string | null; thinking: string; mode: SessionMode; skills: string[] }>({
     presetId: null,
     model: null,
     thinking: 'medium',
+    mode: 'normal',
     skills: [],
   });
   runs = $state<RunState[]>([]);
@@ -660,6 +662,7 @@ class Store {
         presetId: session.presetId ?? 'default',
         model: session.model ?? null,
         thinking: session.thinking ?? 'medium',
+        mode: session.mode ?? 'normal',
         skills: session.skills ?? [],
       };
     }
@@ -722,6 +725,7 @@ class Store {
       // The stored default is an OpenRouter ref: Copilot sessions let the CLI pick its model.
       model: this.backend === 'copilot' ? null : (settings?.defaultModel ?? null),
       thinking: settings?.defaultThinking ?? 'medium',
+      mode: 'normal',
       skills: [],
     };
     this.draft = { scopeId: this.scopeId, kind };
@@ -744,8 +748,8 @@ class Store {
     this.newSessionDraft(kind);
   }
 
-  /** Changes the model/thinking/preset/skills, on the live session when there is one. */
-  async setPick(kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[] | null): Promise<void> {
+  /** Changes the model/thinking/mode/preset/skills, on the live session when there is one. */
+  async setPick(kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills', value: string | string[] | null): Promise<void> {
     this.picks = { ...this.picks, [kind]: value };
     const id = this.sessionId;
     if (!id) return;
@@ -785,6 +789,7 @@ class Store {
       presetId: payload.presetId ?? this.picks.presetId,
       model: backendModel,
       thinking: payload.thinking ?? this.picks.thinking,
+      mode: this.picks.mode,
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
     });
     await this.refreshState();

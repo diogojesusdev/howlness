@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { AssetOrigin, ModelInfo } from '@howlness/protocol';
+import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
 import { shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -7,7 +7,7 @@ import Spinner from './Spinner.svelte';
 
 let { compact = false }: { compact?: boolean } = $props();
 
-type Picker = 'preset' | 'model' | 'thinking' | 'skills' | null;
+type Picker = 'preset' | 'model' | 'thinking' | 'mode' | 'skills' | null;
 let open = $state<Picker>(null);
 let search = $state('');
 /** The picker whose change is being saved on the session. */
@@ -16,6 +16,13 @@ let saving = $state<Picker>(null);
 const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
 const model = $derived(store.models.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'medium');
+const mode = $derived(store.picks.mode || 'normal');
+
+const MODES: Array<{ id: SessionMode; hint: string }> = [
+  { id: 'autopilot', hint: 'Keeps going until the goal is done; asks only when it truly cannot continue.' },
+  { id: 'normal', hint: 'The default behaviour.' },
+  { id: 'grilla', hint: 'Adversarial: thinks harder about each decision and asks whenever something is unclear.' },
+];
 
 const models = $derived.by(() => {
   const query = search.trim().toLowerCase();
@@ -46,7 +53,7 @@ function toggle(next: Picker) {
   search = '';
 }
 
-async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'skills', value: string | string[], keepOpen = false) {
+async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'mode' | 'skills', value: string | string[], keepOpen = false) {
   if (!keepOpen) open = null;
   saving = picker;
   try {
@@ -124,6 +131,25 @@ async function chooseModel(item: ModelInfo) {
           <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
             onclick={() => apply('thinking', 'thinking', level)}>
             <span>{level}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  <div class="hl-picker">
+    <button type="button" class="hl-picker-btn" class:on={open === 'mode'} title="Mode: how freely the agent works before asking you" onclick={() => toggle('mode')}>
+      {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name="sliders" size={13} />{/if}
+      <span>mode</span><span class="hl-picker-value">{mode}</span>
+      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
+    </button>
+    {#if open === 'mode'}
+      <div class="hl-picker-pop" role="menu">
+        {#each MODES as item (item.id)}
+          <button type="button" class="hl-picker-item" class:on={item.id === mode} role="menuitem" title={item.hint}
+            onclick={() => apply('mode', 'mode', item.id)}>
+            <span>{item.id}</span>
+            <small>{item.hint}</small>
           </button>
         {/each}
       </div>

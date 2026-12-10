@@ -17,6 +17,7 @@ import type {
   Scope,
   SessionKind,
   SessionMetrics,
+  SessionMode,
   SessionPlan,
   SessionSkills,
   SessionState,
@@ -41,6 +42,7 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
+import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -102,6 +104,10 @@ export interface SessionRecord {
   model?: string | null;
   thinking: string;
   skills: string[];
+  /** Absent on records that predate modes: they behave as `normal`. */
+  mode?: SessionMode;
+  /** The mode the model was last told about, so a switch back to `normal` can say so. */
+  modeAnnounced?: SessionMode;
   /** Every moment this session used a skill, oldest first. */
   skillUses?: SkillUse[];
   parentId?: string | null;
@@ -509,6 +515,7 @@ export class SessionHost {
       backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
       thinking: record.thinking,
+      mode: record.mode ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId,
       presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
@@ -603,6 +610,7 @@ export class SessionHost {
     presetId?: string | null;
     model?: string | null;
     thinking?: string | null;
+    mode?: string | null;
     skills?: string[];
     /** Override the default backend for this session (tests, orchestrator tools). */
     backend?: BackendId;
@@ -695,6 +703,7 @@ export class SessionHost {
       presetId: preset.id,
       model: modelId,
       thinking,
+      mode: parseSessionMode(input.mode) ?? DEFAULT_SESSION_MODE,
       skills: input.skills ?? preset.skills ?? [],
       parentId: input.parentId ?? null,
       launchedBy: input.launchedBy ?? null,
@@ -1352,6 +1361,14 @@ export class SessionHost {
     const record = live.record;
     const forced = forceSkillPrompt(record.cwd, record.skills);
     if (forced) parts.push(forced);
+    // Composed per turn, so a mode picked mid-session applies from the next message.
+    const mode = record.mode ?? DEFAULT_SESSION_MODE;
+    const guidance = modeGuidance(mode, record.modeAnnounced);
+    if (guidance) parts.push(guidance);
+    if (record.modeAnnounced !== mode) {
+      record.modeAnnounced = mode;
+      this.#save();
+    }
     if (quotes?.length) {
       const quoted = quotes
         .map((quote) => quote.trim())
@@ -1997,9 +2014,14 @@ export class SessionHost {
 
   // ---------- config ----------
 
-  async configure(sessionId: string, patch: { model?: string | null; thinking?: string | null; presetId?: string | null; skills?: string[] }): Promise<SessionSummary> {
+  async configure(sessionId: string, patch: { model?: string | null; thinking?: string | null; mode?: string | null; presetId?: string | null; skills?: string[] }): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (patch.mode) {
+      const mode = parseSessionMode(patch.mode);
+      if (!mode) throw fail(`Unknown mode: ${patch.mode}`, 400);
+      record.mode = mode;
+    }
     if (patch.presetId && patch.presetId !== record.presetId) {
       const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
       if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);

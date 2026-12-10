@@ -1008,6 +1008,8 @@ export interface PullRequest {
 
 export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
+/** How freely the agent works: autopilot rarely stops, normal is the default, grilla questions everything unclear. */
+export type SessionMode = 'autopilot' | 'normal' | 'grilla';
 
 export interface SessionSummary {
   id: string;
@@ -1027,6 +1029,8 @@ export interface SessionSummary {
   backend?: BackendId;
   model?: string | null;
   thinking?: string | null;
+  /** Absent on records written before modes existed, which behave as `normal`. */
+  mode?: SessionMode;
   presetId?: string | null;
   presetName?: string | null;
   skills?: string[];

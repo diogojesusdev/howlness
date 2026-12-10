@@ -338,7 +338,7 @@ async function main(): Promise<void> {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
       const input = jsonBody<{
-        prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null;
+        prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
         mcp?: string[] | null;
       }>(body);
@@ -351,6 +351,7 @@ async function main(): Promise<void> {
         presetId: input.kind === 'orchestrator' ? 'orchestrator' : input.presetId,
         model: input.model,
         thinking: input.thinking,
+        mode: input.mode,
         skills: input.skills ?? [],
         attachments: input.attachments ?? [],
         quotes: input.quotes ?? [],
