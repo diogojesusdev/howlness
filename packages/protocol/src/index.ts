@@ -1166,6 +1166,15 @@ export interface McpBulkImportRequest {
   onlyNames?: string[];
 }
 
+/** `POST /api/copilot/import`: copy one kind of resource out of the Copilot CLI folder into the howlness library. */
+export type CopilotImportKind = 'mcp' | 'skills' | 'agents';
+
+export interface CopilotImportRequest {
+  kind: CopilotImportKind;
+  /** Replace resources that already exist in the library (without it they come back as `conflict`). */
+  overwrite?: boolean;
+}
+
 export interface Preset {
   id: string;
   name: string;

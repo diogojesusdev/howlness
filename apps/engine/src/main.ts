@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
@@ -28,6 +28,7 @@ import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, r
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotResourceStatus } from './copilot/resources.js';
+import { importFromCopilot } from './copilot/import.js';
 import { toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
@@ -268,6 +269,7 @@ async function main(): Promise<void> {
     })
     // Configure tab: what the Copilot CLI keeps on this machine, and the on/off switches
     .get('/api/copilot/resources', () => copilotResourceStatus())
+    .post('/api/copilot/import', ({ body }) => importFromCopilot(jsonBody<CopilotImportRequest>(body)))
     .post('/api/resources/toggle', ({ body }) => toggleResources(jsonBody<ResourceToggleRequest>(body)))
     // one-click MCP servers (`/api/mcp/:name` would swallow `/api/mcp/presets`)
     .get('/api/mcp-presets', () => ({ presets: mcpPresets() }))

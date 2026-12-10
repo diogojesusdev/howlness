@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { BulkOutcome, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
+import type { BulkInstallResult, BulkOutcome, CopilotImportKind, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import GroupBar from './GroupBar.svelte';
@@ -57,6 +57,35 @@ let importOutcomes = $state<BulkOutcome[]>([]);
 let importPreview = $state(true);
 let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
+let copilotImporting = $state<CopilotImportKind | ''>('');
+
+const copilotImports: Array<{ kind: CopilotImportKind; label: string; noun: string; count: number }> = $derived([
+  { kind: 'mcp', label: 'MCP servers', noun: 'MCP server', count: store.copilotResources?.mcp ?? 0 },
+  { kind: 'skills', label: 'Skills', noun: 'skill', count: store.copilotResources?.skills ?? 0 },
+  { kind: 'agents', label: 'Agents', noun: 'agent', count: store.copilotResources?.agents ?? 0 },
+]);
+
+/** Copy every resource of one kind from the local Copilot CLI folder into the howlness library. */
+async function importFromCopilot(item: { kind: CopilotImportKind; noun: string }): Promise<void> {
+  copilotImporting = item.kind;
+  try {
+    const result = await api.post<BulkInstallResult>('/api/copilot/import', { kind: item.kind });
+    const added = result.outcomes.filter((entry) => entry.status === 'added' || entry.status === 'replaced').length;
+    const existing = result.outcomes.filter((entry) => entry.status === 'conflict').length;
+    const failed = result.outcomes.filter((entry) => entry.status === 'invalid').length;
+    const plural = (n: number) => `${n} ${item.noun}${n === 1 ? '' : 's'}`;
+    const parts = [`Imported ${plural(added)} from the Copilot CLI`];
+    if (existing) parts.push(`${existing} already in your library`);
+    if (failed) parts.push(`${failed} could not be read`);
+    store.toast(failed ? 'error' : 'info', parts.join(', '));
+    await store.refreshLibrary();
+    await onChanged();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    copilotImporting = '';
+  }
+}
 
 async function installPreset(preset: McpPresetInfo): Promise<void> {
   installingPreset = preset.id;
@@ -340,6 +369,20 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same <code>mcpServers</code> format as GitHub Copilot. Tools appear as <code>mcp__server__tool</code> and go through the approval gate; changes apply to new sessions.
   </p>
 
+  {#if store.copilotResources?.found}
+    <div class="mcp-copilot-import" role="group" aria-label="Import from Copilot CLI">
+      <span class="ws-faint small">Import from Copilot CLI into your library:</span>
+      {#each copilotImports as item (item.kind)}
+        <button type="button" class="ws-btn-small" disabled={item.count === 0 || Boolean(copilotImporting) || busy}
+          title={item.count === 0 ? `No ${item.label.toLowerCase()} found in ${store.copilotResources.home}` : `Copy all ${item.count} from ${store.copilotResources.home}. Existing names are kept.`}
+          onclick={() => importFromCopilot(item)}>
+          {#if copilotImporting === item.kind}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
+          {item.label} ({item.count})
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if errors.length}
     <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> {errors.join(' · ')}</div>
   {/if}
@@ -590,6 +633,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 <style>
   .mcp { display: grid; gap: 8px; }
   .mcp-blurb { margin: 0; }
+  .mcp-copilot-import { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
   .chip-x { all: unset; cursor: pointer; margin-left: 4px; color: var(--muted); }
   .chip-x:hover { color: var(--text); }
