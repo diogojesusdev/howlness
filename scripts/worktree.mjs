@@ -438,6 +438,13 @@ function landOne(entry) {
       throw new LandStop('needs-attention', `rebase onto main failed (${why.trim() || 'see git output'}); rebase ${rel} by hand, then land ${slug} again`);
     }
     const changed = git(['diff', '--name-only', `${base}...HEAD`], destination).split('\n').filter(Boolean);
+    // A linked node_modules resolves @howlness/* and every dependency to the primary checkout's copy, so checks of a
+    // branch that changes them would pass or fail on code that is not the branch's.
+    const dependencyChanges = changed.filter((file) => /^packages\//.test(file) || /(^|\/)package(-lock)?\.json$/.test(file));
+    if (dependencyChanges.length > 0 && hasLinkedDependencies(destination)) {
+      const more = dependencyChanges.length > 1 ? ` and ${dependencyChanges.length - 1} more` : '';
+      throw new LandStop('needs-attention', `${slug} changes ${dependencyChanges[0]}${more}, but its node_modules is linked to the primary checkout, so its checks would test the wrong copy; run node scripts/worktree.mjs install ${slug}, then land ${slug} again`);
+    }
     const plan = checksFor(changed);
     updateEntry(id, { reason: `checks: ${plan.label}` });
     for (const args of plan.steps) runStep(id, args, destination);
@@ -515,10 +522,64 @@ function drain() {
   }
 }
 
+/**
+ * Puts back entries a worker left `running` when it stopped mid-landing (killed, or its terminal closed). Only the
+ * lock holder may run an entry, so once this process holds the lock, any `running` entry has no live worker.
+ */
+function requeueOrphans() {
+  const entries = readQueue();
+  const orphans = entries.filter((entry) => entry.status === 'running');
+  if (orphans.length === 0) return;
+  for (const entry of orphans) {
+    Object.assign(entry, { status: 'queued', reason: 'requeued: the worker landing it stopped', at: new Date().toISOString() });
+    console.log(`land: ${entry.slug} requeued (its worker stopped mid-landing)`);
+  }
+  writeQueue(entries);
+}
+
+function hasLinkedDependencies(destination) {
+  try {
+    return fs.lstatSync(path.join(destination, 'node_modules')).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Replaces a worktree's linked node_modules with its own install. The links are removed first and never followed:
+ * `npm install` through a link would rewrite the primary checkout's node_modules.
+ */
+function installDeps(argv) {
+  const slug = slugOf(argv);
+  const destination = worktreePathOf(slug);
+  if (!fs.existsSync(destination)) fail(`no worktree at ${toPosix(path.relative(root, destination))}`);
+  let unlinked = 0;
+  for (const relative of LINKED_DEPS) {
+    const link = path.join(destination, relative);
+    try {
+      if (!fs.lstatSync(link).isSymbolicLink()) continue;
+    } catch {
+      continue;
+    }
+    try {
+      fs.unlinkSync(link);
+    } catch {
+      fs.rmdirSync(link); // a Windows junction needs rmdir, never a recursive delete
+    }
+    unlinked += 1;
+  }
+  console.log(`worktree: unlinked ${unlinked} node_modules link${unlinked === 1 ? '' : 's'}; npm install in ${slug}`);
+  const result = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['install'], { cwd: destination, stdio: 'inherit', shell: isWindows });
+  if (result.status !== 0) fail('npm install failed');
+  const changed = git(['status', '--porcelain'], destination);
+  if (changed) console.log(`worktree: npm install changed files in ${slug}; commit them (usually package-lock.json) before landing:\n${changed}`);
+}
+
 /** Becomes the worker if nobody else is, and keeps going while queued entries remain. */
 function work() {
   while (acquireLock()) {
     try {
+      requeueOrphans();
       drain();
     } finally {
       releaseLock();
@@ -592,7 +653,8 @@ else if (command === 'remove') remove(rest);
 else if (command === 'land') land(rest);
 else if (command === 'land-status') landStatus();
 else if (command === 'work') work();
+else if (command === 'install') installDeps(rest);
 else {
-  console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status');
+  console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status   |   install <slug>');
   process.exit(1);
 }

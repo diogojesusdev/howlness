@@ -34,3 +34,14 @@ Make `node scripts/worktree.mjs land` safe under concurrent sessions, and stop r
 - Real verify duration on this machine.
 - Whether `HOWLNESS_USER_DATA` lifts the one-Electron-window limit (out of scope here).
 - Whether the repo under OneDrive syncs `.git` or `.worktrees` (out of scope here).
+
+## Outcome (closed 2026-12-10)
+
+- **Land lock** and **scoped verify**: delivered by the landing queue (`agents-todo/archived/landing-queue/`), with a
+  compare-and-swap move of `main` instead of a fast-forward.
+- **Dependency guard**: `land` marks a branch `needs-attention` when it changes `packages/` or a `package*.json`
+  while its `node_modules` is linked to the primary checkout. `node scripts/worktree.mjs install <slug>` swaps the
+  links for a real install without writing through them.
+- **CI backstop**: `.github/workflows/release.yml` is on `main`; the "No CI" line in `AGENTS.md` now describes it.
+- **Found while closing**: a worker killed mid-landing left its entry `running` forever, and `land` refused to
+  requeue it. The next worker now requeues such entries.

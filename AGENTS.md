@@ -58,6 +58,7 @@ Then `cd` into the worktree and work there. Everything below runs from inside it
 | `node scripts/worktree.mjs ports <slug>` | Re-print the ports |
 | `node scripts/worktree.mjs land <slug>` | Verify and merge to `main` (section 5) |
 | `node scripts/worktree.mjs remove <slug>` | Remove; refuses if dirty |
+| `node scripts/worktree.mjs install <slug>` | Replace linked `node_modules` with a real install (see 1.1) |
 
 **Why worktrees and not just branches:** two sessions cannot have different branches checked out in one
 working tree. Branches only run in parallel when each has its own checkout, so a worktree per session is what
@@ -74,7 +75,9 @@ node scripts/worktree.mjs add protocol-add-boot-id --install
 ```
 
 Use `--install` if you touch `packages/protocol`, `package.json`, or anything under `node_modules`. It costs
-~500 MB and a minute; correctness is worth it.
+~500 MB and a minute; correctness is worth it. If you only find out later, `node scripts/worktree.mjs install <slug>`
+swaps the links for a real install (it removes the links first, so it never writes into the primary checkout).
+`land` refuses such a branch while its `node_modules` is still linked.
 
 ## 2. Run it
 
@@ -172,9 +175,13 @@ the queue in order. For each entry it:
    checks again.
 4. **Syncs** the primary checkout and pushes to `origin` if one exists, then removes the worktree and branch.
 
-A refusal never stops the queue. An entry ends as `needs-attention` (a rebase conflict, or local edits in the
-primary checkout to the same files) or `failed` (a check, or a missing worktree). `main` is untouched by those, and
-the next entry goes on. Fix it in the worktree, or commit or revert the primary edits, then run `land` again.
+A refusal never stops the queue. An entry ends as `needs-attention` (a rebase conflict, local edits in the primary
+checkout to the same files, or a dependency change checked against linked `node_modules`, see 1.1) or `failed`
+(a check, or a missing worktree). `main` is untouched by those, and the next entry goes on. Fix it in the worktree,
+or commit or revert the primary edits, then run `land` again.
+
+If a worker is killed mid-landing (its terminal or session closed), the entry it was on is requeued by the next
+worker, so `land-status` never shows a `running` entry that nothing is working on for long.
 
 Rules that follow from this:
 
@@ -198,7 +205,9 @@ finishes, and that refusal is correct.
 
 Honest state of the repo, so you do not mistake a missing safety net for a passing one:
 
-- **No CI.** `npm run verify` is the only gate, and only runs when someone runs it.
+- **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` on every push to `main`
+  (docs-only pushes excepted) and on pull requests, and publishes when `main` is green. Locally, `land` is still the
+  gate before `main` moves.
 - **No linter or formatter.** Style is by convention, not by enforcement.
 - **`main` can be briefly red.** A commit taken while a session was mid-flight can leave `main` inconsistent;
   `npm run check` tells you. Do not paper over it — the fix belongs in the session that owns the change.
