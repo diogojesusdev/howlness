@@ -1,17 +1,57 @@
 <script lang="ts">
-import type { GitFileChange } from '@howlness/protocol';
+import type { GitFileChange, OpenSpecOverview } from '@howlness/protocol';
 import { api } from '../api';
 import { isConflict } from '../editing';
 import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
+import { fetchChange } from '../openspec/openspec.svelte';
+import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
-let { scopeId }: { scopeId: string } = $props();
+let { scopeId, change = null, isOpenspec = false, onOpenChange }: { scopeId: string; change?: string | null; isOpenspec?: boolean; onOpenChange?: (id: string) => void } = $props();
+
+/** A file pinned on top of the rail: the open OpenSpec change's documents and deltas, then the main capabilities. */
+interface Pin { path: string; label: string; hint?: string }
+let pins = $state<{ change: Pin[]; specs: Pin[] }>({ change: [], specs: [] });
+let pinsOpen = $state(localStorage.getItem('howlness.files.pins') !== 'closed');
+/** The old OpenSpec artifacts tab's Validate / Settings / Memory, shown in the main pane. */
+let toolsOpen = $state(false);
+let toolsSection = $state<StoreSection>('validate');
+
+async function loadPins(): Promise<void> {
+  if (!isOpenspec) {
+    pins = { change: [], specs: [] };
+    return;
+  }
+  const id = scopeId;
+  const [detail, overview] = await Promise.all([
+    change ? fetchChange(id, change).catch(() => null) : Promise.resolve(null),
+    api.get<OpenSpecOverview>(`/api/scopes/${encodeURIComponent(id)}/openspec`).catch(() => null),
+  ]);
+  if (id !== scopeId) return;
+  const docs = (detail?.documents ?? []).map((doc) => ({ path: doc.path, label: doc.name }));
+  const deltas = (detail?.deltas ?? []).map((delta) => ({ path: delta.path, label: delta.capability, hint: 'delta' }));
+  const seen = new Set<string>();
+  pins = {
+    change: [...docs, ...deltas].filter((pin) => !seen.has(pin.path) && !!seen.add(pin.path)),
+    specs: (overview?.specs ?? []).map((spec) => ({ path: spec.path, label: spec.id, hint: `${spec.requirements} req` })),
+  };
+}
+
+$effect(() => {
+  void scopeId; void change; void isOpenspec;
+  void loadPins();
+});
+
+function togglePins(): void {
+  pinsOpen = !pinsOpen;
+  localStorage.setItem('howlness.files.pins', pinsOpen ? 'open' : 'closed');
+}
 
 /** Width of the file rail and height of the terminal, as last dragged. */
 let splitWidth = $state(readSize('artifacts', 300, 200, 520));
@@ -163,6 +203,7 @@ async function revealDir(entry: Entry): Promise<void> {
 async function open(path: string, keepView = false) {
   if (dirty && !keepView && !window.confirm('Discard your unsaved changes?')) return;
   opening = path;
+  toolsOpen = false;
   try {
     const data = await api.get<{ content: string; truncated: boolean; binary: boolean; etag?: string }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
     const same = selected === path;
@@ -407,7 +448,7 @@ $effect(() => {
             <Icon name="message-square-plus" size={11} />In prompt · {store.quotes.length}
           </button>
         {/if}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => load()}>
+        <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadPins(); }}>
           {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         </button>
       </div>
@@ -420,6 +461,42 @@ $effect(() => {
           </button>
         {/if}
       </div>
+      {#if isOpenspec}
+        <section class="hl-changes hl-pins" aria-label="OpenSpec files">
+          <button type="button" class="hl-changes-head" aria-expanded={pinsOpen} onclick={togglePins}>
+            <Icon name={pinsOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+            <span>{change ? `Change · ${change}` : 'OpenSpec'}</span>
+            <span class="hl-changes-count">{pins.change.length + pins.specs.length}</span>
+          </button>
+          {#if pinsOpen}
+            <div class="hl-changes-list">
+              {#each [{ title: change ? 'This change' : 'No change open', items: pins.change }, { title: 'Capabilities', items: pins.specs }] as group (group.title)}
+                {#if group.items.length > 0 || group.title === 'No change open'}
+                  <div class="hl-pin-group">{group.title}</div>
+                {/if}
+                {#each group.items as pin (pin.path)}
+                  <div class="hl-item">
+                    <button type="button" class="hl-change-row" class:on={!toolsOpen && selected === pin.path} title={pin.path}
+                      onclick={() => { toolsOpen = false; void open(pin.path); }} disabled={opening !== null}>
+                      {#if opening === pin.path}<Spinner size={11} />{:else}<Icon name="file-text" size={11} />{/if}
+                      <span class="hl-change-name">{pin.label}</span>
+                      <span class="hl-change-dir">{pin.hint ?? ''}</span>
+                    </button>
+                    <button type="button" class="hl-add" title={`Add ${pin.path} to the prompt`} aria-label={`Add ${pin.path} to the prompt`}
+                      onclick={() => addFile(pin.path)}>
+                      <Icon name="message-square-plus" size={12} />
+                    </button>
+                  </div>
+                {/each}
+              {/each}
+              <button type="button" class="hl-change-row hl-pin-tools" class:on={toolsOpen} title="Validate, OpenSpec settings and memory"
+                onclick={() => (toolsOpen = !toolsOpen)}>
+                <Icon name="list-checks" size={11} /><span class="hl-change-name">Validate · Settings · Memory</span>
+              </button>
+            </div>
+          {/if}
+        </section>
+      {/if}
       {#if changes.length > 0}
         <section class="hl-changes" aria-label="Changed files">
           <button type="button" class="hl-changes-head" aria-expanded={changesOpen} onclick={toggleChanges}>
@@ -492,7 +569,9 @@ $effect(() => {
     <ResizeHandle class="hl-split-div" value={splitWidth} min={200} max={520} label="Resize the files panel"
       onchange={(value) => { splitWidth = value; writeSize('artifacts', value); }} />
     <div class="hl-split-main">
-      {#if opening}
+      {#if toolsOpen && isOpenspec}
+        <OpenSpecStore {scopeId} {change} bind:section={toolsSection} hideSpecs onOpenChange={(id) => onOpenChange?.(id)} />
+      {:else if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
       {:else if selected}
         <div class="hl-file-head">
@@ -543,7 +622,7 @@ $effect(() => {
       {:else}
         <div class="hl-empty" style="height:auto">
           <div class="hl-empty-card">
-            <h2>Artifacts</h2>
+            <h2>Files</h2>
             <p>Browse the working folder, read files the agent wrote, or edit one and save it. The agent sees the change on its next turn.</p>
           </div>
         </div>
@@ -625,6 +704,9 @@ $effect(() => {
   .hl-change-status.s-A, .hl-change-status.s-U { color: var(--ok); }
   .hl-change-status.s-D { color: var(--error); }
   .hl-change-status.s-R, .hl-change-status.s-C { color: var(--info); }
+  .hl-pin-group { padding: 4px 8px 1px; color: var(--faint); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .hl-pins { border-color: var(--primary); }
+  .hl-pin-tools { margin-top: 2px; color: var(--muted); }
   .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
   .hl-file-head .hl-git-name { flex: 1; min-width: 0; }
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }

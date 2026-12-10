@@ -47,7 +47,7 @@ import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 
 /** `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'openspec' | 'retro';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;

@@ -16,7 +16,7 @@ export type StoreSection = 'specs' | 'validate' | 'settings' | 'memory';
  * change. The main specs, validation (`openspec validate`), the stage settings and the agent memory.
  * `change` is the change the Change progress column shows, so validation can be run for just that one.
  */
-let { scopeId, change = null, section = $bindable('specs'), onOpenChange }: { scopeId: string; change?: string | null; section?: StoreSection; onOpenChange: (id: string) => void } = $props();
+let { scopeId, change = null, section = $bindable('specs'), hideSpecs = false, onOpenChange }: { scopeId: string; change?: string | null; section?: StoreSection; hideSpecs?: boolean; onOpenChange: (id: string) => void } = $props();
 
 let specOpen = $state(false);
 
@@ -54,7 +54,7 @@ async function openSpec(id: string) {
 
 <div class="os-store">
   <div class="ws-seg os-store-nav" role="group" aria-label="Store sections">
-    {#each SECTIONS as item (item.id)}
+    {#each SECTIONS.filter((item) => !(hideSpecs && item.id === 'specs')) as item (item.id)}
       <button type="button" aria-pressed={section === item.id} onclick={() => pick(item.id)}>{item.label}</button>
     {/each}
   </div>

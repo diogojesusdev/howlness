@@ -11,7 +11,6 @@ import Memory from './Memory.svelte';
 import Notes from './Notes.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
 import OpenSpecRetro from '../openspec/OpenSpecRetro.svelte';
-import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
@@ -151,7 +150,6 @@ const tab = $derived(store.scopeView);
 const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
 
 // OpenSpec folders: the change the Change progress column shows, and the step whose questions replace the chat.
-let storeSection = $state<StoreSection>('specs');
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const qa = $derived(scope && progressView.qa?.scopeId === scope.id ? progressView.qa : null);
 // Opening a session (or a draft) brings the chat back, as in MAI.
@@ -163,7 +161,7 @@ $effect(() => {
 });
 // A tab only OpenSpec folders have falls back to Sessions elsewhere.
 $effect(() => {
-  if ((tab === 'openspec' || tab === 'retro') && scope && !scope.openspec) store.scopeView = 'sessions';
+  if (tab === 'retro' && scope && !scope.openspec) store.scopeView = 'sessions';
 });
 </script>
 
@@ -258,17 +256,14 @@ $effect(() => {
     <button type="button" class="ws-tab" class:active={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
     </button>
+    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} title={scope?.openspec ? 'Files, with the open OpenSpec change pinned on top' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+      <Icon name="files" size={14} />Files
+    </button>
     {#if scope?.openspec}
-      <button type="button" class="ws-tab" class:active={tab === 'openspec'} title="The specs of this folder, validation, OpenSpec settings and memory" onclick={() => (store.scopeView = 'openspec')}>
-        <Icon name="layers" size={14} />OpenSpec artifacts
-      </button>
       <button type="button" class="ws-tab" class:active={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
         <Icon name="clock" size={14} />Retro
       </button>
     {/if}
-    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} onclick={() => (store.scopeView = 'artifacts')}>
-      <Icon name="files" size={14} />Artifacts
-    </button>
     <button type="button" class="ws-tab" class:active={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
     </button>
@@ -311,11 +306,6 @@ $effect(() => {
       </div>
     {:else if tab === 'source'}
       <SourceControl scopeId={scope?.id ?? ''} repos={git} onRefresh={loadGit} onOpenSession={openSession} />
-    {:else if tab === 'openspec' && scope?.openspec}
-      <div class="os-tab-page">
-        <OpenSpecStore scopeId={scope.id} change={current?.id ?? progressView.pick(scope.id)} bind:section={storeSection}
-          onOpenChange={(id) => { progressView.choose(scope.id, id); store.scopeView = 'sessions'; }} />
-      </div>
     {:else if tab === 'retro' && scope?.openspec}
       <OpenSpecRetro scopeId={scope.id} />
     {:else if tab === 'notes'}
@@ -323,7 +313,8 @@ $effect(() => {
     {:else if tab === 'memory'}
       <Memory scopeId={scope?.id ?? ''} />
     {:else}
-      <Artifacts scopeId={scope?.id ?? ''} />
+      <Artifacts scopeId={scope?.id ?? ''} isOpenspec={!!scope?.openspec} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null}
+        onOpenChange={(id) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; }} />
     {/if}
   </div>
 </div>
