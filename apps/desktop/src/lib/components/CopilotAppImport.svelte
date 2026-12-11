@@ -91,7 +91,9 @@ async function run(): Promise<void> {
 {/if}
 
 {#if open}
-  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
+  <!-- This modal is rendered inside the rail's Workspaces header, whose own click collapses the panel. Every click in the
+       modal must stop here, or picking a folder collapses the rail and unmounts the modal with it. -->
+  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
     <div class="hl-modal cai-dialog" role="dialog" aria-modal="true" aria-label="Import sessions from Copilot">
       <header class="hl-modal-head">
         <span><Icon name="arrow-down" size={14} /> Import from Copilot</span>
