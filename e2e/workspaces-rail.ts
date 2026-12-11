@@ -1,6 +1,73 @@
 import { expect, type Page } from '@playwright/test';
 import type { AppState, Scope } from '@howlness/protocol';
 
+export async function checkWorkspaceRename(page: Page, screenshotPath?: string): Promise<void> {
+  const scope: Scope = {
+    id: 'rename-workspace', label: 'Rename workspace', kind: 'folder',
+    path: process.env.E2E_WORKSPACE!, addedAt: new Date().toISOString(),
+  };
+  const saved: string[] = [];
+  await page.addInitScript(() => localStorage.setItem('howlness.scope', 'rename-workspace'));
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const state: AppState = await response.json();
+    await route.fulfill({ json: { ...state, scopes: [scope], sessions: [] } });
+  });
+  await page.route('**/api/scopes/rename-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
+  await page.route('**/api/scopes/rename-workspace/rename', async (route) => {
+    const { label }: { label: string } = route.request().postDataJSON();
+    saved.push(label);
+    scope.label = label;
+    await route.fulfill({ json: scope });
+  });
+  await page.reload();
+  const header = page.locator('button.hz-scope');
+  await header.dblclick();
+  await expect(page.getByRole('textbox', { name: 'Name of Rename workspace', exact: true })).toHaveCount(0);
+  const start = async () => {
+    await page.getByRole('button', { name: `Actions for ${scope.label}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
+    const input = page.getByRole('textbox', { name: `Name of ${scope.label}`, exact: true });
+    await expect(input).toBeFocused();
+    return input;
+  };
+  let input = await start();
+  await input.fill('Discarded name');
+  const cancel = page.getByRole('button', { name: 'Cancel renaming Rename workspace', exact: true });
+  const confirm = page.getByRole('button', { name: 'Confirm renaming Rename workspace', exact: true });
+  await expect(cancel).toBeVisible();
+  await expect(confirm).toBeVisible();
+  if (screenshotPath) await page.screenshot({ path: screenshotPath });
+  await cancel.click();
+  await expect(input).toHaveCount(0);
+  await expect(header).toHaveText('Rename workspace');
+  expect(saved).toEqual([]);
+  input = await start();
+  await input.fill('  Saved name  ');
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
+  await expect(input).toBeVisible();
+  expect(saved).toEqual([]);
+  await confirm.click();
+  await expect(header).toHaveText('Saved name');
+  expect(saved).toEqual(['Saved name']);
+  input = await start();
+  await input.fill('Escape name');
+  await input.press('Escape');
+  await expect(input).toHaveCount(0);
+  await expect(header).toHaveText('Saved name');
+  expect(saved).toEqual(['Saved name']);
+  input = await start();
+  await input.fill('   ');
+  await expect(page.getByRole('button', { name: 'Confirm renaming Saved name', exact: true })).toBeDisabled();
+  await input.press('Enter');
+  await expect(input).toBeVisible();
+  expect(saved).toEqual(['Saved name']);
+  await input.fill('Keyboard name');
+  await input.press('Enter');
+  await expect(header).toHaveText('Keyboard name');
+  expect(saved).toEqual(['Saved name', 'Keyboard name']);
+}
+
 /** Inactive headers select even if already expanded; only the active header folds, and revisits reuse reads. */
 export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   const scopes: Scope[] = ['Cache A', 'Cache B'].map((label, index) => ({

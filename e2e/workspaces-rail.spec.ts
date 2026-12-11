@@ -1,5 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+
+test('workspace rename requires explicit confirmation and never starts on double-click', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    window.__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await checkWorkspaceRename(page);
+  expect(errors).toEqual([]);
+});
 
 test('workspace headers select inactive workspaces and fold only the active workspace without fetching', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {

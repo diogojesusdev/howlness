@@ -430,9 +430,22 @@ function startRename(id: string, label: string) {
 }
 
 async function finishRename(id: string) {
+  if (renaming !== id || busyId === id) return;
   const text = renameText.trim();
-  renaming = null;
-  if (text) await store.renameScope(id, text);
+  if (!text) return;
+  if (text === store.scope(id)?.label) {
+    renaming = null;
+    return;
+  }
+  busyId = id;
+  try {
+    await store.renameScope(id, text);
+    if (renaming === id) renaming = null;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    if (busyId === id) busyId = null;
+  }
 }
 
 async function remove(id: string, label: string) {
@@ -785,6 +798,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           role="group" aria-label={scope.label}
           draggable={renaming !== scope.id}
           onclick={(event) => {
+            if (renaming === scope.id) return;
             const hit = (event.target as HTMLElement).closest('button, input');
             if (hit) return;
             clickScope(scope);
@@ -814,19 +828,26 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           {#if renaming === scope.id}
             <span class="hz-scope hz-scope-edit">
               <input class="hz-scope-input" type="text" value={renameText} maxlength="80" aria-label={`Name of ${scope.label}`}
+                use:focusOnMount disabled={busyRow}
                 oninput={(event) => (renameText = event.currentTarget.value)}
-                onblur={() => finishRename(scope.id)}
                 onkeydown={(event) => {
-                  if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-                  if (event.key === 'Escape') { renaming = null; }
+                  if (event.key === 'Enter') { event.preventDefault(); void finishRename(scope.id); }
+                  if (event.key === 'Escape' && !busyRow) { renaming = null; }
                 }} />
+              <button type="button" class="hz-rename-action" aria-label={`Cancel renaming ${scope.label}`} title="Cancel rename"
+                disabled={busyRow} onclick={() => (renaming = null)}>
+                <Icon name="x" size={14} />
+              </button>
+              <button type="button" class="hz-rename-action" aria-label={`Confirm renaming ${scope.label}`} title="Confirm rename"
+                disabled={busyRow || !renameText.trim()} onclick={() => void finishRename(scope.id)}>
+                {#if busyRow}<Spinner size={12} />{:else}<Icon name="check" size={14} />{/if}
+              </button>
             </span>
           {:else}
             <button type="button" class="hz-scope" class:active={scope.id === store.scopeId}
-              title={`${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
+              title={scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path}
               aria-expanded={showSessions}
-              onclick={() => clickScope(scope)}
-              ondblclick={(event) => { event.preventDefault(); startRename(scope.id, scope.label); }}>
+              onclick={() => clickScope(scope)}>
               <span class="hz-scope-icon" aria-hidden="true">
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
@@ -991,6 +1012,11 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 </div>
 
 <style>
+  .hz-scope-edit { cursor: default; }
+  .hz-rename-action { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+  .hz-rename-action:hover:not(:disabled), .hz-rename-action:focus-visible { color: var(--primary); background: rgba(240, 228, 212, 0.1); }
+  .hz-rename-action:disabled { opacity: .5; cursor: default; }
+
   /* An OpenSpec planning store (the folder has .openspec-store/store.yaml). */
   .hz-os-badge { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); }
 

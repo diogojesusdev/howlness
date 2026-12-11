@@ -11,3 +11,8 @@ Double-clicking a workspace does not start renaming. Renaming from the actions m
 
 ## Done
 Double-click never opens the rename input. Cancel leaves the name unchanged; confirm saves it. Blur never saves accidentally. Keyboard actions and cached workspace navigation still work.
+
+## Completed
+Workspace headers no longer have a double-click rename handler or hint. The menu editor focuses the name and shows cross/check icons; blur does not save. Enter confirms, Escape cancels, empty names cannot be saved, and errors keep the editor available for retry.
+
+Four focused Chrome/Electron tests passed, covering rename and cached navigation. The desktop screenshot and error logs were checked. Full engine/integration suites were not run manually; the landing gate selects checks for the desktop change.

@@ -61,6 +61,8 @@ Working first implementation (0.1):
   **+ New** in the app's Scratch folder; drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard. Click the active, open workspace header to fold it without
   loading anything. Other workspace headers select and expand their workspace, even if already expanded.
+  Rename from the workspace's actions menu, not by double-clicking. The cross cancels and the check confirms;
+  Escape and Enter do the same. Leaving the input does not save.
   Switching back reuses recent git and OpenSpec checks and configuration reads; live changes,
   edits and explicit refreshes discard cached data. Checks and git refresh after 8-15 seconds, configuration
   after 30 seconds, and PR comments after a minute.
