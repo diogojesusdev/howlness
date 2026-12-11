@@ -49,10 +49,11 @@ describe('Copilot prompt delivery', () => {
       timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
       scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
       settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }) } as never,
-      models: {} as never,
+      models: { cached: () => [] } as never,
       copilot: {
         ready: async () => true,
         cachedStatus: () => null,
+        cachedModels: () => [model],
         findModel: () => model,
         defaultModelReference: () => 'copilot/fake-model',
         reopenSession: async (options: { onEvent: (event: unknown) => void }) => {
@@ -85,5 +86,14 @@ describe('Copilot prompt delivery', () => {
     await host.message(created.record.id, 'Four.');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(prompts[3]).not.toContain('<harness_instructions>');
+
+    // The same session reaches howlness's session tools (not the blocking or UI-bound ones) over MCP.
+    const mcp = host.copilotMcpTools(created.record.id);
+    const names = mcp.tools().map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['publish_artifact', 'start_session', 'message_session', 'list_sessions', 'configure_session']));
+    expect(names).not.toContain('ask_user');
+    expect(names).not.toContain('wait_for_session');
+    expect(await mcp.call('list_sessions', {})).toContain('Backends: openrouter, copilot');
+    await expect(mcp.call('ask_user', {})).rejects.toThrow(/Unknown tool/);
   }, 30_000);
 });

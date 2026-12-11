@@ -600,11 +600,11 @@ async function main(): Promise<void> {
       return undefined;
     })
     // Copilot CLI sessions reach the artifact tools here (MCP, Streamable HTTP), each with its own token.
-    .open('POST', '/mcp/:sessionId', ({ params, req, res, body }) => {
+    .open('POST', '/mcp/:sessionId', async ({ params, req, res, body }) => {
       const header = String(req.headers.authorization ?? '');
       const token = header.startsWith('Bearer ') ? header.slice(7) : '';
       if (!sessions.hasSession(params.sessionId!) || !artifacts.checkSessionToken(params.sessionId!, token)) throw new HttpError(401, 'unauthorized');
-      const answer = handleMcp(body, sessions.artifactTools(params.sessionId!));
+      const answer = await handleMcp(body, sessions.copilotMcpTools(params.sessionId!));
       if (!answer) {
         res.writeHead(202).end();
         return undefined;

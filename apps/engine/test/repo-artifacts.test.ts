@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { previewHeaders, RepoArtifactStore } from '../src/repo-artifacts.js';
-import { handleMcp } from '../src/mcp-artifacts.js';
+import { artifactMcpTools, combineMcpTools, handleMcp, ownMcpToolName } from '../src/mcp-artifacts.js';
 import type { ArtifactToolHost } from '../src/artifact-tools.js';
 
 let dataDir = '';
@@ -100,18 +100,40 @@ describe('handleMcp', () => {
     list: () => 'No artifacts yet.',
     read: () => 'text',
   };
-
-  it('initializes, lists the artifact tools and calls them', () => {
-    const init = handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, host) as { result: { protocolVersion: string } };
-    expect(init.result.protocolVersion).toBe('2025-03-26');
-    const list = handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, host) as { result: { tools: Array<{ name: string }> } };
-    expect(list.result.tools.map((tool) => tool.name)).toEqual(['publish_artifact', 'read_artifacts']);
-    const call = handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_artifacts', arguments: {} } }, host) as { result: { content: Array<{ text: string }> } };
-    expect(call.result.content[0]!.text).toBe('No artifacts yet.');
+  const tools = combineMcpTools(artifactMcpTools(host), {
+    tools: () => [{ name: 'start_session', description: 'Starts one.', inputSchema: { type: 'object' } }],
+    call: async (name, args) => {
+      if (args.fail) throw new Error('nope');
+      return `ran ${name}`;
+    },
   });
 
-  it('sends nothing back for notifications and an error for unknown methods', () => {
-    expect(handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, host)).toBeNull();
-    expect(handleMcp({ jsonrpc: '2.0', id: 4, method: 'nope' }, host)).toMatchObject({ error: { code: -32601 } });
+  it('initializes, lists the artifact and session tools and calls them', async () => {
+    const init = await handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, tools) as { result: { protocolVersion: string } };
+    expect(init.result.protocolVersion).toBe('2025-03-26');
+    const list = await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, tools) as { result: { tools: Array<{ name: string }> } };
+    expect(list.result.tools.map((tool) => tool.name)).toEqual(['publish_artifact', 'read_artifacts', 'start_session']);
+    const call = await handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_artifacts', arguments: {} } }, tools) as { result: { content: Array<{ text: string }> } };
+    expect(call.result.content[0]!.text).toBe('No artifacts yet.');
+    const started = await handleMcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'start_session', arguments: {} } }, tools) as { result: { content: Array<{ text: string }> } };
+    expect(started.result.content[0]!.text).toBe('ran start_session');
+  });
+
+  it('reports a failing tool as an error result', async () => {
+    const failed = await handleMcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'start_session', arguments: { fail: true } } }, tools);
+    expect(failed).toMatchObject({ result: { isError: true, content: [{ text: 'That did not work: nope' }] } });
+  });
+
+  it('sends nothing back for notifications and an error for unknown methods', async () => {
+    expect(await handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, tools)).toBeNull();
+    expect(await handleMcp({ jsonrpc: '2.0', id: 4, method: 'nope' }, tools)).toMatchObject({ error: { code: -32601 } });
+  });
+
+  it('recognises the names the Copilot CLI gives the howlness tools', () => {
+    for (const name of ['howlness-start_session', 'mcp__howlness__start_session', 'howlness(start_session)', 'howlness/start_session']) {
+      expect(ownMcpToolName(name)).toBe('start_session');
+    }
+    expect(ownMcpToolName('other-start_session')).toBeNull();
+    expect(ownMcpToolName(undefined)).toBeNull();
   });
 });

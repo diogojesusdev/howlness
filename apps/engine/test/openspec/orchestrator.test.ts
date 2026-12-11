@@ -312,7 +312,7 @@ describe('the change master', () => {
     expect(reopened).toMatchObject({ created: false, session: { id: 'cm3' } });
   });
 
-  it('gets its own instruction, and the orchestrator gets the delegation one; neither has tools on the Copilot backend', () => {
+  it('gets its own instruction, and the orchestrator gets the delegation one; a backend without tools gets none', () => {
     const info = scope.openspec!;
     const text = changeMasterInstruction(info, 'harden-auth');
     expect(text).toMatch(/^You are the change master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
@@ -333,6 +333,12 @@ describe('the change master', () => {
     const plain = orchestratorInstruction(info, { tools: false });
     expect(plain).toContain('does not get howlness\'s session tools');
     expect(plain).not.toContain('- message_change_master:');
+    // The Copilot CLI backend reaches the same tools over MCP, so it gets the full instruction plus a note.
+    const viaMcp = changeMasterInstruction(info, 'harden-auth', { tools: true, viaMcp: true });
+    expect(viaMcp).toContain('- openspec_run_stage:');
+    expect(viaMcp).toContain('MCP server "howlness"');
+    expect(text).not.toContain('MCP server "howlness"');
+    expect(orchestratorInstruction(info, { tools: true, viaMcp: true })).toContain('MCP server "howlness"');
   });
 
   it('hears what a child said when it finished, with the change state', () => {

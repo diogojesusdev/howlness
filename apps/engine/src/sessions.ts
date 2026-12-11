@@ -93,7 +93,7 @@ import { artifactFile, sanitizeArtifacts, type SessionArtifact } from './artifac
 import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from './repo-artifacts.js';
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
-import { MCP_SERVER_NAME } from './mcp-artifacts.js';
+import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
@@ -247,6 +247,13 @@ const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
 /** A long session can read a skill many times; the panel only needs recent history. */
 const MAX_SKILL_USES = 200;
+
+/** The session and OpenSpec tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
+const COPILOT_MCP_TOOLS = new Set([
+  'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
+  'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
+  'configure_session', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
+]);
 
 const cleanTitle = (text: string): string => String(text ?? '')
   .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
@@ -1425,7 +1432,32 @@ export class SessionHost {
     };
   }
 
-  /** The engine's MCP endpoint for this session (the artifact tools), once the engine listens. */
+  /**
+   * What a Copilot session reaches over the engine's MCP endpoint: its artifact tools and the session and OpenSpec tools
+   * PI sessions get as custom tools (the CLI has none of howlness's own). Blocking or UI-bound tools stay out: the CLI
+   * has its own questions and subagents, and waiting for a session would hold the request open.
+   */
+  copilotMcpTools(sessionId: string): McpToolHost {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('there is no session with this id', 404);
+    const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name));
+    const coordination: McpToolHost = {
+      tools: () => own.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.parameters as unknown as Record<string, unknown>,
+      })),
+      call: async (name, args, signal) => {
+        const tool = own.find((item) => item.name === name);
+        if (!tool) throw new Error(`Unknown tool: ${name}`);
+        const result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
+        return result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
+      },
+    };
+    return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination);
+  }
+
+  /** The engine's MCP endpoint for this session (artifact, session and OpenSpec tools), once the engine listens. */
   #howlnessMcp(record: SessionRecord): Array<Record<string, unknown>> {
     const base = this.#engineUrl();
     if (!base) return [];
@@ -2239,6 +2271,9 @@ export class SessionHost {
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
     }
+    // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
+    const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
+    if (ownTool && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
     const decision = classify(toolName, args, policy, live.sessionAllowed);
     if (decision === 'allow') return 'allow_once';
     if (decision === 'deny') {

@@ -132,9 +132,11 @@ export function registerOpenSpec(
     const info = scope?.openspec;
     if (!info) return null;
     const role = leadRole(record);
-    const tools = record.backend !== 'copilot';
-    if (role === 'change master') return changeMasterInstruction(info, record.openspec!.change, { tools });
-    if (role === 'orchestrator') return orchestratorInstruction(info, { tools });
+    // The Copilot CLI reaches the same session tools over the engine's MCP endpoint.
+    const tools = true;
+    const viaMcp = record.backend === 'copilot';
+    if (role === 'change master') return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp });
+    if (role === 'orchestrator') return orchestratorInstruction(info, { tools, viaMcp });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);

@@ -46,6 +46,9 @@ const CHANGE_MASTER_TOOLS = (change: string) => `Everything that changes somethi
 - link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
 Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly, say what is left, and continue only if the user asked you to drive more.`;
 
+/** For a Copilot session: its howlness tools come from an MCP server, which the CLI may show with a prefix. */
+const MCP_TOOL_NOTE = 'The tools above are howlness\'s own and come to you from the MCP server "howlness"; the CLI may show them with a prefix (for example howlness-openspec_status). They are always available: call them, and never tell the user you cannot start or message sessions. If one is truly missing from your tool list, say so in one line and tell the user which stage to start from the OpenSpec panel.';
+
 const ORCHESTRATOR_TOOLS = `Everything that changes something happens in other sessions, through these tools:
 - openspec_status: the state of the workspace right now. Pass change "*" for every change (step, tasks, sessions), or a change name for one.
 - message_change_master: hand work on one change to that change's change master (it is created on the first need). Name the change and write the whole request: it does not see this conversation. Then end your turn: its reply arrives as the next message. Never to a change master that waits for the user's answer or is working (the tool refuses both).
@@ -62,7 +65,7 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
  * `orchestratorInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */
-export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean } = { tools: true }): string {
+export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
     `You are the change master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
@@ -78,6 +81,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
     'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
     'When the code a person can run or see is written, and before the user commits, pushes or opens a pull request, point out the "Local env" stage (when openspec_status lists it among the stages that can start) so they can try the change locally first. Skip it for changes with nothing to run.',
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
+    options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     statusGuidance(change, options.tools),
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
   ];
@@ -106,7 +110,7 @@ export function statusGuidance(change: string, tools = true): string {
  * change to that change's change master. In a folder without OpenSpec the preset's
  * prompt is all it needs.
  */
-export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: boolean } = { tools: true }): string {
+export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
     `You are the orchestrator of ${where} (rooted at ${info.root}), which is an OpenSpec root: the one session the user talks to about the whole workspace, every change and anything else. `
@@ -121,6 +125,7 @@ export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: bo
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
     'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. When you need a decision from the user yourself, use ask_user.',
     options.tools ? ORCHESTRATOR_TOOLS : '',
+    options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
   ];
   return lines.filter(Boolean).join('\n\n');
