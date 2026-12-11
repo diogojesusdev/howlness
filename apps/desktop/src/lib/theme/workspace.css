@@ -1332,16 +1332,10 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 /* The collapse button sits on the title row; Add and Import take the row below and wrap when the rail is narrow */
 .hz-ws-head { row-gap: 6px; }
 .hz-ws-head .hz-head-actions { display: flex; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; margin-left: 0; }
-.hz-ws-head .hz-collapse { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-md); min-width: var(--ctl-md); padding: 0 7px; }
 .hz-head-actions { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
 /* Add is pressed while its form is open: the button says Close and keeps the accent */
 .hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
-.hz-collapse { border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 13px; line-height: 1; padding: 3px 7px; cursor: pointer; }
-.hz-collapse:hover { color: var(--text); border-color: rgba(214, 196, 172, 0.45); }
 .hz-strip { display: flex; justify-content: center; padding: 6px 0; min-width: 0; }
-.hz-strip-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 2px; cursor: pointer; }
-.hz-strip-btn:hover { color: var(--text); }
-.hz-strip-label { writing-mode: vertical-rl; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
 @media (min-width: 1101px) {
   .hz-layout.rail-collapsed { grid-template-columns: 34px 1px minmax(0, 1fr); }
   .hz-layout.rail-collapsed > .hz-rail { padding: 0; }
@@ -1353,8 +1347,6 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
   .hz-rail { max-height: 18dvh; }
   .hz-main { grid-template-rows: auto auto minmax(0, 1fr); }
   .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .hz-strip-label { writing-mode: horizontal-tb; }
-  .hz-strip-btn { flex-direction: row; }
 }
 
 /* ---- Sub-agents (Copilot's task tool): a card per sub-agent in the chat, a live strip, and ⑂ counts on cards and title bars ---- */

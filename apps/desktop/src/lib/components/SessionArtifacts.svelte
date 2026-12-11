@@ -6,6 +6,8 @@ import { store } from '../store.svelte';
 import ArtifactList from './ArtifactList.svelte';
 import ArtifactViewer from './ArtifactViewer.svelte';
 import Icon from './Icon.svelte';
+import CollapseToggle from '../ui/CollapseToggle.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 
 /**
@@ -90,12 +92,8 @@ function seenNow(artifact: RepoArtifact): void {
       <h3>Artifacts</h3>
       <span class="sa-count" title={`${list.length} published in this session`}>{list.length}</span>
       <span class="grow"></span>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" title="All of this repo's artifacts" aria-label="Open the repo's Artifacts tab" onclick={() => (store.scopeView = 'repoArtifacts')}>
-        <Icon name="maximize-2" size={13} />
-      </button>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Hide the Artifacts panel" aria-label="Hide the Artifacts panel" onclick={() => setOpen(false)}>
-        <Icon name="chevron-right" size={13} />
-      </button>
+      <IconButton icon="maximize-2" label="Open the repo's Artifacts tab (all of this repo's artifacts)" onclick={() => (store.scopeView = 'repoArtifacts')} />
+      <CollapseToggle side="right" collapsed={false} label="Artifacts panel" onToggle={() => setOpen(false)} />
     </header>
 
     {#if list.length === 0}
@@ -110,14 +108,12 @@ function seenNow(artifact: RepoArtifact): void {
     {/if}
   </aside>
 {:else}
-  <button type="button" class="sa-edge" class:fresh={unseen > 0} aria-expanded="false"
-    title={list.length ? `${list.length} artifact${list.length === 1 ? '' : 's'} published in this session${unseen ? `, ${unseen} new` : ''}` : 'Artifacts: designs and reports this session makes show up here'}
-    onclick={() => setOpen(true)}>
-    <span class="sa-edge-ico" aria-hidden="true"><Icon name="artifact" size={14} /></span>
-    <span class="sa-edge-label">Artifacts</span>
-    {#if list.length > 0}<span class="sa-edge-count">{list.length}</span>{/if}
-    {#if unseen > 0}<span class="sa-dot" aria-label={`${unseen} new`}></span>{/if}
-  </button>
+  <div class="sa-edge">
+    <CollapseToggle variant="strip" side="right" collapsed label="Artifacts panel" title="Artifacts" onToggle={() => setOpen(true)}>
+      {#if list.length > 0}<span class="sa-edge-count" title={`${list.length} published in this session${unseen ? `, ${unseen} new` : ''}`}>{list.length}</span>{/if}
+      {#if unseen > 0}<span class="sa-dot" aria-label={`${unseen} new`}></span>{/if}
+    </CollapseToggle>
+  </div>
 {/if}
 
 <style>
@@ -138,16 +134,9 @@ function seenNow(artifact: RepoArtifact): void {
   .sa-dot { display: inline-block; width: 7px; height: 7px; background: var(--primary); flex: none; }
 
   /* Closed: a thin tab on the right edge, like the repos strip on the left. */
-  .sa-edge {
-    position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 30px; padding: 8px 0;
-    background: transparent; border: 0; border-left: 1px solid var(--border); color: var(--muted); font: inherit; cursor: pointer;
-  }
-  .sa-edge:hover { color: var(--text); background: rgba(240, 228, 212, 0.04); }
-  .sa-edge.fresh { color: var(--text); }
-  .sa-edge-ico { display: inline-flex; color: var(--primary); }
-  .sa-edge-label { writing-mode: vertical-rl; font: 600 12px var(--sans); letter-spacing: .02em; white-space: nowrap; }
+  .sa-edge { position: relative; flex: none; display: flex; justify-content: center; width: 30px; border-left: 1px solid var(--border); }
   .sa-edge-count { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }
-  .sa-edge .sa-dot { position: absolute; top: 6px; right: 5px; }
+  .sa-edge .sa-dot { position: absolute; top: 6px; right: 5px; pointer-events: none; }
 
   /* The handle sits in a flex row here, not in a grid track like the other dividers. */
   :global(.sa-divider) { flex: none; width: 1px; }

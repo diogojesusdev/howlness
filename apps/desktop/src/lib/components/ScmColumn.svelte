@@ -5,6 +5,7 @@ import { openExternal } from '../shell';
 import { nextAction, shipRequest } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import PrComments from './PrComments.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -78,12 +79,8 @@ async function ship() {
   <header class="scm-col-head">
     <h2 title={repo?.path ?? name}><Icon name="git-branch" size={13} />{name}</h2>
     {#if repo}
-      <button type="button" class="ws-btn-small" title={`Open ${repo.path} in the file explorer`} disabled={opening !== null} onclick={() => openIn('folder')}>
-        {#if opening === 'folder'}<Spinner size={11} />{:else}<Icon name="open-explorer" size={13} />{/if}Explorer
-      </button>
-      <button type="button" class="ws-btn-small" title={`Open ${repo.path} in VS Code`} disabled={opening !== null} onclick={() => openIn('vscode')}>
-        {#if opening === 'vscode'}<Spinner size={11} />{:else}<Icon name="open-vscode" size={13} />{/if}VS Code
-      </button>
+      <IconButton size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
+      <IconButton size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
       <button type="button" class="ws-btn-small" onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr}
         title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
         <Icon name="git-pull-request" size={13} />{repo.pr ? `PR #${repo.pr.number}` : 'no PR'}

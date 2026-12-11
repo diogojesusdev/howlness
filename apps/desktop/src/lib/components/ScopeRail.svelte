@@ -7,6 +7,7 @@ import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import CollapseToggle from '../ui/CollapseToggle.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
@@ -698,11 +699,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   </button>
 
   <!-- The whole strip collapses the panel; the buttons inside stop the click so they keep their own job. -->
-  <div class="ws-sessions-head hz-ws-head" role="presentation" style="cursor: pointer" onclick={() => onCollapse?.()}>
+  <div class="ws-sessions-head hz-ws-head">
     <h3 class="ws-sessions-title">Workspaces</h3>
     {#if onCollapse}
-      <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
-        aria-expanded="true" onclick={(event) => { event.stopPropagation(); onCollapse(); }}>«</button>
+      <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
     {/if}
     <span class="hz-head-actions">
       <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">

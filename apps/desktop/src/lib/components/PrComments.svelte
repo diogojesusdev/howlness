@@ -13,6 +13,7 @@ import { openExternal } from '../shell';
 import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
@@ -181,9 +182,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <Icon name="message-square" size={12} />Reply
       </button>
       {#if item.url}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" title="Open on GitHub" aria-label={`Open comment #${item.n} on GitHub`} onclick={() => openExternal(item.url!)}>
-          <Icon name="arrow-up-right" size={12} />
-        </button>
+        <IconButton icon="arrow-up-right" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
       {/if}
     </div>
     <div class="hl-prc-body">{item.body.length > 600 ? `${item.body.slice(0, 600)}…` : item.body}</div>

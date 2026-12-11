@@ -3,6 +3,7 @@ import type { Snippet } from 'svelte';
 import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { api } from '../api';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
@@ -203,8 +204,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>
           <span class="ws-env-repo-actions">
-            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="open-vscode" size={13} /></button>
-            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open the folder of ${nameOf(target)}`} aria-label={`Open the folder of ${nameOf(target)}`} onclick={() => void open(target, 'folder')}><Icon name="open-explorer" size={13} /></button>
+            <IconButton icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
+            <IconButton icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
           </span>
         </div>
         <div class="os-repo-line" title={tooltip(target, repos.branch)}>

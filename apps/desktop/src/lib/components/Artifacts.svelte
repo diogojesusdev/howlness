@@ -8,6 +8,7 @@ import { MAX_QUOTES, store } from '../store.svelte';
 import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import ArtifactDoc from '../openspec/ArtifactDoc.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -433,9 +434,7 @@ $effect(() => {
         <Icon name="search" size={12} />
         <input bind:value={filter} placeholder="Filter files…" aria-label="Filter files by name or path" spellcheck="false" autocomplete="off" />
         {#if searching}<Spinner size={11} />{:else if filter}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Clear the filter" onclick={() => (filter = '')}>
-            <Icon name="x" size={12} />
-          </button>
+          <IconButton icon="x" label="Clear the filter" onclick={() => (filter = '')} />
         {/if}
       </div>
       {#if isOpenspec}

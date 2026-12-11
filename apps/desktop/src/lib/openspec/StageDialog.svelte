@@ -3,6 +3,7 @@ import type { StagePreview } from '@howlness/protocol';
 import { preferredModel, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { previewStage, startStage } from './openspec.svelte';
 
@@ -91,7 +92,7 @@ function resetPrompt() {
     <header class="hl-modal-head">
       <Icon name="play" size={14} />
       <h2>{stage} <span class="os-id">{change}</span></h2>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Close" onclick={onClose}><Icon name="x" size={13} /></button>
+      <IconButton icon="x" label="Close" onclick={onClose} />
     </header>
     <div class="hl-modal-body">
       {#if loadError}

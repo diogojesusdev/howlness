@@ -8,6 +8,7 @@ import type { IconName } from '../icons';
 import { store } from '../store.svelte';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Markdown from './Markdown.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -243,13 +244,9 @@ function openInTab(): void {
           </button>
         {/if}
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title="Edit the text" aria-label="Edit the text" onclick={startEditing}>
-            <Icon name="pencil" size={13} />
-          </button>
+          <IconButton icon="pencil" label="Edit the text" onclick={startEditing} />
         {/if}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" title={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'} aria-label={selection ? 'Quote the selection' : 'Quote this artifact'} onclick={quote}>
-          <Icon name="quote" size={13} />
-        </button>
+        <IconButton icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'} onclick={quote} />
         {#if isText}
           <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Copied' : 'Copy the text'} aria-label="Copy the text" disabled={!detail?.content} onclick={copy}>
             <Icon name={copied ? 'check' : 'copy'} size={13} />
@@ -259,9 +256,7 @@ function openInTab(): void {
           <Icon name="download" size={13} />
         </a>
         {#if compact}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title="Open in the repo's Artifacts tab" aria-label="Open in the Artifacts tab" onclick={openInTab}>
-            <Icon name="maximize-2" size={13} />
-          </button>
+          <IconButton icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
         {/if}
         <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this artifact" aria-label="Delete this artifact" disabled={removing} onclick={remove}>
           {#if removing}<Spinner size={11} />{:else}<Icon name="trash" size={13} />{/if}

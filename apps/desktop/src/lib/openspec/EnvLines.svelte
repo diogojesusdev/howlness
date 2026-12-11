@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { LocalEnvLink, LocalEnvService, StageAction } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangeEnv } from './codeState.svelte';
 import type { EnvGroup } from './repoGroups';
@@ -83,9 +84,7 @@ const linkTip = (link: LocalEnvLink) => [
           </a>
         {/if}
         {#if service.log}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title="Show the end of its log" aria-label={`Log of ${service.name}`} onclick={() => env.openLog(service)}>
-            <Icon name="terminal" size={11} />
-          </button>
+          <IconButton icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
         {/if}
         {#if !service.remote}
           {#if live}

@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { ChangeDetail } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
@@ -51,7 +52,7 @@ function close() {
           {mark === 'reviewed' ? 'Reviewed' : mark === 'changed' ? 'Changed since review' : 'Mark reviewed'}
         </button>
       {/if}
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Close" onclick={close}><Icon name="x" size={13} /></button>
+      <IconButton icon="x" label="Close" onclick={close} />
     </header>
     <div class="hl-modal-body">
       {#if docs.length === 0}

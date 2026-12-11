@@ -6,6 +6,7 @@ import { fmtCredits } from '../format';
 import Icon from '../components/Icon.svelte';
 import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
+import CollapseToggle from '../ui/CollapseToggle.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeCredits from './ChangeCredits.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
@@ -135,20 +136,18 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
 {#if collapsed}
   <aside class="os-progress-col collapsed" aria-label="OpenSpec">
     <div class="hz-strip">
-      <button type="button" class="hz-strip-btn" title="Show the OpenSpec progress" aria-label="Show the OpenSpec progress" aria-expanded="false" onclick={() => setCollapsed(false)}>
-        <span aria-hidden="true">«</span>
-        <span class="hz-strip-label">OpenSpec progress</span>
+      <CollapseToggle variant="strip" side="right" collapsed label="OpenSpec progress panel" title="OpenSpec progress"
+        onToggle={(next) => setCollapsed(next)}>
         {#if needs.size > 0}<span class="ws-count warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</span>{/if}
-      </button>
+      </CollapseToggle>
     </div>
   </aside>
 {:else}
   <ResizeHandle class="os-progress-div" value={width} min={260} max={560} invert label="Resize the OpenSpec progress"
     onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
   <aside class="ws-rail os-progress-col" style={`--os-col-width:${width}px`} aria-label="OpenSpec">
-    <!-- The whole header collapses the column, like the Workspaces header -->
-    <div class="ws-panel-head" role="presentation" style="cursor: pointer" onclick={() => setCollapsed(true)}>
-      <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={(event) => { event.stopPropagation(); setCollapsed(true); }}>»</button>
+    <div class="ws-panel-head">
+      <CollapseToggle side="right" collapsed={false} label="OpenSpec progress panel" onToggle={(next) => setCollapsed(next)} />
       <span class="ws-panel-title">OpenSpec progress</span>
       <span class="grow"></span>
     </div>

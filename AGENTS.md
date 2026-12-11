@@ -145,6 +145,11 @@ before claiming a UI change works. A passing unit test says nothing about a butt
   `.tools` is not in git, so in a worktree without the link (or without `--install`) every test fails with a
   confusing "needs Node.js 22.19+" message that has nothing to do with your change.
 - **TypeScript is `strict`.** No `any` to silence a real type problem; fix the type.
+- **UI kit:** build UI from `apps/desktop/src/lib/ui/` (`Button`, `IconButton`, `CollapseToggle`, `Card`, `Select`),
+  documented in its `README.md`. Do not hand-roll buttons, icon buttons, selects, cards or panel collapse arrows.
+  Utility actions (Explorer, VS Code, GitHub, copy, refresh) are icon-only `IconButton`s whose `label` is the tooltip.
+  If a control you need is missing and would exist 3+ times, add it to the kit (export it, document it, migrate the
+  copies); `lib/ui/uiKit.test.ts` fails on new raw icon buttons and collapse controls.
 - **Icons:** render `Icon.svelte` using the vocabulary in `apps/desktop/src/lib/icons.ts`. Reuse the same
   semantic icon for the same action throughout the UI; use `open-vscode` and `open-explorer` for those actions.
   Add a shared semantic name when an action needs a new icon.

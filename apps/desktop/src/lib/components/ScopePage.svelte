@@ -8,6 +8,7 @@ import { openExternal } from '../shell';
 import Artifacts from './Artifacts.svelte';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Memory from './Memory.svelte';
 import Notes from './Notes.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
@@ -202,18 +203,10 @@ $effect(() => {
         <StoreVersion scopeId={scope.id} compact />
       {/if}
       <span class="hz-open">
-        <button type="button" class="ws-btn-small" title={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} disabled={openingIn !== null} onclick={() => openIn('folder')}>
-          {#if openingIn === 'folder'}<Spinner size={11} />{:else}<Icon name="open-explorer" size={13} />{/if}
-          Explorer
-        </button>
-        <button type="button" class="ws-btn-small" title="Open the folder in VS Code" disabled={openingIn !== null} onclick={() => openIn('vscode')}>
-          {#if openingIn === 'vscode'}<Spinner size={11} />{:else}<Icon name="open-vscode" size={13} />{/if}
-          VS Code
-        </button>
+        <IconButton size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
+        <IconButton size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
         {#if scope?.kind === 'repo' && scope.host && scope.repo}
-          <button type="button" class="ws-btn-small" title={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)}>
-            <Icon name="external-link" size={13} />GitHub
-          </button>
+          <IconButton size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
         {/if}
       </span>
     </div>

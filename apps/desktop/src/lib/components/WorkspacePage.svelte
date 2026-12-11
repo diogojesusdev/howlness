@@ -1,5 +1,6 @@
 <script lang="ts">
 import { readSize, writeSize } from '../layout';
+import CollapseToggle from '../ui/CollapseToggle.svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -22,11 +23,8 @@ function setCollapsed(next: boolean) {
     <div class="ws-rail hz-rail">
       {#if collapsed}
         <div class="hz-strip">
-          <button type="button" class="hz-strip-btn" title="Show the repos and folders panel" aria-label="Show the repos and folders panel"
-            aria-expanded="false" onclick={() => setCollapsed(false)}>
-            <span aria-hidden="true">»</span>
-            <span class="hz-strip-label">Workspaces</span>
-          </button>
+          <CollapseToggle variant="strip" side="left" collapsed label="repos and folders panel" title="Workspaces"
+            onToggle={(next) => setCollapsed(next)} />
         </div>
       {:else}
         <ScopeRail onCollapse={() => setCollapsed(true)} />

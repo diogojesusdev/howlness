@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Markdown from '../components/Markdown.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -31,7 +32,7 @@ function close() {
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{title}{#if subtitle} <span class="os-id">{subtitle}</span>{/if}</h2>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Close" onclick={close}><Icon name="x" size={13} /></button>
+      <IconButton icon="x" label="Close" onclick={close} />
     </header>
     <div class="hl-modal-body">
       {#if loading}

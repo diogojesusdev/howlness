@@ -3,6 +3,7 @@ import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/pr
 import { untrack } from 'svelte';
 import { fmtTime } from '../format';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 import { store } from '../store.svelte';
 import { addMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
@@ -152,10 +153,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
                 <span title={note.id}>updated {fmtTime(note.updatedAt)}</span>
               </div>
             </div>
-            <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this memory" aria-label={`Delete memory: ${note.text}`} disabled={busy}
-              onclick={() => void act(() => deleteMemory(scopeId, note.id))}>
-              <Icon name="trash" size={11} />
-            </button>
+            <IconButton icon="trash" label="Delete this memory" disabled={busy} onclick={() => void act(() => deleteMemory(scopeId, note.id))} />
           </li>
         {/each}
       </ul>

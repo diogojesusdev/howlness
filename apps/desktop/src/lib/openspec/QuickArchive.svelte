@@ -2,6 +2,7 @@
 import type { ChangeDetail, QuickArchiveResult } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { quickArchive } from './openspec.svelte';
 import './extras.css';
@@ -47,6 +48,6 @@ async function run() {
 {#if result && !result.ok}
   <div class="os-banner err small" role="alert">
     <span>{result.error}</span>
-    <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Dismiss" onclick={() => (result = null)}><Icon name="x" size={11} /></button>
+    <IconButton icon="x" label="Dismiss" onclick={() => (result = null)} />
   </div>
 {/if}

@@ -2,6 +2,7 @@
 import type { CustomStage, OpenSpecStep } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { exportStagesJson, importStages, openspec } from './openspec.svelte';
 import './extras.css';
@@ -144,8 +145,7 @@ async function copy(key: string, stages: CustomStage[]) {
             <span class="ws-faint small">{stage.step}{stage.check ? ' · check' : ''}{stage.preset ? ` · ${stage.preset}` : ''}</span>
             <span class="grow"></span>
             <button type="button" class="ws-btn-tiny" aria-label={`Edit ${stage.name}`} onclick={() => edit(stage, target)}><Icon name="pencil" size={11} />Edit</button>
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label={`Delete ${stage.name}`} title="Delete" disabled={busy !== null}
-              onclick={() => void remove(stage, target)}><Icon name="trash" size={11} /></button>
+            <IconButton icon="trash" label="Delete" disabled={busy !== null} onclick={() => void remove(stage, target)} />
           </li>
         {/each}
       </ul>

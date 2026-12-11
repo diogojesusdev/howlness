@@ -10,6 +10,8 @@ import { findingComment, findingQuote, findingSuggestion, githubBlobUrl, newSide
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import CollapseToggle from '../ui/CollapseToggle.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Markdown from './Markdown.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import SearchSelect from './SearchSelect.svelte';
@@ -858,7 +860,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             <span title={snippet.label ?? ''}>{snippet.label ?? 'Related code'} · {snippetRange(snippet)}</span>
             <span class="grow"></span>
             {#if link}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</button>{/if}
-            {#if canOpenCode && snippet.file}<button type="button" class="ws-btn-tiny" disabled={rowBusy === 'open-code'} onclick={() => openReviewedCode(snippet.file, snippet.startLine, reviewedSha)}><Icon name="open-vscode" size={11} />VS Code</button>{/if}
+            {#if canOpenCode && snippet.file}<IconButton icon="open-vscode" label="Open this file in VS Code at the reviewed commit" disabled={rowBusy === 'open-code'} onclick={() => openReviewedCode(snippet.file, snippet.startLine, reviewedSha)} />{/if}
           </div>
           <pre class="hl-code">{#each lines(snippet.code) as text, index}<span class="hl-cl"><span class="hl-ln">{snippet.startLine ? snippet.startLine + index : ''}</span> {text}</span>
 {/each}</pre>
@@ -891,10 +893,10 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         <span class="grow"></span>
         {#if discussSession}<button type="button" class="ws-btn-tiny" title="Quote this in the AI review session, to discuss it with Copilot" onclick={() => discuss([quoteFinding(finding)])}><Icon name="messages" size={12} />Discuss</button>{/if}
         {#if blobLink(reviewedSha, finding.file, first, finding.line)}
-          <button type="button" class="ws-btn-tiny" title="Open this code on GitHub at the reviewed commit" onclick={() => openExternal(blobLink(reviewedSha, finding.file, first, finding.line)!)}><Icon name="external-link" size={12} />GitHub</button>
+          <IconButton icon="external-link" label="Open this code on GitHub at the reviewed commit" onclick={() => openExternal(blobLink(reviewedSha, finding.file, first, finding.line)!)} />
         {/if}
         {#if canOpenCode && finding.file}
-          <button type="button" class="ws-btn-tiny" disabled={rowBusy === 'open-code'} title="Open this file in VS Code at the reviewed commit" onclick={() => openReviewedCode(finding.file, first, reviewedSha)}><Icon name="open-vscode" size={12} />VS Code</button>
+          <IconButton icon="open-vscode" label="Open this file in VS Code at the reviewed commit" disabled={rowBusy === 'open-code'} onclick={() => openReviewedCode(finding.file, first, reviewedSha)} />
         {/if}
       </div>
     {/if}
@@ -931,7 +933,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <div class="hl-row hl-review-wrap"><span class="hl-chip hl-you">You</span><span class="hl-chip {reply.ghId ? 'info' : ''}">{reply.ghId ? 'In pending review' : 'Local draft'}</span>
             <span class="grow"></span>
             {#if !reply.ghId}<button type="button" class="ws-btn-tiny hl-post" disabled={rowBusy !== null} onclick={() => replyNow(thread, reply.body, reply.id)}><Icon name="send" size={12} />Post now</button>{/if}
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this reply draft" disabled={removingDraft === reply.id} onclick={() => removeDraft(reply.id)}><Icon name="x" size={12} /></button>
+            <IconButton icon="x" label="Remove this reply draft" disabled={removingDraft === reply.id} onclick={() => removeDraft(reply.id)} />
           </div>
           <Markdown text={reply.body} />
         </div>
@@ -960,7 +962,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <span class="hl-chip {item.ghId ? 'info' : ''}">{item.ghId ? 'In pending review' : 'Local draft'}</span>
       <span class="grow"></span>
       <button type="button" class="ws-btn-tiny" onclick={() => showPanel('drafts')}>Pending review</button>
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this comment" disabled={removingDraft === item.id} onclick={() => removeDraft(item.id)}><Icon name="x" size={12} /></button>
+      <IconButton icon="x" label="Remove this comment" disabled={removingDraft === item.id} onclick={() => removeDraft(item.id)} />
     </div>
     <Markdown text={item.body} />
   </div>
@@ -1014,8 +1016,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           onclick={() => (adding = !adding)}>
           <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
         </button>
-        <button type="button" class="ws-btn-tiny" aria-label="Hide the reviews list" title="Hide the reviews list to give the diff more room"
-          onclick={() => setList(false)}><Icon name="arrow-left" size={12} /></button>
+        <CollapseToggle side="left" collapsed={false} label="reviews list" onToggle={() => setList(false)} />
       </span>
     </div>
 
@@ -1090,8 +1091,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     {#if selected}
       <div class="hl-row hl-review-head">
         {#if !listOpen}
-          <button type="button" class="ws-btn-tiny" aria-label="Show the reviews list" title="Show the reviews list"
-            onclick={() => setList(true)}><Icon name="arrow-right" size={12} /></button>
+          <CollapseToggle side="left" collapsed label="reviews list" onToggle={() => setList(true)} />
         {/if}
         <div class="hl-review-title">
           <h2 style="font-size:14px">{selected.repo}#{selected.number}</h2>
@@ -1401,9 +1401,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <span class="hl-chip {comment.addressed ? chipClass(comment.addressed.status) : ''}" title={comment.addressed?.evidence ?? ''}>{verdictLabel(comment.addressed)}</span>
                   <span class="grow"></span>
                   {#if comment.url}
-                    <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Open on GitHub" title="Open on GitHub" onclick={() => openExternal(comment.url!)}>
-                      <Icon name="external-link" size={12} />
-                    </button>
+                    <IconButton icon="external-link" label="Open on GitHub" onclick={() => openExternal(comment.url!)} />
                   {/if}
                 </div>
                 <div class="ws-faint small">{comment.body.slice(0, 220)}</div>
@@ -1427,9 +1425,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <span>{fmtTime(submission.at)} · {submission.event.toLowerCase().replace('_', ' ')} · {submission.count} comment(s)</span>
                   <span class="grow"></span>
                   {#if submission.url}
-                    <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Open the review on GitHub" title="Open the review on GitHub" onclick={() => openExternal(submission.url!)}>
-                      <Icon name="external-link" size={12} />
-                    </button>
+                    <IconButton icon="external-link" label="Open the review on GitHub" onclick={() => openExternal(submission.url!)} />
                   {/if}
                 </div>
               {/each}
@@ -1469,9 +1465,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <span class="hl-chip {thread.addressed ? chipClass(thread.addressed.status) : ''}" title={thread.addressed?.evidence ?? ''}>{verdictLabel(thread.addressed)}</span>
                   <span class="grow"></span>
                   {#if thread.url}
-                    <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Open the thread on GitHub" title="Open the thread on GitHub" onclick={() => openExternal(thread.url!)}>
-                      <Icon name="external-link" size={12} />
-                    </button>
+                    <IconButton icon="external-link" label="Open the thread on GitHub" onclick={() => openExternal(thread.url!)} />
                   {/if}
                 </div>
                 <div class="ws-faint small">{person(thread.author, thread.authorName)} · {thread.createdAt ? fmtTime(thread.createdAt) : ''}</div>
