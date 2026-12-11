@@ -75,7 +75,8 @@ async function launch(extraEnv: Record<string, string> = {}): Promise<{ app: Ele
 
 /** Quits the shell, and kills it and the engine it started if it does not quit in time (a shell stuck mid-start). */
 async function closeShell(shell: ElectronApplication): Promise<void> {
-  const pid = shell.process().pid;
+  const child = shell.process();
+  const pid = child.pid;
   const closed = await Promise.race([
     shell.close().then(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000).unref()),
@@ -87,12 +88,12 @@ async function closeShell(shell: ElectronApplication): Promise<void> {
     if (result.error) throw result.error;
     if (result.status !== 0) {
       await expect.poll(
-        () => shell.process().exitCode !== null || shell.process().signalCode !== null,
+        () => child.exitCode !== null || child.signalCode !== null,
         { timeout: 5_000, message: `Could not stop Electron process ${pid}: ${result.status}` },
       ).toBe(true);
     }
   }
-  else shell.process().kill('SIGKILL');
+  else child.kill('SIGKILL');
 }
 
 test.beforeEach(() => {
