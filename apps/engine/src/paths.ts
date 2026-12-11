@@ -24,6 +24,8 @@ export const paths = {
   sessionMeta: (id: string) => path.join(dataDir(), 'sessions', `${id}.meta.json`),
   /** The text of the artifacts a session published, one folder per artifact. Never inside a scope. */
   sessionArtifacts: (id: string) => path.join(dataDir(), 'artifacts', id),
+  /** The artifact collection of one repo or folder: `index.json` plus one folder per artifact. Never inside a scope. */
+  repoArtifacts: (scopeId: string) => path.join(dataDir(), 'repo-artifacts', scopeId),
   attachments: () => path.join(dataDir(), 'attachments'),
   attachmentsIndex: () => path.join(dataDir(), 'attachments', 'index.json'),
   repos: () => path.join(dataDir(), 'repos'),

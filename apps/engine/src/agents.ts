@@ -52,6 +52,7 @@ const CUSTOM_TOOLS = new Set([
   'set_goal',
   'todo_write',
   'publish_artifact',
+  'read_artifacts',
   'start_session',
   'message_session',
   'message_change_master',

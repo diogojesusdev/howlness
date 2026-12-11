@@ -350,75 +350,69 @@ describe('engine and chat flows (mock provider)', () => {
     expect(redefined.todos).toHaveLength(3);
   }, 60_000);
 
-  it('lets a session publish artifacts, updates them in place, reads them live and lets the user dismiss them', async () => {
+  it('keeps what a session publishes in the repo\'s Artifacts, outside the folder, and lets the user edit and delete it', async () => {
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
-    type Listed = { artifacts: Array<{ id: string; title: string; source: string; revision: number; kind: string }> };
-    type Read = { artifact: { id: string; revision: number }; content: string; missing?: boolean; binary: boolean };
-    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# From the folder\n');
+    type Artifact = { id: string; title: string; kind: string; sessionId: string; etag: string; lastEditor: { by: string; sessionId?: string | null }; orphan?: boolean };
+    type Listed = { artifacts: Artifact[]; deleted: Array<{ id: string }> };
+    type Read = { artifact: Artifact; content: string; binary: boolean; etag?: string; previewUrl?: string };
+    fs.writeFileSync(path.join(harness.workspace, 'mockup.html'), '<h1>Mockup</h1>');
 
     const session = await createSession([
       call('publish_artifact', { title: 'Migration plan', summary: 'How we move', content: '# Plan\n\nStep one.', filename: 'plan.md' }),
-      call('publish_artifact', { title: 'The report', path: 'REPORT.md' }),
+      call('publish_artifact', { title: 'Mockup', path: 'mockup.html' }),
     ].join(' '));
     const listed = await harness.waitFor(async () => {
-      const data = await harness.api<Listed>('GET', `/api/sessions/${session.id}/artifacts`);
+      const data = await harness.api<Listed>('GET', `/api/scopes/${scopeId}/artifacts`);
       return data.artifacts.length === 2 ? data.artifacts : null;
     });
     const plan = listed.find((item) => item.title === 'Migration plan')!;
-    const report = listed.find((item) => item.title === 'The report')!;
-    expect(plan).toMatchObject({ source: 'stored', kind: 'markdown', revision: 1 });
-    expect(report).toMatchObject({ source: 'file', kind: 'markdown' });
+    const mockup = listed.find((item) => item.title === 'Mockup')!;
+    expect(plan).toMatchObject({ kind: 'markdown', sessionId: session.id, lastEditor: { by: 'ai', sessionId: session.id } });
+    expect(mockup.kind).toBe('html');
+    expect((await harness.api<{ artifacts: Artifact[] }>('GET', `/api/sessions/${session.id}/artifacts`)).artifacts).toHaveLength(2);
+    expect((await harness.api<{ capabilities: { artifacts: boolean } }>('GET', `/api/sessions/${session.id}/chat`)).capabilities.artifacts).toBe(true);
 
-    // The chat payload carries the list, and the engine says the backend can publish.
-    const payload = await harness.api<{ artifacts: Listed['artifacts']; capabilities: { artifacts: boolean } }>('GET', `/api/sessions/${session.id}/chat`);
-    expect(payload.artifacts.map((item) => item.id).sort()).toEqual([plan.id, report.id].sort());
-    expect(payload.capabilities.artifacts).toBe(true);
-
-    // Stored text lives in the app's data folder, never in the working folder.
-    const read = await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
+    // Kept in the app's data folder, never in the working folder; a published file is a copy.
+    const read = await harness.api<Read>('GET', `/api/scopes/${scopeId}/artifacts/${plan.id}`);
     expect(read.content).toBe('# Plan\n\nStep one.');
     expect(fs.existsSync(path.join(harness.workspace, 'plan.md'))).toBe(false);
+    fs.rmSync(path.join(harness.workspace, 'mockup.html'));
+    const html = await harness.api<Read>('GET', `/api/scopes/${scopeId}/artifacts/${mockup.id}`);
+    expect(html.content).toBe('<h1>Mockup</h1>');
 
-    // A referenced file is read live: editing it changes what the reader shows.
-    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# Edited\n');
-    expect((await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`)).content).toBe('# Edited\n');
+    // The signed preview URL needs no app token, and serves HTML in a CSP sandbox.
+    const preview = await fetch(`${harness.base}${html.previewUrl}`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get('content-security-policy')).toMatch(/^sandbox/);
+    expect(await preview.text()).toBe('<h1>Mockup</h1>');
+    expect((await fetch(`${harness.base}${html.previewUrl!.replace(/\/[^/]+\/mockup/, '/bad/mockup')}`)).status).toBe(404);
+    expect((await fetch(`${harness.base}/api/scopes/${scopeId}/artifacts`)).status).toBe(401);
+    // The per-session MCP endpoint refuses a caller without that session's token.
+    const mcp = await fetch(`${harness.base}/mcp/${session.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' });
+    expect(mcp.status).toBe(401);
 
-    // The user edits from the Artifacts tab: the save quotes the etag it opened, and a stale one is refused.
-    type Saved = Read & { etag: string };
-    const opened = await harness.api<Saved>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`);
-    const saved = await harness.api<Saved>('PUT', `/api/sessions/${session.id}/artifacts/${report.id}`, { content: '# Mine\n', etag: opened.etag });
-    expect(saved.content).toBe('# Mine\n');
-    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# Mine\n');
-    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# The agent again\n');
-    await expect(harness.api('PUT', `/api/sessions/${session.id}/artifacts/${report.id}`, { content: '# Stale\n', etag: saved.etag })).rejects.toThrow(/changed on disk/);
-    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# The agent again\n');
-    // A stored artifact is saved in the app's data folder; a user edit is not a new revision.
-    const planOpened = await harness.api<Saved>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
-    const planSaved = await harness.api<Saved>('PUT', `/api/sessions/${session.id}/artifacts/${plan.id}`, { content: '# Plan, edited', etag: planOpened.etag });
-    expect(planSaved).toMatchObject({ content: '# Plan, edited', artifact: { revision: 1 } });
+    // The user edits it: a save quoting an old etag is refused, and the last editor is the user.
+    const saved = await harness.api<Read>('PUT', `/api/scopes/${scopeId}/artifacts/${plan.id}`, { content: '# Plan, edited', etag: read.etag });
+    expect(saved.artifact.lastEditor.by).toBe('user');
+    await expect(harness.api('PUT', `/api/scopes/${scopeId}/artifacts/${plan.id}`, { content: '# Stale', etag: read.etag })).rejects.toThrow(/409|changed/);
 
-    // Publishing again with the same id updates it instead of adding a copy.
-    await harness.api('POST', `/api/sessions/${session.id}/message`, {
-      text: call('publish_artifact', { id: plan.id, title: 'Migration plan', content: '# Plan v2' }),
-    });
+    // The session cannot overwrite the user's edit without reading it first; with the etag it can.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('publish_artifact', { id: plan.id, content: '# Plan v2' }) });
+    const refused = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'publish_artifact' && /last changed by/.test(JSON.stringify(item)));
+    expect(refused).toBeTruthy();
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('publish_artifact', { id: plan.id, content: '# Plan v2', etag: saved.artifact.etag }) });
     const updated = await harness.waitFor(async () => {
-      const data = await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`);
-      return data.artifact.revision === 2 ? data : null;
+      const data = await harness.api<Read>('GET', `/api/scopes/${scopeId}/artifacts/${plan.id}`);
+      return data.content === '# Plan v2' ? data : null;
     });
-    expect(updated.content).toBe('# Plan v2');
-    expect((await harness.api<Listed>('GET', `/api/sessions/${session.id}/artifacts`)).artifacts).toHaveLength(2);
+    expect(updated.artifact.lastEditor.by).toBe('ai');
 
-    // A referenced file that is deleted is reported, not an error.
-    fs.rmSync(path.join(harness.workspace, 'REPORT.md'));
-    expect((await harness.api<Read>('GET', `/api/sessions/${session.id}/artifacts/${report.id}`)).missing).toBe(true);
-
-    // Dismissing a referenced file only unlists it; dismissing a stored one deletes its text.
-    fs.writeFileSync(path.join(harness.workspace, 'REPORT.md'), '# Still here\n');
-    await harness.api('DELETE', `/api/sessions/${session.id}/artifacts/${report.id}`);
-    expect(fs.readFileSync(path.join(harness.workspace, 'REPORT.md'), 'utf8')).toBe('# Still here\n');
-    const after = await harness.api<Listed>('DELETE', `/api/sessions/${session.id}/artifacts/${plan.id}`);
-    expect(after.artifacts).toHaveLength(0);
-    await expect(harness.api('GET', `/api/sessions/${session.id}/artifacts/${plan.id}`)).rejects.toThrow();
+    // Deleting leaves a tombstone so old links can say so.
+    const after = await harness.api<Listed>('DELETE', `/api/scopes/${scopeId}/artifacts/${plan.id}`);
+    expect(after.artifacts.map((item) => item.id)).toEqual([mockup.id]);
+    expect(after.deleted.map((item) => item.id)).toContain(plan.id);
+    await expect(harness.api('GET', `/api/scopes/${scopeId}/artifacts/${plan.id}`)).rejects.toThrow(/deleted/);
+    await harness.api('DELETE', `/api/scopes/${scopeId}/artifacts/${mockup.id}`);
   }, 90_000);
 
   it('refuses artifacts it cannot show: a path outside the folder, a missing file, both or neither of content and path', async () => {

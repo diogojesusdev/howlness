@@ -24,7 +24,7 @@ import type {
   SessionMetrics,
   SessionMode,
   ArtifactContent,
-  SessionArtifact,
+  RepoArtifact,
   SessionPlan,
   SessionSkills,
   SessionState,
@@ -89,20 +89,11 @@ import {
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
-import {
-  artifactFile,
-  artifactFilename,
-  artifactRelPath,
-  artifactTitle,
-  describePublished,
-  MAX_ARTIFACT_CHARS,
-  publishArtifact,
-  readArtifactFile,
-  sanitizeArtifacts,
-  sortArtifacts,
-  writeArtifactFile,
-  type ArtifactWrite,
-} from './artifacts.js';
+import { artifactFile, sanitizeArtifacts, type SessionArtifact } from './artifacts.js';
+import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from './repo-artifacts.js';
+import { copilotHome } from './copilot/resources.js';
+import type { ArtifactToolHost } from './artifact-tools.js';
+import { MCP_SERVER_NAME } from './mcp-artifacts.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
@@ -321,12 +312,27 @@ export interface SessionHostOptions {
   secrets: SecretStore;
   /** The browser the sessions test their apps in (absent in headless engine tests). */
   ui?: BrowserHost;
+  /** Each repo's artifact collection. */
+  /** The repos' Artifacts tabs; a private store when omitted (tests). */
+  artifacts?: RepoArtifactStore;
+  /**
+   * The engine's own address (`http://127.0.0.1:<port>`), once it listens: Copilot sessions reach the artifact
+   * tools through an MCP endpoint there. Null until then (and in engine tests without a server).
+   */
+  engineUrl?: () => string | null;
 }
 
 /**
  * Owns every agent session: PI session objects, our records, the event stream,
  * questions, approvals, sub-agents and the orchestrator tools.
  */
+/** One line of an artifact list an agent reads. */
+function artifactLine(item: RepoArtifact): string {
+  const owner = item.sessionId ? `by session ${item.sessionTitle ? `"${item.sessionTitle}" ` : ''}${item.sessionId}${item.orphan ? ' (deleted)' : ''}` : 'by the user';
+  const editor = item.lastEditor.by === 'user' ? ` · last edited by the user at ${item.lastEditor.at}` : '';
+  return `${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · ${owner}${editor} · updated ${item.updatedAt}`;
+}
+
 export class SessionHost {
   #hub: EventHub;
   #timeline: TimelineStore;
@@ -337,6 +343,10 @@ export class SessionHost {
   #attachments: AttachmentStore;
   #secrets: SecretStore;
   #ui?: BrowserHost;
+  #artifacts: RepoArtifactStore;
+  #engineUrl: () => string | null;
+  /** Scopes whose old per-session artifacts were moved into the repo collection. */
+  #artifactsMigrated = new Set<string>();
   #records = new Map<string, SessionRecord>();
   #promptContributors: PromptContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
@@ -363,6 +373,8 @@ export class SessionHost {
     this.#settings = options.settings;
     this.#models = options.models;
     this.#copilot = options.copilot;
+    this.#artifacts = options.artifacts ?? new RepoArtifactStore({ sessionExists: (id) => this.hasSession(id) });
+    this.#engineUrl = options.engineUrl ?? (() => null);
     this.#attachments = options.attachments;
     this.#secrets = options.secrets;
     this.#ui = options.ui;
@@ -451,6 +463,7 @@ export class SessionHost {
       artifacts: sanitizeArtifacts(stored.artifacts),
     };
     this.#metas.set(record.id, meta);
+    this.#migrateLegacyArtifacts(record, meta);
     return meta;
   }
 
@@ -680,7 +693,6 @@ export class SessionHost {
       queue: meta.queue,
       steering: live?.steering ?? [],
       plan: meta.plan,
-      artifacts: sortArtifacts(meta.artifacts),
       lastPrompt: lastUser?.kind === 'user' ? lastUser.text : null,
       capabilities: this.#capabilities(record),
     };
@@ -1035,7 +1047,10 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      tools: preset.tools?.length ? preset.tools : undefined,
+      // read_artifacts came after publish_artifact: a preset that allows one gets both.
+      tools: preset.tools?.length
+        ? (preset.tools.includes('publish_artifact') && !preset.tools.includes('read_artifacts') ? [...preset.tools, 'read_artifacts'] : preset.tools)
+        : undefined,
       excludeTools: preset.excludeTools?.length ? preset.excludeTools : undefined,
     });
 
@@ -1090,7 +1105,7 @@ export class SessionHost {
       model: model?.id ?? null,
       thinking: record.thinking,
       contextTier: record.contextTier,
-      mcpServers: copilotMcpServers(record.cwd, record.mcp ?? []),
+      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? []), ...this.#howlnessMcp(record)],
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -1355,113 +1370,164 @@ export class SessionHost {
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
 
-  // ---------- artifacts: what the session published for the user ----------
+  // ---------- artifacts: what sessions published for the user, one collection per repo/folder ----------
 
-  artifactsOf(sessionId: string): SessionArtifact[] {
-    return sortArtifacts(this.#metaOf(sessionId).meta.artifacts);
+  /** The repo collection (`repo-artifacts.ts`) the artifact routes and the Copilot MCP endpoint use. */
+  get artifactStore(): RepoArtifactStore {
+    return this.#artifacts;
+  }
+
+  /** Whether a session exists (still listed, archived or not): an artifact of a removed one is an orphan. */
+  hasSession(sessionId: string): boolean {
+    return this.#records.has(sessionId);
   }
 
   /**
-   * Publishes text or a file of the session folder as an artifact, or updates the one
-   * it names. The text is the tool result; a refusal says why and changes nothing.
+   * Moves the per-session artifacts PI sessions kept before the repo collection into it, once per scope: the stored
+   * text and a referenced file become copies, owned by their session, and the session meta forgets them.
+   */
+  migrateArtifacts(scopeId: string): void {
+    if (this.#artifactsMigrated.has(scopeId)) return;
+    this.#artifactsMigrated.add(scopeId);
+    for (const record of this.#records.values()) {
+      if (record.scopeId === scopeId) this.#meta(record);
+    }
+  }
+
+  #migrateLegacyArtifacts(record: SessionRecord, meta: SessionMeta): void {
+    if (!meta.artifacts.length) return;
+    for (const legacy of [...meta.artifacts].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      try {
+        const file = artifactFile(legacy, { store: paths.sessionArtifacts(record.id), cwd: record.cwd });
+        if (!fs.existsSync(file)) continue;
+        this.#artifacts.publish(
+          record.scopeId,
+          { title: legacy.title, summary: legacy.summary ?? undefined, sourceFile: file, filename: path.basename(file) },
+          { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+        );
+      } catch (error) {
+        console.error(`[session] could not migrate artifact ${legacy.id} of ${record.id}: ${String(error)}`);
+      }
+    }
+    meta.artifacts = [];
+    this.#saveMeta(record, meta);
+    fs.rmSync(paths.sessionArtifacts(record.id), { recursive: true, force: true });
+  }
+
+  /** The artifact tools of one session, as PI's bridge and the Copilot MCP endpoint run them. */
+  artifactTools(sessionId: string): ArtifactToolHost {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('there is no session with this id', 404);
+    return {
+      publish: (input) => this.publishArtifact(record.id, input),
+      list: () => this.artifactListText(record.scopeId),
+      read: ({ id, offset, maxChars }) => this.artifactText(record.scopeId, id, offset, maxChars),
+    };
+  }
+
+  /** The engine's MCP endpoint for this session (the artifact tools), once the engine listens. */
+  #howlnessMcp(record: SessionRecord): Array<Record<string, unknown>> {
+    const base = this.#engineUrl();
+    if (!base) return [];
+    return [{
+      type: 'http',
+      name: MCP_SERVER_NAME,
+      url: `${base}/mcp/${record.id}`,
+      headers: [{ name: 'Authorization', value: `Bearer ${this.#artifacts.sessionToken(record.id)}` }],
+    }];
+  }
+
+  /** What a session published, newest first. */
+  artifactsOf(sessionId: string): RepoArtifact[] {
+    const { record } = this.#metaOf(sessionId);
+    this.migrateArtifacts(record.scopeId);
+    return this.#artifacts.list(record.scopeId).artifacts.filter((item) => item.sessionId === sessionId);
+  }
+
+  /** Where a session may copy a file from: its folder, the app's scratch folder and (Copilot) its own state folder. */
+  #artifactRoots(record: SessionRecord): string[] {
+    const roots = [record.cwd, paths.scratch()];
+    if (record.copilotSessionId) roots.push(path.join(copilotHome(), 'session-state', record.copilotSessionId));
+    return roots;
+  }
+
+  /** A file a session names to publish, confined to its roots; null when outside them or missing. */
+  #artifactSource(record: SessionRecord, wanted: string): string | null {
+    for (const root of this.#artifactRoots(record)) {
+      try {
+        const file = safeJoin(root, wanted);
+        if (file !== path.resolve(root) && fs.statSync(file).isFile()) return file;
+      } catch {
+        // Outside this root, or not there.
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Publishes text, or copies a file, into the repo's artifact collection, or updates the artifact it names. The
+   * text is the tool result; a refusal says why and changes nothing.
    */
   publishArtifact(
     sessionId: string,
-    input: { id?: string; title: string; summary?: string; content?: string; filename?: string; path?: string },
-  ): { text: string; artifact?: SessionArtifact } {
-    const { record, meta } = this.#metaOf(sessionId);
-    const title = artifactTitle(input.title);
-    if (!title) return { text: 'An artifact needs a title.' };
-    const hasContent = typeof input.content === 'string' && input.content.length > 0;
+    input: { id?: string; title?: string; summary?: string; content?: string; filename?: string; path?: string; etag?: string },
+  ): { text: string; artifact?: RepoArtifact } {
+    const { record } = this.#metaOf(sessionId);
+    this.migrateArtifacts(record.scopeId);
     const hasPath = typeof input.path === 'string' && input.path.trim().length > 0;
-    if (hasContent === hasPath) {
-      return { text: hasContent ? 'Give either content or path, not both.' : 'Give the text in content, or a path to a file in the working folder.' };
-    }
-
-    let source: 'stored' | 'file';
-    let location: string;
-    let content = '';
+    let sourceFile: string | null = null;
     if (hasPath) {
-      source = 'file';
-      let relative: string;
-      try {
-        const file = safeJoin(record.cwd, String(input.path));
-        relative = artifactRelPath(path.relative(record.cwd, file));
-        if (!relative || relative.startsWith('..')) return { text: 'The path must be a file inside the working folder.' };
-        if (!fs.statSync(file).isFile()) return { text: `${relative} is not a file.` };
-      } catch (error) {
-        return { text: error instanceof Error && 'status' in error ? error.message : `There is no file at ${String(input.path)} in the working folder.` };
-      }
-      location = relative;
-    } else {
-      source = 'stored';
-      content = String(input.content);
-      if (content.length > MAX_ARTIFACT_CHARS) {
-        return { text: `That text is too long for an artifact (${content.length} characters; the limit is ${MAX_ARTIFACT_CHARS}). Publish a shorter document, or write it to a file and pass its path.` };
-      }
-      location = artifactFilename(title, input.filename);
-    }
-
-    const result = publishArtifact(meta.artifacts, { id: input.id, title, summary: input.summary, source, path: location });
-    if (!result.ok) return { text: result.error };
-    if (source === 'stored') {
-      try {
-        const file = path.join(paths.sessionArtifacts(sessionId), result.artifact.id, result.artifact.path);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, content, 'utf8');
-      } catch (error) {
-        return { text: `The artifact could not be saved: ${error instanceof Error ? error.message : String(error)}` };
+      sourceFile = this.#artifactSource(record, String(input.path).trim());
+      if (!sourceFile) {
+        return { text: `There is no file at ${String(input.path)} in the working folder${record.copilotSessionId ? ' or this session\'s files folder' : ''}.` };
       }
     }
-    meta.artifacts = result.artifacts;
-    this.#saveMeta(record, meta);
-    this.#publishArtifacts(record, meta.artifacts);
-    return { text: describePublished(result.artifact, result.created, meta.artifacts.length), artifact: result.artifact };
-  }
-
-  /** One artifact with its text, read now (a file artifact shows what is on disk). */
-  readArtifact(sessionId: string, artifactId: string): ArtifactContent {
-    const { record, meta } = this.#metaOf(sessionId);
-    const artifact = meta.artifacts.find((item) => item.id === artifactId);
-    if (!artifact) throw fail('artifact not found', 404);
-    let file: string;
     try {
-      file = artifactFile(artifact, { store: paths.sessionArtifacts(sessionId), cwd: record.cwd });
-    } catch {
-      return { artifact, content: '', truncated: false, binary: false, missing: true, etag: '' };
+      const { artifact, created } = this.#artifacts.publish(
+        record.scopeId,
+        { id: input.id, title: input.title, summary: input.summary, filename: input.filename, etag: input.etag, ...(hasPath ? { sourceFile } : { content: input.content }) },
+        { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+      );
+      const total = this.#artifacts.list(record.scopeId).artifacts.length;
+      return {
+        text: `${created ? 'Published' : 'Updated'} artifact "${artifact.title}" (id ${artifact.id}, ${artifact.kind}, ${artifact.filename}, etag ${artifact.etag}). `
+          + `The user sees it in the Artifacts tab of this repo; link it in your reply as [${artifact.title}](howlness:artifact/${artifact.id}). `
+          + `${total} artifact${total === 1 ? '' : 's'} in this repo. To change it later, publish again with this id.`,
+        artifact,
+      };
+    } catch (error) {
+      return { text: error instanceof Error ? error.message : String(error) };
     }
-    return { artifact, ...readArtifactFile(file) };
   }
 
   /**
-   * The user saves an edit of an artifact from the Artifacts tab. The file is the one
-   * the record names (confined to the session's artifact store or working folder);
-   * `etag` guards against overwriting what the agent wrote since it was opened. A user
-   * edit is not a publish: the revision stays, so the agent's history is not muddled.
+   * A relative link a session wrote that is not in its folder (`files/mockup.png` of a Copilot session lives in the
+   * CLI's own state folder): copied into the repo collection once, so the user can open it. Null when not found.
    */
-  writeArtifact(sessionId: string, artifactId: string, input: ArtifactWrite): ArtifactContent {
-    const { record, meta } = this.#metaOf(sessionId);
-    const artifact = meta.artifacts.find((item) => item.id === artifactId);
-    if (!artifact) throw fail('artifact not found', 404);
-    const file = artifactFile(artifact, { store: paths.sessionArtifacts(sessionId), cwd: record.cwd });
-    writeArtifactFile(file, input);
-    return { artifact, ...readArtifactFile(file) };
-  }
-
-  /** The user dismisses an artifact: a stored one is deleted, a referenced file is only unlisted. */
-  removeArtifact(sessionId: string, artifactId: string): SessionArtifact[] {
-    const { record, meta } = this.#metaOf(sessionId);
-    const artifact = meta.artifacts.find((item) => item.id === artifactId);
-    if (!artifact) throw fail('artifact not found', 404);
-    if (artifact.source === 'stored') fs.rmSync(path.join(paths.sessionArtifacts(sessionId), artifact.id), { recursive: true, force: true });
-    meta.artifacts = meta.artifacts.filter((item) => item.id !== artifactId);
-    this.#saveMeta(record, meta);
-    this.#publishArtifacts(record, meta.artifacts);
-    return sortArtifacts(meta.artifacts);
-  }
-
-  #publishArtifacts(record: SessionRecord, artifacts: SessionArtifact[]): void {
-    this.#hub.publish({ type: 'artifacts', sessionId: record.id, artifacts: sortArtifacts(artifacts) });
+  recoverArtifact(sessionId: string, wanted: string): RepoArtifact | null {
+    const record = this.#records.get(sessionId);
+    if (!record?.copilotSessionId) return null;
+    const relative = String(wanted ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    if (!relative) return null;
+    const root = path.join(copilotHome(), 'session-state', record.copilotSessionId);
+    let file: string;
+    try {
+      file = safeJoin(root, relative);
+      if (!fs.statSync(file).isFile()) return null;
+    } catch {
+      return null;
+    }
+    this.migrateArtifacts(record.scopeId);
+    const filename = path.basename(file);
+    const existing = this.#artifacts.list(record.scopeId).artifacts
+      .find((item) => item.sessionId === record.id && item.filename === storedFilename(filename, filename));
+    if (existing) return existing;
+    const title = filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || filename;
+    return this.#artifacts.publish(
+      record.scopeId,
+      { title, summary: `Linked by the session as ${relative}`, sourceFile: file, filename },
+      { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+    ).artifact;
   }
 
   #publishPlan(record: SessionRecord, plan: SessionPlan): void {
@@ -1526,6 +1592,7 @@ export class SessionHost {
       const sections = harnessSections({
         backend: 'copilot',
         presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
+        artifacts: this.#engineUrl() !== null,
         contributed: this.#contributedPrompt(record),
       });
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
@@ -2236,7 +2303,7 @@ export class SessionHost {
         steering: false,
         questions: this.#copilot.cachedStatus()?.questions ?? false,
         plan: false,
-        artifacts: false,
+        artifacts: true,
         subagents: false,
         skills: true,
         approvals: true,
@@ -2663,6 +2730,8 @@ export class SessionHost {
       if (live.copilot) await this.#copilot.deleteSession(live.copilot.id);
       this.#live.delete(sessionId);
     }
+    // Its artifacts stay with the repo (marked orphan); old ones are moved there first.
+    this.#meta(record);
     this.#records.delete(sessionId);
     this.#metas.delete(sessionId);
     this.#save();
@@ -2670,6 +2739,7 @@ export class SessionHost {
     void this.#ui?.closeSession(sessionId);
     fs.rmSync(paths.sessionMeta(sessionId), { force: true });
     fs.rmSync(paths.sessionArtifacts(sessionId), { recursive: true, force: true });
+    this.#artifacts.announce(record.scopeId);
     this.#timeline.remove(sessionId);
   }
 
@@ -2887,9 +2957,7 @@ export class SessionHost {
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
       },
-      artifacts: {
-        publish: (input) => this.publishArtifact(record.id, input),
-      },
+      artifacts: this.artifactTools(record.id),
       plan: {
         setGoal: (input) => {
           const result = this.setGoal(record.id, input);
@@ -3136,27 +3204,46 @@ export class SessionHost {
   #artifactList(sessionId: string): string {
     const artifacts = this.artifactsOf(sessionId);
     if (!artifacts.length) return 'Artifacts: none.';
-    return ['Artifacts (read one with read_session_artifacts):', ...artifacts.map((item) => `- ${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · updated ${item.updatedAt}`)].join('\n');
+    return ['Artifacts it published (read one with read_session_artifacts):', ...artifacts.map((item) => `- ${artifactLine(item)}`)].join('\n');
   }
 
-  /** read_session_artifacts: the list, or one artifact's text from `offset`. */
-  #readSessionArtifact(sessionId: string, artifactId: string | undefined, offset: number, maxChars: number): string {
-    if (!this.#records.has(sessionId)) throw new Error('there is no session with this id');
-    if (!artifactId) return this.#artifactList(sessionId);
-    let read: ArtifactContent;
-    try {
-      read = this.readArtifact(sessionId, artifactId);
-    } catch {
-      throw new Error(`that session has no artifact ${artifactId}. ${this.#artifactList(sessionId)}`);
+  /** Every artifact of a repo/folder, for an agent: who made it, who changed it last. */
+  artifactListText(scopeId: string): string {
+    this.migrateArtifacts(scopeId);
+    const { artifacts } = this.#artifacts.list(scopeId);
+    if (!artifacts.length) return 'This repo/folder has no artifacts yet.';
+    return [`Artifacts of this repo/folder (${artifacts.length}, newest first):`, ...artifacts.map((item) => `- ${artifactLine(item)}`)].join('\n');
+  }
+
+  /** One artifact for an agent: its text from `offset` (text kinds), or what it is and where the user sees it. */
+  artifactText(scopeId: string, artifactId: string, offset = 0, maxChars = 20_000): string {
+    this.migrateArtifacts(scopeId);
+    const read = this.#artifacts.read(scopeId, artifactId);
+    const { artifact } = read;
+    const head = `# ${artifact.title} (id ${artifact.id}, ${artifact.kind}, ${artifact.filename}, etag ${artifact.etag})\n`
+      + `Last changed by ${describeEditor(artifact.lastEditor)}${artifact.lastEditor.by === 'user' ? ' (the user edited it: respect their changes)' : ''}.\n`;
+    if (read.missing) return `${head}\nIts file is missing from the app data folder.`;
+    if (!isTextKind(artifact.kind) || read.binary) {
+      return `${head}\nIt is ${artifact.kind === 'image' ? 'an image' : 'a binary file'} (${artifact.size} bytes); the user sees it in the Artifacts tab. It cannot be read as text here.`;
     }
-    if (read.missing) return `"${read.artifact.title}" points to ${read.artifact.path}, which no longer exists.`;
-    if (read.binary) return `"${read.artifact.title}" is a binary file (${read.artifact.path}); it cannot be read as text.`;
     const slice = read.content.slice(offset, offset + maxChars);
     const end = offset + slice.length;
     const more = end < read.content.length
       ? `\n\n(characters ${offset}–${end} of ${read.content.length}; pass offset=${end} to read on)`
       : read.truncated ? '\n\n(the file is longer than the read limit; the rest cannot be read here)' : '';
-    return `# ${read.artifact.title} (${read.artifact.id}, ${read.artifact.path})\n\n${slice}${more}`;
+    return `${head}\n${slice}${more}`;
+  }
+
+  /** read_session_artifacts: the session's list, or one artifact of its repo from `offset`. */
+  #readSessionArtifact(sessionId: string, artifactId: string | undefined, offset: number, maxChars: number): string {
+    const record = this.#records.get(sessionId);
+    if (!record) throw new Error('there is no session with this id');
+    if (!artifactId) return this.#artifactList(sessionId);
+    try {
+      return this.artifactText(record.scopeId, artifactId, offset, maxChars);
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)} ${this.#artifactList(sessionId)}`);
+    }
   }
 
   /**

@@ -13,7 +13,7 @@ export const RICH_GUIDANCE = [
   '- mai-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
   '- mai-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
   '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
-  'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>). Paths are relative to the session folder. Only link to files, sessions and changes you know exist.',
+  'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>), [label](howlness:artifact/<artifact id>). Paths are relative to the session folder. Only link to files, sessions, changes and artifacts you know exist.',
   'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
 ].join('\n');
 
@@ -28,12 +28,21 @@ export const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an
   + 'as you go, marking finished items completed instead of deleting them. Redefine the goal or the list when the task changes: '
   + 'the user is watching it, so keep it accurate rather than optimistic.';
 
-export const ARTIFACT_GUIDANCE = 'The session has an Artifacts tab on the right where the user opens and reads what you publish with '
-  + 'publish_artifact. Publish a document the user will want to read in full or return to: a report, a plan, a spec, an analysis, '
-  + 'a review. Give it a short title (and a one-line summary), put the text in content, or point at a file that already exists in '
-  + 'the working folder. Then keep your reply short and say it is in the Artifacts tab instead of pasting it again. Do not publish '
-  + 'short answers, code changes, command output or anything the user did not need to keep: one good artifact beats several '
-  + 'fragments. When the work moves, update the artifact (publish again with its id) instead of adding a new copy.';
+export const ARTIFACT_GUIDANCE = [
+  'Artifacts: this repo/folder has an Artifacts tab where the user opens, reads, edits, quotes and deletes what sessions publish '
+  + 'with the publish_artifact tool. It is the place for deliverables the user looks at rather than code: visual concepts and design '
+  + 'options (images, SVG), mockups and interactive HTML prototypes (one self-contained .html file; scripts run in a sandbox), '
+  + 'reports, plans, specs, analyses and reviews. Always prefer it for those over writing a file into the repo or a scratch '
+  + 'folder and linking to it: the user cannot open such links, and they must never land in the repo. Real source changes, '
+  + 'tests, docs and config the project keeps stay ordinary files in the repo.',
+  'How: put text in content, or write the file outside the repo first (an image, an HTML page) and pass its path. Give it a short '
+  + 'title and a one-line summary. The tool answers with an id; link it in your reply as [title](howlness:artifact/<id>) and keep '
+  + 'the reply short instead of pasting the artifact again. Do not publish short answers, command output or fragments: one good '
+  + 'artifact beats several. When the work moves, update the same artifact (publish again with its id and etag) instead of adding a copy.',
+  'Artifacts are shared by every session of this repo/folder: read_artifacts lists them (without an id) or reads one (with an id). '
+  + 'The user can edit an artifact too: when it says the user edited it last, read it first and keep their changes. A refused '
+  + 'publish means someone changed it since you read it: read it again, then publish with the new etag.',
+].join('\n');
 
 /**
  * My Notes is the user's private scratchpad, so the framing is deliberately
@@ -73,7 +82,7 @@ export interface HarnessOptions {
   emoji?: boolean;
   ui?: boolean;
   notes?: boolean;
-  /** The session can publish artifacts (the tool exists). */
+  /** The session can publish artifacts (PI's tool, or the howlness MCP server of a Copilot session). */
   artifacts?: boolean;
   /** Extra instructions contributed by features (OpenSpec and the like). */
   contributed?: string[];
@@ -94,7 +103,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi ? PLAN_GUIDANCE : '',
     pi && options.ui ? UI_GUIDANCE : '',
     pi && options.notes ? NOTES_GUIDANCE : '',
-    pi && options.artifacts ? ARTIFACT_GUIDANCE : '',
+    options.artifacts ? ARTIFACT_GUIDANCE : '',
     ...(options.contributed ?? []),
   ].filter(Boolean);
 }

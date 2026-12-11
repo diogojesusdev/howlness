@@ -1,0 +1,117 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { previewHeaders, RepoArtifactStore } from '../src/repo-artifacts.js';
+import { handleMcp } from '../src/mcp-artifacts.js';
+import type { ArtifactToolHost } from '../src/artifact-tools.js';
+
+let dataDir = '';
+let previous: string | undefined;
+
+beforeEach(() => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'howlness-artifacts-'));
+  previous = process.env.HOWLNESS_DATA_DIR;
+  process.env.HOWLNESS_DATA_DIR = dataDir;
+});
+
+afterEach(() => {
+  if (previous === undefined) delete process.env.HOWLNESS_DATA_DIR;
+  else process.env.HOWLNESS_DATA_DIR = previous;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+const ai = (sessionId: string) => ({ by: 'ai' as const, sessionId, sessionTitle: `Session ${sessionId}` });
+
+describe('RepoArtifactStore', () => {
+  it('keeps artifacts per scope in the app data folder and updates one by id', () => {
+    const store = new RepoArtifactStore();
+    const { artifact } = store.publish('scope-a', { title: 'Plan', content: '# Plan' }, ai('s1'));
+    expect(artifact.kind).toBe('markdown');
+    expect(store.list('scope-b').artifacts).toHaveLength(0);
+    expect(fs.existsSync(path.join(dataDir, 'repo-artifacts', 'scope-a'))).toBe(true);
+
+    const again = store.publish('scope-a', { id: artifact.id, content: '# Plan v2' }, ai('s1'));
+    expect(again.created).toBe(false);
+    expect(store.read('scope-a', artifact.id).content).toBe('# Plan v2');
+    expect(store.list('scope-a').artifacts).toHaveLength(1);
+  });
+
+  it('refuses to overwrite what someone else changed last without the current etag', () => {
+    const store = new RepoArtifactStore();
+    const { artifact } = store.publish('s', { title: 'Report', content: 'one' }, ai('s1'));
+    const edited = store.write('s', artifact.id, { content: 'user text', etag: artifact.etag }, { by: 'user' });
+    expect(edited.artifact.lastEditor.by).toBe('user');
+
+    expect(() => store.publish('s', { id: artifact.id, content: 'ai text' }, ai('s1'))).toThrow(/last changed by/);
+    expect(() => store.publish('s', { id: artifact.id, content: 'ai text', etag: artifact.etag }, ai('s1'))).toThrow(/etag/);
+    const ok = store.publish('s', { id: artifact.id, content: 'ai text', etag: edited.artifact.etag }, ai('s1'));
+    expect(ok.artifact.lastEditor).toMatchObject({ by: 'ai', sessionId: 's1' });
+  });
+
+  it('copies a file in, and leaves a tombstone when deleted', () => {
+    const store = new RepoArtifactStore();
+    const png = path.join(dataDir, 'icon.png');
+    fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const { artifact } = store.publish('s', { title: 'Icons', sourceFile: png }, ai('s1'));
+    expect(artifact).toMatchObject({ kind: 'image', mime: 'image/png' });
+    expect(store.read('s', artifact.id).binary).toBe(true);
+
+    store.remove('s', artifact.id);
+    expect(store.list('s').deleted.map((item) => item.id)).toEqual([artifact.id]);
+    expect(() => store.get('s', artifact.id)).toThrow(/deleted/);
+  });
+
+  it('marks artifacts of deleted sessions as orphans', () => {
+    const store = new RepoArtifactStore({ sessionExists: (id) => id === 'alive' });
+    store.publish('s', { title: 'A', content: 'a' }, ai('alive'));
+    store.publish('s', { title: 'B', content: 'b' }, ai('gone'));
+    const orphans = Object.fromEntries(store.list('s').artifacts.map((item) => [item.title, !!item.orphan]));
+    expect(orphans).toEqual({ A: false, B: true });
+  });
+
+  it('serves previews only for a valid signature of the current version', () => {
+    const store = new RepoArtifactStore();
+    const { artifact } = store.publish('s', { title: 'Proto', filename: 'proto.html', content: '<p>hi</p>' }, ai('s1'));
+    const [, , , scope, id, signature] = store.previewPath(artifact).split('/');
+    expect(store.preview(scope!, id!, signature!)?.data.toString()).toBe('<p>hi</p>');
+    expect(store.preview(scope!, id!, 'x'.repeat(signature!.length))).toBeNull();
+
+    store.publish('s', { id: artifact.id, content: '<p>v2</p>' }, ai('s1'));
+    expect(store.preview(scope!, id!, signature!)).toBeNull();
+  });
+
+  it('sandboxes HTML so a prototype cannot reach the app', () => {
+    const headers = previewHeaders({ kind: 'html', mime: 'text/html', filename: 'a.html' }, false);
+    expect(headers['content-security-policy']).toMatch(/^sandbox /);
+    expect(headers['content-security-policy']).not.toContain('allow-same-origin');
+  });
+
+  it('checks per-session MCP tokens', () => {
+    const store = new RepoArtifactStore();
+    expect(store.checkSessionToken('s1', store.sessionToken('s1'))).toBe(true);
+    expect(store.checkSessionToken('s2', store.sessionToken('s1'))).toBe(false);
+  });
+});
+
+describe('handleMcp', () => {
+  const host: ArtifactToolHost = {
+    publish: () => ({ text: 'Published.' }),
+    list: () => 'No artifacts yet.',
+    read: () => 'text',
+  };
+
+  it('initializes, lists the artifact tools and calls them', () => {
+    const init = handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, host) as { result: { protocolVersion: string } };
+    expect(init.result.protocolVersion).toBe('2025-03-26');
+    const list = handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, host) as { result: { tools: Array<{ name: string }> } };
+    expect(list.result.tools.map((tool) => tool.name)).toEqual(['publish_artifact', 'read_artifacts']);
+    const call = handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_artifacts', arguments: {} } }, host) as { result: { content: Array<{ text: string }> } };
+    expect(call.result.content[0]!.text).toBe('No artifacts yet.');
+  });
+
+  it('sends nothing back for notifications and an error for unknown methods', () => {
+    expect(handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, host)).toBeNull();
+    expect(handleMcp({ jsonrpc: '2.0', id: 4, method: 'nope' }, host)).toMatchObject({ error: { code: -32601 } });
+  });
+});

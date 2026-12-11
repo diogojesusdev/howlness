@@ -20,6 +20,8 @@ import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
+import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
+import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
 import { branchChanges, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
@@ -79,7 +81,17 @@ async function main(): Promise<void> {
   // re-exports the whole CLI and TUI, seconds of module evaluation), so it is
   // started after the HTTP server is reachable; see `bootModels` below.
   const ui = new BrowserHost();
+  // Each repo's Artifacts tab (repo-artifacts.ts). The session lookup is late-bound: the host is created next.
+  let sessionsRef: SessionHost | null = null;
+  let engineUrl: string | null = null;
+  const artifacts = new RepoArtifactStore({
+    onChange: (scopeId, list) => hub.publish({ type: 'artifacts', sessionId: '', scopeId, ...list }),
+    sessionExists: (sessionId) => sessionsRef?.hasSession(sessionId) ?? true,
+  });
+  scopes.use({ removed: (id) => artifacts.removeScope(id) });
   const sessions = new SessionHost({
+    artifacts,
+    engineUrl: () => engineUrl,
     hub,
     timeline,
     scopes,
@@ -90,6 +102,7 @@ async function main(): Promise<void> {
     secrets,
     ui,
   });
+  sessionsRef = sessions;
   // The memory every session of a scope is shown when it opens, and the
   // memory_* tools it keeps it with. A tagged OpenSpec session gets it too:
   // one memory per folder, not one per feature. The Copilot CLI backend has no
@@ -529,19 +542,75 @@ async function main(): Promise<void> {
       return changedMemory(params.id!);
     })
 
+    // The repo's Artifacts tab: what sessions published (mockups, prototypes, reports), kept in the app data folder.
+    .get('/api/scopes/:id/artifacts', ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      sessions.migrateArtifacts(scope.id);
+      return artifacts.list(scope.id);
+    })
+    .get('/api/scopes/:id/artifacts/:artifactId', ({ params }) => {
+      sessions.migrateArtifacts(params.id!);
+      return artifacts.read(params.id!, params.artifactId!);
+    })
+    // The bytes, with the app token: to download, or to copy an image.
+    .get('/api/scopes/:id/artifacts/:artifactId/raw', ({ params, url, res }) => {
+      const { artifact, data } = artifacts.bytes(params.id!, params.artifactId!);
+      res.writeHead(200, { ...previewHeaders(artifact, url.searchParams.get('download') === '1'), 'content-length': data.length });
+      res.end(data);
+      return undefined;
+    })
+    // The user's edit of a text artifact; `etag` refuses a stale save (409) so an agent's newer write is not lost.
+    .put('/api/scopes/:id/artifacts/:artifactId', ({ params, body }) => {
+      const input = jsonBody<{ content?: unknown; etag?: unknown; force?: unknown; sessionId?: unknown }>(body);
+      const sessionId = typeof input.sessionId === 'string' && sessions.hasSession(input.sessionId) ? input.sessionId : null;
+      return artifacts.write(params.id!, params.artifactId!, { content: input.content, etag: input.etag, force: input.force === true }, { by: 'user', sessionId });
+    })
+    .delete('/api/scopes/:id/artifacts/:artifactId', ({ params }) => artifacts.remove(params.id!, params.artifactId!))
+
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
     .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
-    .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id) }))
-    .get('/api/sessions/:id/artifacts/:artifactId', ({ params }) => sessions.readArtifact(params.id, params.artifactId))
-    // The user's edit of an artifact: the file is the one the artifact names, and `etag` refuses a stale save (409).
-    .put('/api/sessions/:id/artifacts/:artifactId', ({ params, body }) => {
-      const input = jsonBody<{ content?: unknown; etag?: unknown; force?: unknown }>(body);
-      return sessions.writeArtifact(params.id, params.artifactId, { content: input.content, etag: input.etag, force: input.force === true });
+    .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id!) }))
+    // A link a session wrote to a file that is not in its folder (a Copilot session's `files/...`): kept as an artifact.
+    .post('/api/sessions/:id/artifacts/recover', ({ params, body }) => {
+      const input = jsonBody<{ path?: unknown }>(body);
+      const artifact = sessions.recoverArtifact(params.id!, String(input.path ?? ''));
+      if (!artifact) throw new HttpError(404, `${String(input.path ?? '')} is not in the session's folder, and the session did not keep it anywhere else.`);
+      return { artifact };
     })
-    .delete('/api/sessions/:id/artifacts/:artifactId', ({ params }) => ({ artifacts: sessions.removeArtifact(params.id, params.artifactId) }))
+
+    // A read-only, signed URL of one artifact version, for an <img> or the sandboxed iframe of an HTML artifact.
+    // HTML and SVG answer with a CSP sandbox, so they run in an opaque origin that cannot call this engine.
+    .open('GET', '/preview/artifacts/:scopeId/:artifactId/:signature/:name', ({ params, res }) => {
+      const found = artifacts.preview(params.scopeId!, params.artifactId!, params.signature!);
+      if (!found) throw new HttpError(404, 'This preview link is no longer valid.');
+      res.writeHead(200, { ...previewHeaders(found.artifact, false), 'content-length': found.data.length });
+      res.end(found.data);
+      return undefined;
+    })
+    // Copilot CLI sessions reach the artifact tools here (MCP, Streamable HTTP), each with its own token.
+    .open('POST', '/mcp/:sessionId', ({ params, req, res, body }) => {
+      const header = String(req.headers.authorization ?? '');
+      const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+      if (!sessions.hasSession(params.sessionId!) || !artifacts.checkSessionToken(params.sessionId!, token)) throw new HttpError(401, 'unauthorized');
+      const answer = handleMcp(body, sessions.artifactTools(params.sessionId!));
+      if (!answer) {
+        res.writeHead(202).end();
+        return undefined;
+      }
+      return answer;
+    })
+    .open('GET', '/mcp/:sessionId', ({ res }) => {
+      res.writeHead(405, { allow: 'POST' }).end();
+      return undefined;
+    })
+    .open('DELETE', '/mcp/:sessionId', ({ res }) => {
+      res.writeHead(405, { allow: 'POST' }).end();
+      return undefined;
+    })
     .post('/api/sessions/:id/message', async ({ params, body }) => {
       const input = jsonBody<{
         text: string; attachments?: AttachmentRef[]; quotes?: string[];
@@ -690,6 +759,7 @@ async function main(): Promise<void> {
   });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
+  engineUrl = `http://127.0.0.1:${port}`;
   stage('listen');
   // The desktop shell reads this line to learn the port before it shows the window.
   console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);

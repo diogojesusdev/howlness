@@ -19,6 +19,8 @@ interface Route {
   parts: string[];
   handler: Handler;
   raw?: boolean;
+  /** Checks its own credentials (a signed URL, a per-session token) instead of the app token. */
+  open?: boolean;
 }
 
 export class HttpError extends Error {
@@ -84,6 +86,15 @@ export class ApiServer {
     return this.#add('DELETE', path, handler);
   }
 
+  /**
+   * A route that does not need the app token because the handler checks its own credentials: a preview URL signed
+   * for one artifact version, or a session's own MCP token. Anything it serves must be safe to the bearer of those.
+   */
+  open(method: 'GET' | 'POST' | 'DELETE', path: string, handler: Handler): this {
+    this.#routes.push({ method, parts: path.split('/').filter(Boolean), handler, open: true });
+    return this;
+  }
+
   #add(method: string, path: string, handler: Handler, raw = false): this {
     this.#routes.push({ method, parts: path.split('/').filter(Boolean), handler, raw });
     return this;
@@ -125,10 +136,6 @@ export class ApiServer {
       res.writeHead(isAllowedOrigin ? 204 : 403).end();
       return;
     }
-    if (!this.#authorized(req, url)) {
-      this.#send(res, 401, { error: 'unauthorized' });
-      return;
-    }
     const method = req.method ?? 'GET';
     const parts = url.pathname.split('/').filter(Boolean);
     let match: { route: Route; params: Record<string, string> } | null = null;
@@ -139,6 +146,10 @@ export class ApiServer {
         match = { route, params };
         break;
       }
+    }
+    if (!match?.route.open && !this.#authorized(req, url)) {
+      this.#send(res, 401, { error: 'unauthorized' });
+      return;
     }
     if (!match) {
       this.#send(res, 404, { error: 'not found' });

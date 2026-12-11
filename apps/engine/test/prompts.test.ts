@@ -13,11 +13,20 @@ describe('harnessSections', () => {
   it('keeps howlness-only tool guidance away from Copilot', () => {
     const pi = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
     const copilot = harnessSections({ backend: 'copilot', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
-    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji', 'publish_artifact']) {
+    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji']) {
       expect(pi).toContain(tool);
       expect(copilot).not.toContain(tool);
     }
     expect(copilot).toContain('mai-code');
+  });
+
+  it('tells both backends to prefer artifacts for visual and report deliverables when they can publish', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend, artifacts: true }).join('\n');
+      expect(text).toContain('publish_artifact');
+      expect(text).toMatch(/never land in the repo/);
+      expect(harnessSections({ backend }).join('\n')).not.toContain('publish_artifact');
+    }
   });
 
   it('puts feature contributions last', () => {

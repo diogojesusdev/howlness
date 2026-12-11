@@ -1616,8 +1616,6 @@ export interface ChatPayload {
   steering: string[];
   /** The visible goal and todo list of this session. */
   plan: SessionPlan;
-  /** What the session published to its Artifacts tab, newest update first. */
-  artifacts?: SessionArtifact[];
   /** Last user prompt, so the UI can offer "retry" after a failure. */
   lastPrompt?: string | null;
   /** What this session's backend can actually do. */
@@ -1681,44 +1679,77 @@ export interface SessionPlan {
   todos: TodoItem[];
 }
 
-/** How the Artifacts tab shows an artifact's text: rendered markdown, or monospace. */
-export type ArtifactKind = 'markdown' | 'text';
+/**
+ * How the Artifacts tab shows an artifact: rendered markdown, monospace text, a sandboxed HTML page, an image, or
+ * (anything else) a file to download.
+ */
+export type ArtifactKind = 'markdown' | 'text' | 'html' | 'image' | 'file';
+
+/** Who last wrote an artifact: the user from the Artifacts tab, or an agent session. */
+export interface ArtifactEditor {
+  by: 'user' | 'ai';
+  /** The session that wrote it (AI), or the one the user had open; null when unknown. */
+  sessionId?: string | null;
+  sessionTitle?: string | null;
+  at: string;
+}
 
 /**
- * Something the session decided to keep in front of the user: a report, a plan, a
- * spec. Either the app stored the text the agent wrote (`source: 'stored'`) or the
- * agent pointed at a file in the session's folder (`source: 'file'`, read live).
+ * Something a session decided to keep in front of the user: a design, a mockup, a report, a plan. Kept by howlness in
+ * its data folder, never in the repo, in one collection per repo or folder that every session of it shares.
  */
-export interface SessionArtifact {
+export interface RepoArtifact {
   id: string;
+  scopeId: string;
   title: string;
   /** One line on what it is, shown under the title in the list. */
   summary?: string | null;
   kind: ArtifactKind;
-  source: 'stored' | 'file';
-  /** File name for a stored artifact, path inside the session folder for a file. */
-  path: string;
+  /** The stored file's name (no folders). */
+  filename: string;
+  mime: string;
+  size: number;
   createdAt: string;
   updatedAt: string;
-  /** How many times the agent published it (1 = never changed). */
-  revision: number;
+  /** The session that published it first. */
+  sessionId: string | null;
+  sessionTitle?: string | null;
+  /** That session no longer exists. */
+  orphan?: boolean;
+  lastEditor: ArtifactEditor;
+  /** Hash of the stored bytes: a write quoting another one is refused (409). */
+  etag: string;
 }
 
-/** An artifact with its text, as the reader shows it. */
+/** An artifact that was deleted, so an old link can say so instead of "not found". */
+export interface DeletedArtifact {
+  id: string;
+  title: string;
+  deletedAt: string;
+}
+
+export interface RepoArtifactList {
+  artifacts: RepoArtifact[];
+  deleted: DeletedArtifact[];
+}
+
+/** An artifact with its text (for text kinds), as the reader shows it. */
 export interface ArtifactContent {
-  artifact: SessionArtifact;
+  artifact: RepoArtifact;
   content: string;
   /** The text was cut at the read limit. */
   truncated: boolean;
-  /** The file is not text (or is gone): nothing to show. */
+  /** Not text: shown by `previewUrl` (image, HTML) or downloaded. */
   binary: boolean;
-  /** A referenced file that no longer exists. */
+  /** The stored file is gone. */
   missing?: boolean;
-  /**
-   * Hash of the file as read. An edit quotes it when saving; the engine refuses (409) when the file changed since,
-   * so the user never silently overwrites what the agent wrote meanwhile. Empty when there is nothing to edit.
-   */
+  /** Hash of the file as read; an edit quotes it when saving. */
   etag?: string;
+  /**
+   * A read-only URL of the bytes, signed for this artifact and version and needing no app token, for an `<img>` or a
+   * sandboxed `<iframe>`. Relative to the engine's origin.
+   */
+  previewUrl?: string;
 }
 
 export interface Statement {
@@ -1761,7 +1792,7 @@ export type EngineEvent =
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
-  | { type: 'artifacts'; sessionId: string; seq: number; at: string; artifacts: SessionArtifact[]; }
+  | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; };
 

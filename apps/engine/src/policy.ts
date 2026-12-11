@@ -62,8 +62,9 @@ const INTERNAL_TOOLS = new Set([
   // The visible plan: it only writes the session's own goal and todo list.
   'set_goal',
   'todo_write',
-  // Publishes text (or points at a file of the folder) for the session's Artifacts tab; stored in the app's data folder, never the repo.
+  // The repo's Artifacts tab: copies text or a file into the app's data folder, never the repo, and reads it back.
   'publish_artifact',
+  'read_artifacts',
   // Reads the user's own notes; nothing may write them.
   'read_my_notes',
   // Names the session with an emoji: a label, not a change to the machine.
