@@ -483,6 +483,12 @@ class Store {
         }
         return;
       }
+      case 'question.dismissed': {
+        this.questions = this.questions.filter((q) => q.id !== event.questionId);
+        const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === event.questionId);
+        if (item && item.kind === 'question') item.question.dismissedAt = event.at;
+        return;
+      }
       case 'approval.asked': {
         if (isSelected) {
           this.approvals = [...this.approvals.filter((a) => a.id !== event.approval.id), event.approval];

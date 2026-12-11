@@ -37,6 +37,9 @@ let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 // An answer can be attachments with no text, so the timestamp is the reliable flag.
 let answered = $derived(!!question.answeredAt);
+// The user stopped the turn instead of answering: the card stays as a record, without controls.
+let dismissed = $derived(!!question.dismissedAt);
+let settled = $derived(answered || dismissed);
 const content = $derived(splitQuestionBody(question.question));
 
 /** The value the user said is not a secret, so the warning does not come back for it. */
@@ -53,7 +56,7 @@ function stored(name: string) {
 }
 
 async function addFiles(list: FileList | File[] | null): Promise<void> {
-  if (!list || answered || busy) return;
+  if (!list || settled || busy) return;
   const current = draft;
   try {
     await current.addFiles(list);
@@ -107,19 +110,19 @@ async function dismiss() {
 <div class="hl-ask" class:drag={dragOver}
   role="group" aria-label="Question from the agent"
   ondragover={(event) => {
-    if (answered) return;
+    if (settled) return;
     event.preventDefault();
     dragOver = true;
   }}
   ondragleave={() => (dragOver = false)}
   ondrop={(event) => {
-    if (answered) return;
+    if (settled) return;
     event.preventDefault();
     dragOver = false;
     void addFiles(event.dataTransfer?.files ?? null);
   }}
   onpaste={(event) => {
-    if (answered) return;
+    if (settled) return;
     const files = [...(event.clipboardData?.files ?? [])];
     if (files.length) {
       event.preventDefault();
@@ -127,8 +130,8 @@ async function dismiss() {
     }
   }}>
   <div class="hl-ask-tag">
-    <Icon name={answered ? 'circle-check' : 'message-circle-question'} size={13} />
-    {#if answered}Answered{:else}Question for you{/if}
+    <Icon name={answered ? 'circle-check' : dismissed ? 'circle-x' : 'message-circle-question'} size={13} />
+    {#if answered}Answered{:else if dismissed}Dismissed{:else}Question for you{/if}
     {#if question.ref}<span class="ws-faint">· {question.ref}</span>{/if}
   </div>
   {#if question.context}
@@ -146,6 +149,8 @@ async function dismiss() {
         <AttachmentChips files={question.answerAttachments} />
       </div>
     {/if}
+  {:else if dismissed}
+    <div class="hl-ask-context">The turn was stopped before an answer.</div>
   {:else}
     {#if question.choices.length > 0}
       <div class="hl-ask-choices" role="radiogroup" aria-label="Choices">

@@ -12,7 +12,14 @@ export interface Harness {
   workspace: string;
   api: <T>(method: string, url: string, body?: unknown) => Promise<T>;
   waitFor: <T>(probe: () => Promise<T | null | undefined>, timeoutMs?: number) => Promise<T>;
-  stop: () => void;
+  /** `keep` leaves the data folder and workspace for a restarted engine (see `startEngine` options). */
+  stop: (options?: { keep?: boolean }) => Promise<void>;
+}
+
+export interface HarnessOptions {
+  /** Reuse a stopped engine's folders to test what a restart sees. */
+  dataDir?: string;
+  workspace?: string;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,12 +28,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Boots the real engine on a port with the deterministic mock provider, in a
  * throwaway data dir, and gives tests a tiny HTTP client.
  */
-export async function startEngine(port: number): Promise<Harness> {
+export async function startEngine(port: number, options: HarnessOptions = {}): Promise<Harness> {
   const tempRoot = path.join(repoRoot, '.test-tmp');
   fs.mkdirSync(tempRoot, { recursive: true });
-  const dataDir = fs.mkdtempSync(path.join(tempRoot, `engine-${port}-`));
-  const workspace = fs.mkdtempSync(path.join(tempRoot, `ws-${port}-`));
-  fs.writeFileSync(path.join(workspace, 'README.md'), '# demo\n');
+  const dataDir = options.dataDir ?? fs.mkdtempSync(path.join(tempRoot, `engine-${port}-`));
+  const workspace = options.workspace ?? fs.mkdtempSync(path.join(tempRoot, `ws-${port}-`));
+  if (!options.workspace) fs.writeFileSync(path.join(workspace, 'README.md'), '# demo\n');
   const base = `http://127.0.0.1:${port}`;
   const entry = process.env.HOWLNESS_ENGINE_ENTRY;
   const engineArgs = entry
@@ -115,8 +122,16 @@ export async function startEngine(port: number): Promise<Harness> {
     workspace,
     api,
     waitFor,
-    stop: () => {
+    stop: async (stopOptions: { keep?: boolean } = {}) => {
+      // Wait for the process to exit, so a restarted engine never opens the same
+      // data folder while this one is still writing it.
+      const ended = new Promise<void>((resolve) => {
+        if (exit) resolve();
+        else child.once('exit', () => resolve());
+      });
       child.kill();
+      await Promise.race([ended, sleep(8_000)]);
+      if (stopOptions.keep) return;
       // The engine may still be writing while it exits: retry instead of failing the suite on ENOTEMPTY/EBUSY.
       fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -136,6 +151,7 @@ export interface TimelineLike {
   ok?: boolean;
   images?: Array<{ id: string; name: string }>;
   steps?: Array<{ label: string; prompt: string; kind?: string }>;
+  question?: { id: string; question: string; answeredAt?: string | null; dismissedAt?: string | null; answer?: string | null };
   sessionIds?: string[];
   note?: string;
   from?: string;

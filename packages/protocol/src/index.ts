@@ -1618,6 +1618,8 @@ export interface Question {
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;
+  /** Set when the turn was stopped before an answer: the question no longer waits. */
+  dismissedAt?: string | null;
   /** Files (images included) the user attached to the answer. */
   answerAttachments?: AttachmentRef[];
 }
@@ -1860,6 +1862,8 @@ export type EngineEvent =
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
   | { type: 'question.asked'; sessionId: string; seq: number; at: string; question: Question; }
   | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; }
+  /** The user stopped the turn before answering: the question is settled and waits for nothing. */
+  | { type: 'question.dismissed'; sessionId: string; seq: number; at: string; questionId: string; }
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
   | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }

@@ -43,7 +43,7 @@ async function createOrchestrator(prompt: string, scope: string): Promise<{ id: 
 async function chat(id: string): Promise<{
   items: TimelineLike[];
   metrics: { costUsd: number; contextTokens: number };
-  questions: Array<{ id: string; question: string; answeredAt?: string | null; answer?: string; answerAttachments?: Array<{ name: string; kind: string }> }>;
+  questions: Array<{ id: string; question: string; answeredAt?: string | null; dismissedAt?: string | null; answer?: string; answerAttachments?: Array<{ name: string; kind: string }> }>;
   queue: Array<{ id: string; text: string }>;
   plan: {
     goal: { objective: string; status: string; doneWhen?: string | null } | null;
@@ -204,6 +204,69 @@ describe('engine and chat flows (mock provider)', () => {
     });
     expect(answered.answer).toBe('The focused change');
   }, 60_000);
+
+  it('holds the turn on a question and dismisses it when the turn is stopped', async () => {
+    const session = await createSession('[ask] Which approach should I take?');
+    await waitForQuestion(session.id);
+    const summary = async () => (await harness.api<{ sessions: Array<{ id: string; state: string; hasQuestions?: boolean }> }>('GET', '/api/state'))
+      .sessions.find((item) => item.id === session.id);
+
+    // The question is the tool result: with no answer the agent has not continued.
+    expect(await summary()).toMatchObject({ hasQuestions: true });
+    expect((await chat(session.id)).items.some((item) => item.kind === 'assistant')).toBe(false);
+
+    await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
+    const dismissed = await waitForItem(harness, session.id, (item) => item.kind === 'question' && !!item.question?.dismissedAt);
+    expect(dismissed.question?.answeredAt).toBeFalsy();
+
+    // Nothing is left waiting, so the session does not keep asking for an answer that is gone.
+    const settled = await harness.waitFor(async () => {
+      const state = await summary();
+      return state && !state.hasQuestions ? state : null;
+    });
+    expect(settled.state).not.toBe('needs');
+
+    // The stopped turn takes the next message normally.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Never mind: take the focused change.' });
+    await waitForAssistant(session.id);
+  }, 90_000);
+
+  it('settles a question left behind by a run that died with the engine', async () => {
+    const first = await startEngine(await freePort());
+    let second: Harness | null = null;
+    try {
+      const scope = await first.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: first.workspace });
+      const session = await first.api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: '[ask] Which approach should I take?' });
+      await first.waitFor(async () => {
+        const data = await first.api<{ questions: Array<{ answeredAt?: string | null }> }>('GET', `/api/sessions/${session.id}/chat`);
+        return data.questions.some((item) => !item.answeredAt) ? true : null;
+      });
+      // The index is written debounced; the restart reads the file, not the running engine's memory.
+      await first.waitFor(async () => {
+        const index = JSON.parse(fs.readFileSync(path.join(first.dataDir, 'sessions', 'index.json'), 'utf8')) as Array<{ id: string }>;
+        return index.some((item) => item.id === session.id) ? true : null;
+      });
+      await first.stop({ keep: true });
+
+      second = await startEngine(await freePort(), { dataDir: first.dataDir, workspace: first.workspace });
+      // No turn of the new process waits on that question, but the stop must still settle its card.
+      await second.api('POST', `/api/sessions/${session.id}/abort`, {});
+      const chat = await second.waitFor(async () => {
+        const data = await second!.api<{ questions: Array<{ answeredAt?: string | null; dismissedAt?: string | null }> }>('GET', `/api/sessions/${session.id}/chat`);
+        return data.questions.some((item) => item.dismissedAt) ? data : null;
+      });
+      expect(chat.questions.every((item) => !item.answeredAt)).toBe(true);
+      const summary = (await second.api<{ sessions: Array<{ id: string; state: string; hasQuestions?: boolean }> }>('GET', '/api/state'))
+        .sessions.find((item) => item.id === session.id);
+      expect(summary).toMatchObject({ state: 'interrupted', hasQuestions: false });
+    } finally {
+      await second?.stop();
+      if (!second) {
+        fs.rmSync(first.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        fs.rmSync(first.workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
+    }
+  }, 120_000);
 
   it('delivers files attached to a question answer', async () => {
     const session = await createSession('[ask] Which screenshot should I use?');

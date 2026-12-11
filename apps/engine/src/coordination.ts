@@ -479,7 +479,9 @@ export function transcriptLine(item: TimelineItem): string | null {
       return `tool ${item.name}${item.title && item.title !== item.name ? ` (${oneLine(item.title, 120)})` : ''}: ${state}${result}`;
     }
     case 'question':
-      return `question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt ? ` → answered: ${oneLine(item.question.answer ?? '', 400)}` : ' (unanswered)'}`;
+      return `question to the user: ${oneLine(item.question.question, 400)}${item.question.answeredAt
+        ? ` → answered: ${oneLine(item.question.answer ?? '', 400)}`
+        : item.question.dismissedAt ? ' → dismissed (the turn was stopped)' : ' (unanswered)'}`;
     case 'approval':
       return `approval: ${oneLine(item.approval.title, 200)} → ${item.approval.decision ?? 'pending'}`;
     case 'subagent':

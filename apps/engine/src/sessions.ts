@@ -228,7 +228,6 @@ interface LiveSession {
   questions: Map<string, {
     question: Question;
     resolve: (reply: AskUserReply) => void;
-    timer: NodeJS.Timeout;
     /** The caller wants the plain answer (elicitation), not the tool-result wrapper. */
     raw?: boolean;
   }>;
@@ -244,7 +243,6 @@ interface LiveSession {
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-const QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
@@ -596,7 +594,7 @@ export class SessionHost {
     this.#refreshCredits(record);
     const live = this.#live.get(record.id);
     const meta = live?.meta ?? this.#meta(record);
-    const pendingQuestions = meta.questions.filter((question) => !question.answeredAt).length;
+    const pendingQuestions = meta.questions.filter((question) => !question.answeredAt && !question.dismissedAt).length;
     const pendingApprovals = meta.approvals.filter((approval) => !approval.decision).length;
     const subagentsRunning = this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
     const progress = planProgress(meta.plan);
@@ -1806,10 +1804,20 @@ export class SessionHost {
   }
 
   async abort(sessionId: string): Promise<void> {
+    const record = this.#records.get(sessionId);
+    if (!record) return;
     const live = this.#live.get(sessionId);
-    if (!live) return;
+    if (!live) {
+      // No turn of this process can be waiting: settle what the stored metadata still says is pending.
+      this.#settleWaiting(record, this.#meta(record), nowIso());
+      if (record.state === 'needs') {
+        record.state = 'interrupted';
+        this.#save();
+      }
+      this.#publishSummary(record);
+      return;
+    }
     for (const [, pending] of live.questions) {
-      clearTimeout(pending.timer);
       pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });
     }
     live.questions.clear();
@@ -1817,6 +1825,9 @@ export class SessionHost {
       pending.resolve('deny');
     }
     live.approvals.clear();
+    // Stopping the turn settles everything it was waiting on, so the session stops
+    // reading as "needs an answer" and the cards lose their dead answer controls.
+    this.#settleWaiting(live.record, live.meta, nowIso());
     const wasRunning = live.running;
     const runId = live.runId ?? '';
     const prompt = live.lastPrompt;
@@ -1842,7 +1853,28 @@ export class SessionHost {
       this.#hub.publish({ type: 'message.cancelled', sessionId: live.record.id, runId, text: prompt });
     }
     live.lastPrompt = '';
+    if (!wasRunning) {
+      // Nothing to stop, but the cards and the session state still had to be settled.
+      if (live.record.state === 'needs') live.record.state = 'interrupted';
+      this.#save();
+      this.#publishSummary(live.record);
+    }
     this.#settle(live, true);
+  }
+
+  /** Marks the questions and approvals a stopped (or dead) turn was waiting on as settled. */
+  #settleWaiting(record: SessionRecord, meta: SessionMeta, at: string): void {
+    for (const question of meta.questions.filter((item) => !item.answeredAt && !item.dismissedAt)) {
+      question.dismissedAt = at;
+      this.#timeline.replace(record.id, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question });
+      this.#hub.publish({ type: 'question.dismissed', sessionId: record.id, questionId: question.id });
+    }
+    for (const approval of meta.approvals.filter((item) => !item.decision)) {
+      approval.decision = 'deny';
+      this.#timeline.replace(record.id, { kind: 'approval', id: `a_${approval.id}`, at: approval.createdAt, approval });
+      this.#hub.publish({ type: 'approval.resolved', sessionId: record.id, approvalId: approval.id, decision: 'deny' });
+    }
+    this.#saveMeta(record, meta);
   }
 
   /**
@@ -2501,19 +2533,15 @@ export class SessionHost {
       answeredAt: null,
       answer: null,
     };
+    // No timeout: the turn waits as long as it takes. The tool result is the answer,
+    // so the only ways out are the user's answer or stopping the turn (abort).
     return new Promise<AskUserReply>((resolve) => {
-      const timer = setTimeout(() => {
-        live.questions.delete(question.id);
-        resolve({ text: 'No answer arrived in time. Continue with the most sensible option and say what you assumed.', images: [] });
-      }, QUESTION_TIMEOUT_MS);
       live.questions.set(question.id, {
         question,
         resolve: (reply: AskUserReply) => {
-          clearTimeout(timer);
           live.questions.delete(question.id);
           resolve(reply);
         },
-        timer,
         raw: options.rawAnswer === true,
       });
       live.meta.questions.push(question);
@@ -3428,7 +3456,7 @@ export class SessionHost {
     const record = this.#records.get(id);
     if (!record) return null;
     const meta = this.#live.get(id)?.meta ?? this.#meta(record);
-    const question = meta.questions.find((item) => !item.answeredAt);
+    const question = meta.questions.find((item) => !item.answeredAt && !item.dismissedAt);
     const approval = meta.approvals.find((item) => !item.decision);
     return {
       id: record.id,
@@ -3544,7 +3572,6 @@ export function copilotMcpServers(cwd: string, requested: string[] = []): Array<
 /** The engine's own texts for "the user did not answer"; an elicitation cannot use them. */
 function isDismissedAnswer(text: string): boolean {
   return text.startsWith('The user dismissed the question')
-    || text.startsWith('No answer arrived in time')
     || text.startsWith('The user stopped the turn');
 }
 
