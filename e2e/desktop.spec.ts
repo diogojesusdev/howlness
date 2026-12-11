@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { changeRow } from './change-picker';
 
 /**
  * The desktop shell, in a real Electron window: it starts and supervises the engine, the
@@ -347,11 +348,14 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await row.locator('.hz-scope-new').click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'OpenSpec' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Change', exact: true })).toBeVisible();
+  await expect(changeRow(page).locator('.hz-change-btn')).toBeVisible();
   await expect(page.locator('.os-change-title')).toBeVisible();
 
   for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
     await page.setViewportSize(size);
+    await expect.poll(
+      () => page.locator('.ws-messages').first().evaluate((element) => element.getBoundingClientRect().height),
+    ).toBeGreaterThan(size.height * (size.width > 1100 ? 0.45 : 0.3));
     const layout = await page.evaluate(() => {
       const height = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().height;
       return {
@@ -377,6 +381,16 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
     await page.screenshot({ path: screenshot });
     await test.info().attach(`Compact desktop ${size.width}`, { path: screenshot, contentType: 'image/png' });
   }
+  await page.setViewportSize({ width: 700, height: 700 });
+  await expect.poll(async () => page.evaluate(() => {
+    const progress = document.querySelector('.os-progress-col')!.getBoundingClientRect();
+    const chat = document.querySelector('.ws-chat')!.getBoundingClientRect();
+    const messages = document.querySelector('.ws-messages')!.getBoundingClientRect();
+    return progress.height > 0 && progress.bottom <= chat.top + 1 && messages.height > 100 && chat.bottom <= innerHeight;
+  })).toBe(true);
+  const narrowScreenshot = test.info().outputPath('compact-700.png');
+  await page.screenshot({ path: narrowScreenshot });
+  await test.info().attach('Compact desktop 700', { path: narrowScreenshot, contentType: 'image/png' });
   await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line\nThird line');
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('First line\nSecond line\nThird line');
   expect(errors).toEqual([]);

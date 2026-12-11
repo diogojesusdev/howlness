@@ -111,10 +111,11 @@ function seedStagesStore(stagesDir: string): void {
 
 test('the rail\'s Change selector replaces the old button: "+ New change…" hands the orchestrator a prompt, and only the shown change keeps its group', async ({ page }) => {
   test.setTimeout(180_000);
-  seedStagesStore();
+  const stagesDir = path.join(path.dirname(workspace), `openspec-picker-${test.info().retry}`);
+  seedStagesStore(stagesDir);
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await openScope(page, 'openspec-stages-store');
+  await openScope(page, path.basename(stagesDir));
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('button', { name: '+ New change' })).toHaveCount(0);

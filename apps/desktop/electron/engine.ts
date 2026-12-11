@@ -14,6 +14,7 @@ export interface EngineSupervisorOptions {
 }
 
 const OUTPUT_TAIL = 40;
+const DEFAULT_READY_TIMEOUT_MS = 45_000;
 
 /** Kills a process and everything it started (tsx runs the engine in a child). */
 export function killTree(child: ChildProcess): void {
@@ -71,7 +72,8 @@ export class EngineSupervisor extends EventEmitter {
     if (this.#info) return Promise.resolve(this.#info);
     if (this.#failed) return Promise.reject(new Error(this.#lastError ?? 'the engine failed to start'));
     return new Promise((resolve, reject) => {
-      const timeoutMs = this.#options.infoTimeoutMs ?? 30_000;
+      const timeoutMs = this.#options.infoTimeoutMs
+        ?? Math.max(30_000, this.#options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
       const timer = setTimeout(() => {
         this.#waiters = this.#waiters.filter((waiter) => waiter.resolve !== done);
         reject(new Error(this.#lastError ?? 'the engine is not ready'));
@@ -127,7 +129,7 @@ export class EngineSupervisor extends EventEmitter {
       };
       const timer = setTimeout(
         () => finish(new Error('the engine did not become ready in time')),
-        this.#options.readyTimeoutMs ?? 45_000,
+        this.#options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
       );
       child.on('error', (error) => finish(new Error(`could not start the engine: ${error.message}`)));
       child.on('exit', (code, signal) => {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EngineSupervisor } from './engine';
 import type { EngineInfo, LaunchSpec } from './logic';
 
@@ -85,6 +85,23 @@ describe('the engine supervisor', () => {
     expect((await early).port).toBe(4104);
     await booting;
     expect((await supervisor.engineInfo()).port).toBe(4104);
+  });
+
+  it('does not time out an info request while the default boot is still starting', async () => {
+    const { supervisor } = make([script(READY(4106))]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const booting = supervisor.boot();
+      const outcome = supervisor.engineInfo().then(
+        (info) => ({ port: info.port }),
+        (error: Error) => ({ error: error.message }),
+      );
+      vi.advanceTimersByTime(30_001);
+      await booting;
+      expect(await outcome).toEqual({ port: 4106 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports why the engine died before it was ready', async () => {

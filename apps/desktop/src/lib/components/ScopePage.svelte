@@ -330,9 +330,9 @@ $effect(() => {
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; }
-  /* Below 1100px the theme stacks the whole workspace in one column, so the Change progress column goes above the chat
-     instead of squeezing it: at that width a fixed side column leaves either it or the chat too narrow to read. */
-  @media (max-width: 1100px) {
-    .hz-sessions-row { flex-direction: column; height: auto; }
+  /* At very narrow widths the progress column goes above the chat instead of squeezing it. */
+  @media (max-width: 700px) {
+    .hz-sessions-row { flex-direction: column; }
+    .hz-sessions-row > :global(.os-progress-col) { order: -1; flex: 0 1 auto; max-height: 15%; }
   }
 </style>

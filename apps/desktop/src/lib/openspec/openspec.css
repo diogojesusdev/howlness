@@ -285,10 +285,9 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-code-body { gap: 8px; width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .os-code-body > * { width: 100%; }
 .os-progress-div { flex: none; }
-/* Stacked above the chat (ScopePage stacks the row below 1100px): the column takes the full width and as much height as
-   its content needs, capped so the chat stays reachable with one scroll. 40dvh on the rail is the horizontal layout's cap. */
-@media (max-width: 1100px) {
-  .os-progress-col { width: 100%; flex: none; max-height: 55dvh; border-right: 1px solid var(--border); border-bottom: 0; }
+/* The progress column stacks above the chat only when there is not enough width for both. */
+@media (max-width: 700px) {
+  .os-progress-col { width: 100%; border-right: 1px solid var(--border); border-bottom: 0; }
   .os-progress-col .os-progress-div { display: none; }
 }
 .ws-count.warn { color: var(--warn); }
