@@ -1555,8 +1555,36 @@ class Store {
     this.drafts = await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`);
   }
 
-  async addDraft(reviewId: string, draft: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null }): Promise<void> {
+  async addDraft(reviewId: string, draft: {
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null;
+    inReplyTo?: number | null; inReplyToNode?: string | null;
+  }): Promise<ReviewCommentDraft[]> {
     this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
+    return this.drafts;
+  }
+
+  /** Publishes a reply to a GitHub thread now, outside any review. */
+  async replyToThread(reviewId: string, commentId: number, body: string): Promise<void> {
+    await api.post(`/api/reviews/${reviewId}/reply`, { commentId, body });
+  }
+
+  /**
+   * Adds quotes to another session's composer without sending anything, keeping what is already drafted there.
+   * Returns how many were added; the rest did not fit (MAX_QUOTES).
+   */
+  quoteInto(sessionId: string, scopeId: string | null, quotes: string[], limit = 4000): number {
+    const draft = messageDraft(sessionId, scopeId);
+    let added = 0;
+    for (const text of quotes) {
+      const value = text.trim();
+      if (!value) continue;
+      const clipped = value.length > limit ? `${value.slice(0, limit)}…` : value;
+      if (draft.quotes.includes(clipped)) { added++; continue; }
+      if (draft.quotes.length >= MAX_QUOTES) break;
+      draft.quotes = [...draft.quotes, clipped];
+      added++;
+    }
+    return added;
   }
 
   async removeDraft(reviewId: string, draftId: string): Promise<void> {

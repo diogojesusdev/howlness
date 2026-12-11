@@ -193,6 +193,28 @@ describe('pending GitHub review drafts', () => {
     expect(t.make().drafts(t.review.id)).toHaveLength(1);
   });
 
+  it('saves a reply draft into the pending review, edits it, and keeps it out of the summary', async () => {
+    const t = await pendingDraft();
+    const replies: { node: string; inReplyTo: string; body: string }[] = [];
+    const edits: number[] = [];
+    t.fakeGithub.addPendingReply = async (_ref, node, inReplyTo, body) => {
+      replies.push({ node, inReplyTo, body });
+      return 950;
+    };
+    t.fakeGithub.editPendingComment = async (_ref, id) => { edits.push(id); };
+    const base = t.fakeGithub.reviewInlineComments!;
+    t.fakeGithub.reviewInlineComments = async (input) => [...await base(input), ...(replies.length ? [{ id: 950, path: 'src/b.ts', line: 40, body: 'Agreed', in_reply_to_id: 500 }] : [])];
+    t.store.addDraft(t.review.id, { path: 'src/b.ts', line: 40, body: 'Agreed', inReplyTo: 500, inReplyToNode: 'PRRC_500' });
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(replies).toEqual([{ node: 'PRR_77', inReplyTo: 'PRRC_500', body: 'Agreed' }]);
+    expect(t.pending.body).toBe('Summary');
+    const reply = t.store.drafts(t.review.id).find((draft) => draft.inReplyTo)!;
+    expect(reply.ghId).toBe(950);
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(replies).toHaveLength(1);
+    expect(edits).toEqual([]);
+  });
+
   it('matches pending comments on GitHub Enterprise when only a diff position is returned', async () => {
     const t = await pendingDraft();
     t.fakeGithub.reviewInlineComments = async () => [{ id: 901, path: 'src/a.ts', line: null, original_line: null, position: 3, body: 'inline one' }];

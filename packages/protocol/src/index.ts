@@ -2044,6 +2044,8 @@ export interface AddressedCheck {
 export interface ReviewThread {
   /** The root comment id. */
   id: number;
+  /** The root comment's GraphQL node id: a reply in a pending review needs it. */
+  nodeId?: string | null;
   path: string;
   line: number | null;
   /** GitHub no longer places the comment on a line: later commits changed the code under it. */
@@ -2105,6 +2107,10 @@ export interface ReviewCommentDraft {
   /** The comment in the app-created pending GitHub review. */
   ghId?: number;
   ghBody?: string;
+  /** A reply to this GitHub thread (its root comment id) rather than a new thread. */
+  inReplyTo?: number | null;
+  /** The root comment's GraphQL node id, to add the reply to a pending review. */
+  inReplyToNode?: string | null;
 }
 
 // ---------- desktop shell bridge ----------

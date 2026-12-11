@@ -93,3 +93,30 @@ export function codeBlock(code: string, file = ''): string {
   const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1]?.toLowerCase() ?? '';
   return fence(code.replace(/\s+$/, ''), ext);
 }
+
+const at = (file: string, start?: number | null, end?: number | null, sha?: string | null) =>
+  `${file}${end ? `:${start && start < end ? `${start}-` : ''}${end}` : ''}${sha ? ` @ ${sha.slice(0, 7)}` : ''}`;
+
+/**
+ * A finding as a quote for a Copilot discussion. When the proposed comment was edited, both the original finding and
+ * the current proposal are kept, each labelled, so the conversation knows which is which.
+ */
+export function findingQuote(finding: Finding, proposed: string | null | undefined, sha?: string | null): string {
+  const where = at(finding.file, finding.startLine, finding.line, sha);
+  const original = [`AI finding (${finding.severity}) on ${where}:`, finding.problem.trim(), finding.fix ? `Fix: ${finding.fix.trim()}` : '']
+    .filter(Boolean).join('\n');
+  const text = proposed?.trim();
+  if (!text || text === findingComment(finding).trim()) return original;
+  return `${original}\n\nMy proposed review comment (edited):\n${text}`;
+}
+
+/** A GitHub review thread as a quote: who said what, on which line. */
+export function threadQuote(
+  thread: { path: string; line: number | null; outdated: boolean; body: string; replies: { body: string }[] },
+  name: (index: number) => string,
+  sha?: string | null,
+): string {
+  const head = `GitHub review thread on ${at(thread.path, null, thread.line, sha)}${thread.outdated ? ' (outdated)' : ''}:`;
+  const posts = [thread.body, ...thread.replies.map((reply) => reply.body)].map((body, index) => `${name(index)}: ${body.trim()}`);
+  return [head, ...posts].join('\n');
+}

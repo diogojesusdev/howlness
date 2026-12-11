@@ -46,7 +46,7 @@ interface ReviewsFile {
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
   | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'> & Partial<Pick<typeof github,
-  'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'removePendingComment' | 'submitPendingReview'>>;
+  'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -556,7 +556,10 @@ export class ReviewStore {
     return this.#data.drafts.filter((draft) => draft.reviewId === reviewId);
   }
 
-  addDraft(reviewId: string, draft: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null }): ReviewCommentDraft[] {
+  addDraft(reviewId: string, draft: {
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null;
+    inReplyTo?: number | null; inReplyToNode?: string | null;
+  }): ReviewCommentDraft[] {
     if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
     const review = this.get(reviewId);
     const body = String(draft.body ?? '').trim();
@@ -574,6 +577,9 @@ export class ReviewStore {
       findingId: draft.findingId ?? null,
       sha: reviewed ?? review.headSha ?? null,
       createdAt: now(),
+      ...(Number.isInteger(draft.inReplyTo) && draft.inReplyTo! > 0
+        ? { inReplyTo: draft.inReplyTo!, inReplyToNode: draft.inReplyToNode ? String(draft.inReplyToNode) : null }
+        : {}),
     };
     this.#data.drafts.push(value);
     this.#save();
@@ -626,15 +632,29 @@ export class ReviewStore {
       if (check.stale && !force) throw fail('The PR has new commits. Read the current diff before saving these comments.', 409);
       const files = await this.diff(reviewId);
       const lines = new Map(files.map((file) => [file.path, commentableLines(file.patch)]));
-      const inline = drafts.filter((draft) => isCommentable(lines.get(draft.path), draft));
-      const general = drafts.filter((draft) => !inline.includes(draft));
+      // Replies attach to their thread wherever its line is now, so they are neither new threads nor summary text.
+      const replies = drafts.filter((draft) => draft.inReplyTo);
+      const inline = drafts.filter((draft) => !draft.inReplyTo && isCommentable(lines.get(draft.path), draft));
+      const general = drafts.filter((draft) => !draft.inReplyTo && !inline.includes(draft));
+      if (replies.some((draft) => !draft.inReplyToNode)) throw fail('A reply is missing its thread. Refresh the conversation, then draft it again.', 409);
       const summary = [text, ...general.map((draft) => `**${draft.path}:${draft.line}**\n\n${draft.body}`)].filter(Boolean).join('\n\n---\n\n');
       const create = this.#github.createPendingReview;
       const read = this.#github.pendingReview;
       const update = this.#github.updatePendingReview;
       const edit = this.#github.editPendingComment;
       const add = this.#github.addPendingComment;
+      const addReply = this.#github.addPendingReply;
       if (!create || !read || !update || !edit || !add) throw fail('Pending GitHub reviews are not available.', 503);
+      if (replies.length && !addReply) throw fail('Replies cannot be saved in a pending review here. Post them now instead.', 503);
+      const saveReplies = async (nodeId: string, existing: github.GhReviewComment[]) => {
+        for (const draft of replies) {
+          if (draft.ghId) continue;
+          const found = existing.find((comment) => comment.in_reply_to_id === draft.inReplyTo && comment.body === draft.body && !drafts.some((item) => item.ghId === comment.id));
+          draft.ghId = found?.id ?? await addReply!(ref(review), nodeId, draft.inReplyToNode!, draft.body);
+          draft.ghBody = draft.body;
+          this.#save();
+        }
+      };
       if (!review.pendingReview) {
         const result = await create(ref(review), { body: summary, commitId: check.headSha, comments: inline });
         review.pendingReview = { id: result.id, nodeId: result.node_id, url: result.html_url, body: summary, summary: text };
@@ -649,6 +669,7 @@ export class ReviewStore {
           draft.ghBody = draft.body;
           this.#save();
         }
+        await saveReplies(result.node_id, comments);
         return review.pendingReview;
       }
       const pending = review.pendingReview;
@@ -669,6 +690,16 @@ export class ReviewStore {
       if (general.some((draft) => draft.ghId)) throw fail('A saved inline comment is no longer in the current diff. Remove it and draft it again to avoid posting it twice.', 409);
       if ((remote.body ?? '') !== pending.body) throw fail('The draft summary changed on GitHub. Keep that edit and finish the review there.', 409);
       const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
+      for (const draft of replies.filter((item) => item.ghId)) {
+        const remoteComment = comments.find((comment) => comment.id === draft.ghId);
+        if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved reply changed on GitHub. Finish that draft there to preserve your edits.', 409);
+        if (draft.body !== draft.ghBody) {
+          await edit(ref(review), draft.ghId!, draft.body);
+          draft.ghBody = draft.body;
+          this.#save();
+        }
+      }
+      await saveReplies(pending.nodeId, comments);
       for (const draft of inline) {
         if (!draft.ghId) {
           // Recover a write whose response was lost, rather than duplicating it.
@@ -733,11 +764,13 @@ export class ReviewStore {
     }
     const files = await this.#github.prDiff(ref(review));
     const commentable = files ? new Map(files.map((file) => [file.path, commentableLines(file.patch)])) : null;
-    const inline = drafts.filter((draft) => !commentable || isCommentable(commentable.get(draft.path), draft));
-    const general = drafts.filter((draft) => !inline.includes(draft));
+    const hasReplies = drafts.some((draft) => draft.inReplyTo);
+    const inline = drafts.filter((draft) => !draft.inReplyTo && (!commentable || isCommentable(commentable.get(draft.path), draft)));
+    const general = drafts.filter((draft) => !draft.inReplyTo && !inline.includes(draft));
     const generalText = general.map((draft) => `${draft.path ? `**${draft.path}:${draft.line}**\n\n` : ''}${draft.body}`);
     const reviewBody = [text, ...generalText].filter(Boolean).join('\n\n---\n\n') || (input.event === 'REQUEST_CHANGES' ? 'Changes requested.' : '');
-    const pending = review.pendingReview ? await this.saveDraft(reviewId, text, input.force) : null;
+    // A reply can only be published through a pending review, so drafts with replies always go through one.
+    const pending = review.pendingReview || hasReplies ? await this.saveDraft(reviewId, text, input.force) : null;
     const result = pending && this.#github.submitPendingReview
       ? await this.#github.submitPendingReview(ref(review), pending.id, input.event, reviewBody)
       : await this.#github.submitReview({
@@ -1198,6 +1231,7 @@ export function buildThreads(
     const author = root.user?.login ?? null;
     return {
       id: root.id,
+      nodeId: root.node_id ?? null,
       path: root.path,
       line: root.line ?? root.original_line ?? null,
       outdated: root.line === null || root.line === undefined,

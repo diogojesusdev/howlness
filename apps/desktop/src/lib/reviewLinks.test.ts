@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '@howlness/protocol';
-import { codeBlock, findingComment, githubBlobUrl, newSideLines, vscodeUrl } from './reviewLinks';
+import { codeBlock, findingComment, findingQuote, githubBlobUrl, newSideLines, threadQuote, vscodeUrl } from './reviewLinks';
 
 const review = { host: 'github.example.com', repo: 'acme/widgets' };
 
@@ -47,5 +47,25 @@ describe('review links', () => {
 
   it('labels a code block with the language of the file', () => {
     expect(codeBlock('let a = 1;', 'src/a.ts')).toBe('```ts\nlet a = 1;\n```');
+  });
+});
+
+describe('discussion quotes', () => {
+  const finding: Finding = { id: 'f1', severity: 'major', file: 'src/a.ts', startLine: 3, line: 5, problem: 'Null is not handled.' };
+
+  it('quotes the original finding alone while the comment is unedited', () => {
+    const quote = findingQuote(finding, findingComment(finding), 'abcdef123456');
+    expect(quote).toBe('AI finding (major) on src/a.ts:3-5 @ abcdef1:\nNull is not handled.');
+  });
+
+  it('labels both the original finding and the edited proposal', () => {
+    const quote = findingQuote(finding, 'Please guard against null here.', null);
+    expect(quote).toContain('AI finding (major) on src/a.ts:3-5:');
+    expect(quote).toContain('My proposed review comment (edited):\nPlease guard against null here.');
+  });
+
+  it('quotes a thread with every reply and its author', () => {
+    const quote = threadQuote({ path: 'b.ts', line: 9, outdated: true, body: 'Why?', replies: [{ body: 'Because.' }] }, (index) => (index ? 'Ann' : 'Bob'));
+    expect(quote).toBe('GitHub review thread on b.ts:9 (outdated):\nBob: Why?\nAnn: Because.');
   });
 });

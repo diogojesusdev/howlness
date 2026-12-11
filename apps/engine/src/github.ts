@@ -215,6 +215,7 @@ export interface GhReviewComment {
   user?: { login?: string };
   created_at?: string;
   in_reply_to_id?: number;
+  node_id?: string;
   html_url?: string;
   commit_id?: string;
   diff_hunk?: string;
@@ -275,6 +276,18 @@ export async function addPendingComment(ref: PrRef, nodeId: string, comment: { p
     }) });
   const id = result.data?.addPullRequestReviewThread?.thread.comments.nodes[0]?.databaseId;
   if (result.errors?.length || !id) throw new Error(result.errors?.map((error) => error.message).join('; ') || 'GitHub did not return the pending comment.');
+  return id;
+}
+
+/** A reply to an existing thread, kept in the pending review until it is submitted. */
+export async function addPendingReply(ref: PrRef, nodeId: string, inReplyTo: string, body: string): Promise<number> {
+  const result = await ghJson<{ data?: { addPullRequestReviewComment?: { comment: { databaseId: number } } }; errors?: { message: string }[] }>(
+    ['api', 'graphql', '--input', '-'], { host: ref.host, input: JSON.stringify({
+      query: 'mutation($input:AddPullRequestReviewCommentInput!){addPullRequestReviewComment(input:$input){comment{databaseId}}}',
+      variables: { input: { pullRequestReviewId: nodeId, inReplyTo, body } },
+    }) });
+  const id = result.data?.addPullRequestReviewComment?.comment.databaseId;
+  if (result.errors?.length || !id) throw new Error(result.errors?.map((error) => error.message).join('; ') || 'GitHub did not return the pending reply.');
   return id;
 }
 
