@@ -203,6 +203,8 @@ const PACKAGE_WRITE = /\b(?:(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|ci|remove|r
 const FILE_WRITE = /(?:^|[;&|(`])\s*(?:rm|rmdir|del|erase|rd|mv|move|cp|copy|xcopy|robocopy|ren|rename|mkdir|md|touch|tee|truncate|chmod|chown|ln|Remove-Item|Move-Item|Copy-Item|Rename-Item|New-Item|Set-Content|Add-Content|Out-File|Clear-Content|Tee-Object|ni|ri|mi|cpi|sc|ac)(?=\s|$)|\|\s*(?:Out-File|Set-Content|Add-Content|Tee-Object|tee)\b|\bsed\s+(?:-\w*i|--in-place)|\bperl\s+-\w*i/i;
 /** Redirections (not `=>`/`->`); fd duplication (`2>&1`) is skipped below. */
 const REDIRECT = /(?<![=\-])(\d?)>>?\s*(&?\d|"[^"]*"|'[^']*'|[^\s|;&<>]+)/g;
+/** PowerShell here-string bodies are data, not shell syntax. */
+const POWERSHELL_HERE_STRING = /@(['"])\r?\n[\s\S]*?^\s*\1@/gm;
 
 const normalizeDir = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -245,9 +247,10 @@ function shellDenial(command: string, scope: ReadOnlyScope): string | null {
   }
   if (HTTP_WRITE.test(command)) return 'HTTP requests that send data are blocked';
   if (PACKAGE_WRITE.test(command)) return 'installing or changing packages is blocked';
-  const writable = mentionsWritable(command, scope);
-  if (FILE_WRITE.test(command) && !writable) return 'shell commands that change files outside the review folder are blocked';
-  for (const match of command.matchAll(REDIRECT)) {
+  const shell = command.replace(POWERSHELL_HERE_STRING, ' ');
+  const writable = mentionsWritable(shell, scope);
+  if (FILE_WRITE.test(shell) && !writable) return 'shell commands that change files outside the review folder are blocked';
+  for (const match of shell.matchAll(REDIRECT)) {
     const target = match[2]!.replace(/^["']|["']$/g, '');
     if (/^&?\d$/.test(target)) continue;
     if (/^(?:\$null|nul|\/dev\/null)$/i.test(target)) continue;

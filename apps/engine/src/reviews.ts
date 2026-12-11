@@ -64,6 +64,8 @@ export interface ReviewSessionPort {
   /** Sends a follow-up prompt to an existing session (resuming an interrupted run). */
   resume(sessionId: string, prompt: string): Promise<void>;
   state(sessionId: string): SessionState | null;
+  /** Last failed tool or session error, for explaining an incomplete review. */
+  lastFailure?(sessionId: string): string | null;
   stop(sessionId: string): Promise<void>;
 }
 
@@ -86,6 +88,13 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
     state(sessionId) {
       const record = sessions.record(sessionId);
       return record ? sessions.summary(record).state : null;
+    },
+    lastFailure(sessionId) {
+      if (!sessions.record(sessionId)) return null;
+      const failure = [...sessions.chat(sessionId).items].reverse().find((item) =>
+        item.kind === 'error' || (item.kind === 'tool' && item.ok === false && item.resultText?.trim()));
+      const text = failure?.kind === 'tool' ? failure.resultText : failure?.kind === 'error' ? failure.text : null;
+      return text?.trim().slice(0, 600) || null;
     },
     stop: (sessionId) => sessions.abort(sessionId),
   };
@@ -453,19 +462,19 @@ export class ReviewStore {
     const judge = slots.find((slot) => slot.slot === 'judge');
     if (judge) {
       const ok = reviewers.filter((slot) => slot.state === 'done');
-      if (!ok.length) return this.#finish(run, 'error', 'Both reviewers failed.');
+      if (!ok.length) return this.#finish(run, 'error', run.error ?? 'Both reviewers failed.');
       const inputs = reviewers.map((slot) => ({ label: slot.label, dir: slotDir(review.id, run.id, slot.slot), failed: slot.state !== 'done' }));
       await this.#runSlot(review, run, judge, scope, cwd, control, resuming,
         judgePrompt(review, run, inputs, slotDir(review.id, run.id, 'judge')));
       if (control.stop) return this.#finish(run, 'stopped');
-      if (judge.state !== 'done') return this.#finish(run, 'error', 'The judge failed. The reviews of both reviewers are kept.');
+      if (judge.state !== 'done') return this.#finish(run, 'error', run.error ?? 'The judge failed. The reviews of both reviewers are kept.');
       run.judgeSessionId = judge.sessionId;
       const result = readFindings(slotDir(review.id, run.id, 'judge'));
       run.findings = result.findings;
       run.verdict = result.verdict;
     } else {
       const only = reviewers[0]!;
-      if (only.state !== 'done') return this.#finish(run, 'error', 'The reviewer failed.');
+      if (only.state !== 'done') return this.#finish(run, 'error', run.error ?? 'The reviewer failed.');
       const result = readFindings(slotDir(review.id, run.id, only.slot));
       run.findings = result.findings;
       run.verdict = result.verdict;
@@ -507,8 +516,16 @@ export class ReviewStore {
     }
     this.#save();
     const final = await this.#waitForIdle(slot.sessionId!, control);
-    const verdict = final === 'idle' && !control.stop ? readFindings(out).verdict : null;
+    const outputError = !control.stop ? findingsOutputError(out) : null;
+    const verdict = final === 'idle' && !control.stop && !outputError ? readFindings(out).verdict : null;
     slot.state = control.stop ? 'stopped' : final === 'idle' && ['APPROVE', 'APPROVE_WITH_CHANGES', 'REVISE'].includes(verdict ?? '') ? 'done' : 'error';
+    if (slot.state === 'error' && !control.stop) {
+      const failure = this.#sessions.lastFailure?.(slot.sessionId!);
+      const reason = outputError ?? `The ${slot.label} session ended in state ${final ?? 'unknown'} before completing the review.`;
+      const detail = failure ? ` Last failed tool: ${failure}` : '';
+      const message = `${reason}${detail}`;
+      run.error = [run.error, message].filter((entry, index, entries) => !!entry && entries.indexOf(entry) === index).join('\n');
+    }
     this.#save();
   }
 
@@ -1305,6 +1322,19 @@ export function addressedPrompt(review: Review, headSha: string | null, items: A
 }
 
 // ---------- reading what the agents wrote ----------
+
+function findingsOutputError(dir: string): string | null {
+  let raw: { findings?: unknown; verdict?: unknown };
+  try {
+    raw = JSON.parse(fs.readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  } catch {
+    return 'The reviewer did not write a valid findings.json.';
+  }
+  if (!Array.isArray(raw?.findings) || !['APPROVE', 'APPROVE_WITH_CHANGES', 'REVISE'].includes(String(raw.verdict))) {
+    return 'findings.json must include a verdict and a findings array.';
+  }
+  return null;
+}
 
 export function readFindings(dir: string): { findings: Finding[]; verdict: string | null } {
   let raw: { findings?: Array<Partial<Finding> & { file?: string; problem?: string; title?: string }>; verdict?: unknown } = {};

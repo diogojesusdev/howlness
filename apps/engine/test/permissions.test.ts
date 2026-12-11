@@ -90,6 +90,12 @@ describe('read-only review sessions', () => {
     expect(denied('bash', { command: 'npm install left-pad' })).toBe(true);
   });
 
+  it('ignores PowerShell here-string contents when checking shell writes and redirects', () => {
+    const command = `@'\nList<ContentPrice> getContentPrices() { return List.of(); }\n'@ | Set-Content '${out}/review.md'`;
+    expect(denied('powershell', { command })).toBe(false);
+    expect(denied('powershell', { command: `@"\nvalue > src/a.ts\n"@ | Set-Content '${out}/review.md'` })).toBe(false);
+  });
+
   it('refuses pushes and git commands that change the repository', () => {
     for (const command of ['git push origin HEAD', 'git commit -am x', 'git add .', 'git checkout -b x', 'git reset --hard', 'git stash', 'git -C . rebase main', 'cd x && git push']) {
       expect(denied('bash', { command }), command).toBe(true);

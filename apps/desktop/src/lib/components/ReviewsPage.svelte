@@ -1337,7 +1337,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-strip button:hover { color: var(--text); }
   .hl-review-strip button.on { color: var(--accent); border-left-color: var(--accent); }
   .hl-review-strip-count { position: absolute; top: 3px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--border-strong, rgba(127, 127, 127, 0.4)); color: var(--text); font-size: 9px; line-height: 14px; }
-  .hl-review-work :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+  .hl-review-work :global(pre:not(.hl-code)) { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .hl-review-work :global(table) { display: block; max-width: 100%; overflow-x: hidden; table-layout: fixed; }
   .hl-review-work :global(td), .hl-review-work :global(th) { white-space: normal; overflow-wrap: anywhere; }
   .hl-review-drawer :global(.ws-group), .hl-review-finding { min-width: 0; overflow-wrap: anywhere; }
@@ -1370,7 +1370,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-codeblock { border: 1px solid var(--line, rgba(127, 127, 127, 0.2)); border-radius: 6px; overflow: hidden; margin: 4px 0; }
   .hl-codehead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px 8px; font: 11px var(--mono); color: var(--muted); background: rgba(127, 127, 127, 0.08); }
   .hl-codehead > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  .hl-code { margin: 0; padding: 4px 0; overflow-x: hidden; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hl-code { display: block; max-width: 100%; margin: 0; padding: 4px 0; overflow-x: auto; overflow-y: hidden; font: 12px/1.5 var(--mono); white-space: pre; }
   .hl-cl { display: inline; padding: 0 8px 0 0; }
   .hl-cl-add { background: rgba(138, 154, 91, 0.16); color: #cfe0a8; }
   .hl-cl-del { background: rgba(190, 80, 70, 0.16); color: #e0a8a0; }

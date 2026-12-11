@@ -67,6 +67,7 @@ interface Started {
 function setup() {
   const scope = { id: 'sc_1', kind: 'folder', label: 'repo', path: cwd } as unknown as Scope;
   const states = new Map<string, SessionState>();
+  const failures = new Map<string, string>();
   const started: Started[] = [];
   const resumed: Array<{ id: string; prompt: string }> = [];
   const stopped: string[] = [];
@@ -82,6 +83,7 @@ function setup() {
       states.set(id, 'running');
     },
     state: (id) => states.get(id) ?? null,
+    lastFailure: (id) => failures.get(id) ?? null,
     async stop(id) {
       stopped.push(id);
       states.set(id, 'idle');
@@ -141,6 +143,7 @@ function setup() {
     general,
     setCompare: (files: typeof compareFiles) => { compareFiles = files; },
     failCompare: () => { compareFails = true; },
+    setFailure: (id: string, reason: string) => failures.set(id, reason),
     end: (id: string, state: SessionState = 'idle') => states.set(id, state),
     moveHead: (sha: string) => { head = sha; },
   };
@@ -334,15 +337,21 @@ describe('review runs', () => {
     await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, SHA)).rejects.toThrow('matching repository scope');
   });
 
-  it('does not report success when a reviewer stops without producing a review', async () => {
+  it('reports a missing findings file and the failed tool reason instead of a zero-finding success', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
+    write(t.started[0]!.writableDirs[0]!, 'review.md', '# Review\n\nVERDICT: REVISE\n');
+    t.setFailure('s1', 'This is a read-only review session: redirecting output into a file outside the review folder is blocked.');
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]?.state === 'error');
-    expect(t.store.get(review.id).runs[0]?.error).toBe('The reviewer failed.');
-    expect(t.store.get(review.id).runs[0]?.slots?.[0]?.state).toBe('error');
+    const failed = t.store.get(review.id).runs[0]!;
+    expect(failed.state).toBe('error');
+    expect(failed.verdict).toBeNull();
+    expect(failed.error).toContain('The reviewer did not write a valid findings.json.');
+    expect(failed.error).toContain('redirecting output into a file outside the review folder is blocked.');
+    expect(failed.slots?.[0]?.state).toBe('error');
   });
 
   it('passes explicit review configuration to its reviewer and persists it in history', async () => {
