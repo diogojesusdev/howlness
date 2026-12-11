@@ -146,8 +146,9 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
   <ResizeHandle class="os-progress-div" value={width} min={260} max={560} invert label="Resize the OpenSpec progress"
     onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
   <aside class="ws-rail os-progress-col" style={`--os-col-width:${width}px`} aria-label="OpenSpec">
-    <div class="ws-panel-head">
-      <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={() => setCollapsed(true)}>»</button>
+    <!-- The whole header collapses the column, like the Workspaces header -->
+    <div class="ws-panel-head" role="presentation" style="cursor: pointer" onclick={() => setCollapsed(true)}>
+      <button type="button" class="hz-collapse" title="Hide the OpenSpec progress" aria-label="Hide the OpenSpec progress" aria-expanded="true" onclick={(event) => { event.stopPropagation(); setCollapsed(true); }}>»</button>
       <span class="ws-panel-title">OpenSpec progress</span>
       <span class="grow"></span>
     </div>

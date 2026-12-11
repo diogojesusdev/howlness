@@ -199,6 +199,13 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.locator('.hz-card.selected .ws-stage-tag')).toHaveText('Apply');
   await expect(panel.locator('.os-next-btn')).toHaveAttribute('title', /Apply: a session is working on it|Apply: start it/);
+
+  // The title row collapses the column, like the Workspaces header; the strip brings it back.
+  await panel.locator('.ws-panel-title').click();
+  await expect(page.getByRole('button', { name: 'Show the OpenSpec progress' })).toBeVisible();
+  await expect(panel.locator('.ws-panel-title')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show the OpenSpec progress' }).click();
+  await expect(panel.locator('.ws-panel-title')).toBeVisible();
 });
 
 test('the Sessions tab drives a change: rail groups with orchestrator cards, the orchestrator from its card, and stale checks', async ({ page }) => {

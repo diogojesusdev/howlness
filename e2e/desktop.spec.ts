@@ -375,6 +375,11 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await expect(page.getByRole('complementary', { name: 'OpenSpec' })).toBeVisible();
   await expect(changeRow(page).locator('.hz-change-btn')).toBeVisible();
   await expect(page.locator('.os-change-title')).toBeVisible();
+  const openspec = page.getByRole('complementary', { name: 'OpenSpec' });
+  await openspec.locator('.ws-panel-title').click();
+  await expect(page.getByRole('button', { name: 'Show the OpenSpec progress' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show the OpenSpec progress' }).click();
+  await expect(page.locator('.os-change-title')).toBeVisible();
 
   for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
     await page.setViewportSize(size);
