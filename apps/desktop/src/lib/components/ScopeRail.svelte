@@ -225,6 +225,11 @@ function startSessionRename(session: SessionSummary, shown: string) {
   renameSessionText = shown;
 }
 
+function cancelSessionRename(shown: string) {
+  renameSessionText = shown;
+  renamingSession = null;
+}
+
 async function finishSessionRename(session: SessionSummary, shown: string) {
   const text = renameSessionText.trim();
   renamingSession = null;
@@ -474,7 +479,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
-      title={kind === 'archived' ? 'Restore or delete' : 'Open, archive or delete'}
+      title={kind === 'archived' ? 'Restore or delete' : 'Open, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
@@ -527,6 +532,16 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           {/if}
         </span>
       </button>
+    {:else if renamingSession === session.id && !archived}
+      <input class="ws-card-rename hz-sess-rename" value={renameSessionText} maxlength="120" aria-label="Session name"
+        use:focusOnMount
+        oninput={(event) => (renameSessionText = event.currentTarget.value)}
+        onblur={() => void finishSessionRename(session, session.title || 'Untitled session')}
+        onkeydown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') cancelSessionRename(session.title || 'Untitled session');
+        }} />
     {:else}
       <button type="button" class="hz-sess-open" title={hoverTitle(session, session.title)}
         onclick={() => void openSession(scopeId, session)}>
@@ -562,7 +577,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         </span>
       </button>
       <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
-      {@render sessionMenu(session, archived ? 'archived' : 'session')}
+      {@render sessionMenu(session, archived ? 'archived' : 'session', archived ? null : session.title || 'Untitled session')}
     {/if}
   </li>
 {/snippet}
@@ -612,7 +627,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
               onkeydown={(event) => {
                 event.stopPropagation();
                 if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') { renamingSession = null; }
+                if (event.key === 'Escape') cancelSessionRename(shown);
               }} />
           {:else}
             <span class="ws-card-title" title="Double-click to rename" role="presentation"
@@ -1027,6 +1042,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-orch-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid rgba(164, 192, 74, 0.45); color: #a4c04a; font: 9.5px var(--mono); line-height: 14px; }
   .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
+  .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { color: var(--muted); }
