@@ -1645,7 +1645,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
   .hl-review-link:hover { color: var(--accent); }
   .hl-review-loading { display: inline-flex; align-items: center; gap: 7px; }
-  .hl-review-run { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border)); }
+  .hl-review-run { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border); }
   .hl-review-run:first-of-type { border-top: 0; }
   .hl-review-run-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: 11px var(--mono); color: var(--muted); text-align: left; }
   .hl-review-run.on .hl-review-run-head { color: var(--text, inherit); }
@@ -1656,7 +1656,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-pick-bar { flex-wrap: wrap; row-gap: 4px; }
   .hl-stale { border-left: 2px solid var(--warn); padding-left: 7px; }
   .hl-post:not(:disabled) { color: var(--accent); }
-  .hl-codeblock { border: 1px solid var(--border)); border-radius: 6px; overflow: hidden; margin: 4px 0; }
+  .hl-codeblock { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin: 4px 0; }
   .hl-codehead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px 8px; font: 11px var(--mono); color: var(--muted); background: rgba(127, 127, 127, 0.08); }
   .hl-codehead > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .hl-code { display: block; max-width: 100%; margin: 0; padding: 4px 0; overflow-x: auto; overflow-y: hidden; font: 12px/1.5 var(--mono); white-space: pre; }
