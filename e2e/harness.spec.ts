@@ -185,6 +185,7 @@ test('Source control lists the review comments of the pull request and triages t
   await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
   await expect(comments).toContainText('2 open', { timeout: 30_000 });
   await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
+  await expect(comments).toContainText('1 picked');
 
   await comments.getByRole('button', { name: 'Triage with agent' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 comments', { timeout: 30_000 });

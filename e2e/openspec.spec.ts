@@ -250,17 +250,17 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   await expect(quality).toHaveAttribute('aria-pressed', 'false');
   await checks.getByRole('button', { name: /Start 1 session/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Code review · harden-auth', { timeout: 30_000 });
-  await expect(review.locator('.ws-run-badge')).toHaveText('✓', { timeout: 60_000 });
-  await expect(review).toHaveClass(/run-fresh/);
-  await expect(review).toHaveAttribute('aria-pressed', 'false');
+  const freshReview = checks.locator('.ws-run-bubble.run-fresh', { hasText: 'Code review' });
+  await expect(freshReview.locator('.ws-run-badge')).toHaveText('✓', { timeout: 60_000 });
+  await expect(freshReview).toHaveAttribute('aria-pressed', 'false');
 
   // A commit after the review makes it stale: ↻, and "Tick outdated" offers it again.
   fs.writeFileSync(path.join(orchDir, 'src', 'auth.ts'), 'export const login = () => false;\n');
   const later = `@${Math.floor(Date.now() / 1000) + 60} +0000`;
   git(['commit', '-q', '-am', 'fix'], later);
-  await expect(review.locator('.ws-run-badge')).toHaveText('↻', { timeout: 30_000 });
-  await expect(review).toHaveClass(/run-stale/);
-  await expect(review).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
+  const staleReview = checks.locator('.ws-run-bubble.run-stale', { hasText: 'Code review' });
+  await expect(staleReview.locator('.ws-run-badge')).toHaveText('↻', { timeout: 30_000 });
+  await expect(staleReview).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
   await expect(checks.getByRole('button', { name: 'Tick outdated (2)' })).toBeVisible();
 });
 
