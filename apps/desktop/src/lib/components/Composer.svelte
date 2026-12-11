@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { AttachmentRef } from '@howlness/protocol';
-import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
+import { MAX_ATTACHMENTS } from '../attachments';
+import type { InputDraft } from '../drafts.svelte';
 import { quoteLabel } from '../fileQuote';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
@@ -14,46 +15,31 @@ let {
   placeholder = 'Message the agent…',
   busy = false,
   disabled = false,
-  initial = '',
+  draft,
   onSend,
   onStop,
-  onDraftChange,
 }: {
   placeholder?: string;
   busy?: boolean;
   /** Not usable now (an agent question waits for an answer): dimmed and inert. */
   disabled?: boolean;
-  initial?: string;
+  draft: InputDraft;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
-  onDraftChange?: (text: string) => void;
 } = $props();
 
-let text = $state(initial);
-let attachments = $state<AttachmentRef[]>([]);
-let uploading = $state(false);
 let dragOver = $state(false);
 let area = $state<HTMLTextAreaElement | undefined>();
 let fileInput = $state<HTMLInputElement | undefined>();
 let sending = $state(false);
 let stopping = $state(false);
-let lastInitial = initial;
 /** The value the user said is not a secret, so the warning does not come back for it. */
 let notSecret = $state<string | null>(null);
 
 // A likely secret in the text is not sent until it is stored by name or the user
 // says it is not one. The value never reaches the engine through this box.
-const found = $derived(findSecret(text));
+const found = $derived(findSecret(draft.text));
 const leak = $derived(found && found.value !== notSecret ? found : null);
-
-// "Edit and resend" hands the cancelled prompt back to the composer.
-$effect(() => {
-  if (initial !== lastInitial) {
-    lastInitial = initial;
-    text = initial;
-    if (area) area.focus();
-  }
-});
 
 /** Fit the box to its text: all of it shows, up to 70% of the window, and only then does it scroll. */
 function fit() {
@@ -66,7 +52,7 @@ function fit() {
 
 // Reading `text` re-runs this when the text changes: typing, paste, edit-and-resend, clearing on send.
 $effect(() => {
-  void text;
+  void draft.text;
   fit();
 });
 
@@ -84,40 +70,34 @@ $effect(() => {
   return () => observer.disconnect();
 });
 
-let uploads: Promise<void> = Promise.resolve();
-
-function upload(list: FileList | File[] | null): Promise<void> {
-  if (!list) return uploads;
-  const files = [...list];
-  // Queue the uploads: a second drop while the first is in flight must not
-  // overwrite the attachments the first one is about to add.
-  uploads = uploads.then(async () => {
-    uploading = true;
-    try {
-      const result = await uploadAttachments(files, attachments);
-      attachments = result.attachments;
-      if (result.rejected.length) store.toast('error', result.rejected.join(' · '));
-    } finally {
-      uploading = false;
-    }
-  }).catch(() => undefined);
-  return uploads;
+async function upload(list: FileList | File[] | null): Promise<void> {
+  const current = draft;
+  try {
+    await current.addFiles(list);
+    if (current.uploadNote) store.toast('error', current.uploadNote);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function submit() {
-  const value = text.trim();
-  const quotes = [...store.quotes];
+  const current = draft;
+  const value = current.text.trim();
+  const originalText = current.text;
+  const attachments = [...current.attachments];
+  const quotes = [...current.quotes];
   if (disabled || (!value && attachments.length === 0)) return;
-  if (sending || leak) return;
+  if (sending || leak || current.uploading) return;
   sending = true;
   try {
     // While the agent works the engine queues the message; the queue panel above
     // offers send-now (interrupt), edit, reorder and remove.
     await onSend(value, attachments, quotes);
-    text = '';
-    attachments = [];
-    store.clearQuotes();
-    onDraftChange?.('');
+    if (current.text === originalText) current.text = '';
+    current.attachments = current.attachments.filter((item) => !attachments.some((sent) => sent.id === item.id));
+    current.quotes = current.quotes.filter((item) => !quotes.includes(item));
+  } catch {
+    // The sender displays the failure; keep the draft intact.
   } finally {
     sending = false;
   }
@@ -144,9 +124,8 @@ function keydown(event: KeyboardEvent) {
 function stored(name: string) {
   const secret = leak;
   if (!secret) return;
-  text = text.split(secret.value).join(`$${name}`);
+  draft.text = draft.text.split(secret.value).join(`$${name}`);
   notSecret = secret.value;
-  onDraftChange?.(text);
   if (area) area.focus();
 }
 </script>
@@ -160,14 +139,14 @@ function stored(name: string) {
     const files = [...(event.clipboardData?.files ?? [])];
     if (files.length) { event.preventDefault(); void upload(files); }
   }}>
-  {#if store.quotes.length > 0}
+  {#if draft.quotes.length > 0}
     <div class="hl-quotes" aria-label="Quoted from the conversation and files">
-      {#each store.quotes as quote, index (quote)}
+      {#each draft.quotes as quote, index (quote)}
         {@const shown = quoteLabel(quote)}
         <div class="hl-quote" class:is-file={shown.file || shown.artifact}>
           <span class="hl-quote-mark"><Icon name={shown.artifact ? 'artifact' : shown.file ? 'file-code' : 'quote'} size={12} /></span>
           <span class="hl-quote-text" title={quote}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</span>
-          <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => store.removeQuote(index)}>
+          <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => (draft.quotes = draft.quotes.filter((_, position) => position !== index))}>
             <Icon name="x" size={12} />
           </button>
         </div>
@@ -175,24 +154,23 @@ function stored(name: string) {
     </div>
   {/if}
 
-  {#if attachments.length > 0 || uploading}
+  {#if draft.attachments.length > 0 || draft.uploading}
     <div class="hl-chips">
-      <AttachmentChips files={attachments} onRemove={(file) => (attachments = attachments.filter((a) => a.id !== file.id))} />
-      {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
+      <AttachmentChips files={draft.attachments} onRemove={(file) => (draft.attachments = draft.attachments.filter((a) => a.id !== file.id))} />
+      {#if draft.uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
     </div>
   {/if}
 
   <div class="hl-composer-row">
-    <textarea bind:this={area} bind:value={text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder}
+    <textarea bind:this={area} bind:value={draft.text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder}
       rows="1" spellcheck="true" aria-label="Message"
-      oninput={(event) => { text = event.currentTarget.value; onDraftChange?.(text); }}
       onkeydown={keydown}></textarea>
 
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
-        disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
-        {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
+        disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
+        {#if draft.uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
       <SecretsButton disabled={sending} />
       <span class="hl-composer-actions-spacer"></span>
@@ -202,7 +180,7 @@ function stored(name: string) {
           {stopping ? 'Stopping…' : 'Stop'}
         </button>
       {/if}
-      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!text.trim() && attachments.length === 0) || uploading || !!leak}
+      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak}
         title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
         {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
         {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}

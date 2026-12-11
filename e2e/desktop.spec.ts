@@ -149,6 +149,29 @@ test('chat reading fonts load in the desktop window while code stays monospace',
   expect(errors).toEqual([]);
 });
 
+test('session draft survives tab navigation in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const info = await bridgeInfo(page);
+  const response = await fetch(`http://127.0.0.1:${info.port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${info.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: workspace }),
+  });
+  expect(response.ok).toBe(true);
+  await page.reload();
+  await page.locator('.hz-scope', { hasText: scopeName }).first().click();
+  await page.getByRole('button', { name: `New session in ${scopeName}` }).click();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Desktop draft session');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.ws-bubble')).toContainText('Desktop draft session', { timeout: 45_000 });
+  await composer.fill('Keep this desktop draft');
+  await page.getByRole('button', { name: 'Source control', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
+  await expect(composer).toHaveValue('Keep this desktop draft');
+  await page.screenshot({ path: testInfo.outputPath('desktop-session-draft.png') });
+});
+
 test('configuration source tabs work in the desktop window', async ({}, testInfo) => {
   const { page } = await launch();
   const errors: string[] = [];

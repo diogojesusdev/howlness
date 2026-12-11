@@ -53,6 +53,7 @@ import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
+import { messageDraft } from './drafts.svelte';
 
 /** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'repoArtifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
@@ -121,7 +122,8 @@ class Store {
   /** The loaded chat payload: it says what this session's backend can do. */
   chat = $state<ChatPayload | null>(null);
   /** Text snippets the user selected in the thread and attached to the next message. */
-  quotes = $state<string[]>([]);
+  get quotes(): string[] { return messageDraft(this.sessionId, this.scopeId).quotes; }
+  set quotes(value: string[]) { messageDraft(this.sessionId, this.scopeId).quotes = value; }
   /** A Copilot CLI status probe is running (the Settings "Check again" button). */
   copilotBusy = $state(false);
 
@@ -979,7 +981,7 @@ class Store {
     skills?: string[];
     quotes?: string[];
   }): Promise<void> {
-    if (!this.scopeId) return;
+    if (!this.scopeId) throw new Error('No workspace selected.');
     const scopeId = this.scopeId;
     const model = payload.model ?? this.picks.model;
     // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
@@ -1005,14 +1007,13 @@ class Store {
 
   async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): Promise<void> {
     const id = this.sessionId;
-    if (!id) return;
+    if (!id) throw new Error('No session selected.');
     const session = this.session(id);
-    if (!session) return;
+    if (!session) throw new Error('The selected session is no longer available.');
     // While the agent works the engine queues the message (see queueItems); when
     // it is idle this starts the next turn straight away.
     const sent = await this.expandQuotes(quotes);
     const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent });
-    this.quotes = [];
     if (!result?.queued) session.state = 'running';
   }
 

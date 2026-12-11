@@ -5,6 +5,7 @@ import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
+import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
 import ApprovalCard from './ApprovalCard.svelte';
@@ -66,8 +67,6 @@ $effect(() => {
 });
 let renaming = $state(false);
 let renameText = $state('');
-let prefill = $state(store.draft?.prompt ?? '');
-let composerKey = $state(0);
 let quotePos = $state<{ x: number; y: number } | null>(null);
 let pendingQuote = '';
 /** A header action (archive, delete, copy a link) that is waiting on the engine. */
@@ -245,9 +244,7 @@ $effect(() => {
   const pending = store.composerPrefill;
   if (!pending || pending.sessionId !== (draft ? null : store.sessionId)) return;
   store.composerPrefill = null;
-  if (draft && store.draft) store.draft = { ...store.draft, prompt: pending.text };
-  prefill = pending.text;
-  composerKey += 1;
+  messageDraft(draft ? null : store.sessionId, store.scopeId).text = pending.text;
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus());
 });
 
@@ -335,6 +332,7 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
       await store.createSession({ prompt: text, title: text.slice(0, 80), attachments, quotes });
     } catch (error) {
       store.toast('error', error instanceof Error ? error.message : String(error));
+      throw error;
     }
     return;
   }
@@ -342,12 +340,12 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
     await store.sendMessage(text, attachments, quotes);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
+    throw error;
   }
 }
 
 function editAndResend(item: Extract<TimelineItem, { kind: 'cancelled' }>) {
-  prefill = item.text;
-  composerKey += 1;
+  messageDraft(store.sessionId, store.scopeId).text = item.text;
   requestAnimationFrame(() => {
     const area = document.querySelector<HTMLTextAreaElement>('.ws-composer textarea');
     area?.focus();
@@ -754,9 +752,13 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
           {:else if item.kind === 'question'}
-            <AskCard question={item.question} onAnswer={(text, attachments) => answer(item.question.id, text, attachments)}
-              onDecide={async () => answer(item.question.id, 'You decide: pick the most sensible option and continue.')}
-              onDismiss={async () => { await store.abort(); }} />
+            {#if session}
+              {#key `${session.id}:${item.question.id}`}
+                <AskCard sessionId={session.id} question={item.question} onAnswer={(text, attachments) => answer(item.question.id, text, attachments)}
+                  onDecide={async () => answer(item.question.id, 'You decide: pick the most sensible option and continue.')}
+                  onDismiss={async () => { await store.abort(); }} />
+              {/key}
+            {/if}
           {:else if item.kind === 'approval'}
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
           {:else if item.kind === 'subagent'}
@@ -926,11 +928,10 @@ const kindLabel = $derived(session && !lead
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
         onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
     {/if}
-    {#key composerKey}
-      <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} initial={prefill}
+    {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
+      <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
         placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
-        onSend={send} onStop={stop}
-        onDraftChange={(text) => { if (store.draft) store.draft = { ...store.draft, prompt: text }; }} />
+        onSend={send} onStop={stop} />
     {/key}
     <div class="hl-metrics">
       {#if contextPct !== null}

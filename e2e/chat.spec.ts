@@ -558,6 +558,101 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await expect(bubble.locator('.hl-chip')).toContainText('notes.txt');
 });
 
+test('keeps message drafts separate across sessions and tabs', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Draft session one');
+  await waitForAssistant(page, 'mock provider');
+  const first = page.locator('.hz-sess', { hasText: 'Draft session one' }).first();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Unsent first message');
+  await dropFiles(page, '.ws-composer textarea', [
+    { name: 'first.txt', type: 'text/plain', base64: Buffer.from('first').toString('base64') },
+  ]);
+  await expect(page.locator('.ws-composer')).toContainText('first.txt');
+
+  await startSession(page, 'Draft session two');
+  await waitForAssistant(page, 'mock provider');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+  await expect(page.locator('.ws-composer')).not.toContainText('first.txt');
+  await page.getByRole('textbox', { name: 'Message' }).fill('Unsent second message');
+  await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
+  await first.click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent first message');
+  await expect(page.locator('.ws-composer')).toContainText('first.txt');
+  await page.getByRole('button', { name: 'Source control', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent first message');
+  await expect(page.locator('.ws-composer')).toContainText('first.txt');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+  await expect(page.locator('.ws-composer')).not.toContainText('first.txt');
+  await page.locator('.hz-sess', { hasText: 'Draft session two' }).first().click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent second message');
+});
+
+test('keeps question answer drafts and attachments across navigation', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[ask] Draft question');
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.getByRole('radio', { name: /The focused change/ }).click();
+  await card.locator('textarea').fill('My answer in progress');
+  await dropFiles(page, '.hl-ask', [
+    { name: 'answer.txt', type: 'text/plain', base64: Buffer.from('answer').toString('base64') },
+  ]);
+  await expect(card).toContainText('answer.txt');
+  await page.getByRole('button', { name: 'Source control', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
+  await expect(card.locator('textarea')).toHaveValue('My answer in progress');
+  await expect(card.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(card).toContainText('answer.txt');
+  await startSession(page, 'Another question draft session');
+  await expect(page.getByRole('heading', { name: 'Another question draft session' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
+  await page.locator('.hz-sess', { hasText: 'Draft question' }).first().click();
+  await expect(card.locator('textarea')).toHaveValue('My answer in progress');
+  await expect(card).toContainText('answer.txt');
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('My answer in progress');
+});
+
+test('keeps an upload that finishes after leaving the session tab', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Pending upload session');
+  await waitForAssistant(page, 'mock provider');
+  let releaseUpload!: () => void;
+  let uploadStarted!: () => void;
+  const started = new Promise<void>((resolve) => { uploadStarted = resolve; });
+  const released = new Promise<void>((resolve) => { releaseUpload = resolve; });
+  await page.route('**/api/attachments', async (route) => {
+    const response = await route.fetch();
+    uploadStarted();
+    await released;
+    await route.fulfill({ response });
+  });
+  await dropFiles(page, '.ws-composer textarea', [
+    { name: 'pending.txt', type: 'text/plain', base64: Buffer.from('pending').toString('base64') },
+  ]);
+  await started;
+  await page.getByRole('button', { name: 'Source control', exact: true }).click();
+  releaseUpload();
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
+  await expect(page.locator('.ws-composer')).toContainText('pending.txt');
+});
+
+test('keeps a message draft when sending fails', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Failed send session');
+  await waitForAssistant(page, 'mock provider');
+  await page.route('**/api/sessions/*/message', (route) => route.fulfill({
+    status: 500,
+    json: { error: 'Test send failure' },
+  }));
+  await page.getByRole('textbox', { name: 'Message' }).fill('Keep this after failure');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Test send failure')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Keep this after failure');
+});
+
 test('shows an attached picture full screen and closes it on the way out', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Say hello first.');

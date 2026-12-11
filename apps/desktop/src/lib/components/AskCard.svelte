@@ -1,8 +1,10 @@
 <script lang="ts">
 import type { AttachmentRef, Question } from '@howlness/protocol';
-import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
+import { MAX_ATTACHMENTS } from '../attachments';
+import { answerDraft } from '../drafts.svelte';
 import { findSecret } from '../secretDetect';
 import { splitQuestionBody } from '../questionBody';
+import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
@@ -13,21 +15,19 @@ import Spinner from './Spinner.svelte';
 
 let {
   question,
+  sessionId,
   onAnswer,
   onDecide,
   onDismiss,
 }: {
   question: Question;
+  sessionId: string;
   onAnswer: (answer: string, attachments: AttachmentRef[]) => Promise<void> | void;
   onDecide: () => Promise<void> | void;
   onDismiss: () => Promise<void> | void;
 } = $props();
 
-let choice = $state<number | null>(null);
-let free = $state('');
-let attachments = $state<AttachmentRef[]>([]);
-let uploading = $state(false);
-let uploadNote = $state('');
+const draft = $derived(answerDraft(sessionId, question.id));
 let dragOver = $state(false);
 let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
@@ -37,62 +37,63 @@ const content = $derived(splitQuestionBody(question.question));
 
 /** The value the user said is not a secret, so the warning does not come back for it. */
 let notSecret = $state<string | null>(null);
-const found = $derived(findSecret(free));
+const found = $derived(findSecret(draft.text));
 const leak = $derived(found && found.value !== notSecret ? found : null);
 
 /** The secret is stored; the answer keeps a reference to it instead of the value. */
 function stored(name: string) {
   const secret = leak;
   if (!secret) return;
-  free = free.split(secret.value).join(`$${name}`);
+  draft.text = draft.text.split(secret.value).join(`$${name}`);
   notSecret = secret.value;
 }
 
-let uploads: Promise<void> = Promise.resolve();
-
-function addFiles(list: FileList | File[] | null): Promise<void> {
-  if (!list || answered) return uploads;
-  const files = [...list];
-  // Queue the uploads: a second drop while the first is in flight must not
-  // overwrite the attachments the first one is about to add.
-  uploads = uploads.then(async () => {
-    uploading = true;
-    uploadNote = '';
-    try {
-      const result = await uploadAttachments(files, attachments);
-      attachments = result.attachments;
-      uploadNote = result.rejected.join(' · ');
-    } finally {
-      uploading = false;
-    }
-  }).catch(() => undefined);
-  return uploads;
+async function addFiles(list: FileList | File[] | null): Promise<void> {
+  if (!list || answered || busy) return;
+  const current = draft;
+  try {
+    await current.addFiles(list);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function submit() {
-  const text = free.trim();
-  if ((!text && attachments.length === 0) || leak) return;
+  const current = draft;
+  const text = current.text.trim();
+  if ((!text && current.attachments.length === 0) || leak || current.uploading || busy) return;
   busy = 'answer';
   try {
-    await onAnswer(text, attachments);
+    await onAnswer(text, [...current.attachments]);
+    current.clear();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busy = null;
   }
 }
 
 async function decide() {
+  const current = draft;
   busy = 'decide';
   try {
     await onDecide();
+    current.clear();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busy = null;
   }
 }
 
 async function dismiss() {
+  const current = draft;
   busy = 'dismiss';
   try {
     await onDismiss();
+    current.clear();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busy = null;
   }
@@ -145,10 +146,10 @@ async function dismiss() {
     {#if question.choices.length > 0}
       <div class="hl-ask-choices" role="radiogroup" aria-label="Choices">
         {#each question.choices as item, index (item.label)}
-          <button type="button" role="radio" aria-checked={choice === index} class="hl-ask-choice" class:on={choice === index}
-            onclick={() => { choice = index; free = item.label; }}>
+          <button type="button" role="radio" disabled={busy !== null} aria-checked={draft.choice === index} class="hl-ask-choice" class:on={draft.choice === index}
+            onclick={() => { draft.choice = index; draft.text = item.label; }}>
             <span class="hl-ask-choice-head">
-              <span class="hl-ask-choice-mark"><Icon name={choice === index ? 'circle-check' : 'circle-dot'} size={14} /></span>
+              <span class="hl-ask-choice-mark"><Icon name={draft.choice === index ? 'circle-check' : 'circle-dot'} size={14} /></span>
               {item.label}{index === 0 && !/recommended/i.test(item.label) ? ' · recommended' : ''}
             </span>
             {#if item.description}<small>{item.description}</small>{/if}
@@ -157,24 +158,24 @@ async function dismiss() {
       </div>
     {/if}
 
-    {#if attachments.length > 0 || uploading}
+    {#if draft.attachments.length > 0 || draft.uploading}
       <div class="hl-chips">
-        <AttachmentChips files={attachments} onRemove={(file) => (attachments = attachments.filter((item) => item.id !== file.id))} />
-        {#if uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
+        <AttachmentChips files={draft.attachments} onRemove={(file) => (draft.attachments = draft.attachments.filter((item) => item.id !== file.id))} />
+        {#if draft.uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
       </div>
     {/if}
-    {#if uploadNote}<div class="hl-ask-note">{uploadNote}</div>{/if}
+    {#if draft.uploadNote}<div class="hl-ask-note">{draft.uploadNote}</div>{/if}
 
     <div class="hl-ask-pickers"><Pickers compact answer /></div>
 
     <div class="hl-ask-row">
-      <textarea class="ws-setup-input" placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={free}
+      <textarea class="ws-setup-input" disabled={busy !== null} placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text}
         onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
-        disabled={uploading || attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
-        {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
+        disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
+        {#if draft.uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
       <SecretsButton disabled={busy !== null} />
     </div>
@@ -185,16 +186,16 @@ async function dismiss() {
     {/if}
 
     <div class="hl-ask-actions">
-      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!free.trim() && attachments.length === 0) || !!leak} onclick={submit}>
+      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} onclick={submit}>
         {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'answer' ? 'Sending…' : 'Send answer'}
       </button>
-      <button type="button" class="ws-btn-small" class:is-busy={busy === 'decide'} disabled={busy !== null} title="Let the agent decide this one and carry on"
+      <button type="button" class="ws-btn-small" class:is-busy={busy === 'decide'} disabled={busy !== null || draft.uploading} title="Let the agent decide this one and carry on"
         onclick={decide}>
         {#if busy === 'decide'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
         Let the agent decide
       </button>
-      <button type="button" class="ws-btn-tiny" class:is-busy={busy === 'dismiss'} disabled={busy !== null} title="Dismiss and stop this turn"
+      <button type="button" class="ws-btn-tiny" class:is-busy={busy === 'dismiss'} disabled={busy !== null || draft.uploading} title="Dismiss and stop this turn"
         onclick={dismiss}>
         {#if busy === 'dismiss'}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
         Dismiss and stop
