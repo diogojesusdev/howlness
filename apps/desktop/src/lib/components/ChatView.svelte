@@ -12,7 +12,7 @@ import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@how
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
-import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
+import { groupTimeline, isGroupFolded, processSummary, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
@@ -113,9 +113,11 @@ const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt)
 /**
  * View density, one reading preference with three steps (the segmented control in the metrics footer):
  * - quiet: drops the noise (reasoning, successful read-only lookups, context compaction, the optional "next steps"
- *   rows) and folds every step group;
- * - normal: same noise filter, groups folded except the latest turn;
- * - verbose: nothing dropped, every group open.
+ *   rows);
+ * - normal: drops that noise, except the proposed next steps;
+ * - verbose: nothing dropped.
+ * Density only hides noise. A step group never folds on its own: it stays open until the reader clicks its header, at
+ * every one of the three steps.
  * Anything that asks the user something, failed or still-running tool calls, subagents and errors always stay.
  * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> verbose, off -> normal, and
  * a value stored while the third step was called "detailed" reads as verbose.
@@ -141,13 +143,12 @@ $effect(() => {
 function setDensity(next: Density) {
   if (next === density) return;
   density = next;
-  foldOverride = {};
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and every step group is folded.',
-  normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open.',
-  verbose: 'Verbose: everything is shown and every step is expanded.'
+  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden.',
+  normal: 'Normal: reasoning, successful file reads and compactions are hidden.',
+  verbose: 'Verbose: nothing is hidden.'
 };
 
 /** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
@@ -185,28 +186,25 @@ const visibleTimeline = $derived(folded.items);
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
-// The agent's intermediate work between two prompts folds into one row. Older turns start folded, the latest one open;
-// "all" (the header button) and a click on one row each override that, the click winning.
+// The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
+// or opens it: no view density folds a group on its own.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));
-let foldOverride = $state<Record<string, boolean>>({});
+let foldOverride = $state<FoldOverrides>({});
 $effect(() => {
   void store.sessionId;
   foldOverride = {};
 });
 
 function isFolded(entry: ProcessEntry): boolean {
-  const own = foldOverride[entry.id];
-  if (own !== undefined) return own;
-  if (density !== 'normal') return density === 'quiet';
-  return !entry.latest;
+  return isGroupFolded(entry.id, foldOverride);
 }
 
 function toggleFold(entry: ProcessEntry) {
-  foldOverride = { ...foldOverride, [entry.id]: !isFolded(entry) };
+  foldOverride = toggleGroupFold(entry.id, foldOverride);
 }
 
 /** How many rows the density filter is holding back, said in the chosen step's tooltip. */

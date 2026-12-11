@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { groupTimeline, processSummary } from './processGroups';
+import { groupTimeline, isGroupFolded, processSummary, toggleGroupFold } from './processGroups';
 
 let counter = 0;
 const id = () => `i${(counter += 1)}`;
@@ -12,6 +12,7 @@ const tool = (): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), na
 const error = (): TimelineItem => ({ kind: 'error', id: id(), at, text: 'boom' });
 
 const shape = (entries: ReturnType<typeof groupTimeline>) => entries.map((entry) => (entry.kind === 'item' ? entry.item.kind : `process:${entry.items.length}`));
+const groups = (entries: ReturnType<typeof groupTimeline>) => entries.flatMap((entry) => (entry.kind === 'process' ? [entry] : []));
 
 describe('groupTimeline', () => {
   it('folds the work before the final answer and keeps the answer visible', () => {
@@ -19,12 +20,6 @@ describe('groupTimeline', () => {
     expect(shape(entries)).toEqual(['user', 'process:4', 'assistant']);
     const group = entries[1];
     expect(group.kind === 'process' && group.notes).toBe(1);
-  });
-
-  it('marks only the last turn as latest', () => {
-    const entries = groupTimeline([user(), tool(), say(), user(), tool(), say()]);
-    const flags = entries.filter((entry) => entry.kind === 'process').map((entry) => entry.kind === 'process' && entry.latest);
-    expect(flags).toEqual([false, true]);
   });
 
   it('never folds a question, an error or the final answer, and does not reorder around them', () => {
@@ -43,6 +38,23 @@ describe('groupTimeline', () => {
   it('handles items before the first prompt and an empty timeline', () => {
     expect(shape(groupTimeline([tool(), say()]))).toEqual(['process:1', 'assistant']);
     expect(groupTimeline([])).toEqual([]);
+  });
+});
+
+describe('step group folding', () => {
+  it('starts every group open, the one from an older turn too, at every view density', () => {
+    // Density is not an input: quiet and normal hide noise rows, they never fold a step group.
+    const [older, newest] = groups(groupTimeline([user(), tool(), say(), user(), tool(), say()]));
+    expect(isGroupFolded(older.id, {})).toBe(false);
+    expect(isGroupFolded(newest.id, {})).toBe(false);
+  });
+
+  it('folds and opens a group on each click, and only the group that was clicked', () => {
+    const [first, second] = groups(groupTimeline([user(), tool(), say(), user(), tool(), say()]));
+    const clicked = toggleGroupFold(first.id, {});
+    expect(isGroupFolded(first.id, clicked)).toBe(true);
+    expect(isGroupFolded(second.id, clicked)).toBe(false);
+    expect(isGroupFolded(first.id, toggleGroupFold(first.id, clicked))).toBe(false);
   });
 });
 

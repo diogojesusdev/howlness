@@ -3,7 +3,10 @@ import type { TimelineItem } from '@howlness/protocol';
 /** One row of the chat: a plain timeline item, or a run of the agent's intermediate work that can be folded away. */
 export type TimelineEntry =
   | { kind: 'item'; item: TimelineItem }
-  | { kind: 'process'; id: string; items: TimelineItem[]; latest: boolean; tools: number; thoughts: number; notes: number };
+  | { kind: 'process'; id: string; items: TimelineItem[]; tools: number; thoughts: number; notes: number };
+
+/** Which step groups the reader folded, by group id. Only their clicks write here. */
+export type FoldOverrides = Readonly<Record<string, boolean>>;
 
 const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant';
 
@@ -12,7 +15,7 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
  * next; its last assistant message is the final output and stays out of every group, as does anything that needs the
  * reader (a question, an approval) or says what happened (sub-agents, errors, next steps). Thinking, tool calls and
  * earlier assistant messages before the final output form a group per uninterrupted run, so nothing is reordered.
- * `latest` marks groups of the last turn, which the chat keeps open by default.
+ * Whether a group shows its steps is not part of this: it is the reader's fold state alone (see `isGroupFolded`).
  */
 export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
   const starts: number[] = [0];
@@ -25,7 +28,6 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
     let finalAt = -1;
     turnItems.forEach((item, index) => { if (item.kind === 'assistant') finalAt = index; });
     const foldUntil = finalAt === -1 ? turnItems.length : finalAt;
-    const latest = turn === starts.length - 1;
 
     let run: TimelineItem[] = [];
     const flush = () => {
@@ -34,7 +36,6 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
         kind: 'process',
         id: run[0].id,
         items: run,
-        latest,
         tools: run.filter((item) => item.kind === 'tool').length,
         thoughts: run.filter((item) => item.kind === 'thinking').length,
         notes: run.filter((item) => item.kind === 'assistant').length,
@@ -52,6 +53,16 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
     flush();
   });
   return entries;
+}
+
+/** A group is open until the reader folds it: the view density never folds one, so nothing here reads it. */
+export function isGroupFolded(id: string, overrides: FoldOverrides): boolean {
+  return overrides[id] ?? false;
+}
+
+/** The fold state after a click on a group's header: folded when it was open, open when it was folded. */
+export function toggleGroupFold(id: string, overrides: FoldOverrides): FoldOverrides {
+  return { ...overrides, [id]: !isGroupFolded(id, overrides) };
 }
 
 /** "3 tool calls · 2 thoughts · 1 note": what is inside a folded group. */
