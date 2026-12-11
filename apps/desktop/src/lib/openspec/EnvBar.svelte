@@ -17,7 +17,7 @@ import TextOverlay from './TextOverlay.svelte';
  * Local | Feature env switch) is drawn under the toolbar: its buttons apply to
  * both environments, each behaving a little differently.
  */
-let { env, other, featureEnv = null, mode = null, tabs }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; tabs?: Snippet } = $props();
+let { env, other, featureEnv = null, mode = null, tabs, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; tabs?: Snippet; shortNames?: ReadonlyMap<string, string> } = $props();
 
 const status = $derived(env.env);
 const remote = $derived(status?.services.filter((service) => service.remote) ?? []);
@@ -109,7 +109,7 @@ function startPair() {
     {/if}
     {#if otherCount > 0}
       <div class="os-env-sub">Other services</div>
-      <EnvLines {env} group={other} {featureEnv} named {mode} />
+      <EnvLines {env} group={other} {featureEnv} named {mode} {shortNames} />
     {/if}
     {#if featureEnv && !remote.length && mode !== 'local'}
       <p class="ws-faint small os-env-hint">No feature deployment recorded yet: <strong>Find deployment</strong> looks for it in the cluster (it only reads).</p>

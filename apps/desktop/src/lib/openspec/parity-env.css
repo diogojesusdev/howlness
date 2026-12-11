@@ -1,12 +1,14 @@
 /* OpenSpec Phase 5.2/5.5: environment services and PR status under each repo of the Code row. */
 
-.os-env { display: flex; flex-direction: column; gap: 4px; }
+.os-env { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .os-env-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .os-env-sub { font-size: 10.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
-.os-env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.os-env-svc, .os-env-link { display: flex; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; color: var(--muted); min-width: 0; overflow: hidden; }
+.os-env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.os-env-svc, .os-env-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; color: var(--muted); min-width: 0; }
 .os-env-svc > .ws-btn-icon, .os-env-link > .ws-btn-tiny { flex: none; }
-.os-env-name { font-family: var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.os-env-name { font-family: var(--mono); color: var(--text); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.os-env-link > .os-env-name { flex: 1 1 120px; }
+.os-env-link > .ws-btn-tiny { margin-left: auto; }
 .os-env-port { font: 11px var(--mono); color: var(--faint); }
 .os-env-state { font-size: 11.5px; white-space: nowrap; }
 .os-env-state.running { color: var(--ok); }

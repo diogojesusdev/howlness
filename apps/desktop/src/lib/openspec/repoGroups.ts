@@ -9,6 +9,30 @@ import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest,
 const clean = (value: string | null | undefined) => String(value ?? '').toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/, '');
 const last = (value: string | null | undefined) => clean(value).split('/').pop() ?? '';
 
+/** Drop only the hyphen-separated prefix shared by the code repos. */
+export function shortRepoNames(targets: TargetRepo[]): Map<string, string> {
+  const names = targets.filter((target) => !target.self).map((target) => (target.repo ?? target.name).split('/').pop() ?? target.name);
+  const words = names.map((name) => name.split('-'));
+  let shared = 0;
+  if (words.length > 1) {
+    while (words.every((parts) => parts.length > shared + 1 && parts[shared] === words[0]![shared])) shared += 1;
+  }
+  return new Map(names.map((name, index) => [name, words[index]!.slice(shared).join('-')]));
+}
+
+/** Shorten a known repo prefix, preserving the deployment suffix and unknown names. */
+export function shortEnvName(name: string, names: ReadonlyMap<string, string>): string {
+  let matched = '';
+  let shortened = name;
+  for (const [repo, short] of names) {
+    if (repo.length > matched.length && (name === repo || name.startsWith(`${repo}-`))) {
+      matched = repo;
+      shortened = short + name.slice(repo.length);
+    }
+  }
+  return shortened;
+}
+
 /** The engine's rule (localenv.ts `sameRepo`): "owner/name", "host/owner/name", "name" or a path name the same repo. */
 export function sameRepo(declared: string | null | undefined, repo: string | null | undefined): boolean {
   const a = clean(declared);

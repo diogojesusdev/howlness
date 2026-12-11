@@ -10,3 +10,8 @@ Steps:
 
 Done when deployment suffixes remain intact, full names remain in tooltips and
 actions, and progress controls do not overflow the column.
+
+Validation: name-matching tests pass; desktop type checks pass. Browser checks
+of the real components with mocked responses found no horizontal overflow or
+clipped controls at 200, 260, 330 and 560 px. Unlink still sends full service
+names. The Electron window was not manually checked.

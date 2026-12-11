@@ -4,6 +4,7 @@ import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangeEnv } from './codeState.svelte';
 import type { EnvGroup } from './repoGroups';
+import { shortEnvName } from './repoGroups';
 
 /**
  * The environment of one repo, under its name in the Code row: one short line
@@ -12,13 +13,14 @@ import type { EnvGroup } from './repoGroups';
  * with Link / Unlink. Under a repo the service name is left out unless the repo
  * has two of a kind; under "Other services" (`named`) every line names it.
  */
-let { env, group: all, featureEnv = null, named = false, mode = null }: {
+let { env, group: all, featureEnv = null, named = false, mode = null, shortNames = new Map<string, string>() }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
   named?: boolean;
   /** Only this environment's rows ('local' or 'feature'); null shows both. */
   mode?: 'local' | 'feature' | null;
+  shortNames?: ReadonlyMap<string, string>;
 } = $props();
 
 const remoteNames = $derived(new Set(all.services.filter((service) => service.remote).map((service) => service.name)));
@@ -71,7 +73,7 @@ const linkTip = (link: LocalEnvLink) => [
             {#if service.remote}<Icon name="globe" size={10} />feature{:else}local{/if}
           </span>
         {/if}
-        {#if showName(service)}<span class="os-env-name">{service.name}</span>{/if}
+        {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
         <span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
         <span class="grow"></span>
@@ -105,13 +107,12 @@ const linkTip = (link: LocalEnvLink) => [
     {#each group.links as link (link.id)}
       <li class="os-env-link" data-link={`${link.from} → ${link.to}`} title={linkTip(link)}>
         <Icon name={link.type === 'configmap' ? 'globe' : 'link-2'} size={11} />
-        <span class="os-env-name">{named ? `${link.from} → ${link.to}` : `→ ${link.to}`}</span>
+        <span class="os-env-name">{named ? `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}` : `→ ${shortEnvName(link.to, shortNames)}`}</span>
         <span class={`os-env-state ${link.status === 'linked' ? 'running' : link.status === 'unlinked' ? 'stopped' : 'unknown'}`}>
           {link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}
         </span>
         {#if link.auto}<span class="os-env-chip" title="Read from the code: a hint, not declared in env.json">detected</span>{/if}
         {#if link.hasCheck}<span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? 'The check script failed: showing the last recorded reading' : 'The app reads this with its check script'}>{link.checkFailed ? 'check failed' : 'live'}</span>{/if}
-        <span class="grow"></span>
         {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
           <button type="button" class="ws-btn-tiny" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`}
             title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>

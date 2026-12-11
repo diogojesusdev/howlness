@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest, TargetRepo } from '@howlness/protocol';
-import { groupEnv, prAttention, prEntryOf, repoOfService } from './repoGroups';
+import { groupEnv, prAttention, prEntryOf, repoOfService, shortEnvName, shortRepoNames } from './repoGroups';
 
 const target = (name: string, repo: string | null, self = false): TargetRepo => ({
   name, self, source: 'proposal', scopeId: null, scopeLabel: null, host: 'github.com', repo, dir: null, worktree: null,
@@ -24,6 +24,22 @@ const ui = target('equipment-planning-ui', 'PRICE/equipment-planning-ui');
 const agg = target('equipment-aggregator', 'price/equipment-aggregator');
 const self = target('specs', 'acme/specs', true);
 const targets = [self, ui, agg];
+
+describe('short environment names', () => {
+  it('uses the repo aliases and preserves deployment suffixes', () => {
+    const names = shortRepoNames(targets);
+    expect(shortEnvName('equipment-aggregator-ft-127965', names)).toBe('aggregator-ft-127965');
+    expect(shortEnvName('equipment-planning-ui', names)).toBe('planning-ui');
+    expect(shortEnvName('equipment-unrelated-ft-127965', names)).toBe('equipment-unrelated-ft-127965');
+    expect(shortEnvName('equipment-aggregatorish', names)).toBe('equipment-aggregatorish');
+  });
+
+  it('keeps a single repo name intact and chooses the longest matching repo', () => {
+    expect(shortEnvName('equipment-aggregator-ft-1', shortRepoNames([agg]))).toBe('equipment-aggregator-ft-1');
+    const names = new Map([['equipment-planning', 'planning'], ['equipment-planning-ui', 'ui']]);
+    expect(shortEnvName('equipment-planning-ui-ft-1', names)).toBe('ui-ft-1');
+  });
+});
 
 describe('repoOfService', () => {
   it('follows the repo the service names', () => {

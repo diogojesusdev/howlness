@@ -278,7 +278,7 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-progress-col .ws-progress-wrap, .os-progress-col .ws-progress-main { min-width: 0; }
 .os-progress-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .os-progress-stack > * { min-width: 0; }
-.os-change-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 13px; line-height: 1.3; }
+.os-change-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 13px; line-height: 1.3; }
 .os-change-title .ws-credits { margin-left: auto; }
 .os-needs-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .os-code-body { gap: 8px; width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
@@ -296,10 +296,20 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-tab-note { margin: 0; }
 .os-checklist-btn { width: 100%; background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--muted); }
 .os-progress-col .ws-files-row > .ws-btn-tiny { justify-content: flex-start; text-align: left; }
-.os-progress-col .ws-progress-title > span:first-child { white-space: nowrap; }
+.os-progress-col .ws-progress-title > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+.os-progress-col .ws-checks-body,
+.os-progress-col .ws-checks-list,
+.os-progress-col .ws-checks-actions { width: 100%; min-width: 0; }
+.os-progress-col .ws-check-item,
+.os-progress-col .ws-checks-mode,
+.os-progress-col .ws-check-cancel { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.os-progress-col .ws-checks-body button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.os-progress-col .ws-env-repo { flex-wrap: wrap; }
+.os-progress-col .ws-env-repo-name { white-space: normal; overflow-wrap: anywhere; }
+.os-progress-col .ws-env-repo-actions { flex: none; }
 /* The Progress | Credits switch of the change side bar, and the full-width Code section. */
-.os-tabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
-.os-tab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+.os-tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+.os-tab { flex: 1 1 100px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
 .os-tab:hover { color: var(--text); }
 .os-tab.on { color: var(--text); background: rgba(217, 164, 65, 0.16); border-color: rgba(217, 164, 65, 0.5); }
 .os-tab-count { font: 10.5px var(--mono); color: var(--muted); }

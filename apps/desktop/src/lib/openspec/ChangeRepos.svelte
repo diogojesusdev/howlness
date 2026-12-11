@@ -10,7 +10,7 @@ import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import PrLine from './PrLine.svelte';
 import { addTargetScope, fetchRepos, onOpenSpecChanged, prepareRepos } from './openspec.svelte';
-import { groupEnv, prAttention, prEntryOf } from './repoGroups';
+import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
 
 /**
@@ -149,15 +149,7 @@ function tooltip(target: TargetRepo, branch: string): string {
 }
 
 /** MAI's short names: the prefix every repo name shares is dropped (`equipment-planning-ui` → `planning-ui`). */
-const shortNames = $derived.by(() => {
-  const names = (repos?.repos ?? []).filter((target) => !target.self).map((target) => (target.repo ?? target.name).split('/').pop() ?? target.name);
-  const words = names.map((name) => name.split('-'));
-  let shared = 0;
-  if (words.length > 1) {
-    while (words.every((parts) => parts.length > shared + 1 && parts[shared] === words[0]![shared])) shared += 1;
-  }
-  return new Map(names.map((name, index) => [name, words[index]!.slice(shared).join('-')]));
-});
+const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
 const nameOf = (target: TargetRepo) => {
   if (target.self) return 'this folder';
   const last = (target.repo ?? target.name).split('/').pop() ?? target.name;
@@ -176,7 +168,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {@render top?.()}
 
 {#if envShown}
-  <EnvBar {env} other={groups.other} {featureEnv} {mode}>
+  <EnvBar {env} other={groups.other} {featureEnv} {mode} {shortNames}>
     {#snippet tabs()}
       <div class="os-envtabs" role="tablist" aria-label="Environment">
         {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
@@ -226,7 +218,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </div>
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} />{/if}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} />{/if}
         {/if}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
@@ -235,7 +227,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {#if storeShown}
         <div class="os-repo">
           <div class="ws-env-repo" title="This folder: the change's OpenSpec files"><span class="ws-env-repo-name">this folder</span></div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} />{/if}
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
       {/if}
@@ -255,12 +247,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repos .ws-env-head { min-width: 0; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
   .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
-  .os-repo-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .os-repo-state { min-width: 0; overflow-wrap: anywhere; }
   .os-repo-state.ok { color: var(--ok); }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
-  .os-envtabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
-  .os-envtab { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+  .os-envtabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+  .os-envtab { flex: 1 1 100px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
   .os-envtab:hover { color: var(--text); }
   .os-envtab.on { color: var(--text); background: rgba(217, 164, 65, 0.16); border-color: rgba(217, 164, 65, 0.5); }
   .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); border-color: rgba(127, 180, 255, 0.5); }
