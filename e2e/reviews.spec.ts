@@ -173,6 +173,31 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   await expect(thread.getByText('Partly addressed (by you)')).toBeVisible();
 });
 
+test('the diff can take the full width: the review panel and the reviews list close and reopen', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const number = 10000 + Date.now() % 10000;
+  await api('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
+  const diff = page.getByLabel(/^Diff of /);
+  await expect(diff).toBeVisible();
+  const narrow = (await diff.boundingBox())!.width;
+
+  // Clicking the open panel's tab closes it; hiding the list gives the diff the rest.
+  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+  await expect(section(page, 'Threads on GitHub')).toBeHidden();
+  await page.getByRole('button', { name: 'Hide the reviews list' }).click();
+  await expect.poll(async () => (await diff.boundingBox())!.width).toBeGreaterThan(narrow + 300);
+
+  // A line number in the diff starts a comment on that line, reopening the panel.
+  await diff.getByTitle('Comment on line 2', { exact: true }).click();
+  await expect(section(page, 'Draft comments')).toBeVisible();
+  await expect(page.getByLabel('New-file line')).toHaveValue('2');
+  await page.getByRole('button', { name: 'Show the reviews list' }).click();
+  await expect(page.locator('.hl-git-card', { hasText: `widgets #${number}` })).toBeVisible();
+});
+
 test('Post sends one drafted comment to GitHub after one confirmation', async ({ page }) => {
   test.setTimeout(120_000);
   fs.writeFileSync(headFile, OLD);

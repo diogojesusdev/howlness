@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
+import type { IconName } from '../icons';
 import { readSize, writeSize } from '../layout';
 import { findingComment, findingSuggestion, githubBlobUrl, newSideLines } from '../reviewLinks';
 import { openExternal } from '../shell';
@@ -46,7 +47,75 @@ let threadsError = $state<string | null>(null);
 let freshness = $state<ReviewFreshness | null>(null);
 let polling = $state(false);
 let diffError = $state<string | null>(null);
-let panel = $state<'findings' | 'discussion' | 'drafts' | 'history'>('discussion');
+type Panel = 'findings' | 'discussion' | 'drafts' | 'history';
+let panel = $state<Panel>('discussion');
+// Stored as "hidden" flags: an empty store reads as 0, which keeps both panels open by default.
+let listOpen = $state(readSize('reviews-list-hidden', 0, 0, 1) === 0);
+let drawerOpen = $state(readSize('reviews-drawer-hidden', 0, 0, 1) === 0);
+let drawerWidth = $state(readSize('reviews-drawer', 400, 280, 760));
+const PANELS: Array<{ id: Panel; label: string; icon: IconName }> = [
+  { id: 'discussion', label: 'GitHub', icon: 'messages' },
+  { id: 'findings', label: 'Findings', icon: 'scan-search' },
+  { id: 'drafts', label: 'Drafts', icon: 'square-pen' },
+  { id: 'history', label: 'History', icon: 'clock' },
+];
+
+function setList(open: boolean): void {
+  listOpen = open;
+  writeSize('reviews-list-hidden', open ? 0 : 1);
+}
+
+function setDrawer(open: boolean): void {
+  drawerOpen = open;
+  writeSize('reviews-drawer-hidden', open ? 0 : 1);
+}
+
+function showPanel(id: Panel): void {
+  panel = id;
+  setDrawer(true);
+}
+
+function togglePanel(id: Panel): void {
+  if (panel === id && drawerOpen) setDrawer(false);
+  else showPanel(id);
+}
+
+type DiffRow = { kind: 'add' | 'del' | 'hunk' | 'ctx'; text: string; old: number | null; new: number | null };
+
+function diffRows(patch: string): DiffRow[] {
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+  const rows: DiffRow[] = [];
+  for (const text of patch.replace(/\n+$/, '').split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
+    if (hunk) {
+      inHunk = true;
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      rows.push({ kind: 'hunk', text, old: null, new: null });
+    } else if (!inHunk) {
+      // The "diff --git", "---" and "+++" header repeats the path the file picker already shows.
+      continue;
+    } else if (text.startsWith('+')) rows.push({ kind: 'add', text, old: null, new: newLine++ });
+    else if (text.startsWith('-')) rows.push({ kind: 'del', text, old: oldLine++, new: null });
+    else if (text.startsWith('\\')) rows.push({ kind: 'ctx', text, old: null, new: null });
+    else rows.push({ kind: 'ctx', text, old: oldLine++, new: newLine++ });
+  }
+  return rows;
+}
+
+function stepFile(delta: number): void {
+  const at = files.findIndex((file) => file.path === openFile);
+  const next = files[at + delta];
+  if (next) openFile = next.path;
+}
+
+function commentOn(line: number): void {
+  showPanel('drafts');
+  composing = true;
+  commentLine = line;
+}
 let threadSearch = $state('');
 let selectedThread = $state<number | null>(null);
 let editingDraft = $state<string | null>(null);
@@ -321,7 +390,7 @@ async function reReview(keys: string[]) {
     await store.startReview(selected.id, 'single', focusOf(keys), shownRun?.configuration);
     selectedRunId = null;
     picked = [];
-    panel = 'findings';
+    showPanel('findings');
     store.toast('info', `Re-reviewing ${keys.length} item(s) at the current head. Its session is read-only and appears in the Harness sidebar.`);
   } catch (error) {
     store.toast('error', errorText(error));
@@ -386,7 +455,7 @@ async function start(kind: 'single' | 'complex', configuration?: ReviewConfigura
   try {
     await store.startReview(selected.id, kind, undefined, configuration);
     selectedRunId = null;
-    panel = 'findings';
+    showPanel('findings');
     setupDialog?.close();
     store.toast('info', `Review started (${kind}). Its sessions are read-only and appear in the Workspace sidebar under the scope.`);
   } catch (error) {
@@ -425,7 +494,7 @@ async function draft(finding: Finding) {
   try {
     await store.addDraft(selected.id, { path: finding.file, line: finding.line ?? 1, startLine: finding.startLine ?? null, body, findingId: finding.id });
     if (files.some((file) => file.path === finding.file)) openFile = finding.file;
-    panel = 'drafts';
+    showPanel('drafts');
     store.toast('info', 'Comment drafted');
   } catch (error) {
     store.toast('error', errorText(error));
@@ -617,14 +686,19 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   </form>
 </dialog>
 
-<div class="hl-view" style={`grid-template-columns:clamp(180px, ${splitWidth}px, 30%) 1px minmax(0,1fr)`}>
-  <aside class="hl-split-rail" style="overflow:auto">
+<div class="hl-view" style={listOpen ? `grid-template-columns:clamp(180px, ${splitWidth}px, 30%) 1px minmax(0,1fr)` : 'grid-template-columns:minmax(0,1fr)'}>
+  {#if listOpen}
+  <aside class="hl-split-rail" style="overflow:auto" aria-label="Pull requests to review">
     <div class="hl-row" style="justify-content:space-between">
       <h2 style="font-size:14px">PR Reviews</h2>
-      <button type="button" class="ws-btn-new" class:on={adding} aria-pressed={adding}
-        onclick={() => (adding = !adding)}>
-        <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
-      </button>
+      <span class="hl-row">
+        <button type="button" class="ws-btn-new" class:on={adding} aria-pressed={adding}
+          onclick={() => (adding = !adding)}>
+          <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
+        </button>
+        <button type="button" class="ws-btn-tiny" aria-label="Hide the reviews list" title="Hide the reviews list to give the diff more room"
+          onclick={() => setList(false)}><Icon name="arrow-left" size={12} /></button>
+      </span>
     </div>
 
     {#if adding}
@@ -693,16 +767,22 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   </aside>
   <ResizeHandle class="hl-split-div" value={splitWidth} min={180} max={420} label="Resize the reviews panel"
     onchange={(value) => { splitWidth = value; writeSize('reviews-rail', value); }} />
-  <div class="hl-split-main hl-review-main" style="display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:8px">
+  {/if}
+  <div class="hl-split-main hl-review-main" style={`grid-column:${listOpen ? 3 : 1};display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:6px`}>
     {#if selected}
-      <div class="hl-row" style="justify-content:space-between;flex-wrap:wrap">
-        <div>
+      <div class="hl-row hl-review-head">
+        {#if !listOpen}
+          <button type="button" class="ws-btn-tiny" aria-label="Show the reviews list" title="Show the reviews list"
+            onclick={() => setList(true)}><Icon name="arrow-right" size={12} /></button>
+        {/if}
+        <div class="hl-review-title">
           <h2 style="font-size:14px">{selected.repo}#{selected.number}</h2>
           <button type="button" class="ws-faint small hl-review-link" onclick={() => openExternal(selected!.url)}>
             <Icon name="external-link" size={12} />{selected.title}
           </button>
         </div>
-        <div class="hl-row">
+        <span class="grow"></span>
+        <div class="hl-row hl-review-wrap">
           <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head, not your working branch"
             onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))}><Icon name="folder" size={13} />Explorer</button>
           <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head in VS Code"
@@ -731,13 +811,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               <span class="ws-faint small">{pr.head} → {pr.base}</span>
               <span class="hl-chip">{pr.checks.filter((check) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(check.state)).length}/{pr.checks.length} checks passing</span>
               <span class="hl-chip">{threads?.length ?? '…'} threads · {pr.comments.length} general comments</span>
-            </div>
-            <div class="hl-review-people">
-              <span title="Author">👤 {pr.author ?? 'unknown'}</span>
-              {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.join(', ')}</span>{/if}
-              {#if commenters.length}<span title="Commented">💬 {commenters.join(', ')}</span>{/if}
-              {#if approvers.length}<span class="hl-review-approved" title="Approved">✅ {approvers.join(', ')}</span>{/if}
-              {#if requestedChanges.length}<span title="Requested changes">🔄 {requestedChanges.join(', ')}</span>{/if}
+              <span class="hl-review-people">
+                <span title="Author">👤 {pr.author ?? 'unknown'}</span>
+                {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.join(', ')}</span>{/if}
+                {#if commenters.length}<span title="Commented">💬 {commenters.join(', ')}</span>{/if}
+                {#if approvers.length}<span class="hl-review-approved" title="Approved">✅ {approvers.join(', ')}</span>{/if}
+                {#if requestedChanges.length}<span title="Requested changes">🔄 {requestedChanges.join(', ')}</span>{/if}
+              </span>
             </div>
             <details><summary class="ws-faint small">Checks and PR description</summary>
               {#each pr.checks as check}
@@ -774,27 +854,37 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         </span>
       </div>
 
-      <div class="hl-review-work">
-        <div class="hl-scroll" style="display:grid;grid-template-rows:auto minmax(0,1fr);gap:6px;min-height:0">
+      <div class="hl-review-work" class:drawer={drawerOpen}
+        style={drawerOpen ? `--drawer:${drawerWidth}px` : ''}>
+        <div class="hl-scroll hl-review-code">
           {#if files.length > 0}
-            <label class="hl-field"><span>Changed files ({files.length})</span>
+            {@const at = files.findIndex((file) => file.path === openFile)}
+            <div class="hl-row hl-review-filebar">
+              <button type="button" class="ws-btn-tiny" aria-label="Previous file" title="Previous file" disabled={at <= 0} onclick={() => stepFile(-1)}><Icon name="arrow-up" size={12} /></button>
+              <button type="button" class="ws-btn-tiny" aria-label="Next file" title="Next file" disabled={at < 0 || at >= files.length - 1} onclick={() => stepFile(1)}><Icon name="arrow-down" size={12} /></button>
+              <span class="ws-faint small" title="Changed files">{at + 1}/{files.length}</span>
               <select aria-label="Changed file" bind:value={openFile}>
                 {#each files as file (file.path)}<option value={file.path}>{file.path} (+{file.added} −{file.removed})</option>{/each}
               </select>
-            </label>
-            <div class="hl-scroll" style="min-height:0">
               {#each files.filter((file) => file.path === openFile) as file (file.path)}
-                <div class="hl-row hl-review-wrap"><span class="ws-faint small">{file.path}</span><span class="grow"></span>
-                  <button type="button" class="ws-btn-tiny" onclick={() => { panel = 'drafts'; composing = true; commentLine = focusedThread?.path === file.path ? focusedThread.line ?? 1 : 1; }}>Add line comment</button>
-                  <button type="button" class="ws-btn-tiny" disabled={!blobLink(selected.headSha, file.path)} onclick={() => openExternal(blobLink(selected!.headSha, file.path)!)}>GitHub<Icon name="external-link" size={11} /></button>
-                </div>
-                <div class="hl-diff">
-                  {#each file.patch.split('\n') as line}
-                    <div class="hl-diff-line {line.startsWith('+') && !line.startsWith('+++') ? 'hl-diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'hl-diff-del' : line.startsWith('@@') ? 'hl-diff-hunk' : ''}">{line}</div>
-                  {/each}
-                </div>
+                <button type="button" class="ws-btn-tiny" onclick={() => commentOn(focusedThread?.path === file.path ? focusedThread.line ?? 1 : 1)}>Add line comment</button>
+                <button type="button" class="ws-btn-tiny" disabled={!blobLink(selected.headSha, file.path)} onclick={() => openExternal(blobLink(selected!.headSha, file.path)!)}>GitHub<Icon name="external-link" size={11} /></button>
               {/each}
             </div>
+            {#each files.filter((file) => file.path === openFile) as file (file.path)}
+              {@const marked = new Set(findings.filter((finding) => finding.file === file.path && finding.line).flatMap((finding) => Array.from({ length: finding.line! - (finding.startLine ?? finding.line!) + 1 }, (_, index) => (finding.startLine ?? finding.line!) + index)))}
+              <div class="hl-diff hl-review-diff" aria-label={`Diff of ${file.path}`}>
+                {#each diffRows(file.patch) as row, index (index)}
+                  <div class="hl-diff-line hl-diff-{row.kind}" class:hl-diff-marked={row.new !== null && marked.has(row.new)}>
+                    <span class="hl-diff-num">{row.old ?? ''}</span>
+                    {#if row.new !== null}
+                      <button type="button" class="hl-diff-num" tabindex="-1" title={`Comment on line ${row.new}`} onclick={() => commentOn(row.new!)}>{row.new}</button>
+                    {:else}<span class="hl-diff-num"></span>{/if}
+                    <span class="hl-diff-text">{row.text}</span>
+                  </div>
+                {/each}
+              </div>
+            {/each}
           {:else}
             <p class="ws-faint small hl-review-loading">
               {#if busy === 'load'}<Spinner size={11} />Loading the diff…{:else}{diffError ? `Could not load diff: ${diffError}` : 'This PR has no diff.'}<button type="button" class="ws-btn-tiny" onclick={() => loadReview(selected!.id)}>Retry</button>{/if}
@@ -802,12 +892,15 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           {/if}
         </div>
 
-        <div class="hl-scroll" style="display:grid;align-content:start;gap:8px;min-height:0">
-          <div class="hl-row hl-review-tabs" role="tablist" aria-label="Review panels">
-            {#each [{ id: 'discussion', label: 'GitHub' }, { id: 'findings', label: 'Findings' }, { id: 'drafts', label: `Drafts (${store.drafts.length})` }, { id: 'history', label: 'History' }] as tab}
-              <button type="button" role="tab" aria-selected={panel === tab.id} class="ws-btn-small" class:on={panel === tab.id}
-                onclick={() => panel = tab.id as typeof panel}>{tab.label}</button>
-            {/each}
+        {#if drawerOpen}
+          <ResizeHandle class="hl-split-div hl-review-drawer-div" value={drawerWidth} min={280} max={760} invert label="Resize the review panel"
+            onchange={(value) => { drawerWidth = value; writeSize('reviews-drawer', value); }} />
+        {/if}
+        <div class="hl-scroll hl-review-drawer" hidden={!drawerOpen}>
+          <div class="hl-row hl-review-drawer-head">
+            <strong class="small">{PANELS.find((item) => item.id === panel)?.label}</strong>
+            <span class="grow"></span>
+            <button type="button" class="ws-btn-tiny" aria-label="Close the review panel" title="Close the panel to give the diff the full width" onclick={() => setDrawer(false)}><Icon name="x" size={12} /></button>
           </div>
           {#if panel === 'findings'}
           <section class="ws-group" style="padding:9px" aria-label="Findings">
@@ -1163,6 +1256,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </section>
           {/if}
         </div>
+        <div class="hl-review-strip" role="tablist" aria-label="Review panels" aria-orientation="vertical">
+          {#each PANELS as tab (tab.id)}
+            {@const count = tab.id === 'drafts' ? store.drafts.length : tab.id === 'findings' ? findings.length : tab.id === 'discussion' ? threads?.length ?? 0 : 0}
+            <button type="button" role="tab" aria-label={tab.label} aria-selected={drawerOpen && panel === tab.id} class:on={drawerOpen && panel === tab.id}
+              title={drawerOpen && panel === tab.id ? `Close ${tab.label}` : `Show ${tab.label}`} onclick={() => togglePanel(tab.id)}>
+              <Icon name={tab.icon} size={16} />
+              <span>{tab.label}</span>
+              {#if count}<span class="hl-review-strip-count">{count}</span>{/if}
+            </button>
+          {/each}
+        </div>
       </div>
     {:else}
       <div class="hl-empty" style="height:auto">
@@ -1192,25 +1296,48 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-main { grid-column: 3; container-type: inline-size; min-width: 0; overflow-x: hidden; }
   .hl-review-main > .hl-row > div { min-width: 0; flex-wrap: wrap; }
   .hl-review-main h2 { overflow-wrap: anywhere; }
-  .hl-review-overview { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--border); max-height: 220px; overflow: auto; min-width: 0; }
-  .hl-review-work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); gap: 10px; min-height: 0; overflow: hidden; }
+  .hl-review-overview { flex: 1 1 100%; display: grid; gap: 4px; padding: 5px 8px; border: 1px solid var(--border); max-height: 160px; overflow: auto; min-width: 0; }
+  .hl-review-head { flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; }
+  .hl-review-title { min-width: 0; }
+  .hl-review-people { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+  .hl-review-work { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 56px; min-height: 0; overflow: hidden; }
+  .hl-review-work.drawer { grid-template-columns: minmax(0, 1fr) 1px minmax(0, var(--drawer)) 56px; }
+  .hl-review-work > :global(.hl-split-div) { display: block; }
   .hl-review-work > div { min-width: 0; }
   .hl-review-work > .hl-scroll { overflow-x: hidden; }
+  .hl-review-code { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-height: 0; padding-right: 8px; }
+  .hl-review-filebar { flex-wrap: wrap; row-gap: 4px; }
+  .hl-review-filebar select { flex: 1 1 220px; min-width: 0; }
+  .hl-review-diff { max-height: none; min-height: 0; overflow: auto; }
+  .hl-review-diff .hl-diff-line { display: flex; width: max-content; min-width: 100%; padding: 0; white-space: pre; }
+  .hl-diff-num { flex: none; width: 5ch; padding: 0 6px 0 0; text-align: right; color: var(--muted); opacity: 0.7; user-select: none; background: none; border: 0; font: inherit; }
+  button.hl-diff-num { cursor: pointer; }
+  button.hl-diff-num:hover { color: var(--accent); opacity: 1; }
+  .hl-diff-text { padding-left: 6px; }
+  .hl-diff-marked { box-shadow: inset 3px 0 0 var(--warn, #c9a227); }
+  .hl-review-drawer { display: grid; align-content: start; gap: 8px; min-height: 0; padding: 0 8px; overflow-y: auto; }
+  .hl-review-drawer[hidden] { display: none; }
+  .hl-review-drawer-head { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 4px 0; }
+  .hl-review-strip { display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--border); padding: 2px 0; }
+  .hl-review-strip button { position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 2px; background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); font-size: 10px; cursor: pointer; }
+  .hl-review-strip button:hover { color: var(--text); }
+  .hl-review-strip button.on { color: var(--accent); border-left-color: var(--accent); }
+  .hl-review-strip-count { position: absolute; top: 3px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--border-strong, rgba(127, 127, 127, 0.4)); color: var(--text); font-size: 9px; line-height: 14px; }
   .hl-review-work :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .hl-review-work :global(table) { display: block; max-width: 100%; overflow-x: hidden; table-layout: fixed; }
   .hl-review-work :global(td), .hl-review-work :global(th) { white-space: normal; overflow-wrap: anywhere; }
-  .hl-review-work :global(.hl-diff-line) { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .hl-review-work :global(.ws-group), .hl-review-finding { min-width: 0; overflow-wrap: anywhere; }
+  .hl-review-drawer :global(.ws-group), .hl-review-finding { min-width: 0; overflow-wrap: anywhere; }
   .hl-review-finding :global(.hl-md), .hl-review-finding > div { min-width: 0; }
   .hl-review-finding .hl-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .hl-review-tabs { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; background: var(--bg); padding: 4px 0; }
-  .hl-review-tabs [aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
   .hl-review-context { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); background: rgba(127, 127, 127, 0.08); padding: 8px; }
   .hl-review-compose { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
   .hl-review-work select { max-width: 100%; min-width: 0; }
   .hl-review-work textarea { width: 100%; box-sizing: border-box; resize: vertical; }
   @container (max-width: 760px) {
-    .hl-review-work { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(220px, 1fr); }
+    /* Too narrow for side by side: the panel floats over the diff instead of squeezing it. */
+    .hl-review-work.drawer { grid-template-columns: minmax(0, 1fr) 56px; }
+    .hl-review-work.drawer > :global(.hl-split-div) { display: none; }
+    .hl-review-drawer { position: absolute; top: 0; bottom: 0; right: 56px; width: min(var(--drawer), calc(100% - 96px)); z-index: 3; background: var(--bg); border-left: 1px solid var(--border-strong, var(--border)); box-shadow: -8px 0 16px rgba(0, 0, 0, 0.35); }
   }
   .hl-review-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
   .hl-review-link:hover { color: var(--accent); }
