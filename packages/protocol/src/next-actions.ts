@@ -39,6 +39,27 @@ export type NextActionCheck = (typeof NEXT_ACTION_CHECKS)[number];
 
 const PROMPT_MAX = 4000;
 
+const CHANGE_PARAM = {
+  change: { type: 'string', max: 120, description: 'The change id; default: the change of this session.' },
+} as const;
+
+/** The OpenSpec stage actions: the registry kind, and the stage name `startStage` takes. 'next' is the recommended one. */
+export const OPENSPEC_STAGE_ACTIONS = {
+  openspec_apply: 'Apply',
+  openspec_update_change: 'Update change',
+  openspec_code_review: 'Code review',
+  openspec_code_quality: 'Code quality',
+  openspec_review: 'Review',
+  openspec_open_pr: 'Open PR',
+  openspec_sonarqube: 'SonarQube',
+  openspec_next_stage: 'next',
+} as const;
+export type OpenSpecStageActionKind = keyof typeof OPENSPEC_STAGE_ACTIONS;
+
+function stageSpec(label: string, icon: string, summary: string) {
+  return { label, icon, summary, params: CHANGE_PARAM };
+}
+
 export const NEXT_ACTION_SPECS = {
   send_prompt: {
     label: 'Continue',
@@ -103,6 +124,20 @@ export const NEXT_ACTION_SPECS = {
       text: { type: 'string', required: true, max: PROMPT_MAX, description: 'The message.' },
     },
   },
+  openspec_apply: stageSpec('Apply', 'play', 'Start the Apply stage: implement the change\'s tasks (after the proposal is written and reviewed).'),
+  openspec_update_change: stageSpec('Update change', 'rotate-cw', 'Start Update change: bring the proposal and specs in line with code that drifted from them.'),
+  openspec_code_review: stageSpec('Code review', 'search', 'Start a Code review of the change\'s code in a fresh session; it only reports.'),
+  openspec_code_quality: stageSpec('Code quality', 'sparkles', 'Start Code quality: run the repo\'s linters and tests and fix what the change introduced, uncommitted.'),
+  openspec_review: stageSpec('Review', 'search', 'Start a review of the change\'s proposal (Propose step) in a fresh session.'),
+  openspec_open_pr: stageSpec('Open PR', 'git-pull-request', 'Start the Open PR stage: write the PR description and open the pull request.'),
+  openspec_sonarqube: stageSpec('SonarQube', 'shield-check', 'Start the SonarQube analysis of the change (only when the folder turned that check on).'),
+  openspec_next_stage: stageSpec('Next stage', 'arrow-right', 'Start whichever stage the change panel recommends next (use it when unsure which stage is next).'),
+  openspec_open_change: {
+    label: 'Open the change',
+    icon: 'file',
+    summary: 'Open the change in the OpenSpec panel (proposal, design, tasks, specs).',
+    params: CHANGE_PARAM,
+  },
   open_url: {
     label: 'Open a link',
     icon: 'external-link',
@@ -124,7 +159,11 @@ export type NextAction =
   | { kind: 'open_pr'; title?: string; draft?: boolean }
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
+  | { kind: OpenSpecStageActionKind | 'openspec_open_change'; change?: string }
   | { kind: 'open_url'; url: string };
+
+/** Whether a kind only makes sense inside an OpenSpec folder (it needs the OpenSpec panel and a change). */
+export const isOpenSpecAction = (kind: string): boolean => kind.startsWith('openspec_');
 
 /** Most steps one `suggest_next_steps` call may show. */
 export const MAX_NEXT_STEPS = 4;
@@ -185,6 +224,9 @@ export type NextEffect =
   | { type: 'message'; text: string }
   | { type: 'session'; prompt: string; title?: string; model?: string; preset?: string; worktree?: boolean }
   | { type: 'stage'; stage: string; change?: string }
+  /** The stage the change panel recommends next. */
+  | { type: 'stage_next'; change?: string }
+  | { type: 'open_change'; change?: string }
   | { type: 'open_session'; sessionId: string }
   | { type: 'message_session'; sessionId: string; text: string }
   | { type: 'open_url'; url: string };
@@ -229,6 +271,18 @@ export function resolveNextAction(action: NextAction): NextEffect {
         text: `Open a ${action.draft ? 'draft ' : ''}pull request for this branch${action.title ? ` titled "${action.title}"` : ''}: `
           + 'push it if needed, write the description from the actual changes, and give me the link.',
       };
+    case 'openspec_next_stage':
+      return { type: 'stage_next', ...(action.change ? { change: action.change } : {}) };
+    case 'openspec_open_change':
+      return { type: 'open_change', ...(action.change ? { change: action.change } : {}) };
+    case 'openspec_apply':
+    case 'openspec_update_change':
+    case 'openspec_code_review':
+    case 'openspec_code_quality':
+    case 'openspec_review':
+    case 'openspec_open_pr':
+    case 'openspec_sonarqube':
+      return { type: 'stage', stage: OPENSPEC_STAGE_ACTIONS[action.kind], ...(action.change ? { change: action.change } : {}) };
     case 'open_session':
       return { type: 'open_session', sessionId: action.session_id };
     case 'send_message':

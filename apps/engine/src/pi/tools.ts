@@ -204,6 +204,8 @@ export interface ToolHost extends ToolHostExtensions {
   suggestNextSteps(steps: NextStep[]): void;
   /** Whether a session of this scope exists (checks `open_session` / `send_message` proposals). */
   sessionExists?(id: string): boolean;
+  /** Whether this session's folder uses OpenSpec, and the change it works on (for `openspec_*` proposals). */
+  openspecContext?(): { enabled: boolean; change: string | null };
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Other sessions of this scope: every session may coordinate them. */
@@ -268,7 +270,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply whenever a sensible next step exists. `
         + 'Nothing runs until the user clicks. Each step has a short button label and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
-        + describeNextActions(),
+        + describeNextActions()
+        + '\nThe openspec_* kinds only work in a folder that uses OpenSpec; offer the stage that fits where the change stands (e.g. code review and code quality after Apply, open PR once checks are green).',
       promptSnippet: 'suggest_next_steps: offer typed action buttons for what the user could do next.',
       parameters: schema({
         steps: {
@@ -289,7 +292,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       }, ['steps']),
       async execute(_callId: string, params: any) {
-        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists });
+        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext });
         if (steps.length) host.suggestNextSteps(steps);
         if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'give at least one step'}.`);
         return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);

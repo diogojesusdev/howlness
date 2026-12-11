@@ -93,7 +93,7 @@ test('shows an image a tool returned in its card, full screen on click', async (
   await expect(overlay).toHaveCount(0);
 });
 
-test('next-step buttons send the step here or start it as a new session', async ({ page }) => {
+test('next-step buttons are picked, then run: sent here or started as a new session', async ({ page }) => {
   await openScope(page, workspace);
   await startSession(page, '[next] what now?');
   await page.locator('.hl-verbose').click();
@@ -102,11 +102,13 @@ test('next-step buttons send the step here or start it as a new session', async 
   await waitForAssistant(page, 'tool call finished');
 
   await steps.getByRole('button', { name: 'Run the tests' }).click();
+  await steps.getByRole('button', { name: /Run selected \(1\)/ }).click();
   await expect(page.locator('.ws-bubble').last()).toContainText('Run the tests and report the failures');
   await waitForAssistant(page, 'Run the tests and report the failures');
 
   const before = await page.locator('.hl-session-title').textContent();
   await page.locator('.hl-next').first().getByRole('button', { name: 'Review in a new session' }).click();
+  await page.locator('.hl-next').first().getByRole('button', { name: /Run selected \(1\)/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Review in a new session', { timeout: 30_000 });
   expect(before).not.toBe('Review in a new session');
   await expect(page.locator('.ws-bubble').first()).toContainText('Review the change for bugs');

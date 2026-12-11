@@ -3003,6 +3003,7 @@ export class SessionHost {
           });
         });
       },
+      openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       suggestNextSteps: (steps: NextStep[]) => {
         this.#timeline.append(record.id, {

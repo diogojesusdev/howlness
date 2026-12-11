@@ -17,6 +17,10 @@ the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/s
 | `open_pr` | title?, draft? | asks this session to open a PR |
 | `open_session` | session_id | opens another session of the workspace |
 | `send_message` | session_id, text | messages another session of the workspace |
+| `openspec_apply`, `_update_change`, `_code_review`, `_code_quality`, `_review`, `_open_pr`, `_sonarqube` | change? | starts that OpenSpec stage in a new session (`startStage`; gates and clashes still apply) |
+| `openspec_next_stage` | change? | starts the stage the change panel recommends next |
+| `openspec_open_change` | change? | opens the change in the OpenSpec panel |
+| `openspec_stage` | stage, change? | any stage by name (sync, archive, custom stages) |
 | `open_url` | url (http/https) | opens the link |
 
 How it stays safe:
@@ -26,7 +30,17 @@ How it stays safe:
 - **No commands.** `run_check` takes a name, not a shell string. `commit_and_push`, `open_pr` and `run_check` resolve to
   a *prompt to the agent*, so its own tool approvals apply; the UI never runs git or a shell itself.
 - **Scope.** `open_session` / `send_message` ids must exist in the session's workspace; `open_url` is http(s) only.
+- **OpenSpec actions** are refused by the engine outside a folder that uses OpenSpec, and when neither the action nor the
+  session names a change. `openspec_sonarqube` fails at click time with the runner's reason when the folder has not turned
+  that check on. They only start stages; the stage prompts and gates are the OpenSpec feature's own.
 - Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
+
+## Selecting and running
+
+A click toggles a step into the selection; **Run selected (n)** executes it (`planSelection` in `nextSteps.ts`).
+Steps that talk to this session (`run_check`, `commit_and_push`, `open_pr`, `send_prompt`) are merged into one numbered
+prompt ("in order, stop at the first failure") and sent first, while this session is still open; every other step then
+runs in order and starts its own session or navigates. A failing step is reported and the rest still run.
 
 To add an action: add a spec to `NEXT_ACTION_SPECS`, a case to `parseNextAction` types (`NextAction`) and `resolveNextAction`;
 the tool schema and description are generated from the registry. Add a new `NextEffect` (and its case in

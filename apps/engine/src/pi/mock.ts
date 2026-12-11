@@ -149,6 +149,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const wantsEmoji = /\[emoji\]/i.test(text) && !hasToolResult;
   // [next]: offer next-step buttons, then answer.
   const wantsNext = /\[next\]/i.test(text) && !hasToolResult;
+  const wantsNextSpec = /\[next-spec\]/i.test(text) && !hasToolResult;
   // [links] <id> …: turn session ids into buttons that open them.
   const linkIds = /\[links\]((?:\s+[\w-]{8,})+)/i.exec(text)?.[1]?.trim().split(/\s+/) ?? [];
   // [image] <path>: read a picture, so the tool result carries an image.
@@ -254,6 +255,20 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
 
   if (wantsEmoji) {
     sendToolCall(send, 'set_session_emoji', { emoji: '🛠️' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsNextSpec) {
+    sendToolCall(send, 'suggest_next_steps', {
+      steps: [
+        { label: 'Code review', action: { kind: 'openspec_code_review', change: 'demo' } },
+        { label: 'Code quality', action: { kind: 'openspec_code_quality', change: 'demo' } },
+        { label: 'SonarQube', action: { kind: 'openspec_sonarqube', change: 'demo' } },
+        { label: 'Verify first', action: { kind: 'run_check', check: 'verify' } },
+      ],
+    });
     res.write('data: [DONE]\n\n');
     res.end();
     return;

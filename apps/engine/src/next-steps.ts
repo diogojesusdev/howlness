@@ -2,6 +2,7 @@ import {
   MAX_NEXT_STEPS,
   defaultNextLabel,
   isHttpUrl,
+  isOpenSpecAction,
   parseNextAction,
   resolveNextAction,
   type NextAction,
@@ -16,7 +17,11 @@ import {
  */
 export function normalizeNextSteps(
   raw: unknown,
-  options: { sessionExists?: (id: string) => boolean } = {},
+  options: {
+    sessionExists?: (id: string) => boolean;
+    /** The OpenSpec context of the session: whether its folder uses OpenSpec, and the change it works on. */
+    openspec?: () => { enabled: boolean; change: string | null };
+  } = {},
 ): { steps: NextStepItem[]; errors: string[] } {
   const steps: NextStepItem[] = [];
   const errors: string[] = [];
@@ -38,6 +43,11 @@ export function normalizeNextSteps(
       errors.push(`${at}: ${parsed.error}`);
       return;
     }
+    const refused = openSpecRefusal(parsed.action, options.openspec);
+    if (refused) {
+      errors.push(`${at}: ${refused}`);
+      return;
+    }
     const missing = unknownSession(parsed.action, options.sessionExists);
     if (missing) {
       errors.push(`${at}: no session "${missing}" in this workspace (use the ids from your state)`);
@@ -57,6 +67,16 @@ function legacyAction(step: Record<string, unknown>): unknown {
   return { kind: 'send_prompt', prompt };
 }
 
+/** OpenSpec actions need an OpenSpec folder and a change (the action's own, or the one this session works on). */
+function openSpecRefusal(action: NextAction, openspec?: () => { enabled: boolean; change: string | null }): string | null {
+  if (!isOpenSpecAction(action.kind) || !openspec) return null;
+  const context = openspec();
+  if (!context.enabled) return `${action.kind} only works in a folder that uses OpenSpec`;
+  const change = 'change' in action ? action.change : undefined;
+  if (!change && !context.change) return `${action.kind} needs a "change" (this session is not working on one)`;
+  return null;
+}
+
 function unknownSession(action: NextAction, exists?: (id: string) => boolean): string | null {
   if (!exists) return null;
   if ((action.kind === 'open_session' || action.kind === 'send_message') && !exists(action.session_id)) return action.session_id;
@@ -72,6 +92,8 @@ function describe(action: NextAction): string {
     case 'stage': return `Start the ${effect.stage} stage${effect.change ? ` of ${effect.change}` : ''} in a new session`;
     case 'open_session': return 'Open the session';
     case 'message_session': return `Message the session: ${effect.text}`;
+    case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;
+    case 'open_change': return `Open the change${effect.change ? ` ${effect.change}` : ''}`;
     case 'open_url': return isHttpUrl(effect.url) ? effect.url : '';
   }
 }

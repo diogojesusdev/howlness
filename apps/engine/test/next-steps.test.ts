@@ -80,3 +80,34 @@ describe('normalizeNextSteps', () => {
     expect(errors.join('\n')).toContain('only 4 steps are shown');
   });
 });
+
+describe('openspec actions', () => {
+  const inSpec = (change: string | null) => ({ openspec: () => ({ enabled: true, change }) });
+
+  it('are offered in an OpenSpec folder, with the change of the session or their own', () => {
+    const steps = [
+      { label: 'Review', action: { kind: 'openspec_code_review' } },
+      { label: 'Sonar', action: { kind: 'openspec_sonarqube', change: 'other' } },
+      { label: 'Next', action: { kind: 'openspec_next_stage' } },
+    ];
+    const ok = normalizeNextSteps(steps, inSpec('mine'));
+    expect(ok.errors).toEqual([]);
+    expect(ok.steps.map((step) => step.action?.kind)).toEqual(['openspec_code_review', 'openspec_sonarqube', 'openspec_next_stage']);
+    expect(ok.steps[0]!.prompt).toBe('Start the Code review stage in a new session');
+  });
+
+  it('are refused outside OpenSpec, and without a change', () => {
+    const outside = normalizeNextSteps([{ label: 'a', action: { kind: 'openspec_apply' } }], { openspec: () => ({ enabled: false, change: null }) });
+    expect(outside.steps).toEqual([]);
+    expect(outside.errors[0]).toContain('only works in a folder that uses OpenSpec');
+    const noChange = normalizeNextSteps([{ label: 'a', action: { kind: 'openspec_apply' } }, { label: 'b', action: { kind: 'openspec_apply', change: 'x' } }], inSpec(null));
+    expect(noChange.steps.map((step) => step.label)).toEqual(['b']);
+    expect(noChange.errors[0]).toContain('needs a "change"');
+  });
+
+  it('map to the stage names of the registry', () => {
+    expect(resolveNextAction({ kind: 'openspec_code_quality' })).toEqual({ type: 'stage', stage: 'Code quality' });
+    expect(resolveNextAction({ kind: 'openspec_open_pr', change: 'c' })).toEqual({ type: 'stage', stage: 'Open PR', change: 'c' });
+    expect(resolveNextAction({ kind: 'openspec_next_stage' })).toEqual({ type: 'stage_next' });
+  });
+});

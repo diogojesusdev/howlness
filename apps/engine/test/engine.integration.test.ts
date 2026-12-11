@@ -248,6 +248,16 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForAssistant(session.id);
   }, 60_000);
 
+  it('refuses OpenSpec next steps in a folder that does not use OpenSpec', async () => {
+    const session = await createSession('[next-spec] what now?');
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'suggest_next_steps' && !!item.resultText);
+    expect(tool.resultText).toContain('only works in a folder that uses OpenSpec');
+    // the one valid step (the check) is still shown
+    const next = await waitForItem(harness, session.id, (item) => item.kind === 'next');
+    expect(next.steps.map((step: { label: string }) => step.label)).toEqual(['Verify first']);
+    await waitForAssistant(session.id);
+  }, 60_000);
+
   it('turns session ids into buttons that open them', async () => {
     const other = await createSession('A session to link to.');
     const session = await createSession(`[links] ${other.id}`);
