@@ -39,6 +39,9 @@ let {
   onsearch?: (query: string) => void;
 } = $props();
 
+/** Hints longer than this (agent descriptions) wrap under the label instead of squeezing it. */
+const STACK_HINT_LENGTH = 24;
+
 const listId = `hl-select-${Math.random().toString(36).slice(2, 9)}`;
 
 let open = $state(false);
@@ -249,6 +252,7 @@ $effect(() => {
             class="hl-select-option"
             class:active={index === activeIndex}
             class:selected={option.value === value}
+            class:stacked={(option.hint?.length ?? 0) > STACK_HINT_LENGTH}
             role="option"
             id={`${listId}-${index}`}
             aria-selected={option.value === value}
@@ -321,7 +325,7 @@ $effect(() => {
   }
   .hl-select-search:focus { outline: none; }
   .hl-select-search::placeholder { color: var(--faint); }
-  .hl-select-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+  .hl-select-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
   .hl-select-list:focus { outline: none; }
   .hl-select-option {
     display: flex;
@@ -341,6 +345,17 @@ $effect(() => {
   .hl-select-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   .hl-select-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-select-option-hint { flex: none; color: var(--faint); font: 10.5px var(--mono); }
+  /* Long hint: label on the first line, wrapped muted hint on its own line below it. */
+  .hl-select-option.stacked { flex-wrap: wrap; row-gap: 2px; }
+  .hl-select-option.stacked .hl-select-option-hint {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    padding-left: 21px;
+    font: 11.5px var(--sans);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .hl-select-empty { margin: 0; padding: 8px 9px; color: var(--muted); font-size: 12px; }
   .hl-select-count {
     flex: none;
