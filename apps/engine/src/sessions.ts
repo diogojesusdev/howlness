@@ -2172,8 +2172,8 @@ export class SessionHost {
 
   /**
    * ACP elicitation is how newer Copilot CLIs surface `ask_user`. It becomes the
-   * same choice card PI sessions use; an answer the schema cannot express is
-   * reported as a decline instead of being guessed.
+   * same choice card PI sessions use; a typed answer outside the choices is sent
+   * as typed, since Copilot treats choices as suggestions.
    */
   async #copilotQuestion(
     live: LiveSession | null,

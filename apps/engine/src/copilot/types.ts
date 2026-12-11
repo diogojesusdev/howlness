@@ -273,7 +273,7 @@ export function mapElicitation(request: CopilotElicitationRequest): ElicitationM
   return {
     question,
     choices,
-    allowFreeform: !!textKey || choices.length === 0,
+    allowFreeform: true,
     textKey,
     choiceValues,
     requiredKeys: required,
@@ -283,7 +283,9 @@ export function mapElicitation(request: CopilotElicitationRequest): ElicitationM
 
 /**
  * The answer the question card produced → the elicitation content object.
- * Returns null when it cannot be expressed within the schema (the agent is then
+ * Copilot's `ask_user` treats choices as suggestions and accepts a free-form
+ * answer in any field, so an answer outside the choices is sent as typed.
+ * Returns null only when the form has no field to carry it (the agent is then
  * told the user declined instead of receiving a made-up answer).
  */
 export function elicitationContent(
@@ -295,30 +297,35 @@ export function elicitationContent(
   const matched = [...mapping.choiceValues.entries()].find(([label, value]) => (
     label.toLowerCase() === trimmed.toLowerCase() || value.toLowerCase() === trimmed.toLowerCase()
   ));
-  if (matched) {
-    const choiceProperty = [...Object.entries(mapping.properties)].find(([, property]) => {
-      const enums = enumValues(property);
-      return enums.some((item) => item.value === matched[1]);
-    });
-    if (!choiceProperty) return null;
-    content[choiceProperty[0]] = matched[1];
-  } else if (mapping.textKey) {
-    const property = mapping.properties[mapping.textKey];
-    if (property?.type !== 'string') return null;
-    content[mapping.textKey] = trimmed;
+  const fieldKeys = Object.keys(mapping.properties).filter((key) => {
+    const property = mapping.properties[key];
+    return !!property && typeof property === 'object';
+  });
+  const choiceKey = matched
+    ? fieldKeys.find((key) => enumValues(mapping.properties[key]).some((item) => item.value === matched[1]))
+    : undefined;
+  if (matched && choiceKey) {
+    content[choiceKey] = matched[1];
   } else {
-    return null;
+    const key = mapping.textKey
+      ?? fieldKeys.find((candidate) => enumValues(mapping.properties[candidate]).length > 0)
+      ?? fieldKeys[0];
+    if (!key) return null;
+    content[key] = freeformValue(mapping.properties[key], trimmed);
   }
   for (const key of mapping.requiredKeys) {
     if (key in content) continue;
     const property = mapping.properties[key];
-    if (!property) return null;
+    if (!property || typeof property !== 'object') return null;
     if (property.type === 'boolean') content[key] = false;
     else if (property.type === 'number' || property.type === 'integer') content[key] = 0;
-    else if (property.type === 'string' && !enumValues(property).length) content[key] = trimmed;
-    else return null;
+    else content[key] = freeformValue(property, trimmed);
   }
   return content;
+}
+
+function freeformValue(property: Record<string, unknown> | undefined, text: string): unknown {
+  return property?.type === 'array' ? [text] : text;
 }
 
 function enumValues(property: Record<string, unknown>): Array<{ value: string; label?: string }> {

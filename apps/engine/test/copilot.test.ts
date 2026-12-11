@@ -87,8 +87,38 @@ describe('Copilot ACP wire mapping', () => {
     expect(mapping!.choices).toEqual(['red', 'blue']);
     expect(mapping!.allowFreeform).toBe(true);
     expect(elicitationContent(mapping!, 'Blue')).toEqual({ colour: 'blue' });
-    // A freeform answer that the required enum cannot express is a decline, not a guess.
-    expect(elicitationContent(mapping!, 'chartreuse')).toBeNull();
+    // Copilot treats choices as suggestions: an answer outside them is sent as typed, never declined.
+    expect(elicitationContent(mapping!, 'chartreuse')).toEqual({ colour: 'chartreuse', note: 'chartreuse' });
+  });
+
+  it('sends a free-text answer to a choice-only question instead of declining it', () => {
+    const mapping = mapElicitation({
+      sessionId: 's',
+      mode: 'form',
+      message: 'Which direction should I develop?',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          design: {
+            type: 'string',
+            oneOf: [
+              { const: 'howl-mark', title: '1 — Howl mark (recommended)' },
+              { const: 'moon-call', title: '2 — Moon call' },
+            ],
+          },
+        },
+      },
+    });
+    expect(elicitationContent(mapping!, '2 — Moon call')).toEqual({ design: 'moon-call' });
+    expect(elicitationContent(mapping!, 'do all 3 and show them to me')).toEqual({ design: 'do all 3 and show them to me' });
+
+    const multi = mapElicitation({
+      sessionId: 's',
+      requestedSchema: { properties: { platforms: { type: 'array', items: { enum: ['web', 'desktop'] } } } },
+    });
+    expect(elicitationContent(multi!, 'mobile too')).toEqual({ platforms: ['mobile too'] });
+    // A form with no field has nowhere to put the answer.
+    expect(elicitationContent(mapElicitation({ sessionId: 's', requestedSchema: {} })!, 'hello')).toBeNull();
   });
 
   it('declines an elicitation it cannot render', () => {
