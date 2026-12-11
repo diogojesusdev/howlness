@@ -111,23 +111,25 @@ $effect(() => {
 const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt));
 
 /**
- * View density, one reading preference with three levels (cycled from the footer):
- * - quiet: drops the noise (reasoning, successful read-only lookups, context compaction, the optional "next steps" /
- *   "linked sessions" rows) and folds every step group;
+ * View density, one reading preference with three steps (the segmented control in the metrics footer):
+ * - quiet: drops the noise (reasoning, successful read-only lookups, context compaction, the optional "next steps"
+ *   rows) and folds every step group;
  * - normal: same noise filter, groups folded except the latest turn;
- * - detailed: nothing dropped, every group open.
+ * - verbose: nothing dropped, every group open.
  * Anything that asks the user something, failed or still-running tool calls, subagents and errors always stay.
- * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> detailed, off -> normal.
+ * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> verbose, off -> normal, and
+ * a value stored while the third step was called "detailed" reads as verbose.
  */
-type Density = 'quiet' | 'normal' | 'detailed';
-const DENSITIES: Density[] = ['quiet', 'normal', 'detailed'];
+type Density = 'quiet' | 'normal' | 'verbose';
+const DENSITIES: Density[] = ['quiet', 'normal', 'verbose'];
 const densityKey = 'howlness.density';
 const legacyVerboseKey = 'howlness.verbose';
 
 function loadDensity(): Density {
   const stored = localStorage.getItem(densityKey);
-  if (stored === 'quiet' || stored === 'normal' || stored === 'detailed') return stored;
-  return localStorage.getItem(legacyVerboseKey) === '1' ? 'detailed' : 'normal';
+  if (stored === 'detailed') return 'verbose';
+  if (stored === 'quiet' || stored === 'normal' || stored === 'verbose') return stored;
+  return localStorage.getItem(legacyVerboseKey) === '1' ? 'verbose' : 'normal';
 }
 
 let density = $state<Density>(loadDensity());
@@ -136,22 +138,23 @@ $effect(() => {
   localStorage.removeItem(legacyVerboseKey);
 });
 
-function cycleDensity() {
-  density = DENSITIES[(DENSITIES.indexOf(density) + 1) % DENSITIES.length];
+function setDensity(next: Density) {
+  if (next === density) return;
+  density = next;
   foldOverride = {};
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and steps are folded. Click for normal.',
-  normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open. Click for detailed.',
-  detailed: 'Detailed: everything is shown and every step is expanded. Click for quiet.'
+  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and every step group is folded.',
+  normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open.',
+  verbose: 'Verbose: everything is shown and every step is expanded.'
 };
 
 /** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
 const QUIET_TOOLS = /^(read|grep|find|ls|glob)|_read|_search|_list/;
 
 function isQuiet(item: TimelineItem): boolean {
-  if (density === 'detailed') return false;
+  if (density === 'verbose') return false;
   switch (item.kind) {
     case 'thinking':
     case 'compaction':
@@ -206,8 +209,14 @@ function toggleFold(entry: ProcessEntry) {
   foldOverride = { ...foldOverride, [entry.id]: !isFolded(entry) };
 }
 
-/** How many rows the density filter is holding back, so the toggle can say so. */
+/** How many rows the density filter is holding back, said in the chosen step's tooltip. */
 const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
+
+/** What a step does, plus for the chosen one how much it is holding back. */
+function densityHelp(step: Density): string {
+  const held = step === density && hiddenCount > 0 ? ` ${hiddenCount} row${hiddenCount === 1 ? '' : 's'} hidden by this view.` : '';
+  return DENSITY_HELP[step] + held;
+}
 
 /**
  * The streaming bubble is re-rendered at most every 80ms, not on every token:
@@ -875,7 +884,7 @@ const kindLabel = $derived(session && !lead
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking && density === 'detailed'}<Thinking text={rendered.thinking} streaming />{/if}
+            {#if rendered.thinking && density === 'verbose'}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={liveText} streaming />{/if}
             <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
@@ -976,10 +985,11 @@ const kindLabel = $derived(session && !lead
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
-      <button type="button" class="hl-verbose" class:on={density === 'detailed'} title={DENSITY_HELP[density]} onclick={cycleDensity}>
-        <Icon name="eye" size={11} />
-        {density !== 'detailed' && hiddenCount > 0 ? `${density} · ${hiddenCount} hidden` : density}
-      </button>
+      <div class="ws-seg hl-density" role="group" aria-label="Detail">
+        {#each DENSITIES as step (step)}
+          <button type="button" aria-pressed={density === step} title={densityHelp(step)} onclick={() => setDensity(step)}>{step}</button>
+        {/each}
+      </div>
     </div>
   </div>
 </div>
@@ -1024,9 +1034,9 @@ const kindLabel = $derived(session && !lead
   .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
   .hl-composer-wrap { display: grid; gap: 2px; }
-  .hl-verbose { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: transparent; border: 1px solid transparent; color: var(--muted); font: 10.5px var(--mono); cursor: pointer; }
-  .hl-verbose:hover { color: var(--text); border-color: var(--border-strong); }
-  .hl-verbose.on { color: var(--primary); border-color: rgba(217, 164, 65, 0.35); }
+  /* The three detail steps, right aligned in the metrics strip; the chosen one is pressed. */
+  .hl-density { margin-left: auto; text-transform: none; }
+  .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
