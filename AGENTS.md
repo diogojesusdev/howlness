@@ -248,6 +248,12 @@ finishes, and that refusal is correct.
 
 Honest state of the repo, so you do not mistake a missing safety net for a passing one:
 
+- **Every green merge to `main` publishes `howlness-app` to npm** (`release.yml`: build, smoke test, `npm publish`,
+  tag `vX.Y.Z`; version = `major.minor` of the root `package.json` + the run number), and installed copies pick it up
+  through the launcher. Treat a landing as a release: what you merge is on users' machines within hours. Bump `minor`
+  by hand for a larger release. The launcher (`packages/launcher`, published as `howlness`) is published by hand with
+  `npm publish -w howlness`; a payload that needs a newer launcher sets `minLauncher` (`scripts/lib/npm-payload.mjs`).
+  Nothing publishes until the `NPM_TOKEN` secret exists. Design: `docs/DISTRIBUTION.md`.
 - **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` on every push to `main`
   (docs-only pushes excepted) and on pull requests, and publishes when `main` is green. Locally, `land` is still the
   gate before `main` moves.

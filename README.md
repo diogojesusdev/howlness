@@ -137,6 +137,26 @@ Working first implementation (0.1):
 - **Desktop shell** — Electron window (TypeScript), tray, native notifications, the engine supervised as a child
   process on Electron's own Node, OpenRouter key encrypted with the OS (Electron `safeStorage`, DPAPI on Windows).
 
+## Install (npm)
+
+```powershell
+npx howlness
+```
+
+Needs only Node.js 18 or newer for the launcher, no admin rights and no installer. The first run installs the app and its
+Electron runtime under `%LOCALAPPDATA%\howlness`, adds a Start-menu shortcut and starts it. After that the shortcut is how
+you open it. Updates are automatic: every start (and every 6 hours while it runs) the launcher looks for a newer
+`howlness-app` on npm, downloads it, proves its engine boots in a throwaway folder, and a banner in the app offers
+**Restart & apply**. A version that fails to start twice is rolled back and not retried.
+
+```powershell
+npx howlness update --force   # check now        npx howlness rollback    # previous version
+npx howlness status           # what is installed npx howlness uninstall   # remove (--purge also removes sessions)
+```
+
+Design and layout: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md). The launcher is `packages/launcher`; the payload is
+built by `scripts/package-npm.mjs`.
+
 ## Requirements
 
 - **Windows 10/11** (the shell is Windows-first; the engine and UI are portable).
@@ -342,6 +362,9 @@ Data lives in `%APPDATA%\com.howlness.app` (engine data dir: `%APPDATA%\howlness
 Nothing personal is committed: see `.gitignore`.
 
 ## Packaging
+
+The supported distribution is the npm launcher above (`npm run package:npm` builds the `howlness-app` payload). The NSIS
+installer is optional and unsigned, so SmartScreen warns about it and it does not update itself:
 
 ```bash
 npm run package             # engine bundle -> page -> shell -> NSIS installer in apps/desktop/release

@@ -19,12 +19,18 @@ const STEPS = {
   integration: { name: 'integration', command: 'node', args: ['scripts/chat-suite.mjs', 'integration-engine'] },
   'integration-landing': { name: 'integration-landing', command: 'node', args: ['scripts/chat-suite.mjs', 'integration-landing'] },
   'script-syntax': { name: 'script-syntax', command: 'node', args: ['--check', 'scripts/worktree.mjs'] },
+  'unit-scripts': { name: 'unit-scripts', command: 'node', args: ['scripts/chat-suite.mjs', 'unit-scripts'] },
+  'package-syntax': { name: 'package-syntax', command: 'node', args: ['--check', 'scripts/package-npm.mjs'] },
+  // Runs the launcher against a fake registry: about two and a half minutes, so only a launcher change pays for it.
+  'unit-launcher': { name: 'unit-launcher', command: 'node', args: ['scripts/chat-suite.mjs', 'unit-launcher'] },
 };
 
 /** What a changed file affects. `ignore` needs no check at all. */
 export function scopeOf(file) {
   if (file.startsWith('docs/') || file.startsWith('agents-todo/') || file.startsWith('.github/') || file.startsWith('e2e/')) return 'ignore';
   if (/\.md$/i.test(file) || file === '.gitignore') return 'ignore';
+  if (file.startsWith('packages/launcher/')) return 'launcher';
+  if (file === 'scripts/package-npm.mjs' || /^scripts\/lib\/npm-[\w-]+\.(test\.)?mjs$/.test(file)) return 'packaging';
   if (file === 'scripts/worktree.mjs' || file === 'scripts/lib/landing-checks.mjs') return 'tooling';
   if (file === 'apps/engine/test/landing-batch.integration.test.ts') return 'landing-integration';
   if (file.startsWith('apps/desktop/')) return 'desktop';
@@ -56,6 +62,11 @@ export function checksFor(changed) {
   if (shared || scopes.has('engine') || scopes.has('engine-integration')) names.add('integration');
   if (shared || scopes.has('tooling') || scopes.has('landing-integration')) names.add('integration-landing');
   if (scopes.has('tooling')) names.add('script-syntax');
+  if (scopes.has('packaging')) {
+    names.add('unit-scripts');
+    names.add('package-syntax');
+  }
+  if (scopes.has('launcher')) names.add('unit-launcher');
   if (shared || scopes.has('engine') || scopes.has('engine-integration') || scopes.has('engine-unit-test') || scopes.has('tooling')) names.add('unit-engine');
   if (shared || scopes.has('desktop') || scopes.has('tooling')) names.add('unit-ui');
 

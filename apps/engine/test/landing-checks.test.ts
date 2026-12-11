@@ -35,6 +35,13 @@ describe('landing checks', () => {
     ]);
   });
 
+  it('runs the launcher tests only for a launcher change, and the payload tests for the packaging script', () => {
+    expect(names(['packages/launcher/lib/start.mjs'])).toEqual(['unit-launcher']);
+    expect(names(['scripts/package-npm.mjs'])).toEqual(['unit-scripts', 'package-syntax']);
+    expect(names(['scripts/lib/npm-payload.mjs'])).toEqual(['unit-scripts', 'package-syntax']);
+    expect(names(['packages/launcher/lib/start.mjs', 'apps/desktop/src/App.svelte'])).toEqual(['svelte-check', 'desktop-tsc', 'unit-ui', 'unit-launcher']);
+  });
+
   it('syntax-checks the landing script when only it changes', () => {
     expect(names(['scripts/worktree.mjs'])).toEqual(['unit-engine', 'unit-ui', 'integration-landing', 'script-syntax']);
     expect(names(['apps/engine/test/landing-batch.integration.test.ts'])).toEqual(['integration-landing']);

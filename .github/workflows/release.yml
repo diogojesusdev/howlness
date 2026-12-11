@@ -1,4 +1,5 @@
 # Verify every change; when main is green, publish howlness-app to npm so installed copies update themselves.
+# (The launcher, `howlness`, is published by hand.)
 # Design: docs/DISTRIBUTION.md
 name: release
 
@@ -62,6 +63,9 @@ jobs:
     environment: npm-publish # add required reviewers on this environment if you want a manual gate
     permissions:
       contents: write # push the vX.Y.Z tag
+    env:
+      # Until the NPM_TOKEN secret exists this job builds and smoke-tests the package but does not publish, so main stays green.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,16 +74,12 @@ jobs:
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
-
-      - name: Is the packaging script in place yet?
-        id: ready
+      - name: No NPM_TOKEN secret yet
+        if: env.HAS_NPM_TOKEN != 'true'
         shell: bash
-        run: |
-          if [ -f scripts/package-npm.mjs ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "::notice::scripts/package-npm.mjs does not exist yet, skipping publish"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+        run: echo "::notice::NPM_TOKEN is not set, so this run only builds and smoke-tests howlness-app (docs/DISTRIBUTION.md, Publishing)"
 
       - name: Compute version (major.minor from package.json, patch = run number)
-        if: steps.ready.outputs.ready == 'true'
         id: version
         shell: bash
         run: |
@@ -88,23 +88,21 @@ jobs:
 
       # Writes dist/npm: bundled engine + page + shell + dependency list + npm-shrinkwrap.json, no sources.
       - name: Build the package
-        if: steps.ready.outputs.ready == 'true'
         run: node scripts/package-npm.mjs --version ${{ steps.version.outputs.version }} --out dist/npm
 
-      # Installs dist/npm into a temp folder with --ignore-scripts, refuses any install script in the tree,
-      # then boots the bundled engine on Electron's Node and waits for HOWLNESS_READY.
+      # Installs dist/npm into a temp folder with --ignore-scripts, refuses any unreviewed install script in the tree,
+      # then runs `electron <app> --check-boot`: the real shell starts the bundled engine and waits for it to be ready.
       - name: Smoke-test the package
-        if: steps.ready.outputs.ready == 'true'
         run: node scripts/package-npm.mjs --smoke dist/npm
 
       - name: Publish
-        if: steps.ready.outputs.ready == 'true'
+        if: env.HAS_NPM_TOKEN == 'true'
         run: npm publish dist/npm --access public --tag latest
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Tag the release
-        if: steps.ready.outputs.ready == 'true'
+        if: env.HAS_NPM_TOKEN == 'true'
         shell: bash
         run: |
           git tag "v${{ steps.version.outputs.version }}"

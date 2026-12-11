@@ -9,7 +9,7 @@
  * and temp file it generates in `.test-tmp` so other work in this repository
  * cannot change what these commands run.
  *
- * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|integration|integration-engine|integration-landing|e2e|all] [...playwright args]
+ * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|unit-scripts|unit-launcher|integration|integration-engine|integration-landing|e2e|all] [...playwright args]
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -106,9 +106,29 @@ function unitUi() {
   });
 }
 
+/** node:test files in a folder, listed by name: Windows shells do not expand globs. */
+function nodeTests(dir, pattern) {
+  const folder = path.join(root, dir);
+  return fs.readdirSync(folder).filter((name) => pattern.test(name)).map((name) => path.join(folder, name));
+}
+
+/** The helpers behind scripts/package-npm.mjs (what ships in the howlness-app payload). Seconds. */
+function unitScripts() {
+  console.log('\n▸ packaging script tests');
+  run(node, ['--test', ...nodeTests(path.join('scripts', 'lib'), /\.test\.mjs$/)]);
+}
+
+/** The launcher against a local fake registry and a fake Electron. About two and a half minutes. */
+function unitLauncher() {
+  console.log('\n▸ launcher tests');
+  run(node, ['--test', ...nodeTests(path.join('packages', 'launcher', 'test'), /\.test\.mjs$/)]);
+}
+
 function unit() {
   unitEngine();
   unitUi();
+  unitScripts();
+  unitLauncher();
 }
 
 async function integration(includeLanding = true) {
@@ -207,6 +227,8 @@ async function e2e() {
 if (mode === 'unit') unit();
 else if (mode === 'unit-engine') unitEngine();
 else if (mode === 'unit-ui') unitUi();
+else if (mode === 'unit-scripts') unitScripts();
+else if (mode === 'unit-launcher') unitLauncher();
 else if (mode === 'integration') await integration();
 else if (mode === 'integration-engine') await integration(false);
 else if (mode === 'integration-landing') integrationLanding();

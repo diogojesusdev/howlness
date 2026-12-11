@@ -1,6 +1,6 @@
 # Distributing howlness: npm launcher with self-update
 
-**Status:** design, not implemented · **Depends on:** [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md) · **Work breakdown:** [DISTRIBUTION-PLAN.md](DISTRIBUTION-PLAN.md)
+**Status:** implemented (payload, launcher, update banner, CI); not yet published to npm · **Depends on:** [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md) · **Work breakdown:** [DISTRIBUTION-PLAN.md](DISTRIBUTION-PLAN.md)
 
 ## Goals
 
@@ -99,6 +99,31 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 - Channels: `latest` (default) and `next` (dist-tag; opt in through `state.json` or an env var).
 - Updating is trust in the npm account: a stolen token ships code to every user. Keep the token in CI only.
 
+## What was built, and where it differs from the sketch above
+
+- **Payload:** `scripts/package-npm.mjs` (`--version`, `--out`, `--smoke [--engine-only]`), helpers and tests in
+  `scripts/lib/npm-payload.*`. 8.3 MB before dependencies, about 225 MB of production dependencies once installed
+  (PI and its tree); Electron is separate.
+- **Shell:** `detectLayout()` in `apps/desktop/electron/logic.ts` (installer / npm / dev) and `--check-boot`.
+  `UpdateManager` (`electron/updates.ts`) reads the launcher's `state.json`, starts the 6-hourly background check and
+  restarts through the launcher; the page shows `UpdateBanner.svelte`.
+- **Launcher:** `packages/launcher`, no dependencies. The payload is installed as an npm *dependency*
+  (`app/<v>/node_modules/howlness-app`), which is why its `npm-shrinkwrap.json` is honoured. The registry is asked with
+  `npm view howlness-app@<channel> --json` rather than `fetch`, so the user's proxy, mirror and credentials apply
+  (offline fails in about 5 s with no retries). The Start-menu shortcut is written with one fixed
+  `WScript.Shell.CreateShortcut` PowerShell call (values passed through the environment); a hand-written `.lnk` was tried
+  first and Windows would not resolve its target without a shell item list.
+- **Install scripts:** the smoke test fails on any install script in the production tree except those listed in
+  `REVIEWED_INSTALL_SCRIPTS` (`protobufjs`: its postinstall only prints a warning). The launcher never runs scripts.
+- **Boot failures:** a start that exits non-zero within 20 s is retried once; the second failure rolls back to
+  `previous` and sets `heldBack`. A failed boot check in the background does the same without ever activating it.
+- **CI:** `release.yml` publishes only when the `NPM_TOKEN` secret exists; without it the job builds and smoke-tests.
+
+**Not verified yet:** a run on a clean Windows profile against the real registry (Electron's download through a
+proxy, Defender/SmartScreen behaviour), `electron <app> --check-boot` on a machine where Chromium can start (the
+sandbox this was built in could not start Electron, so the smoke test there used `--engine-only`), and the update banner
+in the real window.
+
 ## Milestones
 
 0. **Spike (before building):** on a real company laptop with Defender/EDR, run a hand-made payload through
@@ -112,6 +137,6 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 
 ## Open questions
 
-- Package names on npm (`howlness`, `howlness-app`) are unverified.
+- Package names: `howlness` and `howlness-app` were both unregistered on npm on 2026-12-11. Publish soon to keep them.
 - Does the company network allow Electron's binary download (GitHub releases)? Is there an internal mirror?
 - Should an update ever apply while the app is idle without the user clicking (the banner has an auto-restart switch, off by default)?
