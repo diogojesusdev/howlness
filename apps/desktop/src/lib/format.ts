@@ -42,6 +42,15 @@ export function fmtTokens(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
+/** Context window size: whole k below 1M ("131k", "164k"), M with at most one decimal ("1M", "1.5M"). */
+export function fmtContext(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  if (value < 1000) return String(Math.round(value));
+  const thousands = Math.round(value / 1000);
+  if (thousands < 1000) return `${thousands}k`;
+  return `${String(Math.round(value / 100_000) / 10)}M`;
+}
+
 export function fmtDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
   if (ms < 1000) return `${Math.round(ms)}ms`;

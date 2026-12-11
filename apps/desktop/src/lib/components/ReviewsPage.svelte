@@ -9,7 +9,7 @@ import Button from '../ui/Button.svelte';
 import { tick as nextTick, untrack } from 'svelte';
 import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewCommentDraft, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
-import { fmtTime } from '../format';
+import { fmtContext, fmtTime } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import type { IconName } from '../icons';
 import { readSize, writeSize } from '../layout';
@@ -303,7 +303,7 @@ const configuredModel = $derived(store.models.find((model) => `${model.provider}
 const effortLevels = $derived(configuredModel?.thinkingLevels?.length ? configuredModel.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max']);
 const modelOptions = $derived([
   { value: '', label: 'Use default model' },
-  ...store.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: model.name, hint: `${model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : ''}${model.copilotUsage ? ` · ${model.copilotUsage}` : ''}` })),
+  ...store.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: model.name, hint: `${model.contextWindow ? `${fmtContext(model.contextWindow)} context` : ''}${model.copilotUsage ? ` · ${model.copilotUsage}` : ''}` })),
 ]);
 const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, hint: preset.description ?? '' })));
 const commenters = $derived([...new Set([

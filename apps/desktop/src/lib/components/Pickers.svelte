@@ -1,7 +1,7 @@
 <script lang="ts">
 import Input from '../ui/Input.svelte';
 import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
-import { shortModel } from '../format';
+import { fmtContext, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -156,7 +156,7 @@ async function chooseModel(item: ModelInfo) {
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
             onclick={() => chooseModel(item)}>
             <span>{item.name}</span>
-            <small>{item.id}{item.contextWindow ? ` · ${Math.round(item.contextWindow / 1000)}k ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
+            <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
           </button>
         {/each}
         {#if models.length === 0}<div class="hl-picker-item"><small>No models. Finish the backend setup in Settings and reload.</small></div>{/if}
@@ -204,7 +204,7 @@ async function chooseModel(item: ModelInfo) {
           {#if !model}<div class="hl-picker-item"><small>{store.pickerModels.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
           <button type="button" class="hl-picker-item" class:on={store.picks.contextLimit === null} role="menuitem"
             onclick={() => apply('context', 'contextLimit', null)}>
-            <span>Model maximum{model?.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k tokens` : ''}</span>
+            <span>Model maximum{model?.contextWindow ? ` · ${fmtContext(model.contextWindow)} tokens` : ''}</span>
           </button>
           {#each contextLimits as size (size)}
             <button type="button" class="hl-picker-item" class:on={size === store.picks.contextLimit} role="menuitem"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
+import { fmtContext, fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -38,5 +38,24 @@ describe('format helpers', () => {
     expect(preferredModel(models)).toBe('openrouter/anthropic/claude-sonnet-5.5');
     expect(preferredModel([{ provider: 'copilot', id: 'claude-sonnet-5-5' }])).toBe('copilot/claude-sonnet-5-5');
     expect(preferredModel([models[0]])).toBeNull();
+  });
+});
+
+describe('fmtContext', () => {
+  it('rounds to whole k below 1M and one decimal M above', () => {
+    expect(fmtContext(1_048_576)).toBe('1M');
+    expect(fmtContext(1_000_000)).toBe('1M');
+    expect(fmtContext(999_999)).toBe('1M');
+    expect(fmtContext(1_500_000)).toBe('1.5M');
+    expect(fmtContext(2_097_152)).toBe('2.1M');
+    expect(fmtContext(131_072)).toBe('131k');
+    expect(fmtContext(128_000)).toBe('128k');
+    expect(fmtContext(163_840)).toBe('164k');
+    expect(fmtContext(200_000)).toBe('200k');
+    expect(fmtContext(512)).toBe('512');
+  });
+  it('is empty for missing sizes', () => {
+    expect(fmtContext(0)).toBe('');
+    expect(fmtContext(NaN)).toBe('');
   });
 });

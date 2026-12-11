@@ -9,7 +9,7 @@ import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
-import { fmtUsd, shortModel } from '../format';
+import { fmtContext, fmtUsd, shortModel } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
@@ -47,7 +47,7 @@ const modelOptions = $derived([
   ...store.models.map((model) => ({
     value: `${model.provider}/${model.id}`,
     label: model.name,
-    hint: model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : undefined,
+    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
     keywords: `${model.provider}/${model.id}`,
   })),
 ]);

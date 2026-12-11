@@ -44,6 +44,8 @@ let {
 
 /** Hints longer than this (agent descriptions) wrap under the label instead of squeezing it. */
 const STACK_HINT_LENGTH = 24;
+/** Widest the popup grows to fit long names. */
+const MAX_POPUP_WIDTH = 520;
 
 const listId = `hl-select-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -148,10 +150,15 @@ function place() {
   const openBelow = roomBelow >= 180 || roomBelow >= roomAbove;
   const room = openBelow ? roomBelow : roomAbove;
   const height = Math.max(160, Math.min(340, room));
-  const width = Math.min(Math.max(rect.width, 320), window.innerWidth - margin * 2);
+  // At least as wide as the field, growing to the content up to a cap, and always inside the viewport.
+  const viewportWidth = window.innerWidth - margin * 2;
+  const minWidth = Math.min(Math.max(rect.width, 240), viewportWidth);
+  popup.style.minWidth = `${Math.round(minWidth)}px`;
+  popup.style.maxWidth = `${Math.round(Math.min(MAX_POPUP_WIDTH, viewportWidth))}px`;
+  popup.style.left = `${margin}px`;
+  const width = popup.getBoundingClientRect().width;
   const left = Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin);
   popup.style.left = `${Math.round(left)}px`;
-  popup.style.width = `${Math.round(width)}px`;
   popup.style.maxHeight = `${Math.round(height)}px`;
   if (openBelow) {
     popup.style.top = `${Math.round(rect.bottom + gap)}px`;
@@ -179,6 +186,13 @@ $effect(() => {
     window.removeEventListener('scroll', reposition, true);
     window.removeEventListener('resize', reposition);
   };
+});
+
+// The popup is as wide as its content, so re-fit it when filtering changes the rows.
+$effect(() => {
+  if (!open) return;
+  void shown;
+  queueMicrotask(place);
 });
 
 $effect(() => {
@@ -246,6 +260,7 @@ $effect(() => {
             aria-selected={option.value === value}
             tabindex="-1"
             data-option
+            title={option.label}
             disabled={option.disabled}
             onmouseenter={() => (active = index)}
             onclick={() => pick(option)}
@@ -294,6 +309,7 @@ $effect(() => {
 
   .hl-select-pop {
     position: fixed;
+    width: max-content;
     z-index: 900;
     display: flex;
     flex-direction: column;
@@ -318,7 +334,7 @@ $effect(() => {
   .hl-select-list:focus { outline: none; }
   .hl-select-option {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     width: 100%;
     padding: 7px 10px;
@@ -332,8 +348,9 @@ $effect(() => {
   .hl-select-option.active { background: rgba(217, 164, 65, 0.16); }
   .hl-select-option.selected .hl-select-option-label { color: var(--accent); }
   .hl-select-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
-  .hl-select-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-select-option-hint { flex: none; color: var(--faint); font: 10.5px var(--mono); }
+  /* Names wrap (two lines at most) instead of truncating, so similar model names stay distinguishable. */
+  .hl-select-option-label { flex: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+  .hl-select-option-hint { flex: none; margin-left: auto; padding-left: 8px; text-align: right; white-space: nowrap; color: var(--faint); font: 10.5px var(--mono); }
   /* Long hint: label on the first line, wrapped muted hint on its own line below it. */
   .hl-select-option.stacked { flex-wrap: wrap; row-gap: 2px; }
   .hl-select-option.stacked .hl-select-option-hint {
