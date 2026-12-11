@@ -127,6 +127,39 @@ export function zoomActionForKey(input: { key: string; control: boolean; meta: b
   return null;
 }
 
+/**
+ * Where the shell runs from. `installer`: the NSIS build (resources next to the exe). `npm`: the `howlness-app`
+ * payload started by the launcher with `electron <appDir>` (engine bundle in `<appDir>/engine`, nothing packaged).
+ * `dev`: a checkout (TypeScript sources through tsx, devtools on). Installer and npm both run the bundled engine.
+ */
+export type Layout = 'installer' | 'npm' | 'dev';
+
+export function parseLayout(value: string | undefined | null): Layout | null {
+  const text = value?.trim().toLowerCase();
+  return text === 'installer' || text === 'npm' || text === 'dev' ? text : null;
+}
+
+export interface LayoutInput {
+  packaged: boolean;
+  /** `<appDir>/engine/main.mjs` exists, which only the npm payload has. */
+  hasBundledEngine: boolean;
+  /** HOWLNESS_LAYOUT: forces one layout (tests only). */
+  forced?: string | null;
+}
+
+export function detectLayout(input: LayoutInput): Layout {
+  const forced = parseLayout(input.forced);
+  if (forced) return forced;
+  if (input.packaged) return 'installer';
+  return input.hasBundledEngine ? 'npm' : 'dev';
+}
+
+/** The command a taskbar pin made from the window runs in the npm layout: the launcher, which applies updates first. */
+export function npmRelaunchCommand(node: string | null | undefined, launcher: string | null | undefined): string | null {
+  if (!node || !launcher) return null;
+  return `"${node}" "${launcher}"`;
+}
+
 export interface LaunchSpec {
   command: string;
   args: string[];
@@ -205,6 +238,9 @@ export interface AppDetailsInput {
   /** The detached dev launcher (`scripts/dev-launch.mjs` in the checkout) when it exists, null otherwise. */
   devLauncher: string | null;
   fakeModel: boolean;
+  /** npm layout: the launcher command to relaunch with (see npmRelaunchCommand); null when unknown. */
+  npmRelaunch?: string | null;
+  npm?: boolean;
 }
 
 export interface AppDetails {
@@ -221,6 +257,10 @@ export interface AppDetails {
  * command is what a pin made from the running window starts. Electron uses the command only with a display name.
  */
 export function appDetails(input: AppDetailsInput): AppDetails {
+  if (input.npm) {
+    const base = { appId: APP_USER_MODEL_ID, appIconPath: input.iconPath, appIconIndex: 0 };
+    return input.npmRelaunch ? { ...base, relaunchCommand: input.npmRelaunch, relaunchDisplayName: 'howlness' } : base;
+  }
   const base = { appId: appUserModelId(input.packaged), appIconPath: input.iconPath, appIconIndex: 0 };
   if (input.packaged) return { ...base, relaunchCommand: `"${input.execPath}"`, relaunchDisplayName: 'howlness' };
   if (!input.devLauncher || !input.launcherNode) return base;

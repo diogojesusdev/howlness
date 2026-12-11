@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, app, dialog, net, protocol, session, shell } from 'electron';
 import { BrowserFrontend } from './browser.js';
+import { CHECK_BOOT_FLAG, checkBoot } from './check-boot.js';
 import { EngineSupervisor } from './engine.js';
 import { registerIpc } from './ipc.js';
 import { KeyStore } from './keys.js';
@@ -13,9 +15,11 @@ import {
   appDetails,
   appUserModelId,
   buildLaunch,
+  detectLayout,
   isAppUrl,
   isSafeExternalUrl,
   nextZoomLevel,
+  npmRelaunchCommand,
   originOf,
   zoomActionForKey,
   type NodeStatus,
@@ -33,10 +37,19 @@ import { ViewPreferenceStore, type ViewPreference } from './view-preference.js';
 // dist-electron/main.cjs sits next to dist/ (the built page) and build/ (icons).
 const appDir = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(appDir, '..', '..');
+// installer (NSIS build), npm (the howlness-app payload under the launcher) or dev (a checkout): see detectLayout().
+const layout = detectLayout({
+  packaged: app.isPackaged,
+  hasBundledEngine: fs.existsSync(path.join(appDir, 'engine', 'main.mjs')),
+  forced: process.env.HOWLNESS_LAYOUT,
+});
+// Installer and npm run the bundled engine and behave like a release; only dev has sources, tsx and devtools.
+const released = layout !== 'dev';
+const checkBootRequested = process.argv.includes(CHECK_BOOT_FLAG);
 const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
-const hiddenE2e = !app.isPackaged && process.env.HOWLNESS_E2E_HIDDEN === '1';
+const hiddenE2e = !released && process.env.HOWLNESS_E2E_HIDDEN === '1';
 // Startup timing, printed in development or with HOWLNESS_TRACE_STARTUP=1: ms since this process started.
-const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !app.isPackaged;
+const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !released;
 function trace(label: string): void {
   if (traceStartup) console.error(`[startup] ${Math.round(process.uptime() * 1000)}ms ${label}`);
 }
@@ -53,7 +66,7 @@ app.setPath('userData', userData);
 app.setPath('sessionData', path.join(userData, 'electron'));
 app.setName('howlness');
 // Taskbar grouping: see appUserModelId() and setTaskbarDetails().
-app.setAppUserModelId(appUserModelId(app.isPackaged));
+app.setAppUserModelId(appUserModelId(released));
 
 const cdpPort = process.env.HOWLNESS_CDP_PORT?.trim();
 if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort);
@@ -81,7 +94,7 @@ const origins = devUrl ? [originOf(devUrl) ?? devUrl] : [APP_ORIGIN];
 
 function iconPath(): string {
   const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
-  return app.isPackaged ? path.join(process.resourcesPath, name) : path.join(appDir, 'build', name);
+  return layout === 'installer' ? path.join(process.resourcesPath, name) : path.join(appDir, 'build', name);
 }
 
 /** Gives a window the howlness taskbar icon and a relaunch command, so it groups with (and can be pinned as) howlness. */
@@ -89,11 +102,13 @@ function setTaskbarDetails(win: BrowserWindow): void {
   if (process.platform !== 'win32') return;
   const launcher = path.resolve(appDir, '..', '..', 'scripts', 'dev-launch.mjs');
   win.setAppDetails(appDetails({
-    packaged: app.isPackaged,
+    packaged: layout === 'installer',
+    npm: layout === 'npm',
+    npmRelaunch: npmRelaunchCommand(process.env.HOWLNESS_NODE_PATH, process.env.HOWLNESS_LAUNCHER),
     execPath: process.execPath,
     launcherNode: process.env.HOWLNESS_LAUNCH_NODE ?? null,
     iconPath: iconPath(),
-    devLauncher: !app.isPackaged && fs.existsSync(launcher) ? launcher : null,
+    devLauncher: layout === 'dev' && fs.existsSync(launcher) ? launcher : null,
     fakeModel: process.env.HOWLNESS_FAKE_MODEL === '1',
   }));
 }
@@ -155,7 +170,7 @@ function applyZoom(action: 'in' | 'out' | 'reset'): void {
 }
 
 function nodeStatus(): NodeStatus {
-  if (!app.isPackaged && customNode) return inspectNode(customNode);
+  if (!released && customNode) return inspectNode(customNode);
   return bundledNodeStatus();
 }
 
@@ -269,7 +284,7 @@ function createWindow(): BrowserWindow {
     if (mainWindow === win) mainWindow = null;
   });
 
-  const devtools = !app.isPackaged || process.env.HOWLNESS_DEVTOOLS === '1';
+  const devtools = !released || process.env.HOWLNESS_DEVTOOLS === '1';
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
     const zoom = zoomActionForKey(input);
@@ -355,14 +370,14 @@ async function start(): Promise<void> {
   const keys = new KeyStore(userData);
   supervisor = new EngineSupervisor({
     launch: () => {
-      if (!app.isPackaged && customNode) {
+      if (!released && customNode) {
         const status = inspectNode(customNode);
         if (!status.found) throw new Error(`Node.js ${status.requirement} or newer is required. ${status.error ?? ''}`.trim());
       }
       return buildLaunch({
-        packaged: app.isPackaged,
+        packaged: released,
         root: repoRoot,
-        engineDir: path.join(process.resourcesPath, 'engine'),
+        engineDir: layout === 'installer' ? path.join(process.resourcesPath, 'engine') : path.join(appDir, 'engine'),
         dataDir: userData,
         execPath: process.execPath,
         customNode,
@@ -420,7 +435,30 @@ async function start(): Promise<void> {
   });
 }
 
-if (!app.requestSingleInstanceLock()) {
+/**
+ * `electron <appDir> --check-boot`: boots the engine in a throwaway data folder and exits 0 when it becomes ready.
+ * No window, no tray and no single-instance lock, so it can run while the app itself is open.
+ */
+async function runCheckBoot(): Promise<void> {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'howlness-check-boot-'));
+  const result = await checkBoot(() => buildLaunch({
+    packaged: released,
+    root: repoRoot,
+    engineDir: layout === 'installer' ? path.join(process.resourcesPath, 'engine') : path.join(appDir, 'engine'),
+    dataDir,
+    execPath: process.execPath,
+    apiKey: null,
+    env: { ...process.env },
+  }));
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  if (result.ok) console.log(result.message);
+  else console.error(`check-boot failed: ${result.message}`);
+  app.exit(result.ok ? 0 : 1);
+}
+
+if (checkBootRequested) {
+  void app.whenReady().then(runCheckBoot);
+} else if (!app.requestSingleInstanceLock()) {
   // Another howlness already owns this data folder: it shows its window, this one leaves.
   app.quit();
 } else {
@@ -442,6 +480,6 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     await start();
     const readyFile = process.env.HOWLNESS_DEV_READY_FILE;
-    if (!app.isPackaged && readyFile) fs.writeFileSync(readyFile, String(process.pid));
+    if (!released && readyFile) fs.writeFileSync(readyFile, String(process.pid));
   });
 }

@@ -6,6 +6,9 @@ import {
   APP_USER_MODEL_ID,
   appDetails,
   appUserModelId,
+  detectLayout,
+  npmRelaunchCommand,
+  parseLayout,
   originOf,
   atLeast,
   buildLaunch,
@@ -247,5 +250,34 @@ describe('taskbar identity', () => {
       appIconPath: input.iconPath,
       appIconIndex: 0,
     });
+  });
+});
+
+describe('layout', () => {
+  it('is the installer when packaged, whatever sits next to it', () => {
+    expect(detectLayout({ packaged: true, hasBundledEngine: true })).toBe('installer');
+  });
+
+  it('is npm when not packaged and the engine bundle ships beside the shell', () => {
+    expect(detectLayout({ packaged: false, hasBundledEngine: true })).toBe('npm');
+  });
+
+  it('is dev in a checkout, which has no engine bundle next to the shell', () => {
+    expect(detectLayout({ packaged: false, hasBundledEngine: false })).toBe('dev');
+  });
+
+  it('can be forced, and ignores a value it does not know', () => {
+    expect(detectLayout({ packaged: true, hasBundledEngine: false, forced: ' NPM ' })).toBe('npm');
+    expect(detectLayout({ packaged: false, hasBundledEngine: true, forced: 'dev' })).toBe('dev');
+    expect(detectLayout({ packaged: false, hasBundledEngine: true, forced: 'bogus' })).toBe('npm');
+    expect(parseLayout('')).toBeNull();
+  });
+
+  it('relaunches an npm pin through the launcher, or not at all when it is unknown', () => {
+    expect(npmRelaunchCommand('C:\\node\\node.exe', 'C:\\h\\bin.mjs')).toBe('"C:\\node\\node.exe" "C:\\h\\bin.mjs"');
+    expect(npmRelaunchCommand(null, 'x')).toBeNull();
+    expect(appDetails({ packaged: false, execPath: 'e', launcherNode: null, iconPath: 'i', devLauncher: null, fakeModel: false, npm: true, npmRelaunch: '"n" "l"' }))
+      .toEqual({ appId: 'com.howlness.app', appIconPath: 'i', appIconIndex: 0, relaunchCommand: '"n" "l"', relaunchDisplayName: 'howlness' });
+    expect(appDetails({ packaged: false, execPath: 'e', launcherNode: null, iconPath: 'i', devLauncher: null, fakeModel: false, npm: true }).relaunchCommand).toBeUndefined();
   });
 });
