@@ -8,7 +8,10 @@ export async function mockCopilotSources(page: Page): Promise<void> {
   await page.route('**/api/skills?*', (route) => route.fulfill({ json: {
     skills: [{ name: 'shipped-skill', description: 'Shipped skill', origin: 'builtin', source: 'Howlness', path: null }],
   } }));
-  await page.route('**/api/agents?*', (route) => route.fulfill({ json: { agents: [] } }));
+  await page.route('**/api/agents?*', (route) => route.fulfill({ json: {
+    agents: [{ name: 'copilot-agent', description: 'Copilot agent', origin: 'copilot', source: '~/.copilot/agents', path: null }],
+  } }));
+  await page.route('**/api/copilot/resources', (route) => route.fulfill({ json: { found: true, skills: 2, agents: 1, mcp: 2 } }));
   await page.route('**/api/mcp?*', (route) => route.fulfill({ json: { servers: [], errors: [] } }));
   await page.route('**/api/mcp-presets', (route) => route.fulfill({ json: { presets: [] } }));
   const resources = (kind: string) => ['Workspace', 'Plugin'].map((group) => ({
@@ -60,7 +63,10 @@ export async function checkCopilotSourceTabs(page: Page): Promise<void> {
       await expect(page.getByRole('button', { name: 'Off', exact: true })).toHaveCount(0);
       await plugin.click();
     }
+    await expect(page.getByRole('button', { name: /Import from Copilot/ })).toHaveCount(0);
     await page.getByRole('tab', { name: /^Agents/ }).click();
+    await expect(page.getByRole('button', { name: /^copilot-agent / })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Import from Copilot/ })).toHaveCount(0);
     await page.getByRole('tab', { name: new RegExp(`^${section}`) }).click();
     await expect(plugin).toHaveAttribute('aria-selected', 'true');
   }

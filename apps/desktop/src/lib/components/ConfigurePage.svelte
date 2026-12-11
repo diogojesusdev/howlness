@@ -120,6 +120,7 @@ onMount(() => {
       title="Agents"
       blurb="The specialist an agent session starts with. Howlness ships a few; upload your own, install from GitHub, or add .github/agents to a repo."
       items={agentItems}
+      copilotImport={!copilotMode}
       cwd={store.cwd}
       projectCwd={store.cwd}
       onChanged={() => store.refreshLibrary()} />
