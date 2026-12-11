@@ -556,7 +556,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
-    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}>
+    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
+    class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}>
     {#if selecting}
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={hoverTitle(session, session.title)}
         onclick={() => toggleSelected(session.id)}>
@@ -1117,6 +1118,9 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-archived-clear:hover:not(:disabled) { color: var(--error); background: rgba(181, 83, 60, 0.15); }
   .hz-archived-clear:disabled { opacity: .5; cursor: default; }
   .hz-sess.hz-sess-archived-row { opacity: .8; }
+  /* The open row's menu must paint above the next repo/folder row, and the archived row's
+     opacity would otherwise trap it (opacity makes a stacking context). Cards do the same. */
+  .hz-sess.menu-open { z-index: 40; opacity: 1; }
 
   /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
