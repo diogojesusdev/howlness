@@ -33,7 +33,7 @@ const launched = $derived(session ? launchedSessions(session, everySession) : []
 const label = $derived(master ? 'Change master' : 'Orchestrator');
 const about = $derived(master
   ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the orchestrator`
-  : `Sees every session, change and repo of ${scope.label}: ask it anything, or have it delegate to the change masters and to new sessions`);
+  : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the change masters and to ' : ''}new sessions`);
 
 async function open() {
   if (busy) return;

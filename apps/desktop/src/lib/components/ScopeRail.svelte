@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime } from '../format';
-import { leadRole, nestLaunched } from '../orchestration';
+import { findOrchestrator, launchedSessions, leadRole, nestLaunched } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
@@ -787,6 +787,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       {@const archived = query.trim() ? archivedAll.filter((session) => matches(session.title)) : archivedAll}
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
+      {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
+      {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" aria-label={scope.label}
@@ -957,7 +959,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                 {/if}
               {/each}
             {:else}
-              {#each nestLaunched(sessions) as row (row.session.id)}
+              {#each nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))) as row (row.session.id)}
                 {@render sessionRow(scope.id, row.session, false, row.nested)}
               {/each}
             {/if}

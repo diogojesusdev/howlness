@@ -208,7 +208,7 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   await expect(panel.locator('.ws-panel-title')).toBeVisible();
 });
 
-test('the Sessions tab drives a change: rail groups with orchestrator cards, the orchestrator from its card, and stale checks', async ({ page }) => {
+test('the Sessions tab drives a change: rail groups with change master cards, the change master from its card, and stale checks', async ({ page }) => {
   test.setTimeout(240_000);
   // A store in its own git repo, its code committed long ago.
   const orchDir = path.join(path.dirname(workspace), 'openspec-orch-store');
@@ -227,23 +227,23 @@ test('the Sessions tab drives a change: rail groups with orchestrator cards, the
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-orch-store');
 
-  // The rail groups the folder by change, each with its orchestrator card first.
+  // The rail groups the folder by change, each with its change master card first, and the workspace's orchestrator on top.
   const rail = page.getByRole('list', { name: 'Sessions in openspec-orch-store' });
   const group = rail.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
   await expect(group.locator('.hz-group-hint')).toContainText('3/7');
-  await expect(group.locator('.os-orch-card')).toHaveText(/Start orchestrator/);
+  await expect(group.locator('.ws-card.ws-lead.master')).toHaveText(/Change master/);
+  await expect(page.getByRole('button', { name: 'Open the orchestrator of openspec-orch-store' })).toHaveText(/Orchestrator/);
   // Only the change the folder shows keeps its group; the others wait behind the Change selector.
   await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toHaveCount(0);
 
-  // Starting the orchestrator from its card opens it right here, and the card follows.
+  // Opening the change master from its card makes the session right here, and the card follows. There is no Start step.
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await pickChange(page, 'harden-auth');
-  await group.getByRole('button', { name: 'Start an orchestrator for harden-auth' }).click();
+  await group.getByRole('button', { name: 'Open the change master of harden-auth' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('harden-auth');
-  await expect(page.locator('.hl-orch-badge')).toBeVisible();
+  await expect(page.locator('.ws-chat-head.hl-head-lead.master .hl-lead-badge')).toBeVisible();
   await expect(page.locator('.os-chat-line')).toHaveCount(0);
-  await expect(group.locator('.os-orch-card.selected')).toHaveText(/Orchestrator/);
-  await expect(group.getByRole('button', { name: 'Open the orchestrator of harden-auth' })).toBeVisible();
+  await expect(group.locator('.ws-card.ws-lead.master.selected')).toHaveText(/Change master/);
 
   // Both checks never ran (○). MAI's chips start unticked: "Tick outdated" ticks both; untick Code quality and start one.
   const checks = panel.getByRole('group', { name: 'Checks of the code' });

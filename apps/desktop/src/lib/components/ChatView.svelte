@@ -655,7 +655,7 @@ const kindLabel = $derived(session && !lead
             {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
           </button>
           <span class="ws-head-menu">
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session menu" title="Rename, archive or delete" aria-expanded={menu} onclick={() => (menu = !menu)}>
+            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session menu" title={lead ? 'Rename or clear' : 'Rename, archive or delete'} aria-expanded={menu} onclick={() => (menu = !menu)}>
               {#if actionBusy}<Spinner size={11} />{:else}<Icon name="more" size={14} stroke={2} />{/if}
             </button>
             {#if menu}
@@ -717,7 +717,7 @@ const kindLabel = $derived(session && !lead
           <p>{lead === 'change master'
             ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the orchestrator.'
             : lead === 'orchestrator'
-              ? 'Ask where the work stands, or have it delegate to the change masters and start other sessions of this workspace.'
+              ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the change masters and ' : ''}start other sessions of this workspace.`
               : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
           {/if}
         </div>
