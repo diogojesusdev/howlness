@@ -15,6 +15,11 @@ running at the same time.
 5. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
    feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
    clipboard, drag-and-drop, file pickers, notifications or other native integration.
+6. **Never touch the running app.** The user normally has the installed howlness window open. Never launch it
+   (`npm run app`, the desktop shortcut, the installed exe), never kill, restart or attach to its processes, and
+   never write into its data folder (`%APPDATA%\com.howlness.app` — sessions, attachments, `.builtin` skills).
+   For UI checks use your own worktree's dev server and the `ui_*` headless browser; if something can only be seen
+   in the desktop window, ask the user to look.
 
 ## 1. Start a session
 
@@ -97,6 +102,10 @@ links open externally). The page never touches Node: everything native goes thro
 so `HOWLNESS_DATA_DIR` and `HOWLNESS_PORT` have no effect on it — two windows would share a single session store. The
 shell holds a single-instance lock on that folder, so a second launch just shows the first window. Run `npm run app`
 from one checkout at a time; use the dev servers for parallel sessions.
+
+That window belongs to the user, not to your session: leave a running instance alone — do not launch a second one,
+do not kill or restart it, and do not point a test at it. Your worktree's own dev servers (`npm run dev:fake` with its
+own ports) plus the `ui_*` headless browser are what a session verifies with.
 
 **Shell code runs in Electron's Node, and so does the engine.** `npm run app` starts the engine with the Electron binary
 in `ELECTRON_RUN_AS_NODE` mode, the same way the installed app does; the engine removes that variable from its own
