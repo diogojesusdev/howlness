@@ -184,8 +184,12 @@ body { overflow: hidden; }
 .hl-picker-btn .hl-picker-label { grid-area: label; font-size: 10px; line-height: 1.2; color: var(--faint); }
 .hl-picker-btn .hl-picker-value { grid-area: value; line-height: 1.25; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-picker-btn .hl-picker-caret { grid-area: caret; }
-/* The picker row fills the composer. */
-.hl-pickers-line > .hl-pickers { flex: 1 1 auto; min-width: 0; }
+/* In the composer the pickers sit in the action row: they take the free space, shrink and scroll, and leave
+   Send pinned to the right. The wrapper is the size container the strip's narrow-width rules measure: the
+   strip itself reports its scrollport, not the space it was given. */
+.hl-composer-pickers { flex: 1 1 auto; min-width: 0; display: flex; container: composer-pickers / inline-size; }
+.hl-composer-pickers > .hl-pickers { flex: 1 1 auto; min-width: 0; }
+.hl-pickers.inline .hl-picker-btn { max-width: 190px; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
   min-width: min(260px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); max-height: 340px; overflow: auto;

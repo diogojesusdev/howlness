@@ -102,16 +102,28 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer controls fit a narrow panel and retain their labels', async ({ page }) => {
+test('composer controls share one row with attach and send', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
-  const pickers = page.locator('.hl-pickers-line');
-  await pickers.evaluate((element) => { element.style.width = '600px'; element.style.marginLeft = 'auto'; });
+  const composer = page.getByRole('group', { name: 'Message composer' });
+  const actions = composer.locator('.hl-composer-actions');
+  // The pickers live in the composer's action row, not in a row of their own above the box.
+  await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
+  await expect(actions.locator('.hl-pickers')).toHaveCount(1);
+
   const model = page.getByRole('button', { name: /^model\s/i });
-  await expect(model.locator('.hl-picker-label')).toHaveCSS('clip-path', 'inset(50%)');
   await expect(model.locator('.hl-picker-value')).toBeVisible();
+  await expect(model.locator('.hl-picker-label')).toHaveCSS('clip-path', 'inset(50%)');
+
+  // One line: the whole row keeps a single height and nothing spills onto a second row.
+  const heights = await actions.evaluate((element) => ({
+    row: element.getBoundingClientRect().height,
+    pickers: element.querySelector('.hl-pickers')!.getBoundingClientRect().height,
+  }));
+  expect(heights.pickers).toBeLessThanOrEqual(heights.row);
+
   await model.click();
   await expect(page.getByPlaceholder('Search models')).toBeVisible();
   await model.click();
@@ -122,9 +134,9 @@ test('composer controls fit a narrow panel and retain their labels', async ({ pa
   expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(1500);
   await page.getByRole('button', { name: /^skills\s/i }).click();
 
-  const composer = page.getByRole('group', { name: 'Message composer' });
   await expect(composer.getByText('Enter sends', { exact: false })).toHaveCount(0);
   await expect(composer.getByRole('button', { name: 'Attach images or documents' })).toBeVisible();
+  await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
   await composer.getByRole('button', { name: 'Secrets for the agent' }).click();
   const popover = composer.locator('.ws-secrets-pop');
   await expect(popover).toBeVisible();
@@ -132,9 +144,6 @@ test('composer controls fit a narrow panel and retain their labels', async ({ pa
   expect(bounds).not.toBeNull();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1500);
-
-  await pickers.evaluate((element) => { element.style.width = '900px'; });
-  await expect(model.locator('.hl-picker-label')).not.toHaveCSS('clip-path', 'inset(50%)');
 });
 
 test('streams an answer with markdown and a cost line', async ({ page }, testInfo) => {

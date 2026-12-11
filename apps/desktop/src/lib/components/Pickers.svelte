@@ -5,7 +5,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
-let { compact = false, answer = false }: { compact?: boolean; answer?: boolean } = $props();
+let { compact = false, answer = false, inline = false }: { compact?: boolean; answer?: boolean; inline?: boolean } = $props();
 
 type Picker = 'preset' | 'model' | 'thinking' | 'context' | 'mode' | 'skills' | 'approvals' | null;
 let open = $state<Picker>(null);
@@ -67,7 +67,25 @@ function toggle(next: Picker) {
 function fitPicker(node: HTMLElement) {
   function fit() {
     node.style.translate = '';
+    // The composer's pickers are a one-line strip that scrolls when the panel is narrow, and a scroll box
+    // clips its children. There the popover is placed against the window instead of the button.
+    const inStrip = !!node.closest('.hl-pickers.inline');
+    node.style.position = inStrip ? 'fixed' : '';
+    node.style.bottom = inStrip ? 'auto' : '';
+    node.style.right = inStrip ? 'auto' : '';
+    if (inStrip) { node.style.top = '0px'; node.style.left = '0px'; }
     const rect = node.getBoundingClientRect();
+    if (inStrip) {
+      const trigger = node.parentElement!.getBoundingClientRect();
+      const margin = 8;
+      const above = trigger.top - 4 - rect.height;
+      const top = above >= margin ? above : Math.min(trigger.bottom + 4, window.innerHeight - margin - rect.height);
+      // The trigger may sit half outside the scrolling strip: keep the popover beside it, never off-screen.
+      const left = Math.max(margin, Math.min(trigger.left, window.innerWidth - margin - rect.width));
+      node.style.top = `${Math.round(top)}px`;
+      node.style.left = `${Math.round(left)}px`;
+      return;
+    }
     const offset = rect.right > window.innerWidth - 8
       ? window.innerWidth - 8 - rect.right
       : rect.left < 8 ? 8 - rect.left : 0;
@@ -78,7 +96,9 @@ function fitPicker(node: HTMLElement) {
   const observer = new ResizeObserver(fit);
   if (container) observer.observe(container);
   window.addEventListener('resize', fit);
-  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', fit); } };
+  // Capture-phase: the picker strip and the thread are both scroll containers.
+  window.addEventListener('scroll', fit, true);
+  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', fit); window.removeEventListener('scroll', fit, true); } };
 }
 
 async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
@@ -116,7 +136,7 @@ async function chooseModel(item: ModelInfo) {
   if (open && target && !target.closest('.hl-picker')) open = null;
 }} />
 
-<div class="hl-pickers" class:compact>
+<div class="hl-pickers" class:compact class:inline>
   <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
   {#if store.presets.length > 0 && !preset?.hidden}
     <div class="hl-picker">
@@ -299,6 +319,19 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
   .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
   .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 3px 8px; min-height: 34px; column-gap: 6px; max-width: min(200px, 100cqw); }
+  /* In the composer the pickers share the action row with attach, secrets and Send: one line of values, with
+     the label kept for screen readers only, and the group shrinks and scrolls instead of wrapping. */
+  .hl-pickers.inline { flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding-block: 2px; }
+  .hl-pickers.inline .hl-picker { flex: 0 0 auto; min-width: 62px; }
+  .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ico value caret"; min-height: 30px; padding: 3px 8px; min-width: 0; }
+  .hl-pickers.inline .hl-picker-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Too narrow for icons and carets: the values carry the row on their own. The strip's width is its own
+     scrollport, so the query has to measure the row that contains it. */
+  @container composer-pickers (max-width: 760px) {
+    .hl-pickers.inline :global(.hl-picker-btn > svg:first-child) { display: none; }
+    .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
+    .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: minmax(0, 1fr); grid-template-areas: "value"; padding: 3px 8px; }
+  }
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }

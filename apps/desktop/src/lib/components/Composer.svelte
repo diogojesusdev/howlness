@@ -2,6 +2,7 @@
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
 import type { InputDraft } from '../drafts.svelte';
+import type { Snippet } from 'svelte';
 import { quoteLabel } from '../fileQuote';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
@@ -16,6 +17,8 @@ let {
   busy = false,
   disabled = false,
   draft,
+  /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
+  controls,
   onSend,
   onStop,
 }: {
@@ -24,6 +27,7 @@ let {
   /** Not usable now (an agent question waits for an answer): dimmed and inert. */
   disabled?: boolean;
   draft: InputDraft;
+  controls?: Snippet;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
@@ -173,6 +177,7 @@ function stored(name: string) {
         {#if draft.uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
       <SecretsButton disabled={sending} />
+      {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
       <span class="hl-composer-actions-spacer"></span>
       {#if busy && onStop}
         <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={stopping} title="Stop the turn" disabled={stopping} onclick={stop}>
