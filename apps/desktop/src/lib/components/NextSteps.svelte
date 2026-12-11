@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { NextEffect, NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
 import { planStep } from '../nextSteps';
@@ -73,11 +74,10 @@ async function run(step: NextStepItem, effect: NextEffect | null) {
   <span class="hl-next-label">Next steps</span>
   <div class="hl-next-buttons">
     {#each plans as { step, plan } (step.label)}
-      <button type="button" class="ws-btn-small" class:is-busy={busy === step.label} disabled={busy !== null || !plan.effect}
-        title={plan.problem ?? step.prompt} onclick={() => run(step, plan.effect)}>
+      <Button class={` ${busy === step.label ? 'is-busy' : ''}`} disabled={busy !== null || !plan.effect} title={plan.problem ?? step.prompt} onclick={() => run(step, plan.effect)}>
         {#if busy === step.label}<Spinner size={11} />{:else if ran.has(step.label)}<Icon name="check" size={13} />{:else}<Icon name={plan.icon} size={13} />{/if}
         {step.label}
-      </button>
+      </Button>
     {/each}
   </div>
 </div>
