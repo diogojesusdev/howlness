@@ -1038,12 +1038,12 @@ const kindLabel = $derived(session && !lead
   :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
   :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
-  .hl-process { display: grid; gap: 6px; }
+  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { border-color: var(--border-strong); color: var(--text); }
   .hl-process-label { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
   .hl-process-sum { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-process-body { display: grid; gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
+  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
