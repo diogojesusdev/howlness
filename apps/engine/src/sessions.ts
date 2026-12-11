@@ -213,6 +213,8 @@ interface LiveSession {
   copilot: CopilotSession | null;
   runId: string | null;
   running: boolean;
+  /** A run is being prepared (before `running` is set): a second start must queue, not race it. */
+  starting: boolean;
   settleResolve: (() => void) | null;
   settleReject: ((error: unknown) => void) | null;
   lastText: string;
@@ -1085,6 +1087,7 @@ export class SessionHost {
       meta,
       steering: [],
       holdQueue: false,
+      starting: false,
     };
     liveRef.current = live;
 
@@ -1144,6 +1147,7 @@ export class SessionHost {
       meta,
       steering: [],
       holdQueue: false,
+      starting: false,
     };
     liveRef.current = live;
     record.copilotSessionId = session.id;
@@ -1202,8 +1206,8 @@ export class SessionHost {
     }
     const live = await this.#ensureLive(record);
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
-    if (live.running) {
-      if (mode === 'steer') {
+    if (live.running || live.starting) {
+      if (mode === 'steer' && live.running) {
         if (live.copilot) {
           throw fail('The Copilot CLI backend cannot take steering text mid-turn. It can be queued instead.', 409);
         }
@@ -1212,7 +1216,7 @@ export class SessionHost {
         this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes, options.sender);
         return { queued: false };
       }
-      if (mode === 'queue') return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender) };
+      if (mode === 'queue' || mode === 'steer' || !live.running) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender) };
       // Send now: stop the running turn, then send this message as the next one.
       await this.abort(sessionId);
     }
@@ -1332,7 +1336,7 @@ export class SessionHost {
 
   /** Sends the next queued message once a turn has ended on its own. */
   async #drainQueue(live: LiveSession): Promise<void> {
-    if (live.running || live.holdQueue) return;
+    if (live.running || live.starting || live.holdQueue) return;
     const next = live.meta.queue.shift();
     if (!next) return;
     this.#saveMeta(live.record, live.meta);
@@ -1599,7 +1603,25 @@ export class SessionHost {
     return { content: buffer.subarray(0, 400_000).toString('utf8'), truncated, binary: false };
   }
 
+  /** Claims the session synchronously, so a message arriving while this run is prepared queues instead of racing it. */
   async #startRun(
+    live: LiveSession,
+    text: string,
+    attachments: AttachmentRef[],
+    from?: MessageOrigin,
+    quotes?: string[],
+    note?: string,
+    sender?: MessageSender,
+  ): Promise<{ settled: Promise<void> }> {
+    live.starting = true;
+    try {
+      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender);
+    } finally {
+      live.starting = false;
+    }
+  }
+
+  async #prepareAndPrompt(
     live: LiveSession,
     text: string,
     attachments: AttachmentRef[],
