@@ -59,8 +59,9 @@ Working first implementation (0.1):
   the agent driving it; archived sessions fold away under each one and can be cleared in one
   click, and a selection mode deletes several of a scope's sessions at once; top-level sessions from
   **+ New** in the app's Scratch folder; drag reorder, search, rename, per-scope git state,
-  optional per-session worktrees with a pre-push guard. Click an open workspace header to fold it without
-  loading anything. Switching back reuses recent git and OpenSpec checks and configuration reads; live changes,
+  optional per-session worktrees with a pre-push guard. Click the active, open workspace header to fold it without
+  loading anything. Other workspace headers select and expand their workspace, even if already expanded.
+  Switching back reuses recent git and OpenSpec checks and configuration reads; live changes,
   edits and explicit refreshes discard cached data. Checks and git refresh after 8-15 seconds, configuration
   after 30 seconds, and PR comments after a minute.
 - **My Notes** — every repo/folder has a private notebook that only you write, in its own tab: a rich-text editor

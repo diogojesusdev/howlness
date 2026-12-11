@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { AppState, Scope } from '@howlness/protocol';
 
-/** Real header clicks: folding must not select, and revisiting must not repeat recent git/config reads. */
+/** Inactive headers select even if already expanded; only the active header folds, and revisits reuse reads. */
 export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   const scopes: Scope[] = ['Cache A', 'Cache B'].map((label, index) => ({
     id: `cache-${index}`, label, kind: 'folder', path: `C:\\cache-${index}`, addedAt: new Date().toISOString(),
@@ -37,8 +37,18 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   const before = [...counts];
   await a.click();
+  await expect(a).toHaveAttribute('aria-expanded', 'true');
+  await expect(a).toHaveClass(/active/);
+  await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
+  expect([...counts]).toEqual(before);
+  await a.click();
   await expect(a).toHaveAttribute('aria-expanded', 'false');
+  await expect(a).toHaveClass(/active/);
+  expect([...counts]).toEqual(before);
+  await b.click();
+  await expect(b).toHaveAttribute('aria-expanded', 'true');
   await expect(b).toHaveClass(/active/);
+  await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   expect([...counts]).toEqual(before);
   await a.click();
   await expect(a).toHaveAttribute('aria-expanded', 'true');
@@ -47,6 +57,11 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   expect([...counts]).toEqual(before);
   await a.click();
   await expect(a).toHaveAttribute('aria-expanded', 'false');
+  await expect(a).toHaveClass(/active/);
+  expect([...counts]).toEqual(before);
+  await a.click();
+  await expect(a).toHaveAttribute('aria-expanded', 'true');
+  await expect(a).toHaveClass(/active/);
   expect([...counts]).toEqual(before);
 }
 

@@ -387,9 +387,12 @@ async function openScope(id: string) {
 }
 
 function clickScope(scope: Scope) {
-  const wasOpen = isOpen(scope);
-  toggleOpen(scope);
-  if (!wasOpen) void openScope(scope.id);
+  if (store.scopeId === scope.id && isOpen(scope)) {
+    toggleOpen(scope);
+    return;
+  }
+  setExpanded({ ...expanded, [scope.id]: true });
+  void openScope(scope.id);
 }
 
 async function openSession(scopeId: string, session: SessionSummary) {

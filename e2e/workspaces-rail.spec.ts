@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
-test('workspace headers fold without fetching and reuse recent checks when reopened', async ({ page }) => {
+test('workspace headers select inactive workspaces and fold only the active workspace without fetching', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {
     window.__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
