@@ -47,7 +47,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
-import { preferredModel } from './format';
+import { resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
@@ -243,7 +243,7 @@ class Store {
 
   /** A draft opened before the catalog arrived has no model yet: give it the preferred one. */
   fillDraftModel(): void {
-    if (this.draft && !this.picks.model) this.picks = { ...this.picks, model: preferredModel(this.models) };
+    if (this.draft && !this.picks.model) this.picks = { ...this.picks, model: resolveModel({ settings: this.app?.settings, backend: this.backend, catalog: this.models }) };
   }
 
   async loadModels(): Promise<void> {
@@ -845,8 +845,9 @@ class Store {
     this.picks = {
       presetId: settings?.defaultPresetId ?? 'default',
       // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
-      model: (this.backend === 'copilot' ? null : (settings?.defaultModel ?? null)) ?? preferredModel(this.models),
-      thinking: settings?.defaultThinking ?? 'high',
+      // The Settings choice if there is one, else the model and effort last used on this backend.
+      model: resolveModel({ settings, backend: this.backend, catalog: this.models }),
+      thinking: resolveThinking({ settings, backend: this.backend }),
       contextLimit: null,
       contextTier: null,
       mode: 'normal',

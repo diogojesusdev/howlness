@@ -269,16 +269,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   <Card as="section" aria-label="Defaults" icon="sliders" title="Defaults for new sessions">
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div class="hl-field" style="min-width:280px">
-        <span>Model</span>
+        <span>Start on</span>
         <SearchSelect
           options={modelOptions}
           value={settings?.defaultModel ?? ''}
-          placeholder="Automatic (best available)"
+          placeholder="Last used model"
           searchPlaceholder="Filter models…"
-          ariaLabel="Default model"
+          ariaLabel="Model new sessions start on"
           onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
       </div>
-      <Field label="Effort" style="min-width:160px">
+      <Field label="First-run effort" style="min-width:160px">
         <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
       </Field>
       <div class="hl-field" style="min-width:200px">
@@ -293,7 +293,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </div>
     </div>
     {#if store.app?.settings.defaultModel}
-      <small class="ws-faint">Current default: {shortModel(store.app.settings.defaultModel)}</small>
+      <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
     {/if}
   </Card>
 

@@ -784,7 +784,8 @@ export class SessionHost {
 
     const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId, cwd);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
-    const modelRef = input.model ?? this.#settings.get().defaultModel ?? preset.model ?? null;
+    const settingsNow = this.#settings.get();
+    const modelRef = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
     const model = backend === 'copilot'
       ? this.#copilotModel(modelRef)
       : (this.#models.find(modelRef) ?? (await this.#fallbackModel()));
@@ -798,7 +799,7 @@ export class SessionHost {
     }
     const resolved = model as { provider?: string; id?: string; contextWindow?: number };
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
-    const thinkingRaw = input.thinking ?? this.#settings.get().defaultThinking ?? preset.thinking ?? 'medium';
+    const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? settingsNow.defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
     if (input.contextTier != null && input.contextTier !== 'default' && input.contextTier !== 'long_context') {
       throw fail('Unknown context tier.', 400);
@@ -855,6 +856,7 @@ export class SessionHost {
       compactions: 0,
     };
     this.#records.set(record.id, record);
+    if (!input.parentId) this.#remember(record);
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
@@ -977,6 +979,16 @@ export class SessionHost {
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
+  }
+
+  /** Keep the model and effort of a user-driven session as the choice new sessions and dialogs start on. */
+  #remember(record: SessionRecord): void {
+    const backend: BackendId = record.backend === 'copilot' ? 'copilot' : 'openrouter';
+    const model = record.model || null;
+    const thinking = record.thinking || null;
+    const last = this.#settings.get().lastUsed?.[backend];
+    if (!model || (last?.model === model && last?.thinking === thinking)) return;
+    this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking } } });
   }
 
   async #fallbackModel(): Promise<unknown> {
@@ -1206,6 +1218,7 @@ export class SessionHost {
       throw fail('The folder of this session is gone (its worktree was removed): the chat can be read but not continued. Start a new session.', 409);
     }
     const live = await this.#ensureLive(record);
+    if (!options.from && !options.sender) this.#remember(record);
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running || live.starting) {
       if (mode === 'steer' && live.running) {
@@ -2725,6 +2738,7 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
+    if (patch.model || patch.thinking) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);

@@ -56,6 +56,7 @@ export class SettingsStore {
       ...patch,
       approvalPolicy: { ...this.#settings.approvalPolicy, ...(patch.approvalPolicy ?? {}) },
       copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
+      lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
     };
     if (this.#settings.backend !== 'copilot') this.#settings.backend = 'openrouter';
     writeJson(paths.settings(), this.#settings);

@@ -53,7 +53,7 @@ describe('concurrent message starts', () => {
       hub: new EventHub(),
       timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
       scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
-      settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }) } as never,
+      settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
       models: { cached: () => [] } as never,
       copilot: {
         ready: async () => true,

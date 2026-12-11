@@ -1,4 +1,5 @@
 <script lang="ts">
+import { resolveModel, resolveThinking } from '../lastUsed';
 import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Field from '../ui/Field.svelte';
@@ -297,11 +298,11 @@ let reviewModel = $state('');
 let reviewAgent = $state('code-reviewer');
 let reviewThinking = $state('high');
 let reviewContext = $state<ContextTier>('default');
-let reviewSetupInitialized = false;
+let reviewSetupTouched = false;
 const configuredModel = $derived(store.models.find((model) => `${model.provider}/${model.id}` === reviewModel));
 const effortLevels = $derived(configuredModel?.thinkingLevels?.length ? configuredModel.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max']);
 const modelOptions = $derived([
-  { value: '', label: 'Use default model' },
+  { value: '', label: 'Last used model' },
   ...store.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: model.name, hint: `${model.contextWindow ? `${fmtContext(model.contextWindow)} context` : ''}${model.copilotUsage ? ` · ${model.copilotUsage}` : ''}` })),
 ]);
 const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, hint: preset.description ?? '' })));
@@ -645,10 +646,11 @@ async function start(kind: 'single' | 'complex', configuration?: ReviewConfigura
 }
 
 function openReviewSetup() {
-  if (!reviewSetupInitialized) {
-    reviewThinking = store.app?.settings.defaultThinking ?? 'high';
-    reviewModel = store.app?.settings.defaultModel ?? '';
-    reviewSetupInitialized = true;
+  // Start on what the user last used, unless they already chose something in this dialog.
+  if (!reviewSetupTouched) {
+    const settings = store.app?.settings;
+    reviewThinking = resolveThinking({ settings, backend: store.backend });
+    reviewModel = resolveModel({ settings, backend: store.backend, catalog: store.models }) ?? '';
   }
   setupDialog.showModal();
 }
@@ -987,7 +989,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     </div>
     <div class="hl-review-options">
       <div class="hl-field"><span>Agent</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review agent" onchange={(value) => reviewAgent = value} /></div>
-      <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
+      <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewSetupTouched = true; reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
       <Field label="Effort"><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></Field>
       {#if store.backend === 'copilot'}
         <Field label="Context size"><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></Field>

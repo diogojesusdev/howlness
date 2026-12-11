@@ -63,11 +63,11 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
   {:else}
     <div class="os-set-block">
       <h4>Models per tier <small class="ws-faint">for every OpenSpec folder</small></h4>
-      <p class="ws-faint small">Propose, Review and Code review use the strong tier; the other stages the normal one. "Session default" uses the model new sessions get.</p>
+      <p class="ws-faint small">Propose, Review and Code review use the strong tier; the other stages the normal one. "Last used" uses the model you last ran a session with.</p>
       {#each ['strong', 'normal'] as const as tier (tier)}
         <div class="os-grid os-tier">
           <span class="os-field-label">{tier}{#if saving === `tier:${tier}`} <Spinner size={10} />{/if}</span>
-          <Select options={[{ value: '', label: 'Session default' }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(settings.stageDefaults[tier].model && !store.models.some((item) => `${item.provider}/${item.id}` === settings.stageDefaults[tier].model) ? [{ value: settings.stageDefaults[tier].model!, label: settings.stageDefaults[tier].model! }] : [])]} value={settings.stageDefaults[tier].model ?? ''} onchange={(next) => setTier(tier, 'model', next)} ariaLabel={`${tier} tier model`} />
+          <Select options={[{ value: '', label: 'Last used' }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(settings.stageDefaults[tier].model && !store.models.some((item) => `${item.provider}/${item.id}` === settings.stageDefaults[tier].model) ? [{ value: settings.stageDefaults[tier].model!, label: settings.stageDefaults[tier].model! }] : [])]} value={settings.stageDefaults[tier].model ?? ''} onchange={(next) => setTier(tier, 'model', next)} ariaLabel={`${tier} tier model`} />
           <Select options={THINKING.map((level) => ({ value: level, label: level }))} value={settings.stageDefaults[tier].thinking} onchange={(next) => setTier(tier, 'thinking', next)} ariaLabel={`${tier} tier effort`} />
         </div>
       {/each}

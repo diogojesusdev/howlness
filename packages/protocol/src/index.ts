@@ -1910,9 +1910,20 @@ export interface AppState {
   settings: Settings;
 }
 
+/** What the user last ran a session with on one backend: new sessions and dialogs start on it. */
+export interface LastUsedChoice {
+  /** `provider/id`, as in the model picker. */
+  model: string | null;
+  thinking: string | null;
+}
+
 export interface Settings {
+  /** Optional explicit choice ("always start on"); null means the last used model. */
   defaultModel: string | null;
+  /** Effort for the first session, before anything is remembered. */
   defaultThinking: string;
+  /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
+  lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
   defaultPresetId: string | null;
   /** UI preference: navigation rail collapsed. */
   hosts: string[];

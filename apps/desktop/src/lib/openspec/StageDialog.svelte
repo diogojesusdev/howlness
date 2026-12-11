@@ -4,7 +4,8 @@ import Textarea from '../ui/Textarea.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { StagePreview } from '@howlness/protocol';
-import { preferredModel, shortModel } from '../format';
+import { shortModel } from '../format';
+import { resolveModel } from '../lastUsed';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -78,8 +79,8 @@ async function start() {
   }
 }
 
-/** What "Session default" resolves to: the setting (OpenRouter), else the model new sessions prefer. */
-const defaultModel = $derived((store.backend === 'copilot' ? null : (store.app?.settings.defaultModel ?? null)) ?? preferredModel(store.models));
+/** What "Last used" resolves to: the Settings choice, else the model last used on this backend. */
+const defaultModel = $derived(resolveModel({ settings: store.app?.settings, backend: store.backend, catalog: store.models }));
 /** The exact model the session will start on. */
 const effectiveModel = $derived(model || preview?.model || defaultModel);
 
@@ -130,7 +131,7 @@ function resetPrompt() {
           </Field>
           <Field variant="os">
 {#snippet caption()}Model <small class="ws-faint">{preview!.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small>{/snippet}
-            <Select options={[{ value: '', label: `Session default (${defaultModel ? shortModel(defaultModel) : 'agent default'})` }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(model && !store.models.some((item) => `${item.provider}/${item.id}` === model) ? [{ value: model, label: model }] : [])]} value={model} onchange={(next) => { model = next; }} ariaLabel="Model" />
+            <Select options={[{ value: '', label: `Last used (${defaultModel ? shortModel(defaultModel) : 'agent choice'})` }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(model && !store.models.some((item) => `${item.provider}/${item.id}` === model) ? [{ value: model, label: model }] : [])]} value={model} onchange={(next) => { model = next; }} ariaLabel="Model" />
           </Field>
           <Field label="Effort" variant="os">
             <Select options={[...THINKING.map((level) => ({ value: level, label: level }))]} value={thinking} onchange={(next) => { thinking = next as typeof thinking; }} ariaLabel="Effort" />
