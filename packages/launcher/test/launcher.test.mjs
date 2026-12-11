@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, afterEach, before, describe, it } from 'node:test';
+import { main } from '../lib/cli.mjs';
+import { appLog, cleanup, cleanupPacks, electronFiles, payloadFiles, readJson, startRegistry, testEnv } from './harness.mjs';
+
+let registry;
+before(async () => {
+  registry = await startRegistry();
+  await registry.publish('electron', '1.0.0', electronFiles());
+  await registry.publish('howlness-app', '1.0.0', payloadFiles('1.0.0'));
+});
+after(async () => {
+  await registry.close();
+  cleanup();
+  cleanupPacks();
+});
+afterEach(() => {
+  // Each test starts from "1.0.0 is the newest published version".
+  for (const version of ['1.0.1', '1.0.2']) registry.unpublish('howlness-app', version);
+});
+
+/** Runs the launcher in-process against a home of its own; returns the output lines and the exit code. */
+async function launcher(env, ...args) {
+  const lines = [];
+  const code = await main(args, { env, print: (line) => lines.push(line) });
+  return { code, text: lines.join('\n') };
+}
+const state = (env) => readJson(path.join(env.HOWLNESS_HOME, 'state.json'));
+const publish = (version, options) => registry.publish('howlness-app', version, payloadFiles(version, options));
+
+describe('first run', () => {
+  it('installs the newest version, starts it, and leaves a shortcut and a launcher copy behind', async () => {
+    const env = testEnv(registry.url);
+    const { code } = await launcher(env);
+    assert.equal(code, 0);
+    assert.equal(state(env).active, '1.0.0');
+    assert.equal(state(env).nodePath, process.execPath);
+    assert.deepEqual(appLog(env), ['check-boot 1.0.0', 'start 1.0.0 launcher=yes']);
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')));
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_START_MENU, 'howlness.lnk')));
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'runtime', 'electron-1.0.0')));
+  });
+
+  it('says so, and installs nothing, when the registry cannot be reached', async () => {
+    const env = testEnv('http://127.0.0.1:9');
+    const { code, text } = await launcher(env);
+    assert.equal(code, 1);
+    assert.match(text, /Could not reach the npm registry/);
+    assert.equal(state(env).active, null);
+  });
+});
+
+describe('updates', () => {
+  it('does nothing when already on the newest version', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    const { text } = await launcher(env, 'update', '--force');
+    assert.match(text, /newest version/);
+    assert.equal(state(env).pending, null);
+  });
+
+  it('downloads a newer version as pending and applies it at the next start', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1');
+    const { text } = await launcher(env, 'update', '--force');
+    assert.match(text, /1\.0\.1 is downloaded/);
+    assert.equal(state(env).active, '1.0.0');
+    assert.equal(state(env).pending, '1.0.1');
+
+    await launcher(env);
+    assert.equal(state(env).active, '1.0.1');
+    assert.equal(state(env).previous, '1.0.0');
+    assert.equal(state(env).pending, null);
+    assert.equal(appLog(env).at(-1), 'start 1.0.1 launcher=yes');
+  });
+
+  it('keeps only the last two versions', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1');
+    await launcher(env, 'update', '--force');
+    await launcher(env);
+    await publish('1.0.2');
+    await launcher(env, 'update', '--force');
+    await launcher(env);
+    assert.deepEqual(fs.readdirSync(path.join(env.HOWLNESS_HOME, 'app')).sort(), ['1.0.1', '1.0.2']);
+  });
+
+  it('checks at most once per interval unless forced', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await launcher(env, 'update', '--force');
+    await publish('1.0.1');
+    const { text } = await launcher(env, 'update');
+    assert.match(text, /use --force/);
+    assert.equal(state(env).pending, null);
+  });
+
+  it('runs the installed version when the registry is unreachable', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    const offline = { ...env, HOWLNESS_REGISTRY: 'http://127.0.0.1:9' };
+    const { text } = await launcher(offline, 'update', '--force');
+    assert.match(text, /Could not reach the npm registry/);
+    const started = await launcher(offline);
+    assert.equal(started.code, 0);
+    assert.equal(appLog(env).at(-1), 'start 1.0.0 launcher=yes');
+  });
+
+  it('refuses a version whose boot check fails, keeps the old one, and does not retry it', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1', { checkBoot: 'fail' });
+    const first = await launcher(env, 'update', '--force');
+    assert.equal(first.code, 1);
+    assert.match(first.text, /did not pass its boot check/);
+    assert.equal(state(env).active, '1.0.0');
+    assert.equal(state(env).pending, null);
+    assert.equal(state(env).heldBack, '1.0.1');
+    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_HOME, 'app', '1.0.1')));
+
+    const checks = appLog(env).filter((line) => line.startsWith('check-boot 1.0.1')).length;
+    const second = await launcher(env, 'update', '--force');
+    assert.match(second.text, /held back/);
+    assert.equal(appLog(env).filter((line) => line.startsWith('check-boot 1.0.1')).length, checks);
+
+    await publish('1.0.2');
+    const third = await launcher(env, 'update', '--force');
+    assert.match(third.text, /1\.0\.2 is downloaded/);
+  });
+
+  it('does not activate a payload that needs a newer launcher', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1', { minLauncher: '9.0.0' });
+    const { code, text } = await launcher(env, 'update', '--force');
+    assert.equal(code, 1);
+    assert.match(text, /npx howlness@latest/);
+    assert.equal(state(env).pending, null);
+    assert.equal(state(env).launcherOutdated, '1.0.1');
+  });
+});
+
+describe('rollback', () => {
+  it('goes back to the previous version after two failed starts and holds the bad one back', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1', { start: 'crash' });
+    await launcher(env, 'update', '--force');
+    const { code, text } = await launcher(env);
+    assert.equal(code, 0);
+    assert.match(text, /1\.0\.1 would not start, so 1\.0\.0 is running instead/);
+    assert.equal(state(env).active, '1.0.0');
+    assert.equal(state(env).heldBack, '1.0.1');
+    assert.deepEqual(appLog(env).filter((line) => line.startsWith('start')), ['start 1.0.0 launcher=yes', 'start 1.0.1 launcher=yes', 'start 1.0.1 launcher=yes', 'start 1.0.0 launcher=yes']);
+
+    const again = await launcher(env, 'update', '--force');
+    assert.match(again.text, /held back/);
+  });
+
+  it('goes back by hand with `rollback`, and says so when there is nothing to go back to', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    assert.equal((await launcher(env, 'rollback')).code, 1);
+    await publish('1.0.1');
+    await launcher(env, 'update', '--force');
+    await launcher(env);
+    const { text } = await launcher(env, 'rollback');
+    assert.match(text, /Now on 1\.0\.0/);
+    assert.equal(state(env).active, '1.0.0');
+    assert.equal(state(env).heldBack, '1.0.1');
+  });
+});
+
+describe('uninstall', () => {
+  it('removes the install and the shortcut but keeps the sessions, unless purged', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    fs.mkdirSync(env.HOWLNESS_USER_DATA, { recursive: true });
+    fs.writeFileSync(path.join(env.HOWLNESS_USER_DATA, 'session.json'), '{}');
+    await launcher(env, 'uninstall');
+    assert.ok(!fs.existsSync(env.HOWLNESS_HOME));
+    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_START_MENU, 'howlness.lnk')));
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_USER_DATA, 'session.json')));
+
+    await launcher(env, 'uninstall', '--purge');
+    assert.ok(!fs.existsSync(env.HOWLNESS_USER_DATA));
+  });
+});
+
+describe('start-menu shortcut', { skip: process.platform !== 'win32' }, () => {
+  // The shell itself is the judge: read the file back through the COM object Explorer uses.
+  it('points at node and the launcher copy, minimized', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    const file = path.join(env.HOWLNESS_START_MENU, 'howlness.lnk');
+    const script = '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK_FILE); ConvertTo-Json @{ t = $s.TargetPath; a = $s.Arguments; w = $s.WorkingDirectory; s = $s.WindowStyle } -Compress';
+    const read = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, LNK_FILE: file } }));
+    assert.equal(read.t.toLowerCase(), process.execPath.toLowerCase());
+    assert.equal(read.a.toLowerCase(), `"${path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')}"`.toLowerCase());
+    assert.equal(read.w.toLowerCase(), env.HOWLNESS_HOME.toLowerCase());
+    assert.equal(read.s, 7);
+  });
+});
