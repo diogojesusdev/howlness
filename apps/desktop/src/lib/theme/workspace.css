@@ -1302,8 +1302,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .hz-id h2 { margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hz-id h2::before { display: none; }
-.hz-path { flex: 1 1 120px; min-width: 0; color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
 .hz-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .hz-bar:empty { display: none; }
 .hz-gitsep { flex: none; width: 1px; height: 16px; background: var(--border-strong); }

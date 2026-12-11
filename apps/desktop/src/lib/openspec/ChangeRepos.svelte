@@ -211,8 +211,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>
           <span class="ws-env-repo-actions">
-            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="code" size={13} /></button>
-            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open the folder of ${nameOf(target)}`} aria-label={`Open the folder of ${nameOf(target)}`} onclick={() => void open(target, 'folder')}><Icon name="folder" size={13} /></button>
+            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open ${nameOf(target)} in VS Code`} aria-label={`Open ${nameOf(target)} in VS Code`} onclick={() => void open(target, 'vscode')}><Icon name="open-vscode" size={13} /></button>
+            <button type="button" class="icon-btn" disabled={!target.dir && !target.self} title={`Open the folder of ${nameOf(target)}`} aria-label={`Open the folder of ${nameOf(target)}`} onclick={() => void open(target, 'folder')}><Icon name="open-explorer" size={13} /></button>
           </span>
         </div>
         <div class="os-repo-line" title={tooltip(target, repos.branch)}>

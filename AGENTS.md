@@ -145,6 +145,9 @@ before claiming a UI change works. A passing unit test says nothing about a butt
   `.tools` is not in git, so in a worktree without the link (or without `--install`) every test fails with a
   confusing "needs Node.js 22.19+" message that has nothing to do with your change.
 - **TypeScript is `strict`.** No `any` to silence a real type problem; fix the type.
+- **Icons:** render `Icon.svelte` using the vocabulary in `apps/desktop/src/lib/icons.ts`. Reuse the same
+  semantic icon for the same action throughout the UI; use `open-vscode` and `open-explorer` for those actions.
+  Add a shared semantic name when an action needs a new icon.
 - **No linter or formatter is configured.** Match the file you are editing: 2 spaces, single quotes,
   semicolons, arrow functions, `.mjs` for scripts. Do not reformat a file you only came to change one line in.
 - **PI is pinned to an exact version** (`@earendil-works/pi-coding-agent@1.8.0`). All PI imports live in

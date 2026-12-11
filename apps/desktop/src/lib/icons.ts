@@ -158,6 +158,8 @@ export const ICONS = {
   messages: MessagesSquare,
   more: MoreHorizontal,
   orbit: Orbit,
+  'open-explorer': FolderOpen,
+  'open-vscode': Code,
   'panels-top-left': PanelsTopLeft,
   paperclip: Paperclip,
   pause: Pause,

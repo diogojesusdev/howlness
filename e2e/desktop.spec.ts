@@ -126,6 +126,29 @@ test('starts the engine itself and the page reaches it through the bridge', asyn
   expect(fs.readdirSync(userData).length).toBeGreaterThan(0);
 });
 
+test('shows the workspace path on the Explorer button instead of in the header', async ({}, testInfo) => {
+  const { page } = await launch();
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+  const scope = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: workspace }),
+  });
+  expect(scope.ok).toBe(true);
+  await page.reload();
+  const row = page.locator('.hz-scope', { hasText: scopeName }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
+  const header = page.locator('.hz-id');
+  await expect(header.getByRole('heading', { name: scopeName })).toBeVisible();
+  await expect(header).not.toContainText(workspace);
+  const explorer = header.getByRole('button', { name: 'Explorer' });
+  await expect(explorer).toHaveAttribute('title', `Open ${workspace} in the file explorer`);
+  await explorer.hover();
+  await page.screenshot({ path: testInfo.outputPath('workspace-header.png') });
+});
+
 test('adds a remote PR from the desktop review form', async ({}, testInfo) => {
   process.env.HOWLNESS_GH_STUB = path.join(process.cwd(), 'apps', 'engine', 'test', 'helpers', 'fake-gh.mjs');
   let page: Page;

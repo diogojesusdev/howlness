@@ -651,7 +651,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   {/if}
                   {#if codeLink(finding.file, first)}
                     <button type="button" class="ws-btn-tiny" title="Open this file in VS Code (your working copy, which may be on another branch)" onclick={() => openExternal(codeLink(finding.file, first)!)}>
-                      <Icon name="file-code" size={12} />VS Code
+                      <Icon name="open-vscode" size={12} />VS Code
                     </button>
                   {/if}
                 </div>
@@ -674,7 +674,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                       <span title={snippet.label ?? ''}>{snippet.label ?? 'Related code'} · {snippetRange(snippet)}</span>
                       <span class="grow"></span>
                       {#if link}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</button>{/if}
-                      {#if open}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(open)}><Icon name="file-code" size={11} />VS Code</button>{/if}
+                      {#if open}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(open)}><Icon name="open-vscode" size={11} />VS Code</button>{/if}
                     </div>
                     <pre class="hl-code">{#each lines(snippet.code) as text, index}<span class="hl-cl"><span class="hl-ln">{snippet.startLine ? snippet.startLine + index : ''}</span> {text}</span>
 {/each}</pre>

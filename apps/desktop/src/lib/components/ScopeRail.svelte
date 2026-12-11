@@ -834,10 +834,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                   <Icon name="list-checks" size={14} />Select sessions…
                 </button>
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('folder'); }}>
-                  <Icon name="folder-open" size={14} />Open in Explorer
+                  <Icon name="open-explorer" size={14} />Open in Explorer
                 </button>
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('vscode'); }}>
-                  <Icon name="code" size={14} />Open in VS Code
+                  <Icon name="open-vscode" size={14} />Open in VS Code
                 </button>
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
                   <Icon name="pencil" size={14} />Rename…

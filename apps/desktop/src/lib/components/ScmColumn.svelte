@@ -79,10 +79,10 @@ async function ship() {
     <h2 title={repo?.path ?? name}><Icon name="git-branch" size={13} />{name}</h2>
     {#if repo}
       <button type="button" class="ws-btn-small" title={`Open ${repo.path} in the file explorer`} disabled={opening !== null} onclick={() => openIn('folder')}>
-        {#if opening === 'folder'}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}Explorer
+        {#if opening === 'folder'}<Spinner size={11} />{:else}<Icon name="open-explorer" size={13} />{/if}Explorer
       </button>
       <button type="button" class="ws-btn-small" title={`Open ${repo.path} in VS Code`} disabled={opening !== null} onclick={() => openIn('vscode')}>
-        {#if opening === 'vscode'}<Spinner size={11} />{:else}<Icon name="code" size={13} />{/if}VS Code
+        {#if opening === 'vscode'}<Spinner size={11} />{:else}<Icon name="open-vscode" size={13} />{/if}VS Code
       </button>
       <button type="button" class="ws-btn-small" onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr}
         title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>

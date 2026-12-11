@@ -186,14 +186,13 @@ $effect(() => {
         {/if}
         <StoreVersion scopeId={scope.id} compact />
       {/if}
-      <span class="hz-path" title={scope?.path}>{scope?.path}</span>
       <span class="hz-open">
-        <button type="button" class="ws-btn-small" title="Open the folder in the file explorer" disabled={openingIn !== null} onclick={() => openIn('folder')}>
-          {#if openingIn === 'folder'}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}
+        <button type="button" class="ws-btn-small" title={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} disabled={openingIn !== null} onclick={() => openIn('folder')}>
+          {#if openingIn === 'folder'}<Spinner size={11} />{:else}<Icon name="open-explorer" size={13} />{/if}
           Explorer
         </button>
         <button type="button" class="ws-btn-small" title="Open the folder in VS Code" disabled={openingIn !== null} onclick={() => openIn('vscode')}>
-          {#if openingIn === 'vscode'}<Spinner size={11} />{:else}<Icon name="code" size={13} />{/if}
+          {#if openingIn === 'vscode'}<Spinner size={11} />{:else}<Icon name="open-vscode" size={13} />{/if}
           VS Code
         </button>
         {#if scope?.kind === 'repo' && scope.host && scope.repo}
@@ -336,5 +335,4 @@ $effect(() => {
   @media (max-width: 1100px) {
     .hz-sessions-row { flex-direction: column; height: auto; }
   }
-  .hz-path { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
