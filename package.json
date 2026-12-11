@@ -18,6 +18,7 @@
     "dev:ui": "npm run dev -w @howlness/desktop",
     "build": "npm run build -w @howlness/desktop",
     "package:engine": "node scripts/package-engine.mjs",
+    "package:npm": "node scripts/package-npm.mjs",
     "test": "node scripts/chat-suite.mjs unit && node scripts/chat-suite.mjs integration",
     "test:unit": "node scripts/chat-suite.mjs unit",
     "test:integration": "node scripts/chat-suite.mjs integration",
