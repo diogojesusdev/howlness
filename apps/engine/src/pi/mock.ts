@@ -73,6 +73,14 @@ const CHIPS_REPLY = [
   '- Bare: acme/app#22, task 10.3 and SPRINT-123 inside prose.\n',
 ].join('');
 
+const STATUS_REPLY = [
+  'Here is where it stands.\n\n',
+  '```mai-status\n',
+  'change: demo-change\n',
+  '```\n\n',
+  'Two things need you: [#21](https://github.com/acme/app/pull/21 "Fix the handler") has failing CI and the web repo has unpushed work.\n',
+].join('');
+
 const SLOW_REPLY = 'This reply is intentionally long so a turn can be stopped mid-stream.\n\n'
   + Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: the engine keeps streaming, and the UI keeps up.`).join('\n\n');
 
@@ -330,7 +338,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
         ? `You said: “${text.trim().slice(0, 120)}”.\n\n${RICH_REPLY}`
         : /\[chips\]/i.test(text)
           ? CHIPS_REPLY
-          : `You said: “${text.trim().slice(0, 200)}”.\n\n${MARKDOWN_REPLY}`;
+          : /\[status\]/i.test(text)
+            ? STATUS_REPLY
+            : `You said: “${text.trim().slice(0, 200)}”.\n\n${MARKDOWN_REPLY}`;
 
   const chunkSize = wantsSlow ? 24 : 18;
   const delay = wantsSlow ? 90 : 18;

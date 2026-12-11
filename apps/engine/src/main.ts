@@ -764,6 +764,7 @@ async function main(): Promise<void> {
     memory,
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
     prComments: prCommentsService({ hosts, sessions }),
+    prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),
   });
 
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));

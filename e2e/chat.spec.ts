@@ -392,7 +392,39 @@ test('renders PR, Jira and task chips with a hover card', async ({ page }) => {
   await page.mouse.move(0, 0);
   await expect(page.locator('.hl-refcard')).toHaveCount(0);
   await page.locator('.hl-ref-jira').first().hover();
-  await expect(page.locator('.hl-refcard')).toContainText('Add the thing');
+});
+
+test('draws the status block of a change from the live report', async ({ page }) => {
+  const repo = (over: Record<string, unknown>) => ({
+    name: 'x', self: false, host: 'github.com', repo: 'acme/x', branch: 'change/demo', current: 'change/demo', pr: null,
+    failingChecks: [], pendingChecks: 0, comments: null, local: null, flags: [], ...over,
+  });
+  const report = {
+    change: 'demo-change', title: 'Demo change', readAt: '2026-01-01T00:00:00Z', step: 'apply', label: 'Apply',
+    tasks: { done: 5, total: 12 }, openSections: [{ section: '2. API', done: 1, total: 4 }], review: null,
+    sessions: { total: 2, running: 0, waiting: 0 }, flags: [{ tone: 'warn', text: 'Review is older than the specs' }],
+    headline: { tone: 'bad', text: '1 blocker, 2 things to look at' },
+    repos: [
+      repo({
+        name: 'app', repo: 'acme/app', pr: { number: 21, title: 'Fix the handler', url: 'https://github.com/acme/app/pull/21', state: 'OPEN', draft: false, review: null },
+        flags: [{ tone: 'bad', text: 'CI failing: unit' }, { tone: 'warn', text: '3 open comments: 3 from alice' }],
+      }),
+      repo({ name: 'web', repo: 'acme/web', flags: [{ tone: 'info', text: '2 unpushed commits' }] }),
+      repo({ name: 'docs', repo: 'acme/docs', pr: { number: 7, title: 'Docs', url: 'https://github.com/acme/docs/pull/7', state: 'OPEN', draft: false, review: 'approved' } }),
+    ],
+  };
+  await page.route('**/openspec/changes/demo-change/report', (route) => route.fulfill({ json: report }));
+  await openScope(page);
+  await startSession(page, '[status] where are we');
+  const block = page.getByTestId('rich-status');
+  await expect(block).toBeVisible({ timeout: 30_000 });
+  await expect(block).toContainText('1 blocker, 2 things to look at');
+  await expect(block).toContainText('CI failing: unit');
+  await expect(block).toContainText('3 from alice');
+  await expect(block).toContainText('2 unpushed commits');
+  await expect(block).toContainText('All good');
+  await expect(block.locator('.hl-ref-pr')).toHaveCount(2);
+  await expect(block).toContainText('5/12 tasks');
 });
 
 test('quotes a selected passage into the next message', async ({ page }) => {

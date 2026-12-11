@@ -1,0 +1,110 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ChangeReport, Scope } from '@howlness/protocol';
+import { exec } from '../../exec.js';
+import { repoStatus, unpushedCount } from '../../git.js';
+import { HttpError, type ApiServer } from '../../server.js';
+import type { ScopeStore } from '../../scopes.js';
+import type { OpenSpecDetector } from './detect.js';
+import type { PrCommentsService } from '../../source-control.js';
+import type { TargetRepos } from './repos.js';
+import { buildReport, repoInputs, type RepoFacts } from './report.js';
+import { changeRef, type StageRunner } from './runner.js';
+import { changeDetail } from './changes.js';
+import { readSchema } from './schema.js';
+
+/** A remote read that takes longer is given up: a report must not wait on a slow GitHub. */
+const REMOTE_TIMEOUT_MS = 20_000;
+
+export interface ReportSources {
+  runner: Pick<StageRunner, 'detail' | 'checks'>;
+  repos: Pick<TargetRepos, 'resolve'>;
+  prComments?: PrCommentsService;
+  prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
+}
+
+const within = <T>(promise: Promise<T>, label: string): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`${label} took too long`)), REMOTE_TIMEOUT_MS);
+  timer.unref?.();
+  promise.then(resolve, reject).finally(() => clearTimeout(timer));
+});
+
+const reason = (error: unknown): string => (error instanceof Error ? error.message.split('\n')[0]! : String(error)).slice(0, 160);
+
+async function lastCommitAt(dir: string): Promise<string | null> {
+  const result = await exec('git', ['log', '-1', '--format=%cI'], { cwd: dir });
+  return result.code === 0 && result.stdout.trim() ? result.stdout.trim() : null;
+}
+
+/** Files under the change's folder that git does not have committed yet. */
+async function uncommittedIn(dir: string, folder: string): Promise<number> {
+  const result = await exec('git', ['status', '--porcelain', '--', folder], { cwd: dir });
+  return result.code === 0 ? result.stdout.split('\n').filter((line) => line.trim()).length : 0;
+}
+
+/** GET …/openspec/changes/:change/report: the change's status for the `mai-status` block. */
+export function registerReportRoute(server: ApiServer, deps: { scopes: ScopeStore; detector: OpenSpecDetector; sources: ReportSources }): void {
+  server.get('/api/scopes/:id/openspec/changes/:change/report', async ({ params }): Promise<ChangeReport> => {
+    const scope = deps.scopes.get(params.id!);
+    if (!scope) throw new HttpError(404, 'scope not found');
+    const root = scope.openspec?.root ?? deps.detector.rootOf(scope);
+    if (!root) throw new HttpError(404, 'This folder is not an OpenSpec root (no openspec/ folder).');
+    return gatherReport(deps.sources, scope, root, params.change!);
+  });
+}
+
+/** Reads GitHub and git for every code repo of a change and builds its report. Never throws for one repo's trouble. */
+export async function gatherReport(sources: ReportSources, scope: Scope, root: string, change: string): Promise<ChangeReport> {
+  const schema = readSchema(root);
+  const files = await changeDetail(root, schema, change);
+  const [detail, checks, repos] = await Promise.all([
+    sources.runner.detail(scope, root, schema, files.name),
+    sources.runner.checks(scope, root, schema, files.name),
+    sources.repos.resolve(scope, root, changeRef(root, files), { prs: true }),
+  ]);
+  const storeName = path.basename(root);
+  const inputs = repoInputs(repos, storeName, () => ({ comments: null, error: null, checks: null, local: null, specChanged: 0 }));
+  const facts = new Map<string, RepoFacts>();
+
+  await Promise.all(inputs.map(async (input) => {
+    const found: RepoFacts = { comments: null, error: null, checks: null, local: null, specChanged: 0 };
+    const dir = input.self ? root : input.target?.dir ?? null;
+    const problems: string[] = [];
+    if (dir && fs.existsSync(dir)) {
+      try {
+        const [status, unpushed, last, spec] = await Promise.all([
+          repoStatus(dir),
+          unpushedCount(dir),
+          lastCommitAt(dir),
+          input.self ? uncommittedIn(dir, detail.path) : Promise.resolve(0),
+        ]);
+        if (!status.error) {
+          found.local = { changed: status.changed, unpushed, behind: status.behind, lastCommitAt: last };
+          found.specChanged = spec;
+        }
+      } catch (error) {
+        problems.push(reason(error));
+      }
+    }
+    const pr = input.pr;
+    if (pr && pr.state === 'OPEN' && input.host && input.repo) {
+      if (pr.checks?.failing) {
+        await within(sources.prChecks?.(input.host, input.repo, pr.number) ?? Promise.resolve(null), 'Reading the checks')
+          .then((list) => { found.checks = list; })
+          .catch((error: unknown) => { problems.push(`checks: ${reason(error)}`); });
+      }
+      const onBranch = input.current === repos.branch;
+      if (sources.prComments && dir && onBranch) {
+        await within(sources.prComments.comments({ path: dir, host: input.host, repo: input.repo }), 'Reading the comments')
+          .then((comments) => { found.comments = comments; })
+          .catch((error: unknown) => { problems.push(`comments: ${reason(error)}`); });
+      } else if (pr.state === 'OPEN' && !onBranch) {
+        problems.push('comments need a checkout on the change branch');
+      }
+    }
+    found.error = problems.length ? problems.join('; ') : null;
+    facts.set(input.name, found);
+  }));
+
+  return buildReport({ detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, (name) => facts.get(name)!) });
+}

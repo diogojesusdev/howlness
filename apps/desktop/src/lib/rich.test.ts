@@ -72,6 +72,11 @@ describe('parseRich', () => {
     expect(segments).toHaveLength(1);
     expect(segments[0]!.type).toBe('block');
   });
+
+  it('reads the keys of a status block without a --- line', () => {
+    const [segment] = parseRich('```mai-status\nchange: demo-change\n```');
+    expect(segment).toMatchObject({ type: 'block', block: { kind: 'status', meta: { change: 'demo-change' }, body: '' } });
+  });
 });
 
 describe('parseTasks', () => {

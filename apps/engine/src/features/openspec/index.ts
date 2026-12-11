@@ -17,6 +17,7 @@ import { changeDigest } from './digest.js';
 import { envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
 import { leadRole } from '../../coordination.js';
 import { registerRepoRoutes } from './repo-routes.js';
+import { gatherReport, registerReportRoute } from './report-gather.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
 import { StageRunner } from './runner.js';
@@ -53,6 +54,8 @@ export function registerOpenSpec(
     prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
     /** The Source control tab's PR-comment reading and triage, for the change's pull requests (Phase 5.5). */
     prComments?: PrCommentsService;
+    /** The checks of a pull request by name (`GitHubHosts.prChecks`): which CI check fails, for the change report. */
+    prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
     /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
     memory: ScopeMemory;
   },
@@ -97,6 +100,7 @@ export function registerOpenSpec(
     });
   };
   const turns = new TurnTracker();
+  const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks };
   /** The change environments as text for agents; set when the routes are registered below. */
   let envSummaries: EnvSummaries | null = null;
 
@@ -150,6 +154,7 @@ export function registerOpenSpec(
         stages: () => state.stages(record.scopeId),
         changeLog,
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
+        report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
         log: {
           log,
           questions: () => deps.sessions.chat(record.id).questions,
@@ -241,6 +246,7 @@ export function registerOpenSpec(
     changeLog,
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
+  registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   const envs = new LocalEnvs();

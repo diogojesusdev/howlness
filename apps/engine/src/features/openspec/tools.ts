@@ -1,7 +1,8 @@
-import type { ChangeLog, Question, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeLog, ChangeReport, Question, Scope, SessionSummary } from '@howlness/protocol';
 import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
+import { reportText } from './report.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
@@ -77,6 +78,8 @@ export function openspecBridge(deps: {
   changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
+  /** Where the change's code repos stand (pull requests, CI, comments, unpushed work), for the digest. */
+  report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
   /** The change log: `record_decision` and `record_correction` write it. */
   log?: {
     log: OpenSpecLog;
@@ -127,7 +130,8 @@ export function openspecBridge(deps: {
         const checks = await deps.runner.checks(scope, root, schema, wanted);
         const log = deps.changeLog ? await deps.changeLog(scope, root, detail.name).catch(() => null) : null;
         const env = deps.env ? await deps.env(scope.id, detail.name).catch(() => '') : '';
-        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env });
+        const report = deps.report ? await deps.report(scope, root, detail.name).then(reportText, (error: unknown) => `Status of the code repos could not be read: ${oneLine(error instanceof Error ? error.message : error, 160)}`) : '';
+        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;
       }

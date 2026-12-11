@@ -1,4 +1,4 @@
-export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs' | 'refs';
+export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs' | 'refs' | 'status';
 
 export interface RichBlock {
   kind: RichKind;
@@ -25,7 +25,7 @@ export interface TabPane {
   body: string;
 }
 
-const OPEN = /^\s*(`{3,}|~{3,})\s*mai-(code|tasks|details|diff|tabs|refs)\s*$/;
+const OPEN = /^\s*(`{3,}|~{3,})\s*mai-(code|tasks|details|diff|tabs|refs|status)\s*$/;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
 /**
@@ -75,7 +75,8 @@ export function parseRich(input: string): Segment[] {
 }
 
 function toBlock(kind: RichKind, body: string[]): RichBlock {
-  const separator = body.findIndex((line) => line.trim() === '---');
+  // A status block is only keys: no `---` needed.
+  const separator = kind === 'status' ? body.length : body.findIndex((line) => line.trim() === '---');
   const metaLines = separator >= 0 ? body.slice(0, separator) : [];
   const content = separator >= 0 ? body.slice(separator + 1) : body;
   const meta: Record<string, string> = {};

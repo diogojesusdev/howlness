@@ -78,9 +78,26 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
     'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
     'When the code a person can run or see is written, and before the user commits, pushes or opens a pull request, point out the "Local env" stage (when openspec_status lists it among the stages that can start) so they can try the change locally first. Skip it for changes with nothing to run.',
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
+    statusGuidance(change, options.tools),
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
   ];
   return lines.filter(Boolean).join('\n\n');
+}
+
+/**
+ * How the change master answers "where does this stand?": read the specs, not only the status, and answer with the
+ * `mai-status` block (the screen draws it from live data) plus the few things only reading can tell.
+ */
+export function statusGuidance(change: string, tools = true): string {
+  return [
+    `STATUS QUESTIONS ("status update", "where are we", "what's left", "is it ready"): answer with understanding of the change, not with a recital of ${tools ? 'openspec_status' : 'the files'}.`,
+    `1. ${tools ? 'Call openspec_status (it includes where every code repo stands: pull request, failing CI checks, open review comments by author, uncommitted and unpushed work). ' : ''}Then read what the answer depends on: proposal.md, design.md, the delta specs under specs/, tasks.md, and clarify.md, review.md and verify.md when they exist, all in openspec/changes/${change}/.`,
+    '2. Cross-check before you say "done": ticked tasks against what verify.md and the code checks say, whether review.md is older than the specs it reviewed, whether a requirement in the delta specs has no task, and whether spec or task files have uncommitted edits.',
+    '3. Start the reply with a ```mai-status block (a line `change: ' + change + '` and nothing else is needed): the app draws the live per-repo status from it, with only the things that need attention. Do not repeat what it shows.',
+    '4. After the block write a short verdict (one line), then only what the user should act on, most important first. Refer to pull requests as chips ([#21](url "title")), to tasks as [10.3](howlness:task/10.3), and to people by name. Say which repo and which PR each point is about.',
+    '5. Close with what you could not verify (a repo with no checkout, GitHub unreachable, no verify.md yet), in one line. Never fill a gap with a guess.',
+    'If the user asks about something narrow (one PR, one task), answer just that and skip the block.',
+  ].join('\n');
 }
 
 /**

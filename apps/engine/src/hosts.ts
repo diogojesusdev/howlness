@@ -1,6 +1,6 @@
 import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, listHosts, prForBranch, prSummary, suggestRepos } from './github.js';
+import { ghAvailable, listHosts, prForBranch, prSummary, prView, reviewPrDetails, suggestRepos } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -16,6 +16,7 @@ export class GitHubHosts {
   #prTtl = 30_000;
   #infoCache = new Map<string, { at: number; value: PrRefInfo }>();
   #infoTtl = 60_000;
+  #checksCache = new Map<string, { at: number; value: { name: string; state: string; url?: string }[] }>();
   #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
   #repoTtl = 60_000;
 
@@ -84,6 +85,16 @@ export class GitHubHosts {
     if (cached && Date.now() - cached.at < this.#infoTtl) return cached.value;
     const value = await prSummary({ host, repo, number });
     this.#infoCache.set(key, { at: Date.now(), value });
+    return value;
+  }
+
+  /** The checks of one pull request by name, for a change report; failures are thrown, never cached. */
+  async prChecks(host: string, repo: string, number: number): Promise<{ name: string; state: string; url?: string }[]> {
+    const key = `${host}/${repo}#${number}`;
+    const cached = this.#checksCache.get(key);
+    if (cached && Date.now() - cached.at < this.#infoTtl) return cached.value;
+    const value = reviewPrDetails(await prView({ host, repo, number })).checks;
+    this.#checksCache.set(key, { at: Date.now(), value });
     return value;
   }
 }

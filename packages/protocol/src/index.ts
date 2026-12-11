@@ -484,6 +484,51 @@ export interface OpenSpecPrs {
   changes: Record<string, { branch: string; pr: PullRequest | null }>;
 }
 
+export type ReportTone = 'bad' | 'warn' | 'info' | 'ok';
+
+/** One thing worth the user's attention in a change report: a short sentence, no data the user did not ask for. */
+export interface ReportFlag {
+  tone: ReportTone;
+  text: string;
+}
+
+/** How one code repo of a change stands: its pull request, its comments and the local work not on GitHub yet. */
+export interface ReportRepo {
+  name: string;
+  self: boolean;
+  host: string | null;
+  repo: string | null;
+  /** The branch the change works on, and the one the checkout is on now. */
+  branch: string;
+  current: string | null;
+  pr: { number: number; title: string; url: string; state: string; draft: boolean; review: 'approved' | 'changes_requested' | 'pending' | null } | null;
+  failingChecks: string[];
+  pendingChecks: number;
+  /** Open comments of other people (bots and the viewer's own left out), by author. */
+  comments: { open: number; byAuthor: Array<{ author: string; count: number }>; sinceLastCommit: number } | null;
+  local: { changed: number; unpushed: number | null; behind: number } | null;
+  /** Empty when nothing needs attention. */
+  flags: ReportFlag[];
+}
+
+/** GET …/openspec/changes/:change/report: the status of a change in a shape the `mai-status` block draws. */
+export interface ChangeReport {
+  change: string;
+  title: string;
+  readAt: string;
+  step: OpenSpecStep;
+  label: string;
+  tasks: { done: number; total: number } | null;
+  /** Task progress per section of tasks.md, for the sections that are not finished. */
+  openSections: Array<{ section: string; done: number; total: number }>;
+  review: { verdict: string; tone: ReportTone } | null;
+  sessions: { total: number; running: number; waiting: number };
+  /** Change-level flags: review, tasks, checks, sessions that wait, spec files not committed. */
+  flags: ReportFlag[];
+  repos: ReportRepo[];
+  headline: ReportFlag;
+}
+
 export interface ChecksReport {
   change: string;
   /** Empty until the change has code to check (tasks.md exists). */

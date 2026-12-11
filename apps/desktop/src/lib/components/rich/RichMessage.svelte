@@ -5,6 +5,7 @@
   import RichDetails from './RichDetails.svelte';
   import RichDiff from './RichDiff.svelte';
   import RichRefs from './RichRefs.svelte';
+  import RichStatus from './RichStatus.svelte';
   import RichTabs from './RichTabs.svelte';
   import RichTasks from './RichTasks.svelte';
 
@@ -27,5 +28,7 @@
     <RichRefs block={segment.block} />
   {:else if segment.block.kind === 'tabs'}
     <RichTabs block={segment.block} />
+  {:else if segment.block.kind === 'status'}
+    <RichStatus block={segment.block} {sessionId} />
   {/if}
 {/each}
