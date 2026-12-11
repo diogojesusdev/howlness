@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 /**
  * The review comments of a checkout's pull request, in the Source control tab
  * (MAI's PR comments card): open ones first, each with reply, resolve and a
@@ -174,13 +175,13 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       {#if item.messages.length > 1}<span class="hl-chip" title="Messages in the thread">{item.messages.length} messages</span>{/if}
       <span class="grow"></span>
       {#if item.kind === 'thread' && !item.resolved}
-        <button type="button" class="ws-btn-tiny" disabled={!!busy} title="Resolve the thread on GitHub" onclick={() => resolve(item)}>
+        <Button size="sm" disabled={!!busy} title="Resolve the thread on GitHub" onclick={() => resolve(item)}>
           {#if busy === `resolve:${item.id}`}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if}Resolve
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="ws-btn-tiny" title="Write a reply" onclick={() => { replyingTo = replyingTo === item.id ? null : item.id; replyText = ''; }}>
+      <Button size="sm" title="Write a reply" onclick={() => { replyingTo = replyingTo === item.id ? null : item.id; replyText = ''; }}>
         <Icon name="message-square" size={12} />Reply
-      </button>
+      </Button>
       {#if item.url}
         <IconButton icon="arrow-up-right" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
       {/if}
@@ -199,10 +200,10 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <textarea rows="3" bind:value={replyText} placeholder={`Reply to #${item.n} on GitHub…`} aria-label={`Reply to comment #${item.n}`}
           onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) reply(item); if (event.key === 'Escape') replyingTo = null; }}></textarea>
         <div class="hl-row">
-          <button type="button" class="ws-btn-small" disabled={!replyText.trim() || !!busy} onclick={() => reply(item)}>
+          <Button disabled={!replyText.trim() || !!busy} onclick={() => reply(item)}>
             {#if busy === `reply:${item.id}`}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}Send reply
-          </button>
-          <button type="button" class="ws-btn-small" onclick={() => (replyingTo = null)}>Cancel</button>
+          </Button>
+          <Button onclick={() => (replyingTo = null)}>Cancel</Button>
           <span class="ws-faint small">Posts to GitHub as you.</span>
         </div>
       </div>
@@ -215,9 +216,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     <h3>{data ? `Review comments · PR #${data.pr.number}` : 'Review comments'}</h3>
     {#if data}<span class="ws-faint small">{open.length} open · {handled.length} handled{data.complete ? '' : ' · more on GitHub'}</span>{/if}
     <span class="grow"></span>
-    <button type="button" class="ws-btn-tiny ws-btn-icon" title="Read the comments again" aria-label="Refresh the review comments" disabled={loading} onclick={() => void load()}>
-      {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
-    </button>
+    <IconButton icon="rotate-cw" label="Refresh the review comments" disabled={loading} onclick={() => void load()} busy={loading} />
   </div>
 
   {#if error}
@@ -228,20 +227,18 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {#if open.length}
       <div class="hl-prc-actions">
         <span class="ws-faint small">{picked.length ? `${picked.length} picked` : `all ${open.length} open`}:</span>
-        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={triage}
-          title="A read-only session triages them with the pr-comment-triage skill: meaning, verdict, complexity, bucket and a draft reply">
+        <Button disabled={!!busy} onclick={triage} title="A read-only session triages them with the pr-comment-triage skill: meaning, verdict, complexity, bucket and a draft reply">
           {#if busy === 'triage'}<Spinner size={11} />{:else}<Icon name="scan-search" size={13} />{/if}Triage with agent
-        </button>
-        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={() => handoff('send')}
-          title={owner ? 'Send them to the session that owns this worktree, to change the code' : 'Start a session in this checkout that changes the code'}>
+        </Button>
+        <Button disabled={!!busy} onclick={() => handoff('send')} title={owner ? 'Send them to the session that owns this worktree, to change the code' : 'Start a session in this checkout that changes the code'}>
           {#if busy === 'handoff'}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}Hand off
-        </button>
-        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={() => handoff('edit')} title="Put the hand-off prompt in the message box first">
+        </Button>
+        <Button disabled={!!busy} onclick={() => handoff('edit')} title="Put the hand-off prompt in the message box first">
           <Icon name="pencil" size={13} />Edit prompt first
-        </button>
-        <button type="button" class="ws-btn-small" disabled={!!busy} onclick={discuss} title="Ask about them without changing anything">
+        </Button>
+        <Button disabled={!!busy} onclick={discuss} title="Ask about them without changing anything">
           <Icon name="message-square" size={13} />Discuss
-        </button>
+        </Button>
       </div>
       <ul class="hl-prc-list">
         {#each open as item (item.id)}{@render comment(item)}{/each}
@@ -250,9 +247,9 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       <p class="ws-faint small">No open review comments.</p>
     {/if}
     {#if handled.length}
-      <button type="button" class="ws-btn-tiny" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
+      <Button size="sm" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
         <Icon name={showHandled ? 'chevron-up' : 'chevron-down'} size={12} />{handled.length} handled
-      </button>
+      </Button>
       {#if showHandled}
         <ul class="hl-prc-list">
           {#each handled as item (item.id)}{@render comment(item)}{/each}

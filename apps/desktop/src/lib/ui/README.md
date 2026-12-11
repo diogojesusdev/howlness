@@ -10,10 +10,10 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
-| `Select` | a dropdown with a filter input (alias of `components/SearchSelect.svelte`) | native `<select>` for long lists |
+| `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
-Props: `variant` (`default` \| `primary` \| `ghost` \| `danger`), `size` (`sm` \| `md`), `icon`, `busy`, `disabled`, `pressed`, `title`, `type`, `onclick`.
+Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `save`), `size` (`sm` \| `md`, for default/danger), `icon`, `busy`, `disabled`, `pressed`, `title`, `type`, `onclick`; any other attribute (aria-*, data-*, style) is passed to the `<button>`.
 ```svelte
 <Button variant="primary" icon="plus" onclick={add}>Add</Button>
 ```
@@ -38,9 +38,15 @@ Only the toggle itself is clickable — the header around it is not.
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
 ## Card
-Props: `variant` (`group` \| `empty`), `title`, `actions` (snippet), children.
+Props: `variant` (`group` \| `empty`), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.
 
 ## Adding a primitive
 Add it when the same control exists three or more times. Put it in `lib/ui/`, export it from `index.ts`, document it here, reuse
 `Icon` and the existing theme classes (so it looks identical to what it replaces), and migrate the existing copies in the same change.
-`uiKit.test.ts` refuses new hand-rolled icon buttons / collapse controls; migrate a legacy file and lower its number there.
+`uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or panel toggle outside `lib/ui`.
+
+## Select
+Props: `options` (`{ value, label, hint?, keywords?, disabled? }[]`), `value`, `onchange(value)`, `placeholder`, `searchThreshold`, `disabled`, `ariaLabel`.
+```svelte
+<Select options={levels.map((l) => ({ value: l, label: l }))} value={effort} onchange={(next) => (effort = next)} ariaLabel="Effort" />
+```

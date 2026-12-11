@@ -1,4 +1,6 @@
 <script lang="ts">
+import Card from './lib/ui/Card.svelte';
+import Button from './lib/ui/Button.svelte';
   import ConfigurePage from './lib/components/ConfigurePage.svelte';
   import WorkspacePage from './lib/components/WorkspacePage.svelte';
   import Icon from './lib/components/Icon.svelte';
@@ -23,7 +25,7 @@
   <main class="hl-page">
     {#if store.error}
       <div class="hl-empty">
-        <div class="hl-empty-card">
+        <Card variant="empty">
           {#if store.node && !store.node.found}
             <h2>Node.js is required</h2>
             <p>howlness runs its engine on Node.js <strong>{store.node.requirement} or newer</strong>, and this machine does not have it (or it is older).</p>
@@ -44,14 +46,14 @@
             <p class="small">In the desktop app the engine starts automatically; in development run <code>npm run dev</code>.</p>
           {/if}
           <div class="hl-keys">
-            <button type="button" class="ws-btn-small" onclick={() => store.boot()}>
+            <Button onclick={() => store.boot()}>
               <Icon name="rotate-cw" size={14} />Check again
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       </div>
     {:else if store.loading}
-      <div class="hl-empty"><div class="hl-empty-card"><span class="ws-spinner"></span><p>Starting the engine…</p></div></div>
+      <div class="hl-empty"><Card variant="empty"><span class="ws-spinner"></span><p>Starting the engine…</p></Card></div>
     {:else}
       <div class="page-view" hidden={store.tab !== 'workspace'}>
         <WorkspacePage />

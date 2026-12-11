@@ -4,27 +4,25 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Guard for the UI kit (see ./README.md). Hand-rolled icon-only buttons and panel-collapse controls drift apart
- * (different arrows, different click behaviour), so new ones are refused: use IconButton / CollapseToggle.
- * The table lists the legacy files that still carry some; their count may only go down. When you migrate one,
- * lower or delete its entry. Do NOT raise a number to make this pass.
+ * Guard for the UI kit (see ./README.md). Hand-rolled buttons, icon buttons, selects, cards and panel toggles
+ * drift apart (different looks, different click behaviour), so the raw forms are refused outside lib/ui:
+ * use Button / IconButton / Select / Card / CollapseToggle. Do NOT add a file to ALLOWED to make this pass;
+ * extend the kit instead (see "Adding a primitive" in the README).
  */
-const LEGACY: Record<string, number> = {
-  'components/Artifacts.svelte': 1,
-  'components/ArtifactViewer.svelte': 4,
-  'components/AskCard.svelte': 1,
-  'components/ChatView.svelte': 6,
-  'components/ClearSessionDialog.svelte': 1,
-  'components/Composer.svelte': 1,
-  'components/CopilotAppImport.svelte': 1,
-  'components/ModelSwitchDialog.svelte': 1,
-  'components/PrComments.svelte': 1,
-  'components/ReviewsPage.svelte': 2,
-  'components/RunControl.svelte': 1,
-  'openspec/EnvLines.svelte': 3,
+const RULES: { name: string; use: string; re: RegExp }[] = [
+  { name: 'native <select>', use: 'Select', re: /<select\b/g },
+  { name: 'raw icon button (ws-btn-icon / .icon-btn)', use: 'IconButton', re: /ws-btn-icon|class="icon-btn/g },
+  { name: 'raw text button (ws-btn-*)', use: 'Button', re: /<(?:button|a)\b[^>]*class="[^"]*\bws-btn-(?:small|tiny|new|ghost|danger|send|save|amber)\b/g },
+  { name: 'raw card (ws-group / hl-empty-card)', use: 'Card', re: /<(?:div|section|form|article)\b[^>]*class="(?:ws-group|hl-empty-card)[ "]/g },
+  { name: 'hand-rolled panel collapse (hz-collapse / hz-strip-btn)', use: 'CollapseToggle', re: /hz-collapse|hz-strip-btn/g },
+];
+
+/** Known leftovers, with why. Each entry may only go away, never grow. */
+const ALLOWED: Record<string, string[]> = {
+  'components/ArtifactViewer.svelte': ['raw text button (ws-btn-*)'], // a download <a> that looks like a button
+  'components/SecretsButton.svelte': ['raw text button (ws-btn-*)'], // shorthand {disabled} attribute, dropdown trigger
 };
 
-const RAW = /ws-btn-icon|class="icon-btn|hz-collapse|hz-strip-btn/g;
 const lib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function svelteFiles(dir: string): string[] {
@@ -36,14 +34,18 @@ function svelteFiles(dir: string): string[] {
 }
 
 describe('UI kit', () => {
-  it('has no new hand-rolled icon buttons or collapse controls outside lib/ui', () => {
-    const over: string[] = [];
-    for (const file of svelteFiles(lib)) {
+  it('has no hand-rolled equivalents of kit primitives outside lib/ui', () => {
+    const found: string[] = [];
+    const files = [...svelteFiles(lib), path.resolve(lib, '..', 'App.svelte')];
+    for (const file of files) {
       const rel = path.relative(lib, file).split(path.sep).join('/');
-      const found = (readFileSync(file, 'utf8').match(RAW) ?? []).length;
-      const allowed = LEGACY[rel] ?? 0;
-      if (found > allowed) over.push(`${rel}: ${found} raw (allowed ${allowed})`);
+      const text = readFileSync(file, 'utf8');
+      for (const rule of RULES) {
+        if (ALLOWED[rel]?.includes(rule.name)) continue;
+        if (rule.re.test(text)) found.push(`${rel}: ${rule.name} -> use ${rule.use}`);
+        rule.re.lastIndex = 0;
+      }
     }
-    expect(over, 'Use IconButton / CollapseToggle from lib/ui instead (see lib/ui/README.md)').toEqual([]);
+    expect(found, 'Use the kit in lib/ui instead (see lib/ui/README.md)').toEqual([]);
   });
 });

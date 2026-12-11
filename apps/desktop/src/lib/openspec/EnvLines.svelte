@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { LocalEnvLink, LocalEnvService, StageAction } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -79,9 +80,7 @@ const linkTip = (link: LocalEnvLink) => [
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
         <span class="grow"></span>
         {#if service.url && (service.remote || service.status === 'running' || service.status === 'unhealthy')}
-          <a class="ws-btn-tiny ws-btn-icon" href={service.url} target="_blank" rel="noreferrer" title={`Open ${service.url}`} aria-label={`Open ${service.name}`}>
-            <Icon name="external-link" size={11} />
-          </a>
+          <IconButton icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
         {/if}
         {#if service.log}
           <IconButton icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
@@ -89,16 +88,10 @@ const linkTip = (link: LocalEnvLink) => [
         {#if !service.remote}
           {#if live}
             {#if service.canStop}
-              <button type="button" class="ws-btn-tiny ws-btn-icon" disabled={!!env.busy} aria-label={`Stop ${service.name}`}
-                title={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} onclick={() => void env.stop(service)}>
-                {#if env.busy === `stop:${service.name}`}<Spinner size={10} />{:else}<Icon name="square" size={10} />{/if}
-              </button>
+              <IconButton icon="square" label={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} disabled={!!env.busy} busy={env.busy === `stop:${service.name}`} onclick={() => void env.stop(service)} />
             {/if}
           {:else if service.canStart}
-            <button type="button" class="ws-btn-tiny ws-btn-icon" disabled={!!env.busy} aria-label={`Start ${service.name}`}
-              title="Run its start command from env.json, in the background" onclick={() => void env.start(service)}>
-              {#if env.busy === `start:${service.name}`}<Spinner size={10} />{:else}<Icon name="play" size={11} />{/if}
-            </button>
+            <IconButton icon="play" label="Run its start command from env.json, in the background" disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.start(service)} />
           {/if}
         {/if}
       </li>
@@ -113,16 +106,13 @@ const linkTip = (link: LocalEnvLink) => [
         {#if link.auto}<span class="os-env-chip" title="Read from the code: a hint, not declared in env.json">detected</span>{/if}
         {#if link.hasCheck}<span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? 'The check script failed: showing the last recorded reading' : 'The app reads this with its check script'}>{link.checkFailed ? 'check failed' : 'live'}</span>{/if}
         {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
-          <button type="button" class="ws-btn-tiny" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`}
-            title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>
+          <Button size="sm" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`} title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>
             {#if env.busy === `link:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}
-          </button>
+          </Button>
         {:else if link.type === 'configmap' && featureEnv && (link.status !== 'linked' || link.canUnlink)}
-          <button type="button" class="ws-btn-tiny" disabled={!!env.busy || featureWorking} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`}
-            title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`}
-            onclick={() => env.toggleCluster(link)}>
+          <Button size="sm" disabled={!!env.busy || featureWorking} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`} title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`} onclick={() => env.toggleCluster(link)}>
             {#if env.busy === `cluster:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}
-          </button>
+          </Button>
         {:else if link.type === 'configmap'}
           <span class="ws-faint small" title="A cluster setting: only a Feature env session changes it (the stage is off for this folder)">cluster</span>
         {/if}

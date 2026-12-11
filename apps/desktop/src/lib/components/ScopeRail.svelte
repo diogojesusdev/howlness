@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime } from '../format';
 import { findOrchestrator, launchedSessions, leadRole, nestLaunched } from '../orchestration';
@@ -676,8 +677,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       </div>
       <div class="ws-card-right" onclick={(event) => event.stopPropagation()} role="presentation">
         {#if archived}
-          <button type="button" class="ws-btn-small hz-restore" title="Bring this session back to the list and open it"
-            onclick={() => void sessionAction(session, 'restore')}>Restore</button>
+          <Button class="hz-restore" title="Bring this session back to the list and open it" onclick={() => void sessionAction(session, 'restore')}>Restore</Button>
         {:else}
           <span class="hz-swap">
             <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
@@ -691,12 +691,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 
 <div class="ws-top hz-scopes">
   <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
-  <button type="button" class="ws-btn-new hz-new" class:is-busy={newBusy} disabled={newBusy}
-    title="Start a session with no repo or folder: it runs in the app's own Scratch folder"
-    aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
+  <Button variant="primary" class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session with no repo or folder: it runs in the app's own Scratch folder" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
     {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
     New Session
-  </button>
+  </Button>
 
   <!-- The whole strip collapses the panel; the buttons inside stop the click so they keep their own job. -->
   <div class="ws-sessions-head hz-ws-head">
@@ -705,9 +703,9 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
     {/if}
     <span class="hz-head-actions">
-      <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
+      <Button class={` ${adding ? 'on' : ''}`} pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
-      </button>
+      </Button>
       <CopilotAppImport />
     </span>
   </div>
@@ -735,10 +733,10 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         <div class="hz-add-row">
           <input class="ws-setup-input grow" value={folder} placeholder="Full path of the folder" aria-label="Folder path" spellcheck="false"
             oninput={(event) => (folder = event.currentTarget.value)} />
-          <button type="button" class="ws-btn-small" disabled={browsing} onclick={browse}>
+          <Button disabled={browsing} onclick={browse}>
             {#if browsing}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}
             Browse
-          </button>
+          </Button>
         </div>
         <span class="ws-faint small">Sessions run in the folder itself (no worktree), even when it is a git repo.</span>
       {:else}
@@ -774,13 +772,13 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         <span class="ws-faint small">Sessions run in the app's own clone of this repo, or in a git worktree when you ask for one.</span>
       {/if}
       <div class="hz-add-row">
-        <button type="submit" class="ws-btn-send" class:is-busy={busy} disabled={busy || (addingKind === 'folder' ? !folder.trim() : !repoInput.trim())}>
+        <Button variant="send" class={` ${busy ? 'is-busy' : ''}`} type="submit" disabled={busy || (addingKind === 'folder' ? !folder.trim() : !repoInput.trim())}>
           {#if busy}<Spinner size={13} />{:else}<Icon name="plus" size={14} />{/if}
           {busy ? 'Adding…' : 'Add'}
-        </button>
-        <button type="button" class="ws-btn-small" onclick={() => (adding = false)}>
+        </Button>
+        <Button onclick={() => (adding = false)}>
           <Icon name="x" size={13} />Cancel
-        </button>
+        </Button>
       </div>
       {#if formError}<div class="banner banner-error small">{formError}</div>{/if}
     </form>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -211,10 +212,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <div class="os-repo-line" title={tooltip(target, repos.branch)}>
           <span class={`os-repo-state ${mark.cls}`}>{repos.decided || !target.self ? mark.text : 'until the proposal names the repos'}</span>
           {#if target.state === 'no-scope' && target.suggest}
-            <button type="button" class="ws-btn-tiny" disabled={!!busy} onclick={() => void add(target)}
-              title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
+            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
               {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
-            </button>
+            </Button>
           {/if}
         </div>
         {#if envShown}

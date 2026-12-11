@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import { untrack } from 'svelte';
 import Icon from '../components/Icon.svelte';
@@ -152,11 +153,11 @@ async function save(force = false) {
     {#if doc.editable}
       {#if dirty}<span class="os-doc-state warn">unsaved</span>{:else if !saving}<span class="os-doc-state" title="Type in the document to edit it">editable · Ctrl+S saves</span>{/if}
       {#if dirty}
-        <button type="button" class="ws-btn-small" disabled={saving} onclick={() => reseed(doc.text, doc.etag)} title="Throw away the unsaved edits">Discard</button>
+        <Button disabled={saving} onclick={() => reseed(doc.text, doc.etag)} title="Throw away the unsaved edits">Discard</Button>
       {/if}
-      <button type="button" class="ws-btn-small" class:is-busy={saving} onclick={() => void save(false)} disabled={saving || !dirty} title="Save (Ctrl+S)">
+      <Button class={` ${saving ? 'is-busy' : ''}`} onclick={() => void save(false)} disabled={saving || !dirty} title="Save (Ctrl+S)">
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
-      </button>
+      </Button>
     {/if}
   </header>
   {#if error}
@@ -164,8 +165,8 @@ async function save(force = false) {
       <span>{error}</span>
       {#if conflict}
         <span class="os-banner-actions">
-          <button type="button" class="ws-btn-small" onclick={() => reseed(doc.text, doc.etag)}>Discard mine and load theirs</button>
-          <button type="button" class="ws-btn-small" onclick={() => void save(true)} disabled={saving}>Overwrite with mine</button>
+          <Button onclick={() => reseed(doc.text, doc.etag)}>Discard mine and load theirs</Button>
+          <Button onclick={() => void save(true)} disabled={saving}>Overwrite with mine</Button>
         </span>
       {/if}
     </div>
@@ -173,7 +174,7 @@ async function save(force = false) {
     <div class="os-banner warn" role="status">
       <span>The file changed on disk while you were editing.</span>
       <span class="os-banner-actions">
-        <button type="button" class="ws-btn-small" onclick={() => reseed(doc.text, doc.etag)}>Load theirs</button>
+        <Button onclick={() => reseed(doc.text, doc.etag)}>Load theirs</Button>
       </span>
     </div>
   {/if}

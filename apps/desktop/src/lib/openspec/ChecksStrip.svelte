@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import StageDialog from './StageDialog.svelte';
@@ -178,8 +179,7 @@ async function run() {
               <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
             </button>
             {#if !working && lastSession(check)}
-              <button type="button" class="ws-btn-tiny ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`}
-                onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</button>
+              <Button size="sm" class="ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`} onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</Button>
             {/if}
             {#if check.running}
               {#if cancel?.name === check.name}
@@ -187,20 +187,19 @@ async function run() {
                   {#if cancel.busy}
                     <span class="ws-faint small">Deleting…</span>
                   {:else}
-                    <button type="button" class="ws-btn-danger ws-btn-tiny" title={`Stops ${check.name} and deletes its session`} onclick={() => void cancelCheck(check)}>Cancel and delete</button>
-                    <button type="button" class="ws-btn-tiny" onclick={() => (cancel = null)}>Keep</button>
+                    <Button variant="danger" size="sm" title={`Stops ${check.name} and deletes its session`} onclick={() => void cancelCheck(check)}>Cancel and delete</Button>
+                    <Button size="sm" onclick={() => (cancel = null)}>Keep</Button>
                   {/if}
                 </span>
               {:else}
-                <button type="button" class="ws-btn-tiny ws-check-cancel-btn" title={`Cancel ${check.name}: stop it and delete its session`} aria-label={`Cancel ${check.name}`}
-                  onclick={() => (cancel = { name: check.name, busy: false })}>✕</button>
+                <Button size="sm" class="ws-check-cancel-btn" title={`Cancel ${check.name}: stop it and delete its session`} aria-label={`Cancel ${check.name}`} onclick={() => (cancel = { name: check.name, busy: false })}>✕</Button>
               {/if}
             {/if}
             {#if report.queued.includes(check.name)}<span class="ws-faint small" title="Starts when the check before it finishes">next</span>{/if}
             {#if sequential && report.checks.length > 1}
               <span class="ws-check-move" role="group" aria-label={`Order of ${check.name}`}>
-                <button type="button" class="ws-btn-tiny" disabled={index === 0} title={`Run ${check.name} earlier`} aria-label={`Move ${check.name} up`} onclick={() => void move(check.name, -1)}>▲</button>
-                <button type="button" class="ws-btn-tiny" disabled={index === report.checks.length - 1} title={`Run ${check.name} later`} aria-label={`Move ${check.name} down`} onclick={() => void move(check.name, 1)}>▼</button>
+                <Button size="sm" disabled={index === 0} title={`Run ${check.name} earlier`} aria-label={`Move ${check.name} up`} onclick={() => void move(check.name, -1)}>▲</Button>
+                <Button size="sm" disabled={index === report.checks.length - 1} title={`Run ${check.name} later`} aria-label={`Move ${check.name} down`} onclick={() => void move(check.name, 1)}>▼</Button>
               </span>
             {/if}
           </div>
@@ -208,24 +207,21 @@ async function run() {
       </div>
       <div class="ws-checks-actions" role="group" aria-label="Run the ticked checks">
         {#if picked.length > 0}
-          <button type="button" class="ws-btn-small ws-checks-go" disabled={running}
-            title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(sequential ? ' → ' : ', ')}), ${sequential ? 'one after the other, top to bottom' : 'all at once'}`}
-            onclick={() => void run()}>
+          <Button class="ws-checks-go" disabled={running} title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(sequential ? ' → ' : ', ')}), ${sequential ? 'one after the other, top to bottom' : 'all at once'}`} onclick={() => void run()}>
             <span aria-hidden="true">{running ? '⏳' : '🚀'}</span> {running ? 'Starting…' : `Start ${picked.length} session${picked.length === 1 ? '' : 's'}`}
-          </button>
+          </Button>
           <span class="ws-checks-mode" role="group" aria-label="How to start them">
-            <button type="button" class="ws-btn-tiny" aria-pressed={!sequential} title="All the ticked checks start at once, each in its own session" onclick={() => void setSequential(false)}>⇉ Parallel</button>
-            <button type="button" class="ws-btn-tiny" aria-pressed={sequential} title="One session at a time, top to bottom: each waits for the one before it to finish. Use ▲ ▼ to set the order; it is remembered" onclick={() => void setSequential(true)}>↓ One by one</button>
+            <Button size="sm" pressed={!sequential} title="All the ticked checks start at once, each in its own session" onclick={() => void setSequential(false)}>⇉ Parallel</Button>
+            <Button size="sm" pressed={sequential} title="One session at a time, top to bottom: each waits for the one before it to finish. Use ▲ ▼ to set the order; it is remembered" onclick={() => void setSequential(true)}>↓ One by one</Button>
           </span>
           {#if picked.length === 1}
-            <button type="button" class="ws-btn-tiny" title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</button>
+            <Button size="sm" title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
           {/if}
-          <button type="button" class="ws-btn-tiny" title="Untick all" onclick={() => (ticked = {})}>Clear</button>
+          <Button size="sm" title="Untick all" onclick={() => (ticked = {})}>Clear</Button>
         {:else}
           <span class="ws-faint small">Tick the checks to run again</span>
           {#if outdated.length > 0}
-            <button type="button" class="ws-btn-tiny" title={`Ticks the checks that never ran or are out of date: ${outdated.join(', ')}`}
-              onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Tick outdated ({outdated.length})</button>
+            <Button size="sm" title={`Ticks the checks that never ran or are out of date: ${outdated.join(', ')}`} onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Tick outdated ({outdated.length})</Button>
           {/if}
         {/if}
       </div>

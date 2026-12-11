@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ScopeNotes } from '@howlness/protocol';
 import { Editor } from '@tiptap/core';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -212,10 +213,10 @@ onDestroy(() => {
     <div class="notes-tools">
       <span class="hl-chip" title="Not writable by any agent tool"><Icon name="shield-check" size={11} />Only you can edit</span>
       <span class="notes-status small" class:is-dirty={dirty} class:is-error={limitHit}>{status}</span>
-      <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={!dirty || saving} onclick={save} title="Save (Ctrl+S)">
+      <Button class={` ${saving ? 'is-busy' : ''}`} disabled={!dirty || saving} onclick={save} title="Save (Ctrl+S)">
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={13} />{/if}
         Save
-      </button>
+      </Button>
     </div>
   </header>
 

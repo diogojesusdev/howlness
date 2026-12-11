@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import { launchedLine, launchedSessions, launchedState, leadRole, waitingFor } from '../orchestration';
@@ -50,9 +51,9 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
         <span class="hz-sess-count">{shown.length}</span>
       </button>
       {#if every.length > current.length}
-        <button type="button" class="ws-btn-tiny" onclick={() => (showAll = !showAll)}>
+        <Button size="sm" onclick={() => (showAll = !showAll)}>
           {showAll ? 'Only this request' : `Show earlier (${every.length - current.length})`}
-        </button>
+        </Button>
       {/if}
     </div>
     {#if open}

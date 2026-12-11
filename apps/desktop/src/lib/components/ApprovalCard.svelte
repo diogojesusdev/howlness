@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { Approval, ApprovalDecision } from '@howlness/protocol';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -57,17 +58,15 @@ const decisions = [
   {:else}
     <div class="hl-approval-actions">
       {#each decisions as item (item.id)}
-        <button type="button" class="ws-btn-small" class:ws-btn-amber={item.id === 'allow_once'} class:is-busy={busy === item.id}
-          disabled={busy !== null} title={item.hint} onclick={() => decide(item.id)}>
+        <Button class={` ${item.id === 'allow_once' ? 'ws-btn-amber' : ''} ${busy === item.id ? 'is-busy' : ''}`} disabled={busy !== null} title={item.hint} onclick={() => decide(item.id)}>
           {#if busy === item.id}<Spinner size={11} />{:else}<Icon name={item.icon} size={13} />{/if}
           {item.label}
-        </button>
+        </Button>
       {/each}
-      <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={busy === 'deny'} disabled={busy !== null}
-        title="Block this call; the agent gets the reason and tries another way" onclick={() => decide('deny')}>
+      <Button variant="danger" size="md" class={` ${busy === 'deny' ? 'is-busy' : ''}`} disabled={busy !== null} title="Block this call; the agent gets the reason and tries another way" onclick={() => decide('deny')}>
         {#if busy === 'deny'}<Spinner size={11} />{:else}<Icon name="ban" size={13} />{/if}
         Deny
-      </button>
+      </Button>
     </div>
   {/if}
 </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { api } from '../api';
@@ -302,18 +304,18 @@ $effect(() => {
         {:else}
           <div class="ws-chat ws-chat-empty">
             <div class="hl-empty" style="height:auto">
-              <div class="hl-empty-card">
+              <Card variant="empty">
                 <h2>{scope?.label}</h2>
                 <p>No session selected. Start one with <strong>New session</strong>, or pick one from the list on the left.</p>
                 <div class="hl-keys">
-                  <button type="button" class="ws-btn-new" onclick={() => newSession()}>
+                  <Button variant="primary" onclick={() => newSession()}>
                     <Icon name="plus" size={14} />New session
-                  </button>
-                  <button type="button" class="ws-btn-small" onclick={() => void openOrchestrator()}>
+                  </Button>
+                  <Button onclick={() => void openOrchestrator()}>
                     <Icon name="workflow" size={14} />Orchestrator
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             </div>
           </div>
         {/if}

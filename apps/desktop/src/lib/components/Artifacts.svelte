@@ -1,4 +1,6 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
 import { fileKind } from '../fileTypes';
@@ -426,9 +428,7 @@ $effect(() => {
             <Icon name="message-square-plus" size={11} />In prompt · {store.quotes.length}
           </button>
         {/if}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" class:is-busy={loading} title="Reload the file tree" aria-label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadRelated(); }}>
-          {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
-        </button>
+        <IconButton icon="rotate-cw" label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadRelated(); }} busy={loading} />
       </div>
       <div class="hl-filter">
         <Icon name="search" size={12} />
@@ -535,15 +535,13 @@ $effect(() => {
               onPick={(range, text) => { picked = range; pickedText = text; }}>
               {#snippet actions()}
                 {#if picked}
-                  <button type="button" class="ws-btn-small hl-add-picked" onmousedown={(event) => event.preventDefault()} onclick={addPicked}
-                    title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
+                  <Button class="hl-add-picked" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={addPicked} title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
                     <Icon name="quote" size={13} />Add {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}
-                  </button>
+                  </Button>
                 {/if}
-                <button type="button" class="ws-btn-small" onclick={() => selected && addFile(selected)}
-                  title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
+                <Button onclick={() => selected && addFile(selected)} title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
                   <Icon name="message-square-plus" size={13} />Add file
-                </button>
+                </Button>
               {/snippet}
             </ArtifactDoc>
           {/key}
@@ -551,10 +549,10 @@ $effect(() => {
         {/if}
       {:else}
         <div class="hl-empty" style="height:auto">
-          <div class="hl-empty-card">
+          <Card variant="empty">
             <h2>Files</h2>
             <p>Browse the working folder, read files the agent wrote, or edit one and save it. The agent sees the change on its next turn.</p>
-          </div>
+          </Card>
         </div>
       {/if}
     </div>
@@ -574,7 +572,7 @@ $effect(() => {
         <Icon name={termOpen ? 'chevron-down' : 'chevron-up'} size={12} />
       </button>
       {#if termOpen && termOutput}
-        <button type="button" class="ws-btn-tiny" onclick={clearTerm}>Clear</button>
+        <Button size="sm" onclick={clearTerm}>Clear</Button>
       {/if}
     </div>
     {#if termOpen}
@@ -586,9 +584,9 @@ $effect(() => {
           <span class="hl-term-prompt">$</span>
           <input class="hl-term-input" bind:value={termInput} onkeydown={onTermKey} placeholder="command" aria-label="Command to run in the scope folder" spellcheck="false" autocomplete="off" disabled={termRunning} />
           {#if termRunning}
-            <button type="button" class="ws-btn-small" onclick={stopTerm}><Icon name="square" size={11} />Stop</button>
+            <Button onclick={stopTerm}><Icon name="square" size={11} />Stop</Button>
           {:else}
-            <button type="submit" class="ws-btn-small" disabled={!termInput.trim()}><Icon name="play" size={11} />Run</button>
+            <Button type="submit" disabled={!termInput.trim()}><Icon name="play" size={11} />Run</Button>
           {/if}
         </form>
       </div>

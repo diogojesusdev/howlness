@@ -1,4 +1,7 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import type { Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
@@ -644,9 +647,9 @@ const kindLabel = $derived(session && !lead
         <div class="hz-head-actions">
           {#if session.skillsUsed?.length}
             <span class="ws-head-menu hl-skills-wrap">
-              <button type="button" class="ws-btn-tiny" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
+              <Button size="sm" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
                 <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
-              </button>
+              </Button>
               {#if skillsOpen}
                 <div class="ws-menu hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
                   {#if skillsBusy}
@@ -665,13 +668,9 @@ const kindLabel = $derived(session && !lead
               {/if}
             </span>
           {/if}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Link copied' : 'Copy a link to this session'} aria-label="Copy a link to this session" onclick={copyLink}>
-            {#if copied}<Icon name="check" size={13} />{:else}<Icon name="link-2" size={13} />{/if}
-          </button>
+          <IconButton icon={copied ? 'check' : 'link-2'} label={copied ? 'Link copied' : 'Copy a link to this session'} onclick={copyLink} />
           <span class="ws-head-menu">
-            <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Session menu" title={lead ? 'Rename or clear' : 'Rename, archive or delete'} aria-expanded={menu} onclick={() => (menu = !menu)}>
-              {#if actionBusy}<Spinner size={11} />{:else}<Icon name="more" size={14} stroke={2} />{/if}
-            </button>
+            <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <div class="ws-menu" role="menu">
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
@@ -722,10 +721,10 @@ const kindLabel = $derived(session && !lead
       </div>
     {:else if visibleTimeline.length === 0 && !liveText}
       <div class="hl-empty" style="height:auto;padding:30px 10px">
-        <div class="hl-empty-card">
+        <Card variant="empty">
           {#if clearedAt}
             <h2>View cleared</h2>
-            <p>The conversation is still there; this view only hides it. <button type="button" class="ws-btn-small" onclick={showCleared}>Show it again</button></p>
+            <p>The conversation is still there; this view only hides it. <Button onclick={showCleared}>Show it again</Button></p>
           {:else}
           <h2>Start the conversation</h2>
           <p>{lead === 'change master'
@@ -734,12 +733,12 @@ const kindLabel = $derived(session && !lead
               ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the change masters and ' : ''}start other sessions of this workspace.`
               : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
           {/if}
-        </div>
+        </Card>
       </div>
     {:else}
       <div class="hl-thread">
         {#if clearedAt}
-          <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <button type="button" class="ws-btn-tiny" onclick={showCleared}>Show them</button></div>
+          <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <Button size="sm" onclick={showCleared}>Show them</Button></div>
         {/if}
         {#snippet timelineItem(item: TimelineItem)}
           {#if item.kind === 'user'}
@@ -776,12 +775,12 @@ const kindLabel = $derived(session && !lead
                 {/if}
                 {#if cancelledId}
                   <div class="hl-cancelled-actions">
-                    <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}>
+                    <Button size="sm" onclick={() => editAndResend(item)}>
                       <Icon name="pencil" size={12} />Edit and resend
-                    </button>
-                    <button type="button" class="ws-btn-tiny" onclick={() => void deleteCancelled(item.id, cancelledId)}>
+                    </Button>
+                    <Button size="sm" onclick={() => void deleteCancelled(item.id, cancelledId)}>
                       <Icon name="trash" size={12} />Delete
-                    </button>
+                    </Button>
                   </div>
                 {/if}
               </div>
@@ -814,9 +813,9 @@ const kindLabel = $derived(session && !lead
                 <span class="ws-sa-name">{item.name}</span>
                 <span class="ws-sa-state">{item.state}</span>
                 <span class="grow"></span>
-                <button type="button" class="ws-btn-tiny" onclick={() => store.selectSession(item.childId)}>
+                <Button size="sm" onclick={() => store.selectSession(item.childId)}>
                   <Icon name="arrow-up-right" size={12} />Open
-                </button>
+                </Button>
               </div>
               <div class="ws-sa-task">{item.task}</div>
               {#if item.text}<div class="ws-sa-reply">{item.text.slice(0, 600)}{item.text.length > 600 ? '…' : ''}</div>{/if}
@@ -831,8 +830,8 @@ const kindLabel = $derived(session && !lead
                 <span class="ws-msg-label">cancelled</span>
                 <div class="hl-user-text hl-struck">{item.text}</div>
                 <div class="hl-cancelled-actions">
-                  <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</button>
-                  <button type="button" class="ws-btn-tiny" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</button>
+                  <Button size="sm" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</Button>
+                  <Button size="sm" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</Button>
                 </div>
               </div>
             </div>
@@ -841,10 +840,10 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'error'}
             <div class="banner banner-error small hl-error-banner">
               <span>{item.text}</span>
-              <button type="button" class="ws-btn-tiny" class:is-busy={retrying} disabled={retrying} onclick={retry}>
+              <Button size="sm" class={` ${retrying ? 'is-busy' : ''}`} disabled={retrying} onclick={retry}>
                 {#if retrying}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
                 Retry
-              </button>
+              </Button>
             </div>
           {/if}
         {/snippet}
@@ -909,22 +908,22 @@ const kindLabel = $derived(session && !lead
                   if (event.key === 'Escape') editingId = null;
                 }}></textarea>
               <span class="hl-queue-actions">
-                <button type="button" class="ws-btn-tiny" title="Save the edit" onclick={() => void saveEdit(item)}>
+                <Button size="sm" title="Save the edit" onclick={() => void saveEdit(item)}>
                   {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if} Save
-                </button>
-                <button type="button" class="ws-btn-tiny" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></button>
+                </Button>
+                <Button size="sm" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></Button>
               </span>
             {:else}
               <span class="hl-queue-text" title={item.text}>{item.text}</span>
               <span class="hl-queue-actions">
                 {#if item.attachments?.length}<span class="hl-chip" title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</span>{/if}
-                <button type="button" class="ws-btn-tiny hl-queue-send" title="Send now: jumps the queue and interrupts the running turn" onclick={() => void sendQueuedNow(item)}>
+                <Button size="sm" class="hl-queue-send" title="Send now: jumps the queue and interrupts the running turn" onclick={() => void sendQueuedNow(item)}>
                   {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
-                </button>
-                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Edit this message" aria-label="Edit this message" onclick={() => startEdit(item)}><Icon name="pencil" size={12} /></button>
-                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Move up" aria-label="Move up" disabled={index === 0} onclick={() => void moveQueued(item, -1)}><Icon name="chevron-up" size={12} /></button>
-                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Move down" aria-label="Move down" disabled={index === store.queueItems.length - 1} onclick={() => void moveQueued(item, 1)}><Icon name="chevron-down" size={12} /></button>
-                <button type="button" class="ws-btn-tiny ws-btn-icon" title="Remove from the queue" aria-label="Remove from the queue" onclick={() => void removeQueued(item)}><Icon name="x" size={12} /></button>
+                </Button>
+                <IconButton icon="pencil" label="Edit this message" onclick={() => startEdit(item)} />
+                <IconButton icon="chevron-up" label="Move up" disabled={index === 0} onclick={() => void moveQueued(item, -1)} />
+                <IconButton icon="chevron-down" label="Move down" disabled={index === store.queueItems.length - 1} onclick={() => void moveQueued(item, 1)} />
+                <IconButton icon="x" label="Remove from the queue" onclick={() => void removeQueued(item)} />
               </span>
             {/if}
           </div>
@@ -1033,8 +1032,8 @@ const kindLabel = $derived(session && !lead
   .hl-queue-item:first-of-type { border-top: 0; }
   .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-  .hl-queue-send { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
-  .hl-queue-send:hover:not(:disabled) { background: rgba(217, 164, 65, 0.12); }
+  :global(.hl-queue-send) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
+  :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
   .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
   .hl-process { display: grid; gap: 6px; }

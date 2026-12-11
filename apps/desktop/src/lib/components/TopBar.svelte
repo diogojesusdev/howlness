@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { isDesktop } from '../boot';
 import { openInBrowser } from '../shell';
@@ -82,18 +83,15 @@ async function openBrowser() {
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
     {#if isDesktop()}
-      <button type="button" class="ws-btn-small" onclick={openBrowser}
-        title="Open in browser" aria-label="Open in browser">
+      <Button onclick={openBrowser} title="Open in browser" aria-label="Open in browser">
         <Icon name="globe" size={15} />Open in browser
-      </button>
+      </Button>
     {/if}
-    <button type="button" class="ws-btn-small" class:on={store.tab === 'configure'} onclick={() => go('configure')}
-      title="Configure skills, agents and MCP servers">
+    <Button class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, agents and MCP servers">
       <Icon name="wrench" size={15} />Customize
-    </button>
-    <button type="button" class="ws-btn-small" class:on={store.tab === 'settings'} onclick={() => go('settings')}
-      title="Settings">
+    </Button>
+    <Button class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title="Settings">
       <Icon name="settings" size={15} />Settings
-    </button>
+    </Button>
   </div>
 </header>

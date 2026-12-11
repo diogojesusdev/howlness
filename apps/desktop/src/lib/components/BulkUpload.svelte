@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { BulkInstallResult, BulkItem, BulkOutcome } from '@howlness/protocol';
 import { api } from '../api';
 import { collectItems, pickedFromDrop, pickedFromInput, type PickedFile } from '../configure/collect';
@@ -149,8 +151,8 @@ function clear(): void {
       <Icon name="upload" size={16} />
       <span>Drop files or folders here</span>
       <span class="ws-faint small">or</span>
-      <button type="button" class="ws-btn-small" onclick={() => fileInput?.click()}>Choose files</button>
-      <button type="button" class="ws-btn-small" onclick={() => folderInput?.click()}>Choose folder</button>
+      <Button onclick={() => fileInput?.click()}>Choose files</Button>
+      <Button onclick={() => folderInput?.click()}>Choose folder</Button>
     {/if}
     <input bind:this={fileInput} type="file" multiple hidden accept=".md,.zip,.txt,.json,.yaml,.yml" onchange={onPick} />
     <input bind:this={folderInput} type="file" multiple hidden onchange={onPick} />
@@ -162,10 +164,7 @@ function clear(): void {
 
   <div class="bulk-actions">
     <label class="hl-field" style="min-width:170px"><span>Install into</span>
-      <select bind:value={target} onchange={check} disabled={installing || installed}>
-        <option value="user">Your library</option>
-        <option value="project" disabled={!projectDir}>This folder</option>
-      </select>
+      <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'This folder', disabled: !projectDir }]} value={target} onchange={(next) => { target = next as typeof target; check(); }} disabled={installing || installed} />
     </label>
     <label class="bulk-check">
       <input type="checkbox" bind:checked={overwrite} onchange={check} disabled={installing || installed} />
@@ -173,15 +172,15 @@ function clear(): void {
     </label>
     <span class="bulk-spacer"></span>
     {#if installed}
-      <button type="button" class="ws-btn-small" onclick={clear}>Upload more</button>
-      <button type="button" class="ws-btn-send" onclick={onCancel}>Done</button>
+      <Button onclick={clear}>Upload more</Button>
+      <Button variant="send" onclick={onCancel}>Done</Button>
     {:else}
-      <button type="button" class="ws-btn-send" class:is-busy={installing} disabled={installing || reading || ready === 0} onclick={install}>
+      <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || reading || ready === 0} onclick={install}>
         {#if installing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
         Install {ready || ''} {noun}{ready === 1 ? '' : 's'}
-      </button>
-      {#if items.length > 0}<button type="button" class="ws-btn-small" disabled={installing} onclick={clear}>Clear</button>{/if}
-      <button type="button" class="ws-btn-small" disabled={installing} onclick={onCancel}>Cancel</button>
+      </Button>
+      {#if items.length > 0}<Button disabled={installing} onclick={clear}>Clear</Button>{/if}
+      <Button disabled={installing} onclick={onCancel}>Cancel</Button>
     {/if}
   </div>
 </div>

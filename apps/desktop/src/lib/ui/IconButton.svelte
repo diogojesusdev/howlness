@@ -23,6 +23,7 @@ let {
   class: extra = '',
   onclick,
   children,
+  ...rest
 }: {
   icon: IconName;
   /** Tooltip and aria-label. Say what the action does: "Open in VS Code", not "VS Code". */
@@ -43,6 +44,8 @@ let {
   onclick?: (event: MouseEvent) => void;
   /** Extra content after the icon (rare: a count badge). */
   children?: Snippet;
+  /** Anything else (data-*, id, style…) goes straight to the element. */
+  [key: string]: unknown;
 } = $props();
 
 const cls = $derived(`${size === 'md' ? 'ws-btn-small' : 'ws-btn-tiny'} ws-btn-icon ${active ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim());
@@ -50,11 +53,11 @@ const px = $derived(size === 'md' ? 14 : 13);
 </script>
 
 {#if href}
-  <a class={cls} {href} {download} title={label} aria-label={label} {onclick}>
+  <a {...rest} class={cls} {href} {download} title={label} aria-label={label} {onclick}>
     <Icon name={icon} size={px} />{@render children?.()}
   </a>
 {:else}
-  <button type="button" class={cls} title={label} aria-label={label} disabled={disabled || busy}
+  <button {...rest} type="button" class={cls} title={label} aria-label={label} disabled={disabled || busy}
     aria-pressed={pressed} aria-expanded={expanded} {onclick}>
     {#if busy}<Spinner size={px - 2} />{:else}<Icon name={icon} size={px} />{/if}{@render children?.()}
   </button>

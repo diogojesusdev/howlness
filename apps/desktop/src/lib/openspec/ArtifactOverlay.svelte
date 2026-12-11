@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeDetail } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -46,11 +47,10 @@ function close() {
       <Icon name="file-text" size={14} />
       <h2>{heading} <span class="os-id">{detail.name}</span></h2>
       {#if docs.length}
-        <button type="button" class="ws-btn-small os-review-toggle" data-review={mark} aria-pressed={mark === 'reviewed'} title={reviewTitle[mark]}
-          onclick={() => reviewedFiles.toggle(scopeId, detail, artifact)}>
+        <Button class="os-review-toggle" data-review={mark} pressed={mark === 'reviewed'} title={reviewTitle[mark]} onclick={() => reviewedFiles.toggle(scopeId, detail, artifact)}>
           <Icon name={mark === 'reviewed' ? 'circle-check' : mark === 'changed' ? 'rotate-cw' : 'eye'} size={12} />
           {mark === 'reviewed' ? 'Reviewed' : mark === 'changed' ? 'Changed since review' : 'Mark reviewed'}
-        </button>
+        </Button>
       {/if}
       <IconButton icon="x" label="Close" onclick={close} />
     </header>

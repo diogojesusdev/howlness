@@ -11,6 +11,8 @@ type Option = {
   hint?: string;
   /** Extra text matched by the filter but not shown. */
   keywords?: string;
+  /** Shown but not pickable. */
+  disabled?: boolean;
 };
 
 import Icon from './Icon.svelte';
@@ -83,6 +85,7 @@ function closeMenu(refocus = false) {
 }
 
 function pick(option: Option) {
+  if (option.disabled) return;
   closeMenu(true);
   if (option.value !== value) onchange?.(option.value);
 }
@@ -258,6 +261,7 @@ $effect(() => {
             aria-selected={option.value === value}
             tabindex="-1"
             data-option
+            disabled={option.disabled}
             onmouseenter={() => (active = index)}
             onclick={() => pick(option)}
           >

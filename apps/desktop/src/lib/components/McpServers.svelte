@@ -1,4 +1,7 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { BulkInstallResult, BulkOutcome, CopilotImportKind, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -350,17 +353,11 @@ async function removeServer(server: McpServerInfo): Promise<void> {
       </label>
       {#if !editing}
         <label class="hl-field"><span>Where</span>
-          <select bind:value={target}>
-            <option value="user">Your library</option>
-            <option value="project">Current Session Workspace</option>
-          </select>
+          <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace' }]} value={target} onchange={(next) => { target = next as typeof target; }} />
         </label>
       {/if}
       <label class="hl-field"><span>Transport</span>
-        <select bind:value={transport}>
-          <option value="stdio">STDIO (local process)</option>
-          <option value="http">HTTP (remote)</option>
-        </select>
+        <Select options={[{ value: 'stdio', label: 'STDIO (local process)' }, { value: 'http', label: 'HTTP (remote)' }]} value={transport} onchange={(next) => { transport = next as typeof transport; }} />
       </label>
       <label class="hl-field"><span>Timeout (seconds)</span>
         <input type="number" min="1" max="600" bind:value={timeout} />
@@ -395,11 +392,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
     <div class="mcp-grid">
       <label class="hl-field"><span>Tools</span>
-        <select bind:value={toolsMode}>
-          <option value="all">All tools</option>
-          <option value="only">Only listed tools</option>
-          <option value="none">None (disabled)</option>
-        </select>
+        <Select options={[{ value: 'all', label: 'All tools' }, { value: 'only', label: 'Only listed tools' }, { value: 'none', label: 'None (disabled)' }]} value={toolsMode} onchange={(next) => { toolsMode = next as typeof toolsMode; }} />
       </label>
       {#if toolsMode === 'only'}
         <label class="hl-field"><span>Tool names (comma separated)</span>
@@ -407,12 +400,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         </label>
       {:else if toolsMode === 'all'}
         <label class="hl-field"><span>Exposure</span>
-          <select bind:value={exposure}>
-            <option value="direct">Direct — tools declared to the model</option>
-            <option value="deferred">Searchable — loaded by tool_search</option>
-            <option value="codemode">Script only — through codemode</option>
-            <option value="hidden">Hidden</option>
-          </select>
+          <Select options={[{ value: 'direct', label: 'Direct — tools declared to the model' }, { value: 'deferred', label: 'Searchable — loaded by tool_search' }, { value: 'codemode', label: 'Script only — through codemode' }, { value: 'hidden', label: 'Hidden' }]} value={exposure} onchange={(next) => { exposure = next as typeof exposure; }} />
         </label>
       {:else}
         <div class="hl-field"><span>Exposure</span><small class="ws-faint">Hidden — no tools are exposed</small></div>
@@ -424,20 +412,20 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     </div>
 
     <div class="mcp-editor-actions">
-      <button type="button" class="ws-btn-send" class:is-busy={busy} disabled={busy || testing} onclick={save}>
+      <Button variant="send" class={` ${busy ? 'is-busy' : ''}`} disabled={busy || testing} onclick={save}>
         {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
         {editing ? 'Save changes' : 'Add server'}
-      </button>
+      </Button>
       {#if editing}
-        <button type="button" class="ws-btn-small" class:is-busy={testing} disabled={busy || testing} onclick={test} title="Connect using the saved configuration">
+        <Button class={` ${testing ? 'is-busy' : ''}`} disabled={busy || testing} onclick={test} title="Connect using the saved configuration">
           {#if testing}<Spinner size={12} />{:else}<Icon name="flask" size={13} />{/if}
           {testing ? 'Connecting…' : 'Test connection'}
-        </button>
-        <button type="button" class="ws-btn-small ws-btn-danger" disabled={busy || testing} onclick={remove}>
+        </Button>
+        <Button variant="danger" size="md" disabled={busy || testing} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={reset}>Cancel</button>
+      <Button disabled={busy || testing} onclick={reset}>Cancel</Button>
     </div>
 
     {#if testResult}
@@ -458,20 +446,20 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 {/if}
 {/snippet}
 
-<section class="ws-group mcp" aria-label="MCP servers">
+<Card as="section" class="mcp" aria-label="MCP servers">
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name="plug" size={14} /> MCP servers</span>
     <span class="ws-count">{servers.length}</span>
     {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
-    <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={() => onChanged()}>
+    <Button disabled={busy || testing} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
-    </button>
-    <button type="button" class="ws-btn-small" disabled={busy || testing} onclick={startImport}>
+    </Button>
+    <Button disabled={busy || testing} onclick={startImport}>
       <Icon name="arrow-down" size={12} /> Import JSON
-    </button>
-    <button type="button" class="ws-btn-new" disabled={busy || testing} onclick={startNew}>
+    </Button>
+    <Button variant="primary" disabled={busy || testing} onclick={startNew}>
       <Icon name="plus" size={13} /> Add
-    </button>
+    </Button>
   </header>
   <p class="ws-faint small mcp-blurb">
     Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same <code>mcpServers</code> format as GitHub Copilot. Tools appear as <code>mcp__server__tool</code> and go through the approval gate; changes apply to new sessions.
@@ -508,10 +496,10 @@ async function removeServer(server: McpServerInfo): Promise<void> {
               <span class="mcp-item-meta">Attached only to sessions whose preset or OpenSpec stage lists <code>{preset.id}</code>.</span>
             </div>
             <div class="mcp-item-actions">
-              <button type="button" class="ws-btn-tiny" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
+              <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
                 {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
                 {preset.configured ? 'Reinstall' : 'Install and configure'}
-              </button>
+              </Button>
             </div>
           </div>
         {/each}
@@ -545,17 +533,17 @@ async function removeServer(server: McpServerInfo): Promise<void> {
             </button>
             <div class="mcp-item-actions">
               {#if server.origin !== 'user' && !server.trusted}
-                <button type="button" class="ws-btn-tiny" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
+                <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
                   <Icon name="shield-check" size={12} /> Trust
-                </button>
+                </Button>
               {:else}
-                <button type="button" class="ws-btn-tiny" title={server.enabled ? 'Disable' : 'Enable'} onclick={() => toggle(server)}>
+                <Button size="sm" title={server.enabled ? 'Disable' : 'Enable'} onclick={() => toggle(server)}>
                   <Icon name={server.enabled ? 'check' : 'circle-slash'} size={12} /> {server.enabled ? 'On' : 'Off'}
-                </button>
+                </Button>
               {/if}
-              <button type="button" class="ws-btn-tiny ws-btn-danger" title="Delete" aria-label={`Delete ${server.name}`} onclick={() => removeServer(server)}>
+              <Button variant="danger" size="sm" title="Delete" aria-label={`Delete ${server.name}`} onclick={() => removeServer(server)}>
                 <Icon name="trash" size={12} />
-              </button>
+              </Button>
             </div>
           </div>
           {#if editing?.name === server.name}{@render editor()}{/if}
@@ -582,9 +570,9 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 }`}></textarea>
       </label>
       <div class="mcp-editor-actions">
-        <button type="button" class="ws-btn-small" disabled={importing} onclick={() => importFileInput?.click()}>
+        <Button disabled={importing} onclick={() => importFileInput?.click()}>
           <Icon name="upload" size={12} /> Load .json files
-        </button>
+        </Button>
         <input bind:this={importFileInput} type="file" multiple hidden accept=".json,application/json" onchange={loadImportFiles} />
         {#each importFiles as file (file.name)}
           <span class="origin-badge">{file.name}
@@ -597,27 +585,24 @@ async function removeServer(server: McpServerInfo): Promise<void> {
       {/if}
       <div class="mcp-editor-actions">
         <label class="hl-field" style="min-width:180px"><span>Where</span>
-          <select bind:value={importTarget} onchange={checkImport}>
-            <option value="user">Your library</option>
-            <option value="project">Current Session Workspace</option>
-          </select>
+          <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace' }]} value={importTarget} onchange={(next) => { importTarget = next as typeof importTarget; checkImport(); }} />
         </label>
         <label class="import-check">
           <input type="checkbox" bind:checked={importOverwrite} onchange={checkImport} /> Replace servers that already exist
         </label>
-        <button type="button" class="ws-btn-small" disabled={importing || importDocuments().length === 0} onclick={checkImport}>Check</button>
-        <button type="button" class="ws-btn-send" class:is-busy={importing} disabled={importing || importDocuments().length === 0} onclick={runImport}>
+        <Button disabled={importing || importDocuments().length === 0} onclick={checkImport}>Check</Button>
+        <Button variant="send" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || importDocuments().length === 0} onclick={runImport}>
           {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
           Import
-        </button>
-        <button type="button" class="ws-btn-small" disabled={importing} onclick={() => (importOpen = false)}>Cancel</button>
+        </Button>
+        <Button disabled={importing} onclick={() => (importOpen = false)}>Cancel</Button>
       </div>
     </div>
   {/if}
-</section>
+</Card>
 
 <style>
-  .mcp { display: grid; gap: 8px; }
+  :global(.mcp) { display: grid; gap: 8px; }
   .mcp-blurb { margin: 0; }
   .mcp-copilot-import { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }

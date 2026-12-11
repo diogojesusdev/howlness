@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { CustomStage, OpenSpecStep } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -128,11 +130,11 @@ async function copy(key: string, stages: CustomStage[]) {
       <span class="ws-faint small">{hint}</span>
       <span class="grow"></span>
       {#if stages.length}
-        <button type="button" class="ws-btn-tiny" title="Copy these stages as JSON to share them" onclick={() => void copy(target, stages)}>
+        <Button size="sm" title="Copy these stages as JSON to share them" onclick={() => void copy(target, stages)}>
           <Icon name={copied === target ? 'check' : 'copy'} size={11} />{copied === target ? 'Copied' : 'Export'}
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="ws-btn-tiny" onclick={() => { error = null; draft = blank(target); }}><Icon name="plus" size={11} />Add stage</button>
+      <Button size="sm" onclick={() => { error = null; draft = blank(target); }}><Icon name="plus" size={11} />Add stage</Button>
     </div>
     {#if stages.length === 0}
       <p class="ws-faint small">None yet.</p>
@@ -144,7 +146,7 @@ async function copy(key: string, stages: CustomStage[]) {
             <span class="os-set-name">{stage.name}</span>
             <span class="ws-faint small">{stage.step}{stage.check ? ' · check' : ''}{stage.preset ? ` · ${stage.preset}` : ''}</span>
             <span class="grow"></span>
-            <button type="button" class="ws-btn-tiny" aria-label={`Edit ${stage.name}`} onclick={() => edit(stage, target)}><Icon name="pencil" size={11} />Edit</button>
+            <Button size="sm" aria-label={`Edit ${stage.name}`} onclick={() => edit(stage, target)}><Icon name="pencil" size={11} />Edit</Button>
             <IconButton icon="trash" label="Delete" disabled={busy !== null} onclick={() => void remove(stage, target)} />
           </li>
         {/each}
@@ -166,18 +168,15 @@ async function copy(key: string, stages: CustomStage[]) {
         <span class="os-field-label">Name</span>
         <input type="text" aria-label="Stage name" bind:value={draft.name} maxlength="40" required />
         <span class="os-field-label">Step</span>
-        <select aria-label="Stage step" bind:value={draft.step}>{#each STEPS as step (step)}<option value={step}>{step}</option>{/each}</select>
+        <Select options={[...STEPS.map((step) => ({ value: step, label: step }))]} value={draft.step} onchange={(next) => { draft!.step = next as NonNullable<typeof draft>['step']; }} ariaLabel="Stage step" />
         <span class="os-field-label">Icon</span>
         <input type="text" aria-label="Stage icon" bind:value={draft.icon} maxlength="8" placeholder="an emoji (optional)" />
         <span class="os-field-label">Kind</span>
         <label class="small"><input type="checkbox" aria-label="Code check" bind:checked={draft.check} /> Code check (Checks strip, goes out of date)</label>
         <span class="os-field-label">Model tier</span>
-        <select aria-label="Stage tier" bind:value={draft.tier}><option value="normal">normal</option><option value="strong">strong</option></select>
+        <Select options={[{ value: 'normal', label: 'normal' }, { value: 'strong', label: 'strong' }]} value={draft.tier} onchange={(next) => { draft!.tier = next as NonNullable<typeof draft>['tier']; }} ariaLabel="Stage tier" />
         <span class="os-field-label">Preset</span>
-        <select aria-label="Stage preset" bind:value={draft.preset}>
-          <option value="">Default preset</option>
-          {#each store.presets as preset (preset.id)}<option value={preset.id}>{preset.name}</option>{/each}
-        </select>
+        <Select options={[{ value: '', label: 'Default preset' }, ...store.presets.map((preset) => ({ value: preset.id, label: preset.name }))]} value={draft.preset} onchange={(next) => { draft!.preset = next as NonNullable<typeof draft>['preset']; }} ariaLabel="Stage preset" />
         <span class="os-field-label">Skill words</span>
         <input type="text" aria-label="Skill words" bind:value={draft.words} placeholder="sonarqube, quality (a skill whose name has one runs it)" />
         <span class="os-field-label">Skill name</span>
@@ -189,10 +188,10 @@ async function copy(key: string, stages: CustomStage[]) {
         <div class="os-custom-actions os-span">
           <span class="ws-faint small">{draft.target === 'library' ? 'Saved for every folder' : 'Saved for this folder'}</span>
           <span class="grow"></span>
-          <button type="button" class="ws-btn-small" onclick={() => (draft = null)}>Cancel</button>
-          <button type="submit" class="ws-btn-save" disabled={busy !== null || !draft.name.trim() || !draft.task.trim()}>
+          <Button onclick={() => (draft = null)}>Cancel</Button>
+          <Button variant="save" type="submit" disabled={busy !== null || !draft.name.trim() || !draft.task.trim()}>
             {#if busy === 'save'}<Spinner size={11} />{:else}<Icon name="save" size={11} />{/if}Save stage
-          </button>
+          </Button>
         </div>
       </form>
     {/if}
@@ -202,20 +201,19 @@ async function copy(key: string, stages: CustomStage[]) {
         <strong class="small">Import</strong>
         <span class="grow"></span>
         {#each settings.examples as example (example.name)}
-          <button type="button" class="ws-btn-tiny" disabled={busy !== null} title={`Add MAI Workstation's ${example.name} stage to this folder (edit it after)`}
-            onclick={() => void runImport(exportStagesJson([example]), 'scope', `example:${example.name}`)}>
+          <Button size="sm" disabled={busy !== null} title={`Add MAI Workstation's ${example.name} stage to this folder (edit it after)`} onclick={() => void runImport(exportStagesJson([example]), 'scope', `example:${example.name}`)}>
             {#if busy === `example:${example.name}`}<Spinner size={10} />{:else if example.icon}<span aria-hidden="true">{example.icon}</span>{/if}{example.name} example
-          </button>
+          </Button>
         {/each}
       </div>
       <textarea class="os-textarea" rows="3" aria-label="Stages JSON to import" placeholder="Paste exported stages (JSON), or open a file" bind:value={importText}></textarea>
       <div class="os-custom-actions">
         <label class="ws-btn-tiny"><Icon name="upload" size={11} />Open file<input type="file" accept=".json,application/json" hidden onchange={(event) => void readFile(event)} /></label>
-        <select aria-label="Import into" bind:value={importTarget}><option value="scope">into this folder</option><option value="library">into every folder</option></select>
+        <Select options={[{ value: 'scope', label: 'into this folder' }, { value: 'library', label: 'into every folder' }]} value={importTarget} onchange={(next) => { importTarget = next as typeof importTarget; }} ariaLabel="Import into" />
         <span class="grow"></span>
-        <button type="button" class="ws-btn-small" disabled={busy !== null || !importText.trim()} onclick={() => void runImport(importText, importTarget)}>
+        <Button disabled={busy !== null || !importText.trim()} onclick={() => void runImport(importText, importTarget)}>
           {#if busy === 'import'}<Spinner size={11} />{/if}Import
-        </button>
+        </Button>
       </div>
     </div>
     {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}

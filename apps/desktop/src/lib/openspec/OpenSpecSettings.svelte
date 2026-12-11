@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { OpenSpecStageDefaults, StageInfo } from '@howlness/protocol';
 import { shortModel } from '../format';
 import { store } from '../store.svelte';
@@ -64,18 +66,8 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
       {#each ['strong', 'normal'] as const as tier (tier)}
         <div class="os-grid os-tier">
           <span class="os-field-label">{tier}{#if saving === `tier:${tier}`} <Spinner size={10} />{/if}</span>
-          <select aria-label={`${tier} tier model`} value={settings.stageDefaults[tier].model ?? ''} onchange={(event) => setTier(tier, 'model', event.currentTarget.value)}>
-            <option value="">Session default</option>
-            {#each store.models as item (`${item.provider}/${item.id}`)}
-              <option value={`${item.provider}/${item.id}`}>{shortModel(item.id)}</option>
-            {/each}
-            {#if settings.stageDefaults[tier].model && !store.models.some((item) => `${item.provider}/${item.id}` === settings.stageDefaults[tier].model)}
-              <option value={settings.stageDefaults[tier].model}>{settings.stageDefaults[tier].model}</option>
-            {/if}
-          </select>
-          <select aria-label={`${tier} tier effort`} value={settings.stageDefaults[tier].thinking} onchange={(event) => setTier(tier, 'thinking', event.currentTarget.value)}>
-            {#each THINKING as level (level)}<option value={level}>{level}</option>{/each}
-          </select>
+          <Select options={[{ value: '', label: 'Session default' }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(settings.stageDefaults[tier].model && !store.models.some((item) => `${item.provider}/${item.id}` === settings.stageDefaults[tier].model) ? [{ value: settings.stageDefaults[tier].model!, label: settings.stageDefaults[tier].model! }] : [])]} value={settings.stageDefaults[tier].model ?? ''} onchange={(next) => setTier(tier, 'model', next)} ariaLabel={`${tier} tier model`} />
+          <Select options={THINKING.map((level) => ({ value: level, label: level }))} value={settings.stageDefaults[tier].thinking} onchange={(next) => setTier(tier, 'thinking', next)} ariaLabel={`${tier} tier effort`} />
         </div>
       {/each}
     </div>
@@ -91,35 +83,22 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
               <span class="os-set-name">{stage.name}</span>
               <span class="ws-faint small">{stage.step} · {stage.tier}{stage.presetId ? ` · ${stage.presetId}` : ''}{stage.check ? ' · check' : ''}{stage.custom ? ` · ${stage.custom === 'global' ? 'library' : 'custom'}` : ''}</span>
               <span class="grow"></span>
-              <select aria-label={`Skill for ${stage.name}`} value={skillValue(stage.name)}
-                onchange={(event) => {
-                  const value = event.currentTarget.value;
-                  void run(`skill:${stage.name}`, () => openspec.saveSettings({ skills: { [stage.name]: value === '__auto' ? null : value } }));
-                }}>
-                <option value="__auto">Skill: automatic</option>
-                <option value="">Plain session</option>
-                {#each settings.skillOptions as name (name)}<option value={name}>{name}</option>{/each}
-                {#if settings.scope.skills[stage.name] && !settings.skillOptions.includes(settings.scope.skills[stage.name]!)}
-                  <option value={settings.scope.skills[stage.name]}>{settings.scope.skills[stage.name]}</option>
-                {/if}
-              </select>
-              <button type="button" class="ws-btn-tiny" aria-expanded={open === stage.name} onclick={() => edit(stage)}>
+              <Select options={[{ value: '__auto', label: 'Skill: automatic' }, { value: '', label: 'Plain session' }, ...settings.skillOptions.map((name) => ({ value: name, label: name })), ...(settings.scope.skills[stage.name] && !settings.skillOptions.includes(settings.scope.skills[stage.name]!) ? [{ value: settings.scope.skills[stage.name]!, label: settings.scope.skills[stage.name]! }] : [])]} value={skillValue(stage.name)} onchange={(next) => void run(`skill:${stage.name}`, () => openspec.saveSettings({ skills: { [stage.name]: next === '__auto' ? null : next } }))} ariaLabel={`Skill for ${stage.name}`} />
+              <Button size="sm" aria-expanded={open === stage.name} onclick={() => edit(stage)}>
                 <Icon name="pencil" size={11} />Prompt{custom ? ' (edited)' : ''}
-              </button>
+              </Button>
             </div>
             {#if open === stage.name}
               <textarea class="os-textarea" rows="8" aria-label={`Prompt template for ${stage.name}`} bind:value={draft}></textarea>
               <div class="os-dialog-foot">
                 {#if custom}
-                  <button type="button" class="ws-btn-small" disabled={saving !== null}
-                    onclick={() => void run(`tpl:${stage.name}`, async () => { await openspec.saveSettings({ templates: { [stage.name]: null } }); draft = stage.template; })}>
+                  <Button disabled={saving !== null} onclick={() => void run(`tpl:${stage.name}`, async () => { await openspec.saveSettings({ templates: { [stage.name]: null } }); draft = stage.template; })}>
                     <Icon name="undo" size={11} />Reset to default
-                  </button>
+                  </Button>
                 {/if}
-                <button type="button" class="ws-btn-save" disabled={saving !== null || !draft.trim()}
-                  onclick={() => void run(`tpl:${stage.name}`, () => openspec.saveSettings({ templates: { [stage.name]: draft === stage.template ? null : draft } }))}>
+                <Button variant="save" disabled={saving !== null || !draft.trim()} onclick={() => void run(`tpl:${stage.name}`, () => openspec.saveSettings({ templates: { [stage.name]: draft === stage.template ? null : draft } }))}>
                   {#if saving === `tpl:${stage.name}`}<Spinner size={11} />{:else}<Icon name="save" size={11} />{/if}Save
-                </button>
+                </Button>
               </div>
             {/if}
           </li>

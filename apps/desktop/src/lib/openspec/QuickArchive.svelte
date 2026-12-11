@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeDetail, QuickArchiveResult } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -40,8 +41,8 @@ async function run() {
     {:else}
       <Icon name="zap" size={11} />
       <span class="os-confirm-text">Archive {detail.name} with the CLI now?</span>
-      <button type="button" class="ws-btn-tiny" onclick={() => void run()}>Archive</button>
-      <button type="button" class="ws-btn-tiny" onclick={() => (asking = false)}>Cancel</button>
+      <Button size="sm" onclick={() => void run()}>Archive</Button>
+      <Button size="sm" onclick={() => (asking = false)}>Cancel</Button>
     {/if}
   </span>
 {/if}

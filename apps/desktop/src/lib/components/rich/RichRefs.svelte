@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../../ui/Button.svelte';
   import { parseRefs, type RefItem } from '../../internalLinks';
   import { openInternal } from '../../openInternal';
   import { store } from '../../store.svelte';
@@ -23,10 +24,10 @@
   {#if block.meta.title}<div class="rich-head"><span class="rich-title">{block.meta.title}</span></div>{/if}
   <div class="rich-refs">
     {#each items as item, index (index)}
-      <button type="button" class="ws-btn-small" title={hint(item)} onclick={() => openInternal(item.target)}>
+      <Button title={hint(item)} onclick={() => openInternal(item.target)}>
         <Icon name={item.target.kind === 'file' ? 'file-code' : item.target.kind === 'session' ? 'bot' : item.target.kind === 'pr' ? 'git-pull-request' : item.target.kind === 'task' ? 'list-checks' : item.target.kind === 'jira' ? 'ticket' : 'workflow'} size={12} />
         {item.label}
-      </button>
+      </Button>
     {/each}
   </div>
 </div>

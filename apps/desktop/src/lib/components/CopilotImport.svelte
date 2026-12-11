@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { BulkInstallResult, CopilotImportKind } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -34,9 +35,8 @@ async function run(): Promise<void> {
 </script>
 
 {#if res?.found && count > 0}
-  <button type="button" class="ws-btn-small" disabled={importing}
-    title={`Copy all ${count} from ${res.home} into your library. Existing names are kept.`} onclick={run}>
+  <Button disabled={importing} title={`Copy all ${count} from ${res.home} into your library. Existing names are kept.`} onclick={run}>
     {#if importing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
     Import from Copilot ({count})
-  </button>
+  </Button>
 {/if}

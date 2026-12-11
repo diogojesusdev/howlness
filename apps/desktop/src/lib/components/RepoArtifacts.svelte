@@ -1,4 +1,5 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
 import type { RepoArtifact } from '@howlness/protocol';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { store } from '../store.svelte';
@@ -78,13 +79,7 @@ function seenNow(artifact: RepoArtifact): void {
     </header>
     <div class="ra-filters">
       <input class="ws-input" type="search" placeholder="Filter by title" aria-label="Filter artifacts by title" bind:value={query} />
-      <select class="ws-input" aria-label="Session" bind:value={filter}>
-        <option value={ALL}>All sessions</option>
-        {#each sessions as session (session.id)}
-          <option value={session.id}>{session.title}</option>
-        {/each}
-        {#if hasOrphans}<option value={ORPHANS}>Orphans (session deleted)</option>{/if}
-      </select>
+      <Select options={[{ value: ALL, label: 'All sessions' }, ...sessions.map((session) => ({ value: session.id, label: session.title })), ...(hasOrphans ? [{ value: ORPHANS, label: 'Orphans (session deleted)' }] : [])]} value={filter} onchange={(next) => { filter = next; }} ariaLabel="Session" />
     </div>
     <div class="ra-list">
       {#if all.length === 0}

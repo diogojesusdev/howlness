@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { StageAction } from '@howlness/protocol';
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
@@ -54,54 +56,44 @@ function startPair() {
     <div class="ws-row-label os-code-label">Env{#if featureWorking} <Spinner size={9} />{/if}</div>
     <div class="os-env-head">
       {#if status.runbook && mode !== 'feature'}
-        <button type="button" class="ws-btn-tiny" title="How to start, stop and link the services (RUNBOOK.md)" onclick={() => env.openRunbook()}>
+        <Button size="sm" title="How to start, stop and link the services (RUNBOOK.md)" onclick={() => env.openRunbook()}>
           <Icon name="file-text" size={11} />Runbook
-        </button>
+        </Button>
       {/if}
       {#if status.canStartAll && mode !== 'feature'}
-        <button type="button" class="ws-btn-tiny" disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => void env.start(null)}>
+        <Button size="sm" disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => void env.start(null)}>
           {#if env.busy === 'start:*'}<Spinner size={10} />{:else}<Icon name="play" size={11} />{/if}Start all
-        </button>
+        </Button>
       {/if}
       {#if featureEnv && mode !== 'local'}
-        <button type="button" class="ws-btn-tiny" disabled={!!env.busy || featureWorking}
-          title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json"
-          onclick={() => void env.session('find', { kind: 'find' })}>
+        <Button size="sm" disabled={!!env.busy || featureWorking} title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json" onclick={() => void env.session('find', { kind: 'find' })}>
           {#if env.busy === 'find'}<Spinner size={10} />{:else}<Icon name="search" size={11} />{/if}{remote.length ? 'Find again' : 'Find deployment'}
-        </button>
+        </Button>
       {/if}
       {#if clusterLinks.length > 0 && mode !== 'local'}
-        <button type="button" class="ws-btn-tiny" disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))}
-          title={unchecked.length === 0
+        <Button size="sm" disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))} title={unchecked.length === 0
             ? 'Run the check scripts of the cluster links now: they read the settings without a session (they only read)'
-            : 'A Feature env session reads the cluster settings that have no check script, and writes a check script for each'}
-          onclick={readCluster}>
+            : 'A Feature env session reads the cluster settings that have no check script, and writes a check script for each'} onclick={readCluster}>
           {#if env.busy === 'refresh' || env.busy === 'check'}<Spinner size={10} />{:else}<Icon name="rotate-cw" size={11} />{/if}Cluster
-        </button>
+        </Button>
       {/if}
       {#if featureEnv && status.manifest && status.services.length >= 2}
-        <button type="button" class="ws-btn-tiny" aria-expanded={!!env.pair} disabled={!!env.busy || featureWorking}
-          title="A Feature env session makes one service call another (local or in the cluster) and records the link in env.json"
-          onclick={() => (env.pair ? (env.pair = null) : openPair())}>
+        <Button size="sm" aria-expanded={!!env.pair} disabled={!!env.busy || featureWorking} title="A Feature env session makes one service call another (local or in the cluster) and records the link in env.json" onclick={() => (env.pair ? (env.pair = null) : openPair())}>
           <Icon name="link-2" size={11} />Link services
-        </button>
+        </Button>
       {/if}
     </div>
     {@render tabs?.()}
     {#if env.pair}
       <div class="os-env-pair" role="group" aria-label="Link two services">
-        <select aria-label="Service that calls" bind:value={env.pair.from}>
-          {#each status.services as service (service.name)}<option value={service.name}>{service.name}{service.remote ? ' (cluster)' : ''}</option>{/each}
-        </select>
+        <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.from} onchange={(next) => { env.pair!.from = next as typeof env.pair.from; }} ariaLabel="Service that calls" />
         <span aria-hidden="true">→</span>
-        <select aria-label="Service that is called" bind:value={env.pair.to}>
-          {#each status.services as service (service.name)}<option value={service.name}>{service.name}{service.remote ? ' (cluster)' : ''}</option>{/each}
-        </select>
+        <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.to} onchange={(next) => { env.pair!.to = next as typeof env.pair.to; }} ariaLabel="Service that is called" />
         <input type="text" class="os-env-note" placeholder="Hint (optional): setting name, file…" aria-label="Hint for the session" bind:value={env.pair.note} />
-        <button type="button" class="ws-btn-tiny" disabled={!!env.busy || env.pair.from === env.pair.to} onclick={startPair}>
+        <Button size="sm" disabled={!!env.busy || env.pair.from === env.pair.to} onclick={startPair}>
           {#if env.busy === 'pair'}<Spinner size={10} />{/if}Start
-        </button>
-        <button type="button" class="ws-btn-tiny" onclick={() => (env.pair = null)}>Cancel</button>
+        </Button>
+        <Button size="sm" onclick={() => (env.pair = null)}>Cancel</Button>
       </div>
     {/if}
     {#if status.error}

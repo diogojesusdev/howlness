@@ -1,4 +1,5 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
 import { readSize, writeSize } from '../layout';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import { store } from '../store.svelte';
@@ -42,14 +43,14 @@ function setCollapsed(next: boolean) {
       {/key}
     {:else}
       <div class="hl-empty">
-        <div class="hl-empty-card">
+        <Card variant="empty">
           <h2>Add a repo or a folder</h2>
           <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New</strong>: it runs in the app's own Scratch folder.</p>
           <div class="hl-keys">
             <span class="hl-chip"><Icon name="plus" size={12} />Add a repo or folder</span>
             <span class="hl-chip"><Icon name="plus" size={12} />New</span>
           </div>
-        </div>
+        </Card>
       </div>
     {/if}
   </section>

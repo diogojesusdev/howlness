@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../../ui/Button.svelte';
   import { api } from '../../api';
   import { parseFileRange, sliceLines, type RichBlock } from '../../rich';
   import Icon from '../Icon.svelte';
@@ -38,11 +39,10 @@
     {#if block.meta.lang}<span class="rich-lang">{block.meta.lang}</span>{/if}
     {#if range}<span class="rich-chip">{range.path}{range.from ? `:${range.from}${range.to ? `-${range.to}` : ''}` : ''}</span>{/if}
     {#if !body && range}
-      <button type="button" class="ws-btn-tiny rich-load" class:is-busy={loading} disabled={loading || !sessionId} onclick={loadFile}
-        title="Read the file from the session's folder">
+      <Button size="sm" class={`rich-load ${loading ? 'is-busy' : ''}`} disabled={loading || !sessionId} onclick={loadFile} title="Read the file from the session's folder">
         {#if loading}<Spinner size={11} />{:else}<Icon name="eye" size={12} />{/if}
         {loading ? 'Loading…' : 'Show'}
-      </button>
+      </Button>
     {/if}
   </div>
   {#if block.meta.why}<div class="rich-why">{block.meta.why}</div>{/if}
@@ -53,6 +53,6 @@
 </div>
 
 <style>
-  .rich-load { margin-left: auto; }
+  :global(.rich-load) { margin-left: auto; }
   .rich-head-ico { color: var(--faint); }
 </style>

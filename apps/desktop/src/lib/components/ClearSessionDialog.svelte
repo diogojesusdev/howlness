@@ -1,4 +1,6 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Icon from './Icon.svelte';
 
 /**
@@ -25,9 +27,7 @@ let { open, title, forgetNote, onClearView, onForget, onCancel }: {
     <div class="hl-modal cs-dialog" role="dialog" aria-modal="true" aria-label="Clear this session">
       <header class="hl-modal-head">
         <span><Icon name="eraser" size={14} /> Clear {title}?</span>
-        <button type="button" class="ws-btn-icon" aria-label="Cancel" title="Cancel" onclick={onCancel}>
-          <Icon name="x" size={14} />
-        </button>
+        <IconButton icon="x" label="Cancel" onclick={onCancel} />
       </header>
       <div class="hl-modal-body">
         <button type="button" class="cs-choice" onclick={onClearView}>
@@ -39,7 +39,7 @@ let { open, title, forgetNote, onClearView, onForget, onCancel }: {
           <small>{forgetNote} This cannot be undone.</small>
         </button>
         <div class="cs-foot">
-          <button type="button" class="ws-btn-small" onclick={onCancel}>Cancel</button>
+          <Button onclick={onCancel}>Cancel</Button>
         </div>
       </div>
     </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
 import type { CopilotCliResource } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -65,15 +67,15 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
 }
 </script>
 
-<section class="ws-group cli" aria-label={`Copilot ${noun}`}>
+<Card as="section" class="cli" aria-label={`Copilot ${noun}`}>
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name="terminal" size={14} /> Copilot {noun}</span>
     <span class="ws-count">{rows.length}</span>
     {#if off > 0}<span class="hl-chip warn" title="Switched off in Copilot">{off} off</span>{/if}
     <input class="cli-search" bind:value={query} placeholder={`Filter ${noun}`} spellcheck="false" aria-label={`Filter Copilot ${noun}`} />
-    <button type="button" class="ws-btn-small" disabled={store.copilotCliLoading} onclick={() => store.loadCopilotCli()}>
+    <Button disabled={store.copilotCliLoading} onclick={() => store.loadCopilotCli()}>
       {#if store.copilotCliLoading}<Spinner size={12} />{:else}<Icon name="rotate-cw" size={12} />{/if} Refresh
-    </button>
+    </Button>
   </header>
   <p class="ws-faint small">
     Listed by the Copilot CLI itself, including plugin and built-in ones. On and Off change Copilot's own settings, so they also apply
@@ -104,14 +106,12 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
         <span class="ws-count">{group.items.length}</span>
         {#if group.items.some((row) => !row.enabled)}<span class="hl-chip warn">{group.items.filter((row) => !row.enabled).length} off</span>{/if}
         <span class="cli-group-actions">
-          <button type="button" class="ws-btn-tiny" disabled={working !== null || group.items.every((row) => row.enabled)}
-            onclick={() => set(group.items.filter((row) => !row.enabled).map((row) => row.name), true, `all:${group.label}`)}>
+          <Button size="sm" disabled={working !== null || group.items.every((row) => row.enabled)} onclick={() => set(group.items.filter((row) => !row.enabled).map((row) => row.name), true, `all:${group.label}`)}>
             <Icon name="check" size={11} /> Enable all
-          </button>
-          <button type="button" class="ws-btn-tiny" disabled={working !== null || group.items.every((row) => !row.enabled)}
-            onclick={() => set(group.items.filter((row) => row.enabled).map((row) => row.name), false, `all:${group.label}`)}>
+          </Button>
+          <Button size="sm" disabled={working !== null || group.items.every((row) => !row.enabled)} onclick={() => set(group.items.filter((row) => row.enabled).map((row) => row.name), false, `all:${group.label}`)}>
             <Icon name="circle-slash" size={11} /> Disable all
-          </button>
+          </Button>
         </span>
       </div>
       {#each group.items as row (row.name)}
@@ -121,11 +121,9 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
             {#if row.detail}<span class="cli-item-detail" title={row.detail}>{row.detail}</span>{/if}
           </span>
           {#if working === row.name || working === `all:${group.label}`}<Spinner size={12} />{/if}
-          <button type="button" class="ws-btn-tiny" disabled={working !== null} aria-pressed={row.enabled}
-            title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'}
-            onclick={() => set([row.name], !row.enabled, row.name)}>
+          <Button size="sm" disabled={working !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => set([row.name], !row.enabled, row.name)}>
             <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
-          </button>
+          </Button>
         </div>
       {/each}
     </div>
@@ -156,10 +154,10 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
       {/each}
     </div>
   {/if}
-</section>
+</Card>
 
 <style>
-  .cli { display: grid; gap: 8px; }
+  :global(.cli) { display: grid; gap: 8px; }
   .cli-search { margin-left: auto; width: 200px; }
   .cli-group { display: grid; gap: 4px; margin-top: 6px; }
   .cli-group-bar { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }

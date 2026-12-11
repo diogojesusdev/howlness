@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../../ui/Button.svelte';
   import type { ChangeReport, ReportFlag, ReportRepo, ReportTone } from '@howlness/protocol';
   import { api } from '../../api';
   import { chipHtml } from '../../chips';
@@ -71,9 +72,9 @@
     <span class="rich-head-ico"><Icon name="list-checks" size={13} /></span>
     <span class="rich-title">{report?.title ?? change ?? 'Status'}</span>
     {#if report}<span class="rich-chip">{report.label}</span>{/if}
-    <button type="button" class="ws-btn-tiny rich-load" disabled={loading} onclick={load} title="Read the status again" aria-label="Refresh status">
+    <Button size="sm" class="rich-load" disabled={loading} onclick={load} title="Read the status again" aria-label="Refresh status">
       {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
-    </button>
+    </Button>
   </div>
 
   {#if failed}

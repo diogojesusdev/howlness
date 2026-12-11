@@ -1,4 +1,5 @@
 <script lang="ts">
+import IconButton from '../ui/IconButton.svelte';
 import { shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -23,9 +24,7 @@ const previous = $derived(pending?.from ? shortModel(pending.from) : null);
     <div class="hl-modal ms-dialog" role="dialog" aria-modal="true" aria-label="Switch model mid-turn">
       <header class="hl-modal-head">
         <span><Icon name="cpu" size={14} /> Switch to {target}?</span>
-        <button type="button" class="ws-btn-icon" aria-label="Cancel the model switch" title="Cancel" onclick={() => store.cancelModelSwitch()}>
-          <Icon name="x" size={14} />
-        </button>
+        <IconButton icon="x" label="Cancel" onclick={() => store.cancelModelSwitch()} />
       </header>
       <div class="hl-modal-body">
         <p class="ms-note">

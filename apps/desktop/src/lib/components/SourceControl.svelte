@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -97,10 +98,10 @@ async function refresh() {
   <div class="scm-bar">
     <span class="ws-faint small">{useChange ? `${cols.length} ${cols.length === 1 ? 'repo' : 'repos'} of change ${change}` : 'This workspace'}</span>
     <span class="grow"></span>
-    <button type="button" class="ws-btn-small" class:is-busy={refreshing} disabled={refreshing} onclick={refresh}>
+    <Button class={` ${refreshing ? 'is-busy' : ''}`} disabled={refreshing} onclick={refresh}>
       {#if refreshing}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
       Refresh
-    </button>
+    </Button>
   </div>
   {#if error}<div class="banner banner-error small">{error}</div>{/if}
   {#if loading}

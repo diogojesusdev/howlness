@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import Icon from '../components/Icon.svelte';
@@ -107,26 +109,21 @@ async function saveEdit(note: AgentMemory) {
       </p>
       {#if memory.memories.length > 1}
         <label class="os-mem-sort small">Sort
-          <select aria-label="Sort memories" bind:value={sort}>
-            {#each Object.entries(SORTS) as [key, item] (key)}<option value={key}>{item.label}</option>{/each}
-          </select>
+          <Select options={Object.entries(SORTS).map(([key, item]) => ({ value: key, label: item.label }))} value={sort} onchange={(next) => { sort = next as typeof sort; }} ariaLabel="Sort memories" />
         </label>
       {/if}
       {#if sorted.length}
         <ul class="os-mem-list" aria-label="Memories">
           {#each sorted as note (note.id)}
             <li class={`os-mem-row ${note.priority}`}>
-              <select class="os-mem-priority" aria-label="Priority" title="Priority: low notes are forgotten first" value={note.priority} disabled={busy}
-                onchange={(event) => void act(() => updateMemory(scopeId, note.id, { priority: event.currentTarget.value as MemoryPriority }))}>
-                {#each memory.priorities as level (level)}<option value={level}>{level}</option>{/each}
-              </select>
+              <Select options={memory.priorities.map((level) => ({ value: level, label: level }))} value={note.priority} onchange={(next) => void act(() => updateMemory(scopeId, note.id, { priority: next as MemoryPriority }))} disabled={busy} ariaLabel="Priority: low notes are forgotten first" />
               <div class="os-mem-body">
                 {#if editing === note.id}
                   <textarea class="os-mem-edit" rows="3" maxlength={memory.maxText} aria-label="Edit memory" bind:value={draft}
                     onkeydown={(event) => { if (event.key === 'Escape') editing = null; else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void saveEdit(note); }}></textarea>
                   <div class="os-mem-actions">
-                    <button type="button" class="ws-btn-tiny" disabled={busy || !draft.trim()} onclick={() => void saveEdit(note)}>Save</button>
-                    <button type="button" class="ws-btn-tiny" onclick={() => (editing = null)}>Cancel</button>
+                    <Button size="sm" disabled={busy || !draft.trim()} onclick={() => void saveEdit(note)}>Save</Button>
+                    <Button size="sm" onclick={() => (editing = null)}>Cancel</Button>
                   </div>
                 {:else}
                   <button type="button" class="os-mem-text" title="Click to edit" onclick={() => edit(note)}>{note.text}</button>
@@ -146,10 +143,8 @@ async function saveEdit(note: AgentMemory) {
       <div class="os-mem-add">
         <textarea rows="2" maxlength={memory.maxText} aria-label="New memory" placeholder="Add a memory (a short fact or preference)" bind:value={text}></textarea>
         <div class="os-mem-actions">
-          <select aria-label="New memory priority" title="Priority" bind:value={priority}>
-            {#each memory.priorities as level (level)}<option value={level}>{level}</option>{/each}
-          </select>
-          <button type="button" class="ws-btn-tiny" disabled={busy || !text.trim()} onclick={() => void add()}><Icon name="plus" size={11} />Add</button>
+          <Select options={memory.priorities.map((level) => ({ value: level, label: level }))} value={priority} onchange={(next) => { priority = next as typeof priority; }} ariaLabel="New memory priority" />
+          <Button size="sm" disabled={busy || !text.trim()} onclick={() => void add()}><Icon name="plus" size={11} />Add</Button>
         </div>
       </div>
     {/if}

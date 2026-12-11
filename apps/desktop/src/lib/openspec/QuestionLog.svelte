@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeLog, OpenSpecStep } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import { store } from '../store.svelte';
@@ -50,8 +51,8 @@ async function copy() {
     <div class="ws-qa-head">
       <span class="ws-block-label">{step.toUpperCase()} · {questions.length} QUESTION{questions.length === 1 ? '' : 'S'} ANSWERED</span>
       <span class="grow"></span>
-      <button type="button" class="ws-btn-tiny" disabled={!entry} onclick={() => void copy()} title="Copy the questions and answers as Markdown">{copied ? 'Copied ✓' : 'Copy as Markdown'}</button>
-      <button type="button" class="ws-btn-tiny" onclick={onClose} aria-label="Close">✕</button>
+      <Button size="sm" disabled={!entry} onclick={() => void copy()} title="Copy the questions and answers as Markdown">{copied ? 'Copied ✓' : 'Copy as Markdown'}</Button>
+      <Button size="sm" onclick={onClose} aria-label="Close">✕</Button>
     </div>
     {#if error}
       <div class="os-banner err small" role="alert">{error}</div>

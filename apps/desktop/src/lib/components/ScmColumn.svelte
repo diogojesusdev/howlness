@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { openExternal } from '../shell';
@@ -81,15 +82,13 @@ async function ship() {
     {#if repo}
       <IconButton size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
       <IconButton size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
-      <button type="button" class="ws-btn-small" onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr}
-        title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
+      <Button onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr} title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
         <Icon name="git-pull-request" size={13} />{repo.pr ? `PR #${repo.pr.number}` : 'no PR'}
-      </button>
-      <button type="button" class="ws-btn-small" class:is-busy={busy} disabled={busy || !request?.enabled} onclick={ship}
-        title={request?.why ?? 'Start a session in this checkout that commits, pushes and updates the PR'}>
+      </Button>
+      <Button class={` ${busy ? 'is-busy' : ''}`} disabled={busy || !request?.enabled} onclick={ship} title={request?.why ?? 'Start a session in this checkout that commits, pushes and updates the PR'}>
         {#if busy}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}
         {request?.label ?? 'Commit & push'}
-      </button>
+      </Button>
     {/if}
   </header>
   {#if repo && showComments}

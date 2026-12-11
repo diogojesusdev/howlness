@@ -1,4 +1,6 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import { onMount } from 'svelte';
 import type { CopilotAppFolder, CopilotAppImportResult, CopilotAppSessions, CopilotAppStatus } from '@howlness/protocol';
 import { api } from '../api';
@@ -84,10 +86,9 @@ async function run(): Promise<void> {
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape' && open) close(); }} />
 
 {#if installed}
-  <button type="button" class="ws-btn-small" title="Copy sessions from the GitHub Copilot app into howlness"
-    onclick={(event) => { event.stopPropagation(); void show(); }}>
+  <Button title="Copy sessions from the GitHub Copilot app into howlness" onclick={(event) => { event.stopPropagation(); void show(); }}>
     <Icon name="arrow-down" size={13} />Import from Copilot
-  </button>
+  </Button>
 {/if}
 
 {#if open}
@@ -97,9 +98,7 @@ async function run(): Promise<void> {
     <div class="hl-modal cai-dialog" role="dialog" aria-modal="true" aria-label="Import sessions from Copilot">
       <header class="hl-modal-head">
         <span><Icon name="arrow-down" size={14} /> Import from Copilot</span>
-        <button type="button" class="ws-btn-small ws-btn-icon cai-close" aria-label="Close" title="Close" disabled={importing} onclick={close}>
-          <Icon name="x" size={14} />
-        </button>
+        <IconButton icon="x" size="md" label="Close" disabled={importing} onclick={close} class="cai-close" />
       </header>
       <div class="hl-modal-body">
         <p class="ws-faint small">Pick the folders to copy. Every session in a picked folder is copied into howlness and continues on its own; the Copilot app keeps the originals unchanged.</p>
@@ -129,10 +128,10 @@ async function run(): Promise<void> {
           </div>
         {/if}
         <div class="cai-foot">
-          <button type="button" class="ws-btn-send" class:is-busy={importing} disabled={importing || chosen.length === 0} onclick={() => void run()}>
+          <Button variant="send" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || chosen.length === 0} onclick={() => void run()}>
             {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={14} />{/if}
             {importing ? 'Importing…' : chosenFolders.length > 0 ? `Import ${chosenFolders.length} folder${chosenFolders.length === 1 ? '' : 's'} (${chosen.length} sessions)` : 'Import'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -141,7 +140,7 @@ async function run(): Promise<void> {
 
 <style>
   .cai-dialog { width: min(620px, 94vw); }
-  .cai-close { margin-left: auto; flex: none; }
+  :global(.cai-close) { margin-left: auto; flex: none; }
   .cai-list { max-height: 52vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
   .cai-folder { display: flex; align-items: center; gap: 7px; padding: 7px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; }
   .cai-folder:hover:not(.done) { border-color: var(--primary); }

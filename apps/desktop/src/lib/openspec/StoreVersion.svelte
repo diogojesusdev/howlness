@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { OpenSpecUpdateCheck, OpenSpecVersions } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -112,9 +114,9 @@ const runCliUpdate = () => act('cli', async () => {
           CLI: {#if cliVersion}<strong>v{cliVersion}</strong>{:else}<span class="ws-faint">not found</span>{/if}
           {#if check?.cli.latest}<span class="ws-faint">· latest {check.cli.latest}</span>{/if}
           <span class="grow"></span>
-          <button type="button" class="ws-btn-tiny" disabled={busy !== null} onclick={() => void runCheck()} title="Ask npm for the OpenSpec versions (uses the network)">
+          <Button size="sm" disabled={busy !== null} onclick={() => void runCheck()} title="Ask npm for the OpenSpec versions (uses the network)">
             {#if busy === 'check'}<Spinner size={10} />{/if}Check for updates
-          </button>
+          </Button>
         </div>
         {#if check?.cli.error}<div class="ws-faint small">{check.cli.error}</div>{/if}
         {#if check?.cli.updateAvailable}
@@ -122,12 +124,12 @@ const runCliUpdate = () => act('cli', async () => {
             {#if check.cli.canUpdate}
               {#if confirm === 'cli'}
                 <span>Run <code>{check.cli.command}</code>?</span>
-                <button type="button" class="ws-btn-tiny" onclick={() => void runCliUpdate()}>Update the CLI</button>
-                <button type="button" class="ws-btn-tiny" onclick={() => (confirm = null)}>Cancel</button>
+                <Button size="sm" onclick={() => void runCliUpdate()}>Update the CLI</Button>
+                <Button size="sm" onclick={() => (confirm = null)}>Cancel</Button>
               {:else}
-                <button type="button" class="ws-btn-tiny" disabled={busy !== null} onclick={() => (confirm = 'cli')}>
+                <Button size="sm" disabled={busy !== null} onclick={() => (confirm = 'cli')}>
                   {#if busy === 'cli'}<Spinner size={10} />{/if}Update the CLI to {check.cli.latest}
-                </button>
+                </Button>
               {/if}
             {:else}
               <span class="ws-faint">A newer CLI exists: {check.cli.command ?? 'see the OpenSpec docs'}</span>
@@ -136,19 +138,15 @@ const runCliUpdate = () => act('cli', async () => {
         {/if}
         {#if (check?.available.length ?? 0) > 0 || cliVersion}
           <div class="os-version-row small">
-            <select aria-label="OpenSpec version for this folder's skills" value={choice} disabled={busy !== null} onchange={(event) => (picked = event.currentTarget.value)}>
-              {#each check?.available.length ? check.available.slice(0, 15) : [cliVersion!] as version (version)}
-                <option value={version}>{version}{version === latest ? ' (latest)' : ''}{version === storeVersion ? ' (current)' : ''}</option>
-              {/each}
-            </select>
+            <Select options={(check?.available.length ? check.available.slice(0, 15) : [cliVersion!]).map((version) => ({ value: version, label: `${version}${version === latest ? ' (latest)' : ''}${version === storeVersion ? ' (current)' : ''}` }))} value={choice} onchange={(next) => (picked = next)} disabled={busy !== null} ariaLabel="OpenSpec version for this folder's skills" />
             {#if confirm === 'store'}
               <span>Rewrites this folder's OpenSpec skills.</span>
-              <button type="button" class="ws-btn-tiny" onclick={() => void runStoreUpdate()}>Update</button>
-              <button type="button" class="ws-btn-tiny" onclick={() => (confirm = null)}>Cancel</button>
+              <Button size="sm" onclick={() => void runStoreUpdate()}>Update</Button>
+              <Button size="sm" onclick={() => (confirm = null)}>Cancel</Button>
             {:else}
-              <button type="button" class="ws-btn-tiny" disabled={busy !== null || !choice || (choice === storeVersion && !versions.store.minimum)} onclick={() => (confirm = 'store')}>
+              <Button size="sm" disabled={busy !== null || !choice || (choice === storeVersion && !versions.store.minimum)} onclick={() => (confirm = 'store')}>
                 {#if busy === 'store'}<Spinner size={10} />{/if}Update skills to {choice}
-              </button>
+              </Button>
             {/if}
           </div>
           <p class="ws-faint small">Runs that version's <code>openspec update</code> here (through npx: your installed CLI stays as it is). Review and commit the changed skill files.</p>

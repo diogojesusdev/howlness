@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangePrCommentsEntry, PullRequest } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -38,10 +39,9 @@ const where = (item: { path: string | null; line: number | null; kind: string })
     {/if}
     <span class="grow"></span>
     {#if entry && attention.open > 0}
-      <button type="button" class="ws-btn-tiny" disabled={!!prs.busy} aria-label={`Triage the comments of ${label}`}
-        title="Start a read-only session that triages the open comments with the pr-comment-triage skill" onclick={() => void prs.triage(entry)}>
+      <Button size="sm" disabled={!!prs.busy} aria-label={`Triage the comments of ${label}`} title="Start a read-only session that triages the open comments with the pr-comment-triage skill" onclick={() => void prs.triage(entry)}>
         {#if prs.busy === entry.name}<Spinner size={10} />{/if}Triage
-      </button>
+      </Button>
     {/if}
   </div>
   {#if expanded && items.length}

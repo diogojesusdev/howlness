@@ -1,4 +1,7 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
@@ -168,33 +171,30 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </header>
 
   {#if viewPreference}
-    <section class="ws-group" aria-label="Open howlness in">
+    <Card as="section" aria-label="Open howlness in">
       <header class="ws-group-head"><span class="ws-group-name"><Icon name="panels-top-left" size={14} /> Open howlness in</span></header>
       <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
-        <button type="button" role="radio" aria-checked={viewPreference === 'desktop'} class="ws-btn-small"
-          class:on={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
+        <Button class={` ${viewPreference === 'desktop' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
           <Icon name="panels-top-left" size={13} />Desktop
-        </button>
-        <button type="button" role="radio" aria-checked={viewPreference === 'browser'} class="ws-btn-small"
-          class:on={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
+        </Button>
+        <Button class={` ${viewPreference === 'browser' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
           <Icon name="globe" size={13} />Browser
-        </button>
+        </Button>
       </div>
       <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
-    </section>
+    </Card>
   {/if}
 
-  <section class="ws-group" aria-label="Agent backend">
+  <Card as="section" aria-label="Agent backend">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="bot" size={14} /> Agent backend</span>
       <span class="ws-count">{backend === 'copilot' ? 'copilot cli' : 'openrouter'}</span>
     </header>
     <div class="hl-row" role="radiogroup" aria-label="Agent backend">
       {#each backendOptions as option (option.id)}
-        <button type="button" role="radio" aria-checked={backend === option.id} class="ws-btn-small" class:on={backend === option.id}
-          class:is-busy={saving === 'backend'} title={option.note} onclick={() => void chooseBackend(option.id)}>
+        <Button class={` ${backend === option.id ? 'on' : ''} ${saving === 'backend' ? 'is-busy' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note} onclick={() => void chooseBackend(option.id)}>
           {#if saving === 'backend'}<Spinner size={11} />{:else}<Icon name={option.icon} size={13} />{/if}
           {option.label}
-        </button>
+        </Button>
       {/each}
     </div>
     <small class="ws-faint">{backendOptions.find((option) => option.id === backend)?.note} New sessions use this backend; existing sessions keep the one they started on.</small>
@@ -203,10 +203,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <div class="copilot-status">
         <div class="copilot-status-head">
           <span>Copilot CLI</span>
-          <button type="button" class="ws-btn-small" class:is-busy={store.copilotBusy} disabled={store.copilotBusy} onclick={() => store.checkCopilot()}>
+          <Button class={` ${store.copilotBusy ? 'is-busy' : ''}`} disabled={store.copilotBusy} onclick={() => store.checkCopilot()}>
             {#if store.copilotBusy}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
             Check again
-          </button>
+          </Button>
         </div>
         {#if !copilot}
           <small class="ws-faint">Not checked yet.</small>
@@ -246,9 +246,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {:else if copilot}
       <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
     {/if}
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="OpenRouter">
+  <Card as="section" aria-label="OpenRouter">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="key-round" size={14} /> OpenRouter</span>
       <span class="ws-count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</span>
     </header>
@@ -256,16 +256,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <span>API key</span>
       <div class="hl-row">
         <input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
-        <button type="button" class="ws-btn-send" class:is-busy={keyBusy} disabled={keyBusy || !key.trim()} onclick={saveKey}>
+        <Button variant="send" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
           {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
           {keyBusy ? 'Saving…' : 'Save key'}
-        </button>
+        </Button>
       </div>
       <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
     </div>
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="Defaults">
+  <Card as="section" aria-label="Defaults">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="sliders" size={14} /> Defaults for new sessions</span></header>
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div class="hl-field" style="min-width:280px">
@@ -280,9 +280,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </div>
       <label class="hl-field" style="min-width:160px">
         <span>Effort</span>
-        <select value={settings?.defaultThinking ?? 'medium'} onchange={(event) => patch({ defaultThinking: event.currentTarget.value }, 'thinking')}>
-          {#each ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as level (level)}<option value={level}>{level}</option>{/each}
-        </select>
+        <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
       </label>
       <div class="hl-field" style="min-width:200px">
         <span>Agent preset</span>
@@ -298,17 +296,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {#if store.app?.settings.defaultModel}
       <small class="ws-faint">Current default: {shortModel(store.app.settings.defaultModel)}</small>
     {/if}
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="Approvals">
+  <Card as="section" aria-label="Approvals">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="shield-check" size={14} /> Tool permissions</span><span class="ws-count">{policy.mode}</span></header>
     <div class="hl-row" role="radiogroup" aria-label="Approval mode">
       {#each modes as mode (mode.id)}
-        <button type="button" role="radio" aria-checked={policy.mode === mode.id} class="ws-btn-small" class:on={policy.mode === mode.id}
-          class:is-busy={saving === 'mode'} title={mode.note} onclick={() => patch({ approvalPolicy: { ...policy, mode: mode.id } }, 'mode')}>
+        <Button class={` ${policy.mode === mode.id ? 'on' : ''} ${saving === 'mode' ? 'is-busy' : ''}`} role="radio" aria-checked={policy.mode === mode.id} title={mode.note} onclick={() => patch({ approvalPolicy: { ...policy, mode: mode.id } }, 'mode')}>
           {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name={mode.icon} size={13} />{/if}
           {mode.label}
-        </button>
+        </Button>
       {/each}
     </div>
     <label class="hl-field">
@@ -321,9 +318,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <input value={(policy.alwaysAllow ?? []).join(', ')}
         onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
     </label>
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="Jira">
+  <Card as="section" aria-label="Jira">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="ticket" size={14} /> Jira</span></header>
     <label class="hl-field">
       <span>Jira address (makes issue keys in answers clickable)</span>
@@ -335,15 +332,15 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           void patch({ jiraBaseUrl: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null }, 'jira');
         }} />
     </label>
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="Hosts">
+  <Card as="section" aria-label="Hosts">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="globe" size={14} /> GitHub hosts</span>
       <span class="ws-count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</span>
-      <button type="button" class="ws-btn-small" class:is-busy={saving === 'hosts'} disabled={saving === 'hosts'} onclick={refreshHosts}>
+      <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
         {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         Refresh
-      </button>
+      </Button>
     </header>
     <div class="hl-chips">
       {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
@@ -353,9 +350,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
       {/if}
     </div>
-  </section>
+  </Card>
 
-  <section class="ws-group" aria-label="About">
+  <Card as="section" aria-label="About">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>
     <div class="hl-chips">
       <span class="hl-chip"><Icon name="activity" size={11} />engine {store.app?.version}</span>
@@ -365,13 +362,13 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <span class="hl-chip">total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</span>
     </div>
     <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>
-  </section>
+  </Card>
 </div>
 
 <style>
-  .ws-btn-small.on { border-color: var(--primary); color: var(--accent); background: #2a2413; }
-  section.ws-group { padding: 10px; }
-  section.ws-group .ws-group-head { padding: 2px 0 4px; }
+  :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: #2a2413; }
+  :global(section.ws-group) { padding: 10px; }
+  :global(section.ws-group .ws-group-head) { padding: 2px 0 4px; }
   .hl-settings-meta { justify-content: flex-end; gap: 10px; }
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }

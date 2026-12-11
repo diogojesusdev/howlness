@@ -1,4 +1,5 @@
 <script lang="ts" module>
+import Button from '../ui/Button.svelte';
   export interface StepMenuItem {
     label: string;
     /** The little icon before the label (an emoji or a symbol). */
@@ -35,10 +36,9 @@ function pick(item: StepMenuItem) {
   onkeydown={(event) => { if (open && event.key === 'Escape') open = false; }} />
 
 <span class="ws-head-menu os-step-menu" bind:this={root}>
-  <button type="button" class="ws-btn-tiny ws-step-more" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label}
-    onclick={() => (open = !open)}>
+  <Button size="sm" class="ws-step-more" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onclick={() => (open = !open)}>
     <Icon name="more" size={14} stroke={2} />
-  </button>
+  </Button>
   {#if open}
     <div class="ws-menu os-step-pop" role="menu">
       {#each items as item (item.label)}

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import type { StagePreview } from '@howlness/protocol';
 import { preferredModel, shortModel } from '../format';
 import { store } from '../store.svelte';
@@ -123,44 +125,27 @@ function resetPrompt() {
         <div class="os-grid">
           <label class="os-field">
             <span class="os-field-label">Agent</span>
-            <select aria-label="Agent" bind:value={presetId}>
-              {#each store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId) as item (item.id)}
-                <option value={item.id}>{item.name}</option>
-              {/each}
-              {#if !store.presets.some((item) => item.id === presetId)}<option value={presetId}>{presetId}</option>{/if}
-            </select>
+            <Select options={[...store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId).map((item) => ({ value: item.id, label: item.name })), ...(!store.presets.some((item) => item.id === presetId) ? [{ value: presetId, label: presetId }] : [])]} value={presetId} onchange={(next) => { presetId = next; }} ariaLabel="Agent" />
           </label>
           <label class="os-field">
             <span class="os-field-label">Model <small class="ws-faint">{preview.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small></span>
-            <select aria-label="Model" bind:value={model}>
-              <option value="">Session default ({defaultModel ? shortModel(defaultModel) : 'agent default'})</option>
-              {#each store.models as item (`${item.provider}/${item.id}`)}
-                <option value={`${item.provider}/${item.id}`}>{shortModel(item.id)}</option>
-              {/each}
-              {#if model && !store.models.some((item) => `${item.provider}/${item.id}` === model)}<option value={model}>{model}</option>{/if}
-            </select>
+            <Select options={[{ value: '', label: `Session default (${defaultModel ? shortModel(defaultModel) : 'agent default'})` }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(model && !store.models.some((item) => `${item.provider}/${item.id}` === model) ? [{ value: model, label: model }] : [])]} value={model} onchange={(next) => { model = next; }} ariaLabel="Model" />
           </label>
           <label class="os-field">
             <span class="os-field-label">Effort</span>
-            <select aria-label="Effort" bind:value={thinking}>
-              {#each THINKING as level (level)}<option value={level}>{level}</option>{/each}
-            </select>
+            <Select options={[...THINKING.map((level) => ({ value: level, label: level }))]} value={thinking} onchange={(next) => { thinking = next as typeof thinking; }} ariaLabel="Effort" />
           </label>
           <label class="os-field">
             <span class="os-field-label">Skill <small class="ws-faint">{preview.skillMatchedBy ?? ''}</small></span>
-            <select aria-label="Skill" value={skill} onchange={(event) => { skill = event.currentTarget.value; void load(false); }}>
-              <option value="__auto">Automatic{preview.skill && skill === '__auto' ? `: ${preview.skill}` : ''}</option>
-              <option value="">Plain session (no skill)</option>
-              {#each preview.skillOptions as name (name)}<option value={name}>{name}</option>{/each}
-            </select>
+            <Select options={[{ value: '__auto', label: `Automatic${preview.skill && skill === '__auto' ? `: ${preview.skill}` : ''}` }, { value: '', label: 'Plain session (no skill)' }, ...preview.skillOptions.map((name) => ({ value: name, label: name }))]} value={skill} onchange={(next) => { skill = next; void load(false); }} ariaLabel="Skill" />
           </label>
         </div>
         {#if error}<div class="os-banner err" role="alert">{error}</div>{/if}
         <div class="os-dialog-foot">
-          <button type="button" class="ws-btn-small" onclick={onClose}>Cancel</button>
-          <button type="button" class="ws-btn-save" disabled={starting || !preview.enabled || !prompt.trim()} onclick={() => void start()}>
+          <Button onclick={onClose}>Cancel</Button>
+          <Button variant="save" disabled={starting || !preview.enabled || !prompt.trim()} onclick={() => void start()}>
             {#if starting}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}Start {stage}
-          </button>
+          </Button>
         </div>
       {/if}
     </div>

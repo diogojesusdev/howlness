@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { OpenSpecDoctorReport, ValidationReport } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -38,13 +39,13 @@ const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
     </div>
     <span class="os-head-actions">
       {#if onDoctor}
-        <button type="button" class="ws-btn-small" onclick={onDoctor} disabled={doctoring} title="openspec doctor: how the CLI sees this folder">
+        <Button onclick={onDoctor} disabled={doctoring} title="openspec doctor: how the CLI sees this folder">
           {#if doctoring}<Spinner size={11} />{:else}<Icon name="activity" size={12} />{/if}Health
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="ws-btn-small" onclick={onRun} disabled={running}>
+      <Button onclick={onRun} disabled={running}>
         {#if running}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}Run again
-      </button>
+      </Button>
     </span>
   </header>
 

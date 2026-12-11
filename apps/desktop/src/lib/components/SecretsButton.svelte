@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import { onMount } from 'svelte';
 import type { SecretInfo } from '@howlness/protocol';
 import { nameFrom } from '../secretDetect';
@@ -96,10 +97,9 @@ async function remove(secret: SecretInfo) {
             <li>
               <code>{secret.name}</code>
               <span class="ws-faint small">saved</span>
-              <button type="button" class="ws-btn-tiny" title={`Delete ${secret.name}`} aria-label={`Delete ${secret.name}`}
-                onclick={() => void remove(secret)}>
+              <Button size="sm" title={`Delete ${secret.name}`} aria-label={`Delete ${secret.name}`} onclick={() => void remove(secret)}>
                 <Icon name="x" size={11} />
-              </button>
+              </Button>
             </li>
           {/each}
         </ul>
@@ -107,7 +107,7 @@ async function remove(secret: SecretInfo) {
       <div class="ws-secrets-fields">
         <input type="text" bind:value={name} placeholder="NAME (e.g. TOKEN)" spellcheck="false" autocomplete="off" aria-label="Secret name" />
         <input type="password" bind:value={value} placeholder="Value (hidden)" autocomplete="new-password" aria-label="Secret value" />
-        <button type="submit" class="ws-btn-send" disabled={busy || !name.trim() || !value}>{busy ? 'Saving…' : 'Save'}</button>
+        <Button variant="send" type="submit" disabled={busy || !name.trim() || !value}>{busy ? 'Saving…' : 'Save'}</Button>
       </div>
       {#if saved}
         <div class="ws-faint small">Saved. The agent can now use <code>{`$${saved}`}</code>. Saving the same name again replaces its value.</div>

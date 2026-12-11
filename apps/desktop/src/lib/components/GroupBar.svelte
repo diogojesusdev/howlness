@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ResourceKind } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -52,12 +53,12 @@ async function setAll(disabled: boolean): Promise<void> {
     <span class="ws-faint small group-lock"><Icon name="lock" size={11} /> always on</span>
   {:else if total > 0}
     <span class="group-actions">
-      <button type="button" class="ws-btn-tiny" disabled={busy || off === 0} onclick={() => setAll(false)} title={`Switch every ${label} item on`}>
+      <Button size="sm" disabled={busy || off === 0} onclick={() => setAll(false)} title={`Switch every ${label} item on`}>
         {#if busy}<Spinner size={11} />{:else}<Icon name="check" size={11} />{/if} Enable all
-      </button>
-      <button type="button" class="ws-btn-tiny" disabled={busy || off === total} onclick={() => setAll(true)} title={`Switch every ${label} item off`}>
+      </Button>
+      <Button size="sm" disabled={busy || off === total} onclick={() => setAll(true)} title={`Switch every ${label} item off`}>
         {#if busy}<Spinner size={11} />{:else}<Icon name="circle-slash" size={11} />{/if} Disable all
-      </button>
+      </Button>
     </span>
   {/if}
 </div>

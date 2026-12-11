@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import Icon from '../components/Icon.svelte';
 import { INSTALL_COMMAND } from './openspec.svelte';
 
@@ -25,7 +26,7 @@ async function copy() {
     {#if !compact}{error ? `${error} ` : ''}Browsing works without it; validation needs it.{/if}
     Install it with <code>{INSTALL_COMMAND}</code>
   </span>
-  <button type="button" class="ws-btn-tiny" onclick={copy} title="Copy the install command">
+  <Button size="sm" onclick={copy} title="Copy the install command">
     <Icon name={copied ? 'check' : 'copy'} size={11} />{copied ? 'Copied' : 'Copy'}
-  </button>
+  </Button>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeDetail, ChangeLog } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import { store } from '../store.svelte';
@@ -75,9 +76,9 @@ const open = (sessionId: string) => { if (sessionId) void store.openSession(scop
           <div class="os-log-step-head">
             <span>{step.step} · {step.questions.length} answered</span>
             <span class="grow"></span>
-            <button type="button" class="ws-btn-tiny" title="Copy the questions and answers as Markdown" onclick={() => void copy(step.step, step.markdown)}>
+            <Button size="sm" title="Copy the questions and answers as Markdown" onclick={() => void copy(step.step, step.markdown)}>
               <Icon name={copied === step.step ? 'check' : 'copy'} size={11} />{copied === step.step ? 'Copied' : 'Markdown'}
-            </button>
+            </Button>
           </div>
           <ol class="os-log-list">
             {#each step.questions as question (question.id)}
@@ -108,9 +109,9 @@ const open = (sessionId: string) => { if (sessionId) void store.openSession(scop
           <span>Retro · {log.corrections.length} correction{log.corrections.length === 1 ? '' : 's'}</span>
           <span class="grow"></span>
           {#if log.correctionsMarkdown}
-            <button type="button" class="ws-btn-tiny" title="Copy the corrections as Markdown" onclick={() => void copy('retro', log!.correctionsMarkdown!)}>
+            <Button size="sm" title="Copy the corrections as Markdown" onclick={() => void copy('retro', log!.correctionsMarkdown!)}>
               <Icon name={copied === 'retro' ? 'check' : 'copy'} size={11} />{copied === 'retro' ? 'Copied' : 'Markdown'}
-            </button>
+            </Button>
           {/if}
         </div>
         <ol class="os-log-list">

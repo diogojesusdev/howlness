@@ -1,4 +1,6 @@
 <script lang="ts">
+import IconButton from '../ui/IconButton.svelte';
+import Button from '../ui/Button.svelte';
 import type { AttachmentRef, Question } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
 import { answerDraft } from '../drafts.svelte';
@@ -173,10 +175,7 @@ async function dismiss() {
         onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
-      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
-        disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
-        {#if draft.uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
-      </button>
+      <IconButton icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
     </div>
     {#if leak}
@@ -186,20 +185,18 @@ async function dismiss() {
     {/if}
 
     <div class="hl-ask-actions">
-      <button type="button" class="ws-btn-small ws-btn-amber" class:is-busy={busy === 'answer'} disabled={busy !== null || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} onclick={submit}>
+      <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} onclick={submit}>
         {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'answer' ? 'Sending…' : 'Send answer'}
-      </button>
-      <button type="button" class="ws-btn-small" class:is-busy={busy === 'decide'} disabled={busy !== null || draft.uploading} title="Let the agent decide this one and carry on"
-        onclick={decide}>
+      </Button>
+      <Button class={` ${busy === 'decide' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Let the agent decide this one and carry on" onclick={decide}>
         {#if busy === 'decide'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
         Let the agent decide
-      </button>
-      <button type="button" class="ws-btn-tiny" class:is-busy={busy === 'dismiss'} disabled={busy !== null || draft.uploading} title="Dismiss and stop this turn"
-        onclick={dismiss}>
+      </Button>
+      <Button size="sm" class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Dismiss and stop this turn" onclick={dismiss}>
         {#if busy === 'dismiss'}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
         Dismiss and stop
-      </button>
+      </Button>
     </div>
   {/if}
 </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+import IconButton from '../ui/IconButton.svelte';
+import Button from '../ui/Button.svelte';
 import type { RunState } from '@howlness/protocol';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -58,9 +60,9 @@ $effect(() => {
     <span class="hz-run-state running" title="The project is running"><span class="hz-run-dot"></span>Running</span>
     {#if run?.url}<a class="hz-run-url" href={run.url} target="_blank" rel="noreferrer">{run.url.replace(/^https?:\/\//i, '')} <Icon name="arrow-up-right" size={11} /></a>{/if}
     {#if run?.sessionId}
-      <button type="button" class="ws-btn-tiny" onclick={() => onOpen(run.sessionId!)}>
+      <Button size="sm" onclick={() => onOpen(run.sessionId!)}>
         <Icon name="message-square" size={12} />Chat
-      </button>
+      </Button>
     {/if}
   {:else if phase === 'exited'}
     <button type="button" class="hz-run-state exited" disabled={!run?.sessionId} onclick={() => run?.sessionId && onOpen(run.sessionId)} title="The project stopped on its own">
@@ -69,19 +71,17 @@ $effect(() => {
   {/if}
 
   {#if phase === 'starting' || phase === 'running' || starting}
-    <button type="button" class="ws-btn-small hz-stop" class:is-busy={busy} disabled={busy} onclick={stop} title="Stop the project and remove its temporary session">
+    <Button class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the project and remove its temporary session">
       {#if busy}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
       Stop
-    </button>
+    </Button>
   {:else}
-    <button type="button" class="ws-btn-small hz-play" class:is-busy={starting} disabled={starting} onclick={start} title="The agent works out how to run this project and starts it">
+    <Button class={`hz-play ${starting ? 'is-busy' : ''}`} disabled={starting} onclick={start} title="The agent works out how to run this project and starts it">
       {#if starting}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}
       Run
-    </button>
+    </Button>
   {/if}
   {#if phase === 'exited' && run?.sessionId}
-    <button type="button" class="ws-btn-tiny ws-btn-icon" title="Remove the temporary session" aria-label="Remove the temporary session" disabled={busy} onclick={stop}>
-      {#if busy}<Spinner size={11} />{:else}<Icon name="x" size={13} />{/if}
-    </button>
+    <IconButton icon="x" label="Remove the temporary session" disabled={busy} onclick={stop} busy={busy} />
   {/if}
 </span>

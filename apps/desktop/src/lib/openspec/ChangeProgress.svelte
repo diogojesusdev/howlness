@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -164,11 +165,9 @@ async function setOverride(on: boolean) {
               onclick={() => onQa(step)}><span aria-hidden="true">💬</span> {qa[step]}</button>
           {/if}
           {#if busy}
-            <button type="button" class="ws-btn-tiny ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)}
-              title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`}
-              aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>
+            <Button size="sm" class="ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)} title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`} aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>
               {busy.state === 'needs' ? 'Answer' : 'Open'}
-            </button>
+            </Button>
           {/if}
           {#if items.length > 0}<StepMenu label={`Other actions of ${step}`} {items} />{/if}
         </li>
@@ -192,8 +191,7 @@ async function setOverride(on: boolean) {
       {#if detail.reviewGate}
         <div class="ws-lock-row">
           <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
-          <button type="button" class="ws-btn-tiny" title="Start Apply even though review.md does not pass (stored for this change)"
-            onclick={() => void setOverride(true)}>Apply anyway</button>
+          <Button size="sm" title="Start Apply even though review.md does not pass (stored for this change)" onclick={() => void setOverride(true)}>Apply anyway</Button>
         </div>
       {:else if detail.reviewOverride}
         <div class="ws-lock-row">

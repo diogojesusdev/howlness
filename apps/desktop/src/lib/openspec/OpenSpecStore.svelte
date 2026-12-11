@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -62,7 +63,7 @@ async function openSpec(id: string) {
 
   {#if section === 'specs'}
     {#if specOpen}
-      <button type="button" class="ws-btn-tiny os-store-back" onclick={() => (specOpen = false)}><Icon name="arrow-left" size={12} />All specs</button>
+      <Button size="sm" class="os-store-back" onclick={() => (specOpen = false)}><Icon name="arrow-left" size={12} />All specs</Button>
       {#if openspec.detailError}
         <div class="os-banner err" role="alert">{openspec.detailError}</div>
       {:else if openspec.spec}
@@ -87,13 +88,13 @@ async function openSpec(id: string) {
     {/if}
   {:else if section === 'validate'}
     <div class="os-store-actions">
-      <button type="button" class="ws-btn-small" disabled={openspec.validating} onclick={() => void openspec.validate(null)}>
+      <Button disabled={openspec.validating} onclick={() => void openspec.validate(null)}>
         {#if openspec.validating}<Spinner size={11} />{:else}<Icon name="list-checks" size={12} />{/if}Validate all
-      </button>
+      </Button>
       {#if change}
-        <button type="button" class="ws-btn-small" disabled={openspec.validating} title={`openspec validate ${change}`} onclick={() => void openspec.validate(change)}>
+        <Button disabled={openspec.validating} title={`openspec validate ${change}`} onclick={() => void openspec.validate(change)}>
           <Icon name="list-checks" size={12} />Validate this change
-        </button>
+        </Button>
       {/if}
     </div>
     <ValidationPanel report={openspec.validation} running={openspec.validating} doctor={openspec.doctor} doctoring={openspec.doctoring}

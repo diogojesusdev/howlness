@@ -1,4 +1,7 @@
 <script lang="ts">
+import Select from '../ui/Select.svelte';
+import Card from '../ui/Card.svelte';
+import Button from '../ui/Button.svelte';
 import type { AssetContent, AssetInstallResult, AssetOrigin } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -229,19 +232,19 @@ async function install(overwrite = false): Promise<void> {
       {/if}
     </small>
     <div class="library-editor-actions">
-      <button type="button" class="ws-btn-send" class:is-busy={saving} disabled={saving} onclick={save}>
+      <Button variant="send" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
         {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
         Save {editing.origin === 'builtin' ? 'my copy' : ''}
-      </button>
-      <button type="button" class="ws-btn-small" disabled={saving} onclick={() => (editing = null)}>Cancel</button>
+      </Button>
+      <Button disabled={saving} onclick={() => (editing = null)}>Cancel</Button>
       {#if editing.overridesBuiltin}
-        <button type="button" class="ws-btn-small" disabled={saving} onclick={revert}>
+        <Button disabled={saving} onclick={revert}>
           <Icon name="undo" size={12} /> Revert to howlness version
-        </button>
+        </Button>
       {:else if editing.origin !== 'builtin' && editing.id}
-        <button type="button" class="ws-btn-small ws-btn-danger" disabled={saving} onclick={remove}>
+        <Button variant="danger" size="md" disabled={saving} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
-        </button>
+        </Button>
       {/if}
     </div>
     {#if editing.origin === 'builtin'}
@@ -251,20 +254,20 @@ async function install(overwrite = false): Promise<void> {
 {/if}
 {/snippet}
 
-<section class="ws-group library" aria-label={title}>
+<Card as="section" class="library" aria-label={title}>
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
     <span class="ws-count">{items.length}</span>
     {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />{/if}
-    <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => onChanged()}>
+    <Button disabled={installing || saving} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
-    </button>
-    <button type="button" class="ws-btn-small" disabled={installing || saving} onclick={() => (uploading = !uploading)}>
+    </Button>
+    <Button disabled={installing || saving} onclick={() => (uploading = !uploading)}>
       <Icon name="upload" size={12} /> Upload
-    </button>
-    <button type="button" class="ws-btn-new" disabled={installing || saving} onclick={startNew}>
+    </Button>
+    <Button variant="primary" disabled={installing || saving} onclick={startNew}>
       <Icon name="plus" size={13} /> New
-    </button>
+    </Button>
   </header>
   <p class="ws-faint small library-blurb">{blurb}</p>
 
@@ -274,14 +277,11 @@ async function install(overwrite = false): Promise<void> {
 
   <div class="library-install">
     <input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
-    <select bind:value={target} aria-label="Install into">
-      <option value="user">Your library</option>
-      <option value="project" disabled={!projectCwd && !cwd}>Current Session Workspace</option>
-    </select>
-    <button type="button" class="ws-btn-send" class:is-busy={installing} disabled={installing || !url.trim()} onclick={() => install()}>
+    <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
+    <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
       {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
       {installing ? 'Installing…' : 'Install'}
-    </button>
+    </Button>
   </div>
   <small class="ws-faint">A GitHub link to a <code>{kind === 'skill' ? 'SKILL.md' : '.agent.md'}</code> file{kind === 'skill' ? ' or a skill folder' : ''}. Only github.com is accepted.</small>
 
@@ -323,14 +323,12 @@ async function install(overwrite = false): Promise<void> {
             <span class="library-item-actions">
               {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
               {#if item.origin !== 'builtin'}
-                <button type="button" class="ws-btn-tiny" disabled={working === item.id}
-                  title={item.disabled ? 'Switch on' : 'Switch off without deleting'} aria-pressed={!item.disabled}
-                  onclick={() => toggleItem(item)}>
+                <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
                   <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
-                </button>
-                <button type="button" class="ws-btn-tiny ws-btn-danger" disabled={working === item.id} title="Delete" aria-label={`Delete ${item.name}`} onclick={() => removeItem(item)}>
+                </Button>
+                <Button variant="danger" size="sm" disabled={working === item.id} title="Delete" aria-label={`Delete ${item.name}`} onclick={() => removeItem(item)}>
                   <Icon name="trash" size={12} />
-                </button>
+                </Button>
               {:else}
                 <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
               {/if}
@@ -346,14 +344,13 @@ async function install(overwrite = false): Promise<void> {
     <p class="ws-faint small">Nothing here yet. Install one from a GitHub link above.</p>
   {/if}
 
-</section>
+</Card>
 
 <style>
-  .library { display: grid; gap: 8px; }
+  :global(.library) { display: grid; gap: 8px; }
   .library-blurb { margin: 0; }
   .library-install { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .library-install input { flex: 1; min-width: 260px; }
-  .library-install select { width: auto; }
   .library-group { margin-top: 6px; display: grid; gap: 4px; }
   .library-items { display: grid; gap: 4px; }
   .library-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }

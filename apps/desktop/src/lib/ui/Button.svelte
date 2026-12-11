@@ -11,7 +11,7 @@ import type { IconName } from '../icons';
 
 let {
   variant = 'default',
-  size = 'md',
+  size,
   icon,
   busy = false,
   disabled = false,
@@ -21,9 +21,10 @@ let {
   class: extra = '',
   onclick,
   children,
+  ...rest
 }: {
-  variant?: 'default' | 'primary' | 'ghost' | 'danger';
-  /** `sm` is the compact toolbar size, `md` the normal one. */
+  variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'send' | 'save';
+  /** `sm` is the compact toolbar size, `md` the normal one. Primary / ghost / send / save have one size. */
   size?: 'sm' | 'md';
   icon?: IconName;
   /** Swaps the icon for a spinner and disables the button. */
@@ -36,17 +37,22 @@ let {
   class?: string;
   onclick?: (event: MouseEvent) => void;
   children: Snippet;
+  /** Anything else (aria-*, data-*, id, style, onmouseenter…) goes straight to the <button>. */
+  [key: string]: unknown;
 } = $props();
 
+const sizeClass = $derived(size === 'sm' ? 'ws-btn-tiny' : size === 'md' ? 'ws-btn-small' : '');
 const base = $derived(
   variant === 'primary' ? 'ws-btn-new'
   : variant === 'ghost' ? 'ws-btn-ghost'
-  : variant === 'danger' ? 'ws-btn-danger'
+  : variant === 'send' ? 'ws-btn-send'
+  : variant === 'save' ? 'ws-btn-save'
+  : variant === 'danger' ? `${sizeClass} ws-btn-danger`
   : size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small');
 const px = $derived(size === 'sm' ? 12 : 13);
 </script>
 
-<button {type} class={`${base} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
+<button {...rest} {type} class={`${base} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
   disabled={disabled || busy} aria-pressed={pressed} {onclick}>
   {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render children()}
 </button>

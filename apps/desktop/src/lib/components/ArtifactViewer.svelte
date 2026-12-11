@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ArtifactContent, RepoArtifact } from '@howlness/protocol';
 import { api } from '../api';
 import { canEdit, isConflict, sameText } from '../editing';
@@ -231,36 +232,28 @@ function openInTab(): void {
     <div class="av-actions">
       {#if editing}
         <span class="av-edit-state" class:warn={dirty}>{dirty ? 'unsaved' : 'editing'} · Ctrl+S</span>
-        <button type="button" class="ws-btn-small" class:is-busy={saving} disabled={saving || !dirty} title="Save (Ctrl+S)" onclick={() => void save()}>
+        <Button class={` ${saving ? 'is-busy' : ''}`} disabled={saving || !dirty} title="Save (Ctrl+S)" onclick={() => void save()}>
           {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
-        </button>
-        <button type="button" class="ws-btn-small" disabled={saving} title={dirty ? 'Throw the edits away (Escape)' : 'Back to reading (Escape)'} onclick={cancelEditing}>
+        </Button>
+        <Button disabled={saving} title={dirty ? 'Throw the edits away (Escape)' : 'Back to reading (Escape)'} onclick={cancelEditing}>
           {dirty ? 'Cancel' : 'Done'}
-        </button>
+        </Button>
       {:else}
         {#if artifact.kind === 'html' && detail && !detail.binary}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" class:active={source} title={source ? 'Show the page' : 'Show the HTML source'} aria-label={source ? 'Show the page' : 'Show the HTML source'} aria-pressed={source} onclick={() => (source = !source)}>
-            <Icon name={source ? 'eye' : 'code'} size={13} />
-          </button>
+          <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Show the page' : 'Show the HTML source'} pressed={source} onclick={() => (source = !source)} class={` ${source ? 'active' : ''}`} />
         {/if}
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
           <IconButton icon="pencil" label="Edit the text" onclick={startEditing} />
         {/if}
         <IconButton icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'} onclick={quote} />
         {#if isText}
-          <button type="button" class="ws-btn-tiny ws-btn-icon" title={copied ? 'Copied' : 'Copy the text'} aria-label="Copy the text" disabled={!detail?.content} onclick={copy}>
-            <Icon name={copied ? 'check' : 'copy'} size={13} />
-          </button>
+          <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
-        <a class="ws-btn-tiny ws-btn-icon" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} title={`Download ${artifact.filename}`} aria-label="Download">
-          <Icon name="download" size={13} />
-        </a>
+        <IconButton icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
         {#if compact}
           <IconButton icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
         {/if}
-        <button type="button" class="ws-btn-tiny ws-btn-icon" title="Delete this artifact" aria-label="Delete this artifact" disabled={removing} onclick={remove}>
-          {#if removing}<Spinner size={11} />{:else}<Icon name="trash" size={13} />{/if}
-        </button>
+        <IconButton icon="trash" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}
     </div>
   </div>
@@ -272,14 +265,14 @@ function openInTab(): void {
         <div class="av-note" class:warn={conflict} class:err={!conflict} role="alert">
           <span class="grow">{saveError}</span>
           {#if conflict}
-            <button type="button" class="ws-btn-tiny" onclick={() => void loadTheirs()}>Load theirs</button>
-            <button type="button" class="ws-btn-tiny" disabled={saving} onclick={() => void save(true)}>Overwrite with mine</button>
+            <Button size="sm" onclick={() => void loadTheirs()}>Load theirs</Button>
+            <Button size="sm" disabled={saving} onclick={() => void save(true)}>Overwrite with mine</Button>
           {/if}
         </div>
       {:else if external}
         <div class="av-note warn" role="status">
           <span class="grow">A newer version was saved while you were editing.</span>
-          <button type="button" class="ws-btn-tiny" onclick={() => void loadTheirs()}>Load theirs</button>
+          <Button size="sm" onclick={() => void loadTheirs()}>Load theirs</Button>
         </div>
       {/if}
       <CodeEditor bind:value={draft} label={`Edit ${artifact.title}`} autofocus onsave={() => void save()} oncancel={cancelEditing} />
@@ -324,7 +317,7 @@ function openInTab(): void {
   .av-badge { border: 1px solid var(--warn); color: var(--warn); padding: 0 4px; line-height: 14px; }
   .av-summary { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }
   .av-actions { display: inline-flex; gap: 4px; flex: none; align-items: center; }
-  .av-actions a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
+  .av-actions :global(a) { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
   .av-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
   .av-body.editing { display: flex; flex-direction: column; overflow: hidden; padding: 8px; }
   .av-body.frame { padding: 0; display: flex; }

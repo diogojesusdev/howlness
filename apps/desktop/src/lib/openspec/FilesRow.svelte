@@ -1,4 +1,5 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import type { ChangeDetail } from '@howlness/protocol';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
 
@@ -50,9 +51,9 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
 {#if chips.length}
   <div class="ws-files-row">
     <div class="os-files-head">
-      <button type="button" class="ws-btn-tiny" aria-expanded={expanded} title={expanded ? 'Hide the files' : 'Show the files of the change'} onclick={() => (expanded = !expanded)}>
+      <Button size="sm" aria-expanded={expanded} title={expanded ? 'Hide the files' : 'Show the files of the change'} onclick={() => (expanded = !expanded)}>
         {expanded ? '▾' : '▸'} 📄 Files {chips.length}
-      </button>
+      </Button>
       <span class="os-files-reviewed" class:done={reviewedCount === chips.length} class:changed={changedCount > 0}
         title={`${reviewedCount} of ${chips.length} files reviewed${changedCount ? `, ${changedCount} changed since you reviewed them` : ''}`}>
         ✓ {reviewedCount}/{chips.length}{#if changedCount} · ↻ {changedCount}{/if}

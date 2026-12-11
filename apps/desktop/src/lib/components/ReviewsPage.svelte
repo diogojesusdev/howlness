@@ -1,4 +1,7 @@
 <script lang="ts">
+import Card from '../ui/Card.svelte';
+import Select from '../ui/Select.svelte';
+import Button from '../ui/Button.svelte';
 import { tick as nextTick, untrack } from 'svelte';
 import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewCommentDraft, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
@@ -833,8 +836,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   {@const edited = proposals[finding.id] !== undefined && proposals[finding.id] !== (existing?.body ?? findingComment(finding))}
   <div class="hl-inline hl-inline-finding" class:hl-stale={state === 'invalidated'} data-inline-finding={finding.id} data-fresh={state}>
     <div class="hl-find-head hl-review-wrap">
-      <button type="button" class="ws-btn-tiny ws-btn-icon" aria-expanded={open} aria-label={open ? 'Collapse this finding' : 'Expand this finding'}
-        onclick={() => (toggled[`f:${finding.id}`] = !open)}><Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} /></button>
+      <IconButton icon={open ? 'chevron-down' : 'chevron-right'} label={open ? 'Collapse this finding' : 'Expand this finding'} expanded={open} onclick={() => (toggled[`f:${finding.id}`] = !open)} />
       <Icon name="scan-search" size={12} />
       <span class="hl-sev {finding.severity}">{finding.severity}</span>
       <span class="small">{finding.file}{finding.line ? `:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span>
@@ -859,7 +861,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <div class="hl-codehead">
             <span title={snippet.label ?? ''}>{snippet.label ?? 'Related code'} · {snippetRange(snippet)}</span>
             <span class="grow"></span>
-            {#if link}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</button>{/if}
+            {#if link}<Button size="sm" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</Button>{/if}
             {#if canOpenCode && snippet.file}<IconButton icon="open-vscode" label="Open this file in VS Code at the reviewed commit" disabled={rowBusy === 'open-code'} onclick={() => openReviewedCode(snippet.file, snippet.startLine, reviewedSha)} />{/if}
           </div>
           <pre class="hl-code">{#each lines(snippet.code) as text, index}<span class="hl-cl"><span class="hl-ln">{snippet.startLine ? snippet.startLine + index : ''}</span> {text}</span>
@@ -874,24 +876,20 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       {/if}
       <div class="hl-row hl-review-wrap">
         {#if !alreadyPosted(finding)}
-          <button type="button" class="ws-btn-tiny" class:is-busy={rowBusy === `add:${finding.id}`} disabled={rowBusy !== null || !proposal.trim() || (!!existing?.ghId && existing.ghBody === proposal && existing.body === proposal)}
-            title="Add to your private pending review on GitHub. Nothing is published until you submit the review."
-            onclick={() => addFindings([finding], `add:${finding.id}`)}>
+          <Button size="sm" class={` ${rowBusy === `add:${finding.id}` ? 'is-busy' : ''}`} disabled={rowBusy !== null || !proposal.trim() || (!!existing?.ghId && existing.ghBody === proposal && existing.body === proposal)} title="Add to your private pending review on GitHub. Nothing is published until you submit the review." onclick={() => addFindings([finding], `add:${finding.id}`)}>
             {#if rowBusy === `add:${finding.id}`}<Spinner size={11} />{:else}<Icon name="message-square-plus" size={12} />{/if}
             {existing?.ghId ? 'Update in review' : 'Add to review'}
-          </button>
-          <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === finding.id} disabled={posting !== null || !finding.line || !!existing?.ghId || !proposal.trim()}
-            title={existing?.ghId ? 'It is in your pending review: submit the review, or remove it first' : !finding.line ? 'This finding has no line to comment on' : 'Post this comment to GitHub now, in your name (asks once)'}
-            onclick={() => postNow(finding.id, { path: finding.file, line: finding.line!, startLine: finding.startLine ?? null, body: proposal, findingId: finding.id, draftId: existing && !existing.ghId ? existing.id : null }, state !== 'current')}>
+          </Button>
+          <Button size="sm" class={`hl-post ${posting === finding.id ? 'is-busy' : ''}`} disabled={posting !== null || !finding.line || !!existing?.ghId || !proposal.trim()} title={existing?.ghId ? 'It is in your pending review: submit the review, or remove it first' : !finding.line ? 'This finding has no line to comment on' : 'Post this comment to GitHub now, in your name (asks once)'} onclick={() => postNow(finding.id, { path: finding.file, line: finding.line!, startLine: finding.startLine ?? null, body: proposal, findingId: finding.id, draftId: existing && !existing.ghId ? existing.id : null }, state !== 'current')}>
             {#if posting === finding.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}Post now
-          </button>
-          {#if edited}<button type="button" class="ws-btn-tiny" title="Go back to the saved comment" onclick={() => delete proposals[finding.id]}>Reset</button>{/if}
+          </Button>
+          {#if edited}<Button size="sm" title="Go back to the saved comment" onclick={() => delete proposals[finding.id]}>Reset</Button>{/if}
           {#if existing}
-            <button type="button" class="ws-btn-tiny" disabled={removingDraft === existing.id} title="Remove this comment from your review" onclick={() => removeDraft(existing.id)}><Icon name="x" size={12} />Remove from review</button>
+            <Button size="sm" disabled={removingDraft === existing.id} title="Remove this comment from your review" onclick={() => removeDraft(existing.id)}><Icon name="x" size={12} />Remove from review</Button>
           {/if}
         {/if}
         <span class="grow"></span>
-        {#if discussSession}<button type="button" class="ws-btn-tiny" title="Quote this in the AI review session, to discuss it with Copilot" onclick={() => discuss([quoteFinding(finding)])}><Icon name="messages" size={12} />Discuss</button>{/if}
+        {#if discussSession}<Button size="sm" title="Quote this in the AI review session, to discuss it with Copilot" onclick={() => discuss([quoteFinding(finding)])}><Icon name="messages" size={12} />Discuss</Button>{/if}
         {#if blobLink(reviewedSha, finding.file, first, finding.line)}
           <IconButton icon="external-link" label="Open this code on GitHub at the reviewed commit" onclick={() => openExternal(blobLink(reviewedSha, finding.file, first, finding.line)!)} />
         {/if}
@@ -932,7 +930,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         <div class="hl-inline-post mine" data-reply-draft={reply.id}>
           <div class="hl-row hl-review-wrap"><span class="hl-chip hl-you">You</span><span class="hl-chip {reply.ghId ? 'info' : ''}">{reply.ghId ? 'In pending review' : 'Local draft'}</span>
             <span class="grow"></span>
-            {#if !reply.ghId}<button type="button" class="ws-btn-tiny hl-post" disabled={rowBusy !== null} onclick={() => replyNow(thread, reply.body, reply.id)}><Icon name="send" size={12} />Post now</button>{/if}
+            {#if !reply.ghId}<Button size="sm" class="hl-post" disabled={rowBusy !== null} onclick={() => replyNow(thread, reply.body, reply.id)}><Icon name="send" size={12} />Post now</Button>{/if}
             <IconButton icon="x" label="Remove this reply draft" disabled={removingDraft === reply.id} onclick={() => removeDraft(reply.id)} />
           </div>
           <Markdown text={reply.body} />
@@ -942,14 +940,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         <textarea rows="3" value={text} placeholder="Write a reply…" oninput={(event) => (replyText[thread.id] = event.currentTarget.value)}></textarea>
       </label>
       <div class="hl-row hl-review-wrap">
-        <button type="button" class="ws-btn-tiny" class:is-busy={rowBusy === `reply:${thread.id}`} disabled={rowBusy !== null || !text.trim() || !thread.nodeId}
-          title={thread.nodeId ? 'Add to your private pending review. Nothing is published until you submit the review.' : 'Refresh the threads first'}
-          onclick={() => replyToReview(thread)}><Icon name="message-square-plus" size={12} />Add to pending review</button>
-        <button type="button" class="ws-btn-tiny hl-post" disabled={rowBusy !== null || !text.trim()} title="Post this reply now, in your name (asks once)"
-          onclick={() => replyNow(thread, text)}><Icon name="send" size={12} />Post reply now</button>
+        <Button size="sm" class={` ${rowBusy === `reply:${thread.id}` ? 'is-busy' : ''}`} disabled={rowBusy !== null || !text.trim() || !thread.nodeId} title={thread.nodeId ? 'Add to your private pending review. Nothing is published until you submit the review.' : 'Refresh the threads first'} onclick={() => replyToReview(thread)}><Icon name="message-square-plus" size={12} />Add to pending review</Button>
+        <Button size="sm" class="hl-post" disabled={rowBusy !== null || !text.trim()} title="Post this reply now, in your name (asks once)" onclick={() => replyNow(thread, text)}><Icon name="send" size={12} />Post reply now</Button>
         <span class="grow"></span>
-        {#if discussSession}<button type="button" class="ws-btn-tiny" title="Quote this thread in the AI review session" onclick={() => discuss([quoteThread(thread)])}><Icon name="messages" size={12} />Quote to Copilot</button>{/if}
-        {#if thread.url}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(thread.url!)}><Icon name="external-link" size={12} />Open on GitHub</button>{/if}
+        {#if discussSession}<Button size="sm" title="Quote this thread in the AI review session" onclick={() => discuss([quoteThread(thread)])}><Icon name="messages" size={12} />Quote to Copilot</Button>{/if}
+        {#if thread.url}<Button size="sm" onclick={() => openExternal(thread.url!)}><Icon name="external-link" size={12} />Open on GitHub</Button>{/if}
       </div>
     {/if}
   </div>
@@ -961,7 +956,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <Icon name="square-pen" size={12} /><span class="hl-chip hl-you">You</span>
       <span class="hl-chip {item.ghId ? 'info' : ''}">{item.ghId ? 'In pending review' : 'Local draft'}</span>
       <span class="grow"></span>
-      <button type="button" class="ws-btn-tiny" onclick={() => showPanel('drafts')}>Pending review</button>
+      <Button size="sm" onclick={() => showPanel('drafts')}>Pending review</Button>
       <IconButton icon="x" label="Remove this comment" disabled={removingDraft === item.id} onclick={() => removeDraft(item.id)} />
     </div>
     <Markdown text={item.body} />
@@ -977,7 +972,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 <dialog bind:this={setupDialog} class="hl-review-dialog" aria-labelledby="review-setup-title">
   <form onsubmit={(event) => { event.preventDefault(); startConfiguredReview(); }}>
     <header class="hl-row"><h2 id="review-setup-title">AI code review</h2><span class="grow"></span>
-      <button type="button" class="ws-btn-small" aria-label="Close review setup" onclick={() => setupDialog.close()}><Icon name="x" size={14} /></button>
+      <Button aria-label="Close review setup" onclick={() => setupDialog.close()}><Icon name="x" size={14} /></Button>
     </header>
     <p class="ws-faint small">Choose the depth. Reviewers can read code but cannot change it or publish comments.</p>
     <div class="hl-review-modes">
@@ -991,17 +986,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     <div class="hl-review-options">
       <div class="hl-field"><span>Agent</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review agent" onchange={(value) => reviewAgent = value} /></div>
       <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
-      <label class="hl-field"><span>Effort</span><select bind:value={reviewThinking} aria-label="Review effort">{#each effortLevels as level}<option value={level}>{level}</option>{/each}</select></label>
+      <label class="hl-field"><span>Effort</span><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></label>
       {#if store.backend === 'copilot'}
-        <label class="hl-field"><span>Context size</span><select bind:value={reviewContext} aria-label="Review context size"><option value="default">Default</option><option value="long_context">Long context (if supported)</option></select></label>
+        <label class="hl-field"><span>Context size</span><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></label>
       {:else}
         <label class="hl-field"><span>Context size (tokens)</span><input type="number" min="1" max={configuredModel?.contextWindow ?? undefined} bind:value={reviewLimit} placeholder="Model maximum" /></label>
       {/if}
     </div>
     <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge. Context is how much code and conversation the model can keep in mind.</p>
     <div class="hl-row" style="justify-content:flex-end">
-      <button type="button" class="ws-btn-small" onclick={() => setupDialog.close()}>Cancel</button>
-      <button type="submit" class="ws-btn-send" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</button>
+      <Button onclick={() => setupDialog.close()}>Cancel</Button>
+      <Button variant="send" type="submit" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</Button>
     </div>
   </form>
 </dialog>
@@ -1012,16 +1007,15 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     <div class="hl-row" style="justify-content:space-between">
       <h2 style="font-size:14px">PR Reviews</h2>
       <span class="hl-row">
-        <button type="button" class="ws-btn-new" class:on={adding} aria-pressed={adding}
-          onclick={() => (adding = !adding)}>
+        <Button variant="primary" class={` ${adding ? 'on' : ''}`} pressed={adding} onclick={() => (adding = !adding)}>
           <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
-        </button>
+        </Button>
         <CollapseToggle side="left" collapsed={false} label="reviews list" onToggle={() => setList(false)} />
       </span>
     </div>
 
     {#if adding}
-      <form class="ws-group" onsubmit={(event) => { event.preventDefault(); void addReview(); }} style="padding:9px">
+      <Card as="form" onsubmit={(event: SubmitEvent) => { event.preventDefault(); void addReview(); }} style="padding:9px">
         <div class="hl-row ws-seg">
           <button type="button" aria-pressed={addMode === 'link'} onclick={() => (addMode = 'link')}>PR link</button>
           <button type="button" aria-pressed={addMode === 'browse'} onclick={() => (addMode = 'browse')}>Browse repositories</button>
@@ -1046,15 +1040,15 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           {#if prNote}<p class="ws-faint small" role="alert">{prNote}</p>{/if}
         {/if}
         <div class="hl-row">
-          <button type="submit" class="ws-btn-send" class:is-busy={busy === 'add'} disabled={busy === 'add' || (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr)}>
+          <Button variant="send" class={` ${busy === 'add' ? 'is-busy' : ''}`} type="submit" disabled={busy === 'add' || (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr)}>
             {#if busy === 'add'}<Spinner size={13} />{:else}<Icon name="plus" size={14} />{/if}
             {busy === 'add' ? 'Adding…' : 'Add'}
-          </button>
-          <button type="button" class="ws-btn-small" onclick={() => (adding = false)}>
+          </Button>
+          <Button onclick={() => (adding = false)}>
             <Icon name="x" size={13} />Cancel
-          </button>
+          </Button>
         </div>
-      </form>
+      </Card>
     {/if}
 
     {#each reviews as review (review.id)}
@@ -1101,25 +1095,21 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         </div>
         <span class="grow"></span>
         <div class="hl-row hl-review-wrap">
-          <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head, not your working branch"
-            onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))}><Icon name="folder" size={13} />Explorer</button>
-          <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head in VS Code"
-            onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode' }))}><Icon name="file-code" size={13} />VS Code</button>
+          <Button disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head, not your working branch" onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))}><Icon name="folder" size={13} />Explorer</Button>
+          <Button disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head in VS Code" onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode' }))}><Icon name="file-code" size={13} />VS Code</Button>
           {#if activeRun}
             <span class="hl-chip info"><Spinner size={10} />{activeRun.kind} review running…</span>
-            <button type="button" class="ws-btn-small" class:is-busy={rowBusy === `stop:${activeRun.id}`} disabled={rowBusy === `stop:${activeRun.id}`}
-              title="Stop the running review sessions" onclick={() => act(`stop:${activeRun.id}`, () => store.stopReview(selected!.id, activeRun.id), 'Review stopped')}>
+            <Button class={` ${rowBusy === `stop:${activeRun.id}` ? 'is-busy' : ''}`} disabled={rowBusy === `stop:${activeRun.id}`} title="Stop the running review sessions" onclick={() => act(`stop:${activeRun.id}`, () => store.stopReview(selected!.id, activeRun.id), 'Review stopped')}>
               {#if rowBusy === `stop:${activeRun.id}`}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
               Stop
-            </button>
+            </Button>
           {:else}
-            <button type="button" class="ws-btn-small" class:is-busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title="Choose review depth, agent, model, effort and context">
+            <Button class={` ${busy === 'start' ? 'is-busy' : ''}`} disabled={busy === 'start'} onclick={openReviewSetup} title="Choose review depth, agent, model, effort and context">
               {#if busy === 'start'}<Spinner size={11} />{:else}<Icon name="scan-search" size={13} />{/if}
               AI code review
-            </button>
+            </Button>
           {/if}
-          <button type="button" class="ws-btn-small" class:on={drawerOpen && panel === 'drafts'} title="Your comments and replies waiting to be submitted as one review"
-            onclick={() => showPanel('drafts')}><Icon name="square-pen" size={13} />Pending review ({store.drafts.length})</button>
+          <Button class={` ${drawerOpen && panel === 'drafts' ? 'on' : ''}`} title="Your comments and replies waiting to be submitted as one review" onclick={() => showPanel('drafts')}><Icon name="square-pen" size={13} />Pending review ({store.drafts.length})</Button>
           {#if shownRun?.verdict}<span class="hl-chip {shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'}" title="AI recommendation, not a submitted GitHub review">AI: {REVIEW_VERDICTS[shownRun.verdict] ?? shownRun.verdict}</span>{/if}
           {#if headMoved}<span class="hl-chip warn" title="The pull request has new commits since its last review">new commits since {short(lastDone?.headSha)}</span>{/if}
         </div>
@@ -1142,7 +1132,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             <details><summary class="ws-faint small">Checks and PR description</summary>
               {#each pr.checks as check}
                 <div class="hl-row hl-review-wrap"><span class="hl-chip">{check.state.toLowerCase()}</span>
-                  <button type="button" class="ws-btn-tiny" disabled={!check.url} onclick={() => check.url && openExternal(check.url)}>{check.name}<Icon name="external-link" size={11} /></button>
+                  <Button size="sm" disabled={!check.url} onclick={() => check.url && openExternal(check.url)}>{check.name}<Icon name="external-link" size={11} /></Button>
                 </div>
               {/each}
               <Markdown text={pr.body || 'No description.'} />
@@ -1163,10 +1153,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <span class="hl-chip warn" title="Findings, drafts and posted comments whose file changed after the commit they were written on">
             {affected.length} affected{invalidatedCount ? ` · ${invalidatedCount} code changed` : ''}
           </span>
-          <button type="button" class="ws-btn-tiny" disabled={!!activeRun || busy === 'start'} onclick={() => reReview(affected)}
-            title="One read-only reviewer looks again at only the affected findings and comments, at the current head">
+          <Button size="sm" disabled={!!activeRun || busy === 'start'} onclick={() => reReview(affected)} title="One read-only reviewer looks again at only the affected findings and comments, at the current head">
             <Icon name="scan-search" size={12} />Re-review affected ({affected.length})
-          </button>
+          </Button>
         {/if}
         <span class="grow"></span>
         <span class="ws-faint small" title={pollError ?? 'The pull request is checked every 15 seconds while this window is visible.'}>
@@ -1180,15 +1169,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           {#if files.length > 0}
             {@const at = files.findIndex((file) => file.path === openFile)}
             <div class="hl-row hl-review-filebar">
-              <button type="button" class="ws-btn-tiny" aria-label="Previous file" title="Previous file" disabled={at <= 0} onclick={() => stepFile(-1)}><Icon name="arrow-up" size={12} /></button>
-              <button type="button" class="ws-btn-tiny" aria-label="Next file" title="Next file" disabled={at < 0 || at >= files.length - 1} onclick={() => stepFile(1)}><Icon name="arrow-down" size={12} /></button>
+              <Button size="sm" aria-label="Previous file" title="Previous file" disabled={at <= 0} onclick={() => stepFile(-1)}><Icon name="arrow-up" size={12} /></Button>
+              <Button size="sm" aria-label="Next file" title="Next file" disabled={at < 0 || at >= files.length - 1} onclick={() => stepFile(1)}><Icon name="arrow-down" size={12} /></Button>
               <span class="ws-faint small" title="Changed files">{at + 1}/{files.length}</span>
-              <select aria-label="Changed file" bind:value={openFile}>
-                {#each files as file (file.path)}<option value={file.path}>{file.path} (+{file.added} −{file.removed})</option>{/each}
-              </select>
+              <Select options={[...files.map((file) => ({ value: file.path, label: `${file.path} (+${file.added} −${file.removed})` }))]} value={openFile ?? undefined} onchange={(next) => { openFile = next as typeof openFile; }} ariaLabel="Changed file" />
               {#each files.filter((file) => file.path === openFile) as file (file.path)}
-                <button type="button" class="ws-btn-tiny" onclick={() => commentOn(focusedThread?.path === file.path ? focusedThread.line ?? 1 : 1)}>Add line comment</button>
-                <button type="button" class="ws-btn-tiny" disabled={!blobLink(selected.headSha, file.path)} onclick={() => openExternal(blobLink(selected!.headSha, file.path)!)}>GitHub<Icon name="external-link" size={11} /></button>
+                <Button size="sm" onclick={() => commentOn(focusedThread?.path === file.path ? focusedThread.line ?? 1 : 1)}>Add line comment</Button>
+                <Button size="sm" disabled={!blobLink(selected.headSha, file.path)} onclick={() => openExternal(blobLink(selected!.headSha, file.path)!)}>GitHub<Icon name="external-link" size={11} /></Button>
               {/each}
             </div>
             {#each files.filter((file) => file.path === openFile) as file (file.path)}
@@ -1209,10 +1196,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     <form class="hl-inline hl-inline-compose" aria-label={`New comment on line ${row.new}`} onsubmit={(event) => { event.preventDefault(); void addLineComment(row.new!); }}>
                       <label class="hl-field"><span>Comment on {file.path}:{row.new}</span><textarea rows="3" bind:value={inlineBody} placeholder="Write a review comment…"></textarea></label>
                       <div class="hl-row hl-review-wrap">
-                        <button type="submit" class="ws-btn-tiny" disabled={!inlineBody.trim() || rowBusy !== null} title="Add to your private pending review"><Icon name="message-square-plus" size={12} />Add to review</button>
-                        <button type="button" class="ws-btn-tiny hl-post" disabled={!inlineBody.trim() || posting !== null}
-                          onclick={async () => { if (await postNow(`line:${row.new}`, { path: file.path, line: row.new!, body: inlineBody }, false)) { inlineLine = null; inlineBody = ''; } }}><Icon name="send" size={12} />Post now</button>
-                        <button type="button" class="ws-btn-tiny" onclick={() => (inlineLine = null)}>Cancel</button>
+                        <Button size="sm" type="submit" disabled={!inlineBody.trim() || rowBusy !== null} title="Add to your private pending review"><Icon name="message-square-plus" size={12} />Add to review</Button>
+                        <Button size="sm" class="hl-post" disabled={!inlineBody.trim() || posting !== null} onclick={async () => { if (await postNow(`line:${row.new}`, { path: file.path, line: row.new!, body: inlineBody }, false)) { inlineLine = null; inlineBody = ''; } }}><Icon name="send" size={12} />Post now</Button>
+                        <Button size="sm" onclick={() => (inlineLine = null)}>Cancel</Button>
                       </div>
                     </form>
                   {/if}
@@ -1227,7 +1213,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {/each}
           {:else}
             <p class="ws-faint small hl-review-loading">
-              {#if busy === 'load'}<Spinner size={11} />Loading the diff…{:else}{diffError ? `Could not load diff: ${diffError}` : 'This PR has no diff.'}<button type="button" class="ws-btn-tiny" onclick={() => loadReview(selected!.id)}>Retry</button>{/if}
+              {#if busy === 'load'}<Spinner size={11} />Loading the diff…{:else}{diffError ? `Could not load diff: ${diffError}` : 'This PR has no diff.'}<Button size="sm" onclick={() => loadReview(selected!.id)}>Retry</Button>{/if}
             </p>
           {/if}
         </div>
@@ -1240,10 +1226,10 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <div class="hl-row hl-review-drawer-head">
             <strong class="small">{PANELS.find((item) => item.id === panel)?.label}</strong>
             <span class="grow"></span>
-            <button type="button" class="ws-btn-tiny" aria-label="Close the review panel" title="Close the panel to give the diff the full width" onclick={() => setDrawer(false)}><Icon name="x" size={12} /></button>
+            <Button size="sm" aria-label="Close the review panel" title="Close the panel to give the diff the full width" onclick={() => setDrawer(false)}><Icon name="x" size={12} /></Button>
           </div>
           {#if panel === 'findings'}
-          <section class="ws-group" style="padding:9px" aria-label="Findings">
+          <Card as="section" style="padding:9px" aria-label="Findings">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="scan-search" size={13} /> Findings</span>
               {#if shownRun}<span class="ws-faint small">{fmtTime(shownRun.createdAt)} · {short(shownRun.headSha)}</span>{/if}
@@ -1254,26 +1240,22 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {/if}
             {#if findings.length}
               <div class="hl-row hl-pick-bar">
-                <button type="button" class="ws-btn-tiny" onclick={() => (picked = findings.map(findingKey))}>Select all</button>
+                <Button size="sm" onclick={() => (picked = findings.map(findingKey))}>Select all</Button>
                 {#if affected.some((key) => key.startsWith('finding:'))}
-                  <button type="button" class="ws-btn-tiny" onclick={() => (picked = affected.filter((key) => key.startsWith('finding:')))}>Select affected</button>
+                  <Button size="sm" onclick={() => (picked = affected.filter((key) => key.startsWith('finding:')))}>Select affected</Button>
                 {/if}
-                {#if picked.length}<button type="button" class="ws-btn-tiny" onclick={() => (picked = [])}>Clear</button>{/if}
+                {#if picked.length}<Button size="sm" onclick={() => (picked = [])}>Clear</Button>{/if}
               </div>
               <div class="hl-row hl-pick-bar hl-review-wrap">
-                <button type="button" class="ws-btn-tiny" class:is-busy={rowBusy === 'add-findings'} disabled={!pickedFindings.length || rowBusy !== null}
-                  title="Add the selected findings, with their proposed comments, to your private pending review. Nothing is published until you submit."
-                  onclick={() => addFindings(pickedFindings)}>
+                <Button size="sm" class={` ${rowBusy === 'add-findings' ? 'is-busy' : ''}`} disabled={!pickedFindings.length || rowBusy !== null} title="Add the selected findings, with their proposed comments, to your private pending review. Nothing is published until you submit." onclick={() => addFindings(pickedFindings)}>
                   {#if rowBusy === 'add-findings'}<Spinner size={11} />{:else}<Icon name="message-square-plus" size={12} />{/if}Add selected to review ({pickedFindings.length})
-                </button>
+                </Button>
                 {#if discussSession}
-                  <button type="button" class="ws-btn-tiny" disabled={!pickedFindings.length} title="Quote the selected findings in the AI review session, to discuss them with Copilot"
-                    onclick={() => discuss(pickedFindings.map(quoteFinding))}><Icon name="messages" size={12} />Discuss selected ({pickedFindings.length})</button>
+                  <Button size="sm" disabled={!pickedFindings.length} title="Quote the selected findings in the AI review session, to discuss them with Copilot" onclick={() => discuss(pickedFindings.map(quoteFinding))}><Icon name="messages" size={12} />Discuss selected ({pickedFindings.length})</Button>
                 {/if}
-                <button type="button" class="ws-btn-tiny" disabled={!picked.length || !!activeRun || busy === 'start'} onclick={() => reReview(picked)}
-                  title="One read-only reviewer looks again at only the ticked items, at the current head">
+                <Button size="sm" disabled={!picked.length || !!activeRun || busy === 'start'} onclick={() => reReview(picked)} title="One read-only reviewer looks again at only the ticked items, at the current head">
                   <Icon name="scan-search" size={12} />Re-review selected ({picked.length})
-                </button>
+                </Button>
               </div>
             {/if}
             {#each findings as finding (finding.id)}
@@ -1301,13 +1283,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {/if}
             {#if !findings.length}
               <p class="ws-faint small">{activeRun ? 'Review in progress. Findings appear here when the reviewer finishes.' : shownRun?.state === 'done' ? 'This review reported no findings.' : 'Start an AI code review to collect findings.'}</p>
-              {#if activeRun?.sessionIds[0]}<button type="button" class="ws-btn-small" onclick={() => openSession(activeRun!.sessionIds[0])}>Open reviewer session</button>{/if}
+              {#if activeRun?.sessionIds[0]}<Button onclick={() => openSession(activeRun!.sessionIds[0])}>Open reviewer session</Button>{/if}
               {#if shownRun?.error}<p class="ws-faint small">Review failed: {shownRun.error}</p>{/if}
             {/if}
-          </section>
+          </Card>
           {/if}
           {#if panel === 'drafts'}
-          <section class="ws-group" style="padding:9px" aria-label="Draft comments">
+          <Card as="section" style="padding:9px" aria-label="Draft comments">
             <header class="ws-group-head"><span class="ws-group-name"><Icon name="message-square" size={13} /> Draft comments</span><span class="ws-count">{store.drafts.length}</span></header>
             {#each store.drafts as draftComment (draftComment.id)}
               {@const dstate = draftState(draftComment.id)}
@@ -1319,25 +1301,21 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   {#if dstate !== 'current'}<span class="hl-chip warn" title={stateTitle(dstate)}>{stateLabel(dstate)}</span>
                   {:else if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<span class="hl-chip warn" title="Written on an older commit">{short(draftComment.sha)}</span>{/if}
                   <span class="grow"></span>
-                  <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === draftComment.id} disabled={posting !== null || !!draftComment.ghId || !!draftComment.inReplyTo}
-                    title={draftComment.inReplyTo ? 'Post a reply now from its thread in the diff' : 'Post just this comment to GitHub now, in your name (asks once)'}
-                    onclick={() => postNow(draftComment.id, { path: draftComment.path, line: draftComment.line, startLine: draftComment.startLine ?? null, body: draftComment.body, findingId: draftComment.findingId ?? null, draftId: draftComment.id }, dstate !== 'current' || !!(draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha))}>
+                  <Button size="sm" class={`hl-post ${posting === draftComment.id ? 'is-busy' : ''}`} disabled={posting !== null || !!draftComment.ghId || !!draftComment.inReplyTo} title={draftComment.inReplyTo ? 'Post a reply now from its thread in the diff' : 'Post just this comment to GitHub now, in your name (asks once)'} onclick={() => postNow(draftComment.id, { path: draftComment.path, line: draftComment.line, startLine: draftComment.startLine ?? null, body: draftComment.body, findingId: draftComment.findingId ?? null, draftId: draftComment.id }, dstate !== 'current' || !!(draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha))}>
                     {#if posting === draftComment.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}Post
-                  </button>
-                  <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this draft" title="Remove this draft" disabled={removingDraft === draftComment.id || busy === 'save-draft'} onclick={() => removeDraft(draftComment.id)}>
-                    {#if removingDraft === draftComment.id}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
-                  </button>
+                  </Button>
+                  <IconButton icon="x" label="Remove this draft" disabled={removingDraft === draftComment.id || busy === 'save-draft'} onclick={() => removeDraft(draftComment.id)} busy={removingDraft === draftComment.id} />
                 </div>
                 {#if editingDraft === draftComment.id}
                   <label class="hl-field"><span>Comment</span><textarea bind:value={editBody} rows="6"></textarea></label>
                   <div class="hl-row">
-                    <button type="button" class="ws-btn-tiny" disabled={!editBody.trim() || rowBusy === 'edit-draft'} onclick={() => act('edit-draft', async () => { await store.updateReviewDraft(selected!.id, draftComment.id, editBody); editingDraft = null; })}>Save locally</button>
-                    <button type="button" class="ws-btn-tiny" onclick={() => editingDraft = null}>Cancel</button>
+                    <Button size="sm" disabled={!editBody.trim() || rowBusy === 'edit-draft'} onclick={() => act('edit-draft', async () => { await store.updateReviewDraft(selected!.id, draftComment.id, editBody); editingDraft = null; })}>Save locally</Button>
+                    <Button size="sm" onclick={() => editingDraft = null}>Cancel</Button>
                   </div>
                 {:else}
                   <Markdown text={draftComment.body} />
                   <div class="hl-row">
-                    <button type="button" class="ws-btn-tiny" onclick={() => { editingDraft = draftComment.id; editBody = draftComment.body; }}>Edit</button>
+                    <Button size="sm" onclick={() => { editingDraft = draftComment.id; editBody = draftComment.body; }}>Edit</Button>
                     <span class="ws-faint small">{draftComment.ghId ? draftComment.body === draftComment.ghBody ? 'Saved on GitHub' : 'Local changes · save to GitHub to sync' : 'Local draft'}</span>
                   </div>
                 {/if}
@@ -1349,45 +1327,40 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <div class="ws-faint small">{openFile}</div>
                 <label class="hl-field"><span>New-file line</span><input type="number" min="1" step="1" bind:value={commentLine} /></label>
                 <label class="hl-field"><span>Comment text</span><textarea bind:value={commentBody} rows="5"></textarea></label>
-                <button type="button" class="ws-btn-small" disabled={!commentBody.trim() || !Number.isInteger(commentLine) || commentLine < 1 || rowBusy === 'manual-draft'} onclick={addManualComment}>Add local draft</button>
+                <Button disabled={!commentBody.trim() || !Number.isInteger(commentLine) || commentLine < 1 || rowBusy === 'manual-draft'} onclick={addManualComment}>Add local draft</Button>
               </details>
             {/if}
             <label class="hl-field"><span>Summary</span><textarea bind:value={submitBody} oninput={(event) => selectedKey && summaryCache.set(selectedKey, event.currentTarget.value)} rows="5" placeholder="Optional review summary…"></textarea></label>
             <div class="hl-row hl-review-wrap">
-              <button type="button" class="ws-btn-small" disabled={!!busy || !!editingDraft || (!selected.pendingReview && !store.drafts.length && !submitBody.trim())} onclick={saveToGitHub}>
+              <Button disabled={!!busy || !!editingDraft || (!selected.pendingReview && !store.drafts.length && !submitBody.trim())} onclick={saveToGitHub}>
                 {#if busy === 'save-draft'}<Spinner size={12} />{/if}Save draft to GitHub
-              </button>
-              {#if selected.pendingReview}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(selected!.pendingReview!.url)}>Open pending review<Icon name="external-link" size={12} /></button>{/if}
+              </Button>
+              {#if selected.pendingReview}<Button size="sm" onclick={() => openExternal(selected!.pendingReview!.url)}>Open pending review<Icon name="external-link" size={12} /></Button>{/if}
             </div>
             <div class="hl-row hl-review-wrap">
-              <select bind:value={submitEvent} aria-label="Review event">
-                <option value="COMMENT">Comment</option>
-                <option value="APPROVE">Approve</option>
-                <option value="REQUEST_CHANGES">Request changes</option>
-              </select>
-              <button type="button" class="ws-btn-send" class:is-busy={busy === 'submit'} disabled={!!busy || !!editingDraft || (submitEvent === 'COMMENT' && store.drafts.length === 0 && !submitBody.trim())} onclick={submit}>
+              <Select options={[{ value: 'COMMENT', label: 'Comment' }, { value: 'APPROVE', label: 'Approve' }, { value: 'REQUEST_CHANGES', label: 'Request changes' }]} value={submitEvent} onchange={(next) => { submitEvent = next as typeof submitEvent; }} ariaLabel="Review event" />
+              <Button variant="send" class={` ${busy === 'submit' ? 'is-busy' : ''}`} disabled={!!busy || !!editingDraft || (submitEvent === 'COMMENT' && store.drafts.length === 0 && !submitBody.trim())} onclick={submit}>
                 {#if busy === 'submit'}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
                 {busy === 'submit' ? 'Submitting…' : 'Submit review'}
-              </button>
+              </Button>
             </div>
-          </section>
+          </Card>
           {/if}
           {#if panel === 'history'}
-          <section class="ws-group" style="padding:9px" aria-label="Posted comments">
+          <Card as="section" style="padding:9px" aria-label="Posted comments">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="send" size={13} /> Posted</span>
               <span class="ws-count">{posted.length}</span>
               <span class="grow"></span>
               {#if runningCheck}
-                <button type="button" class="ws-btn-tiny" onclick={() => runningCheck.sessionId && openSession(runningCheck.sessionId)} title="Open the session of the running check">
+                <Button size="sm" onclick={() => runningCheck.sessionId && openSession(runningCheck.sessionId)} title="Open the session of the running check">
                   <Spinner size={11} />Checking…
-                </button>
+                </Button>
               {:else if posted.length}
-                <button type="button" class="ws-btn-tiny" class:is-busy={rowBusy === 'check'} disabled={rowBusy === 'check'}
-                  title="A read-only session reads the current code and marks each posted comment" onclick={() => check()}>
+                <Button size="sm" class={` ${rowBusy === 'check' ? 'is-busy' : ''}`} disabled={rowBusy === 'check'} title="A read-only session reads the current code and marks each posted comment" onclick={() => check()}>
                   {#if rowBusy === 'check'}<Spinner size={11} />{:else}<Icon name="list-checks" size={12} />{/if}
                   Check if addressed
-                </button>
+                </Button>
               {/if}
             </header>
             {#each posted as comment (comment.id)}
@@ -1409,11 +1382,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <div class="hl-row">
                   <span class="ws-faint small">{fmtTime(comment.postedAt)} · {short(comment.sha)}</span>
                   <span class="grow"></span>
-                  <select class="hl-review-status" aria-label="Addressed status" value={comment.addressed?.status ?? ''} disabled={rowBusy === `mark:${comment.id}`}
-                    onchange={(event) => mark({ postedId: comment.id }, (event.currentTarget as HTMLSelectElement).value)}>
-                    <option value="">Not checked</option>
-                    {#each STATUSES as status (status.value)}<option value={status.value}>{status.label}</option>{/each}
-                  </select>
+                  <Select options={[{ value: '', label: 'Not checked' }, ...STATUSES.map((status) => ({ value: status.value, label: status.label }))]} value={comment.addressed?.status ?? ''} onchange={(next) => mark({ postedId: comment.id }, next)} disabled={rowBusy === `mark:${comment.id}`} ariaLabel="Addressed status" />
                 </div>
               </div>
             {/each}
@@ -1430,31 +1399,28 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 </div>
               {/each}
             {/if}
-          </section>
+          </Card>
           {/if}
           {#if panel === 'discussion'}
-          <section class="ws-group" style="padding:9px" aria-label="Threads on GitHub">
+          <Card as="section" style="padding:9px" aria-label="Threads on GitHub">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="messages" size={13} /> On GitHub</span>
               {#if threads}<span class="ws-count">{threads.length}</span>{/if}
               <span class="grow"></span>
-              <button type="button" class="ws-btn-tiny" class:is-busy={busy === 'threads'} disabled={busy === 'threads'} onclick={loadThreads}
-                title="Read the review threads of the pull request: replies, and whether later commits moved the code (outdated)">
+              <Button size="sm" class={` ${busy === 'threads' ? 'is-busy' : ''}`} disabled={busy === 'threads'} onclick={loadThreads} title="Read the review threads of the pull request: replies, and whether later commits moved the code (outdated)">
                 {#if busy === 'threads'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
                 {threads ? 'Refresh' : 'Load threads'}
-              </button>
+              </Button>
             </header>
             {#if threadsError}<p class="ws-faint small">Could not read the threads: {threadsError}</p>{/if}
             <label class="hl-field"><span>Find a comment</span><input bind:value={threadSearch} placeholder="Search people, files, comments…" /></label>
             {#if focusedThread}
               <div class="hl-row">
-                <button type="button" class="ws-btn-tiny" disabled={filteredThreads[0]?.id === focusedThread.id} onclick={() => nextThread(-1)}>Previous</button>
+                <Button size="sm" disabled={filteredThreads[0]?.id === focusedThread.id} onclick={() => nextThread(-1)}>Previous</Button>
                 <span class="ws-faint small">{filteredThreads.findIndex((thread) => thread.id === focusedThread.id) + 1} of {filteredThreads.length}</span>
-                <button type="button" class="ws-btn-tiny" disabled={filteredThreads.at(-1)?.id === focusedThread.id} onclick={() => nextThread(1)}>Next</button>
+                <Button size="sm" disabled={filteredThreads.at(-1)?.id === focusedThread.id} onclick={() => nextThread(1)}>Next</Button>
               </div>
-              <select aria-label="Choose comment" value={focusedThread.id} onchange={(event) => { const thread = filteredThreads.find((item) => item.id === Number(event.currentTarget.value)); if (thread) chooseThread(thread); }}>
-                {#each filteredThreads as thread}<option value={thread.id}>{person(thread.author, thread.authorName)}: {thread.path}:{thread.line ?? '?'} — {thread.body.slice(0, 70)}</option>{/each}
-              </select>
+              <Select options={filteredThreads.map((thread) => ({ value: String(thread.id), label: `${person(thread.author, thread.authorName)}: ${thread.path}:${thread.line ?? '?'} — ${thread.body.slice(0, 70)}` }))} value={String(focusedThread.id)} onchange={(next) => { const thread = filteredThreads.find((item) => item.id === Number(next)); if (thread) chooseThread(thread); }} ariaLabel="Choose comment" />
             {/if}
             {#each focusedThread ? [focusedThread] : [] as thread (thread.id)}
               <div class="hl-review-finding" data-thread={thread.id}>
@@ -1470,22 +1436,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 </div>
                 <div class="ws-faint small">{person(thread.author, thread.authorName)} · {thread.createdAt ? fmtTime(thread.createdAt) : ''}</div>
                 <Markdown text={thread.body} />
-                <button type="button" class="ws-btn-tiny" disabled={!files.some((file) => file.path === thread.path)} onclick={() => { chooseThread(thread); void goToThread(thread); }}>Show in diff</button>
+                <Button size="sm" disabled={!files.some((file) => file.path === thread.path)} onclick={() => { chooseThread(thread); void goToThread(thread); }}>Show in diff</Button>
                 {#if thread.diffHunk}<details open><summary class="ws-faint small">{thread.outdated ? 'Original comment context (outdated)' : 'Comment code context'}</summary><pre class="hl-review-context">{thread.diffHunk}</pre></details>{/if}
                 {#each thread.replies as reply}
                   <div class="hl-review-reply"><span class="ws-faint small">{person(reply.author, reply.authorName)}</span><Markdown text={reply.body} /></div>
                 {/each}
                 <div class="hl-row">
                   <span class="grow"></span>
-                  <button type="button" class="ws-btn-tiny" disabled={!!runningCheck || rowBusy === 'check'} title="Ask a read-only session whether this thread is addressed"
-                    onclick={() => check({ threadIds: [thread.id] })}>
+                  <Button size="sm" disabled={!!runningCheck || rowBusy === 'check'} title="Ask a read-only session whether this thread is addressed" onclick={() => check({ threadIds: [thread.id] })}>
                     <Icon name="list-checks" size={12} />Check
-                  </button>
-                  <select class="hl-review-status" aria-label="Thread status" value={thread.addressed?.status ?? ''} disabled={rowBusy === `mark:${thread.id}`}
-                    onchange={(event) => mark({ threadId: thread.id }, (event.currentTarget as HTMLSelectElement).value)}>
-                    <option value="">Not checked</option>
-                    {#each STATUSES as status (status.value)}<option value={status.value}>{status.label}</option>{/each}
-                  </select>
+                  </Button>
+                  <Select options={[{ value: '', label: 'Not checked' }, ...STATUSES.map((status) => ({ value: status.value, label: status.label }))]} value={thread.addressed?.status ?? ''} onchange={(next) => mark({ threadId: thread.id }, next)} disabled={rowBusy === `mark:${thread.id}`} ariaLabel="Thread status" />
                 </div>
               </div>
             {/each}
@@ -1495,14 +1456,14 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               <details><summary class="ws-faint small">General discussion ({pr.comments.length})</summary>
                 {#each pr.comments as comment}
                   <div class="hl-review-finding"><div class="hl-row"><span>{person(comment.author)}</span>
-                    <button type="button" class="ws-btn-tiny" onclick={() => openExternal(comment.url)}>GitHub<Icon name="external-link" size={11} /></button></div><Markdown text={comment.body} /></div>
+                    <Button size="sm" onclick={() => openExternal(comment.url)}>GitHub<Icon name="external-link" size={11} /></Button></div><Markdown text={comment.body} /></div>
                 {/each}
               </details>
             {/if}
-          </section>
+          </Card>
           {/if}
           {#if panel === 'history'}
-          <section class="ws-group" style="padding:9px" aria-label="Run history">
+          <Card as="section" style="padding:9px" aria-label="Run history">
             <header class="ws-group-head"><span class="ws-group-name"><Icon name="activity" size={13} /> History</span><span class="ws-count">{selected.runs.length}</span></header>
             {#each selected.runs as run (run.id)}
               <div class="hl-review-run" class:on={run.id === shownRun?.id} data-run={run.id} data-state={run.state}>
@@ -1518,38 +1479,37 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <div class="hl-row" style="flex-wrap:wrap">
                   {#each run.slots ?? [] as slot (slot.slot)}
                     {#if slot.sessionId}
-                      <button type="button" class="ws-btn-tiny" onclick={() => openSession(slot.sessionId!)} title={`Open the ${slot.label} session (${slot.state})`}>
+                      <Button size="sm" onclick={() => openSession(slot.sessionId!)} title={`Open the ${slot.label} session (${slot.state})`}>
                         <Icon name="arrow-up-right" size={12} />{slot.label}
-                      </button>
+                      </Button>
                     {/if}
                   {:else}
                     {#each run.sessionIds as sessionId (sessionId)}
-                      <button type="button" class="ws-btn-tiny" onclick={() => openSession(sessionId)}>
+                      <Button size="sm" onclick={() => openSession(sessionId)}>
                         <Icon name="arrow-up-right" size={12} />Open session
-                      </button>
+                      </Button>
                     {/each}
                   {/each}
                   <span class="grow"></span>
                   {#if ACTIVE.has(run.state)}
-                    <button type="button" class="ws-btn-tiny" disabled={rowBusy === `stop:${run.id}`} onclick={() => act(`stop:${run.id}`, () => store.stopReview(selected!.id, run.id), 'Review stopped')}>
+                    <Button size="sm" disabled={rowBusy === `stop:${run.id}`} onclick={() => act(`stop:${run.id}`, () => store.stopReview(selected!.id, run.id), 'Review stopped')}>
                       <Icon name="square" size={12} />Stop
-                    </button>
+                    </Button>
                   {:else}
                     {#if run.state === 'interrupted'}
-                      <button type="button" class="ws-btn-tiny" disabled={!!activeRun || rowBusy === `resume:${run.id}`} onclick={() => act(`resume:${run.id}`, () => store.resumeReview(selected!.id, run.id), 'Review resumed')}>
+                      <Button size="sm" disabled={!!activeRun || rowBusy === `resume:${run.id}`} onclick={() => act(`resume:${run.id}`, () => store.resumeReview(selected!.id, run.id), 'Review resumed')}>
                         <Icon name="play" size={12} />Resume
-                      </button>
+                      </Button>
                     {/if}
-                    <button type="button" class="ws-btn-tiny" disabled={rowBusy === `discard:${run.id}`} aria-label="Discard this run"
-                      onclick={() => { if (window.confirm('Discard this run and its review files?')) void act(`discard:${run.id}`, () => store.discardReviewRun(selected!.id, run.id)); }}>
+                    <Button size="sm" disabled={rowBusy === `discard:${run.id}`} aria-label="Discard this run" onclick={() => { if (window.confirm('Discard this run and its review files?')) void act(`discard:${run.id}`, () => store.discardReviewRun(selected!.id, run.id)); }}>
                       <Icon name="trash" size={12} />Discard
-                    </button>
+                    </Button>
                   {/if}
                 </div>
               </div>
             {/each}
             {#if selected.runs.length === 0}<p class="ws-faint small">No run yet.</p>{/if}
-          </section>
+          </Card>
           {/if}
         </div>
         <div class="hl-review-strip" role="tablist" aria-label="Review panels" aria-orientation="vertical">
@@ -1566,10 +1526,10 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       </div>
     {:else}
       <div class="hl-empty" style="height:auto">
-        <div class="hl-empty-card">
+        <Card variant="empty">
           <h2>Review someone's pull request</h2>
           <p>Add a pull request by link or by browsing repositories, then choose a single or deep AI review. Reviewers are read-only: they cannot change the repository, push or post. Read comments, explore the code and save a private GitHub draft here. Nothing is published without your confirmation.</p>
-        </div>
+        </Card>
       </div>
     {/if}
   </div>
@@ -1604,7 +1564,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-code { display: grid; grid-auto-rows: max-content; align-content: start; gap: 6px; min-height: 0; padding-right: 8px; }
   .hl-review-code > :first-child { position: sticky; top: 0; z-index: 2; background: var(--bg); }
   .hl-review-filebar { flex-wrap: wrap; row-gap: 4px; }
-  .hl-review-filebar select { flex: 1 1 220px; min-width: 0; }
+  .hl-review-filebar :global(.hl-select) { flex: 1 1 220px; min-width: 0; }
   .hl-review-diff { max-height: none; min-height: 0; overflow: auto; }
   .hl-review-diff .hl-diff-line { display: flex; width: max-content; min-width: 100%; padding: 0; white-space: pre; }
   .hl-diff-num { flex: none; width: 5ch; padding: 0 6px 0 0; text-align: right; color: var(--muted); opacity: 0.7; user-select: none; background: none; border: 0; font: inherit; }
@@ -1628,7 +1588,6 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-finding .hl-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .hl-review-context { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); background: rgba(127, 127, 127, 0.08); padding: 8px; }
   .hl-review-compose { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
-  .hl-review-work select { max-width: 100%; min-width: 0; }
   .hl-review-work textarea { width: 100%; box-sizing: border-box; resize: vertical; }
   @container (max-width: 760px) {
     /* Too narrow for side by side: the panel floats over the diff instead of squeezing it. */

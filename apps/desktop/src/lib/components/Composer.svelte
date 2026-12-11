@@ -1,4 +1,6 @@
 <script lang="ts">
+import IconButton from '../ui/IconButton.svelte';
+import Button from '../ui/Button.svelte';
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
 import type { InputDraft } from '../drafts.svelte';
@@ -172,24 +174,20 @@ function stored(name: string) {
 
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-      <button type="button" class="ws-btn-tiny ws-btn-icon" title="Attach images or documents" aria-label="Attach images or documents"
-        disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()}>
-        {#if draft.uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
-      </button>
+      <IconButton icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={sending} />
       {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
       <span class="hl-composer-actions-spacer"></span>
       {#if busy && onStop}
-        <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={stopping} title="Stop the turn" disabled={stopping} onclick={stop}>
+        <Button variant="danger" size="md" class={` ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
           {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
           {stopping ? 'Stopping…' : 'Stop'}
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="ws-btn-send" class:is-busy={sending} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak}
-        title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+      <Button variant="send" class={` ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
         {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
         {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
-      </button>
+      </Button>
     </div>
   </div>
   {#if leak}
