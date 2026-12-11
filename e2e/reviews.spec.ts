@@ -157,7 +157,7 @@ test('Post sends one drafted comment to GitHub after one confirmation', async ({
 test('comments load automatically with full context, and editable drafts save privately to GitHub', async ({ page }) => {
   fs.writeFileSync(headFile, OLD);
   const number = 100 + (Date.now() % 9000);
-  const review = await api<{ id: string }>('POST', '/api/reviews', { scopeId: await scopeId(), url: `https://h.example/acme/widgets/pull/${number}` });
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
   await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
