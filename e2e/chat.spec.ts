@@ -102,6 +102,41 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
+test('composer controls fit a narrow panel and retain their labels', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await openScope(page);
+  await newSessionButton(page).click();
+
+  const pickers = page.locator('.hl-pickers-line');
+  await pickers.evaluate((element) => { element.style.width = '600px'; element.style.marginLeft = 'auto'; });
+  const model = page.getByRole('button', { name: /^model\s/i });
+  await expect(model.locator('.hl-picker-label')).toHaveCSS('clip-path', 'inset(50%)');
+  await expect(model.locator('.hl-picker-value')).toBeVisible();
+  await model.click();
+  await expect(page.getByPlaceholder('Search models')).toBeVisible();
+  await model.click();
+  await page.getByRole('button', { name: /^skills\s/i }).click();
+  const menuBounds = await page.locator('.hl-picker-pop').boundingBox();
+  expect(menuBounds).not.toBeNull();
+  expect(menuBounds!.x).toBeGreaterThanOrEqual(0);
+  expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(1500);
+  await page.getByRole('button', { name: /^skills\s/i }).click();
+
+  const composer = page.getByRole('group', { name: 'Message composer' });
+  await expect(composer.getByText('Enter sends', { exact: false })).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: 'Attach images or documents' })).toBeVisible();
+  await composer.getByRole('button', { name: 'Secrets for the agent' }).click();
+  const popover = composer.locator('.ws-secrets-pop');
+  await expect(popover).toBeVisible();
+  const bounds = await popover.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1500);
+
+  await pickers.evaluate((element) => { element.style.width = '900px'; });
+  await expect(model.locator('.hl-picker-label')).not.toHaveCSS('clip-path', 'inset(50%)');
+});
+
 test('streams an answer with markdown and a cost line', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Summarise this project.');

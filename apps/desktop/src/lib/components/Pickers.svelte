@@ -64,6 +64,23 @@ function toggle(next: Picker) {
   search = '';
 }
 
+function fitPicker(node: HTMLElement) {
+  function fit() {
+    node.style.translate = '';
+    const rect = node.getBoundingClientRect();
+    const offset = rect.right > window.innerWidth - 8
+      ? window.innerWidth - 8 - rect.right
+      : rect.left < 8 ? 8 - rect.left : 0;
+    node.style.translate = `${offset}px`;
+  }
+  fit();
+  const container = node.closest('.hl-pickers');
+  const observer = new ResizeObserver(fit);
+  if (container) observer.observe(container);
+  window.addEventListener('resize', fit);
+  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', fit); } };
+}
+
 async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
   if (!keepOpen) open = null;
   saving = picker;
@@ -105,11 +122,11 @@ async function chooseModel(item: ModelInfo) {
     <div class="hl-picker">
       <button type="button" class="hl-picker-btn" class:on={open === 'preset'} title="Agent preset: the system prompt and tools the agent starts with" onclick={() => toggle('preset')}>
         {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
-        <span>agent</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
+        <span class="hl-picker-label">agent</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
         <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
       </button>
       {#if open === 'preset'}
-        <div class="hl-picker-pop" role="menu">
+        <div class="hl-picker-pop" role="menu" use:fitPicker>
           {#each store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)) as item (item.id)}
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
               title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
@@ -128,11 +145,11 @@ async function chooseModel(item: ModelInfo) {
   <div class="hl-picker">
     <button type="button" class="hl-picker-btn" class:on={open === 'model'} title="Model" onclick={() => toggle('model')}>
       {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
-      <span>model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
+      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'model'}
-      <div class="hl-picker-pop" role="menu">
+      <div class="hl-picker-pop" role="menu" use:fitPicker>
         <input class="hl-picker-search" placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} />
         {#each models as item (`${item.provider}/${item.id}`)}
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
@@ -149,11 +166,11 @@ async function chooseModel(item: ModelInfo) {
   <div class="hl-picker">
     <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} title="Reasoning effort" onclick={() => toggle('thinking')}>
       {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
-      <span>effort</span><span class="hl-picker-value">{thinking}</span>
+      <span class="hl-picker-label">effort</span><span class="hl-picker-value">{thinking}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'thinking'}
-      <div class="hl-picker-pop" role="menu">
+      <div class="hl-picker-pop" role="menu" use:fitPicker>
         {#each thinkingLevels as level (level)}
           <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
             onclick={() => apply('thinking', 'thinking', level)}>
@@ -168,11 +185,11 @@ async function chooseModel(item: ModelInfo) {
     <button type="button" class="hl-picker-btn" class:on={open === 'context'} title={copilot ? 'Context size: choices supported by Copilot CLI' : 'Context size: token limit before automatic compaction'}
       disabled={store.activeSession?.state === 'running' || saving === 'context'} onclick={() => toggle('context')}>
       {#if saving === 'context'}<Spinner size={11} />{:else}<Icon name="layers" size={13} />{/if}
-      <span>context</span><span class="hl-picker-value">{contextLabel}</span>
+      <span class="hl-picker-label">context</span><span class="hl-picker-value">{contextLabel}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'context'}
-      <div class="hl-picker-pop" role="menu">
+      <div class="hl-picker-pop" role="menu" use:fitPicker>
         {#if copilot}
           {#each contextOptions as item (item.value)}
             <button type="button" class="hl-picker-item" class:on={item.value === (store.picks.contextTier ?? 'default')} role="menuitem"
@@ -202,11 +219,11 @@ async function chooseModel(item: ModelInfo) {
   <div class="hl-picker">
     <button type="button" class="hl-picker-btn" class:on={open === 'mode'} title="Mode: how freely the agent works before asking you" onclick={() => toggle('mode')}>
       {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name="sliders" size={13} />{/if}
-      <span>mode</span><span class="hl-picker-value">{mode}</span>
+      <span class="hl-picker-label">mode</span><span class="hl-picker-value">{mode}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'mode'}
-      <div class="hl-picker-pop" role="menu">
+      <div class="hl-picker-pop" role="menu" use:fitPicker>
         {#each MODES as item (item.id)}
           <button type="button" class="hl-picker-item" class:on={item.id === mode} role="menuitem" title={item.hint}
             onclick={() => apply('mode', 'mode', item.id)}>
@@ -221,11 +238,11 @@ async function chooseModel(item: ModelInfo) {
   <div class="hl-picker">
     <button type="button" class="hl-picker-btn" class:on={open === 'skills'} title="Skills forced for this session; automatic lets the model choose" onclick={() => toggle('skills')}>
       {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
-      <span>skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
+      <span class="hl-picker-label">skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'skills'}
-      <div class="hl-picker-pop" role="menu">
+      <div class="hl-picker-pop" role="menu" use:fitPicker>
         {#if store.skills.length > 8}
           <input class="hl-picker-search" placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} />
         {/if}
@@ -259,11 +276,11 @@ async function chooseModel(item: ModelInfo) {
   <div class="hl-picker hl-picker-end">
     <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} title={`Tool permissions: ${approvalsLabel.hint}`} onclick={() => toggle('approvals')}>
       {#if saving === 'approvals'}<Spinner size={11} />{:else}<Icon name={approvalsLabel.icon} size={13} />{/if}
-      <span>perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
+      <span class="hl-picker-label">perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'approvals'}
-      <div class="hl-picker-pop hl-picker-pop-end" role="menu">
+      <div class="hl-picker-pop hl-picker-pop-end" role="menu" use:fitPicker>
         {#each approvalModes as item (item.mode)}
           <button type="button" class="hl-picker-item" class:on={item.mode === approvals} role="menuitem"
             title={item.hint}
@@ -282,6 +299,11 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
   .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
   .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 5px 9px; min-height: 28px; gap: 5px; }
+  @container composer-pickers (max-width: 700px) {
+    .hl-picker-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .hl-picker-caret, .hl-picker-btn :global(.hl-picker-caret) { display: none; }
+    .hl-pickers.compact .hl-picker-btn { max-width: min(260px, 100cqw); padding-inline: 8px; }
+  }
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }

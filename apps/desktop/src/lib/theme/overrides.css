@@ -171,7 +171,7 @@ body { overflow: hidden; }
 .hl-picker-end .hl-picker-btn { max-width: 200px; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
-  min-width: 260px; max-width: min(460px, calc(100vw - 40px)); max-height: 340px; overflow: auto;
+  min-width: min(260px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); max-height: 340px; overflow: auto;
   background: #201c19; border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
 }
 /* A picker on the right edge opens its popover leftwards, in from the window edge so it never clips. */

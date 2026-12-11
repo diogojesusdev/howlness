@@ -195,6 +195,7 @@ function stored(name: string) {
         {#if uploading}<Spinner size={11} />{:else}<Icon name="paperclip" size={15} />{/if}
       </button>
       <SecretsButton disabled={sending} />
+      <span class="hl-composer-actions-spacer"></span>
       {#if busy && onStop}
         <button type="button" class="ws-btn-small ws-btn-danger" class:is-busy={stopping} title="Stop the turn" disabled={stopping} onclick={stop}>
           {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
@@ -213,28 +214,25 @@ function stored(name: string) {
       <SecretWarning found={leak} onStore={stored} onIgnore={() => (notSecret = leak?.value ?? null)} />
     {/key}
   {/if}
-  <div class="hl-composer-hint">
-    <span>Enter sends · Shift+Enter new line</span>
-    {#if busy}<span class="ws-faint">the agent is working; your message waits in the queue — Send now interrupts the turn</span>{/if}
-  </div>
 </div>
 
 <style>
-  .hl-composer-row { display: flex; gap: 8px; align-items: flex-end; }
+  .hl-composer-row { display: grid; gap: 6px; }
   .hl-composer-row textarea {
-    flex: 1;
+    width: 100%;
     resize: none;
     background: transparent;
     border: 0;
     outline: none;
     color: var(--text);
     font: 13.5px/1.5 var(--sans);
-    padding: 2px;
+    padding: 4px 2px;
     max-height: 70vh;
     overflow-y: hidden;
   }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
-  .hl-composer-hint { display: flex; justify-content: space-between; gap: 8px; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .hl-composer-actions-spacer { flex: 1; }
+  .hl-composer-actions :global(.ws-secrets-pop) { left: 0; right: auto; }
   .ws-composer.drag { border-color: var(--primary); }
   .ws-composer.is-disabled { opacity: .4; filter: grayscale(.4); cursor: not-allowed; }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }

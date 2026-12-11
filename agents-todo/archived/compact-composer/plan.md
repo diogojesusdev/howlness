@@ -9,4 +9,4 @@ Make the composer and its selectors easier to use in narrow windows.
 - Check the responsive layout and relevant existing checks.
 
 ## Done
-The composer remains usable at narrow and wide sizes, including in the Electron desktop window.
+The composer remains usable at narrow and wide sizes. Electron visual verification is pending: another window was already running.

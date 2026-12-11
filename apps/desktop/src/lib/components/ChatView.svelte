@@ -976,7 +976,7 @@ const kindLabel = $derived(session && !orchestrator
   .ws-chat-head { display: grid; gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
   .hl-composer-wrap { display: grid; gap: 2px; }
-  .hl-pickers-line { display: flex; gap: 6px; min-width: 0; }
+  .hl-pickers-line { display: flex; gap: 6px; min-width: 0; container: composer-pickers / inline-size; }
   .hl-verbose { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: transparent; border: 1px solid transparent; color: var(--muted); font: 10.5px var(--mono); cursor: pointer; }
   .hl-verbose:hover { color: var(--text); border-color: var(--border-strong); }
   .hl-verbose.on { color: var(--primary); border-color: rgba(217, 164, 65, 0.35); }
