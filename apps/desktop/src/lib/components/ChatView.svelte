@@ -25,6 +25,7 @@ import Spinner from './Spinner.svelte';
 import Thinking from './Thinking.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
+import { appendQuote, foldCancelled } from '../messageActions';
 
 let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]> } = $props();
 
@@ -153,15 +154,18 @@ function isQuiet(item: TimelineItem): boolean {
   }
 }
 
-const visibleTimeline = $derived.by(() => {
+const folded = $derived.by(() => {
   const cutoff = clearedAt;
   const timeline = cutoff
     ? store.timeline.filter((item) => item.at > cutoff
       || (item.kind === 'question' && !item.question.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : store.timeline;
-  return timeline.filter((item) => !isQuiet(item));
+  return foldCancelled(timeline.filter((item) => !isQuiet(item)));
 });
+const visibleTimeline = $derived(folded.items);
+/** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
+const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
 // The agent's intermediate work between two prompts folds into one row. Older turns start folded, the latest one open;
 // "all" (the header button) and a click on one row each override that, the click winning.
@@ -344,12 +348,32 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
   }
 }
 
-function editAndResend(item: Extract<TimelineItem, { kind: 'cancelled' }>) {
-  messageDraft(store.sessionId, store.scopeId).text = item.text;
+function focusComposer() {
   requestAnimationFrame(() => {
-    const area = document.querySelector<HTMLTextAreaElement>('.ws-composer textarea');
-    area?.focus();
+    document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus();
   });
+}
+
+function editAndResend(item: { text: string }) {
+  messageDraft(store.sessionId, store.scopeId).text = item.text;
+  focusComposer();
+}
+
+/** Delete a stopped prompt: its cancelled record and the prompt it is shown on. */
+async function deleteCancelled(promptId: string, cancelledId: string) {
+  try {
+    await store.deleteTimelineItem(cancelledId);
+    await store.deleteTimelineItem(promptId);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Quote a whole message into the composer draft (appended, never replacing what is typed). */
+function quoteInPrompt(text: string) {
+  const draftState = messageDraft(store.sessionId, store.scopeId);
+  draftState.text = appendQuote(draftState.text, text);
+  focusComposer();
 }
 
 async function retry() {
@@ -727,10 +751,12 @@ const kindLabel = $derived(session && !lead
         {/if}
         {#snippet timelineItem(item: TimelineItem)}
           {#if item.kind === 'user'}
-            <div class="ws-msg-user" data-prompt-id={item.from ? undefined : item.id}>
-              <div class="ws-bubble {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
+            {@const cancelledId = cancelledFor(item.id)}
+            <div class="ws-msg-user hl-has-actions" data-prompt-id={item.from ? undefined : item.id}>
+              <div class="ws-bubble {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
                 <MessageFrom from={item.from} sender={item.sender} />
-                <div class="hl-user-text">{item.text}</div>
+                {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
+                <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
                 {#if item.quotes?.length}
                   <div class="hl-chips">
                     {#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}
@@ -741,11 +767,23 @@ const kindLabel = $derived(session && !lead
                     <AttachmentChips files={item.attachments} />
                   </div>
                 {/if}
+                {#if cancelledId}
+                  <div class="hl-cancelled-actions">
+                    <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}>
+                      <Icon name="pencil" size={12} />Edit and resend
+                    </button>
+                    <button type="button" class="ws-btn-tiny" onclick={() => void deleteCancelled(item.id, cancelledId)}>
+                      <Icon name="trash" size={12} />Delete
+                    </button>
+                  </div>
+                {/if}
               </div>
+              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
             </div>
           {:else if item.kind === 'assistant'}
-            <div class="hl-msg hl-msg-copilot">
+            <div class="hl-msg hl-msg-copilot hl-has-actions">
               <RichMessage text={item.text} sessionId={store.sessionId} />
+              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
             </div>
           {:else if item.kind === 'thinking'}
             <Thinking text={item.text} />
@@ -803,17 +841,10 @@ const kindLabel = $derived(session && !lead
             <div class="ws-msg-user">
               <div class="ws-bubble ws-bubble-cancelled">
                 <span class="ws-msg-label">cancelled</span>
-                <div class="hl-user-text">{item.text}</div>
-                {#if item.quotes?.length}
-                  <div class="hl-chips">{#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}</div>
-                {/if}
+                <div class="hl-user-text hl-struck">{item.text}</div>
                 <div class="hl-cancelled-actions">
-                  <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}>
-                    <Icon name="pencil" size={12} />Edit and resend
-                  </button>
-                  <button type="button" class="ws-btn-tiny" onclick={() => store.deleteTimelineItem(item.id)}>
-                    <Icon name="trash" size={12} />Delete
-                  </button>
+                  <button type="button" class="ws-btn-tiny" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</button>
+                  <button type="button" class="ws-btn-tiny" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</button>
                 </div>
               </div>
             </div>
@@ -1030,6 +1061,17 @@ const kindLabel = $derived(session && !lead
     font: 11.5px var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
   }
   .hl-quote-btn:hover { background: #38301a; }
+  .hl-has-actions { position: relative; }
+  .ws-msg-user.hl-has-actions { align-items: flex-start; gap: 4px; }
+  .ws-msg-user.hl-has-actions .hl-msg-quote { order: -1; }
+  .hl-msg-quote {
+    opacity: 0; flex: none; align-self: flex-start; display: inline-flex; padding: 3px 5px;
+    background: transparent; border: 1px solid transparent; color: var(--faint); cursor: pointer;
+  }
+  .hl-msg-copilot.hl-has-actions .hl-msg-quote { position: absolute; top: 0; right: 0; }
+  .hl-has-actions:hover .hl-msg-quote, .hl-msg-quote:focus-visible { opacity: 1; }
+  .hl-msg-quote:hover { color: var(--accent); border-color: var(--border-strong); background: #2a2413; }
+  .hl-struck { text-decoration: line-through; }
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
   .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ws-bubble-cancelled { opacity: .72; border-style: dashed; }

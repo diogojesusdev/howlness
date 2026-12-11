@@ -40,7 +40,7 @@ $effect(() => {
 {#if hasPlan}
   <div class="hl-plan" class:open>
     <button type="button" class="hl-plan-bar" aria-expanded={open}
-      title={goal ? `${goal.objective}${goal.doneWhen ? ` — done when: ${goal.doneWhen}` : ''}` : 'The steps the agent planned'}
+      title={goal ? `${goal.objective}${goal.doneWhen ? ` — DoD: ${goal.doneWhen}` : ''}` : 'The steps the agent planned'}
       onclick={() => (open = !open)}>
       <span class="hl-plan-icon" aria-hidden="true"><Icon name="target" size={13} /></span>
       <span class="hl-plan-objective">{goal?.objective ?? 'Plan'}</span>
@@ -56,7 +56,7 @@ $effect(() => {
 
     {#if open}
       <div class="hl-plan-body">
-        {#if goal?.doneWhen}<p class="hl-plan-when"><span>done when</span>{goal.doneWhen}</p>{/if}
+        {#if goal?.doneWhen}<p class="hl-plan-when"><span>DoD</span>{goal.doneWhen}</p>{/if}
         {#if goal?.note}<p class="hl-plan-note">{goal.note}</p>{/if}
         {#if todos.length > 0}
           <ol class="hl-plan-todos">
