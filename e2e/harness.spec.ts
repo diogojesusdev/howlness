@@ -47,7 +47,7 @@ async function startSession(page: Page, prompt: string): Promise<void> {
 }
 
 /** Fires the dragstart Chrome fires, then a dragover at the top or bottom edge of the target row. */
-async function dragScopeOver(source: Locator, target: Locator, side: 'before' | 'after'): Promise<void> {
+async function dragOver(source: Locator, target: Locator, side: 'before' | 'after'): Promise<void> {
   await source.evaluate((element) => {
     element.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true }));
   });
@@ -59,7 +59,7 @@ async function dragScopeOver(source: Locator, target: Locator, side: 'before' | 
 }
 
 /** Drops on the row at the same edge the dragover used. */
-async function dropScope(target: Locator, side: 'before' | 'after'): Promise<void> {
+async function dropOn(target: Locator, side: 'before' | 'after'): Promise<void> {
   await target.evaluate((element, where) => {
     const bounds = element.getBoundingClientRect();
     const clientY = where === 'before' ? bounds.top + 2 : bounds.bottom - 2;
@@ -249,13 +249,13 @@ test('dragging a repo or folder shows where it lands and drops it there', async 
   await expect(row(archiveName)).toBeVisible({ timeout: 20_000 });
 
   // The half of the row under the pointer decides the side the line is drawn on.
-  await dragScopeOver(row(scopeName), row(archiveName), 'before');
+  await dragOver(row(scopeName), row(archiveName), 'before');
   await expect(row(archiveName)).toHaveClass(/drop-before/);
-  await dragScopeOver(row(scopeName), row(archiveName), 'after');
+  await dragOver(row(scopeName), row(archiveName), 'after');
   await expect(row(archiveName)).toHaveClass(/drop-after/);
 
   // Dropped on the lower half of the other scope, it lands right after it.
-  await dropScope(row(archiveName), 'after');
+  await dropOn(row(archiveName), 'after');
   await expect(page.locator('.hz-scope-row.drop-after')).toHaveCount(0);
   await expect.poll(async () => {
     const after = await names();
@@ -263,8 +263,8 @@ test('dragging a repo or folder shows where it lands and drops it there', async 
   }).toBe(true);
 
   // Dropped on the upper half, right before it.
-  await dragScopeOver(row(scopeName), row(archiveName), 'before');
-  await dropScope(row(archiveName), 'before');
+  await dragOver(row(scopeName), row(archiveName), 'before');
+  await dropOn(row(archiveName), 'before');
   await expect(page.locator('.hz-scope-row.drop-before')).toHaveCount(0);
   await expect.poll(async () => {
     const order = await names();
@@ -273,7 +273,59 @@ test('dragging a repo or folder shows where it lands and drops it there', async 
   const before = await names();
 
   // A drop on the row itself is a no-op, not a jump.
-  await dragScopeOver(row(scopeName), row(scopeName), 'before');
+  await dragOver(row(scopeName), row(scopeName), 'before');
   await expect(page.locator('.hz-scope-row.drop-before, .hz-scope-row.drop-after')).toHaveCount(0);
   expect(await names()).toEqual(before);
+});
+
+test('dragging a session shows where it lands, and a session that runs does not move', async ({ page }) => {
+  const folder = path.join(path.dirname(workspace), `order-${Date.now() % 100_000}`);
+  fs.mkdirSync(folder, { recursive: true });
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: folder });
+  const made: Array<{ id: string }> = [];
+  // Created one at a time, so each is newer than the one before it; the newest shows on top.
+  for (const title of ['Order first session', 'Order second session', 'Order third session']) {
+    made.push(await api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: title, title }));
+  }
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  const scopeRow = page.locator('.hz-scope-row', { hasText: path.basename(folder) }).first();
+  await expect(scopeRow).toBeVisible({ timeout: 20_000 });
+  const caret = scopeRow.getByRole('button', { name: /sessions in/ });
+  if ((await caret.getAttribute('aria-expanded')) !== 'true') await caret.click();
+
+  const order = () => page.locator('.hz-sess .hz-sess-name').allTextContents();
+  const position = async (title: string) => (await order()).findIndex((name) => name.includes(title));
+  const row = (title: string) => page.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: title }) }).first();
+  await expect(row('Order first session')).toBeVisible({ timeout: 30_000 });
+  await expect(row('Order third session')).toBeVisible({ timeout: 30_000 });
+  // Newest on top, oldest at the bottom.
+  expect(await position('Order third session')).toBeLessThan(await position('Order first session'));
+
+  // The half of the row under the pointer decides the side the line is drawn on.
+  await dragOver(row('Order third session'), row('Order first session'), 'before');
+  await expect(row('Order first session')).toHaveClass(/drop-before/);
+  await dragOver(row('Order third session'), row('Order first session'), 'after');
+  await expect(row('Order first session')).toHaveClass(/drop-after/);
+
+  // Dropped on the lower half of the oldest session, the newest lands right after it.
+  await dropOn(row('Order first session'), 'after');
+  await expect(page.locator('.hz-sess.drop-before, .hz-sess.drop-after')).toHaveCount(0);
+  await expect.poll(async () => (await position('Order third session')) === (await position('Order first session')) + 1).toBe(true);
+  const dropped = await order();
+
+  // A turn moves the session's updatedAt, never its row.
+  await api('POST', `/api/sessions/${made[2]!.id}/message`, { text: 'One more turn' });
+  await page.waitForTimeout(3000);
+  expect(await order()).toEqual(dropped);
+
+  // A reload comes back the way the list was left.
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await expect(row('Order first session')).toBeVisible({ timeout: 30_000 });
+  expect(await order()).toEqual(dropped);
+
+  // Dropped on the row itself is a no-op: it stays where it is.
+  await dragOver(row('Order third session'), row('Order third session'), 'before');
+  await expect(page.locator('.hz-sess.drop-before, .hz-sess.drop-after')).toHaveCount(0);
+  expect(await order()).toEqual(dropped);
 });

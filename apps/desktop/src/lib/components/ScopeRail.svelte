@@ -7,6 +7,7 @@ import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@ho
 import { fmtClock, fmtCredits, fmtTime } from '../format';
 import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
+import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
@@ -49,6 +50,11 @@ let renameText = $state('');
 let dragId = $state<string | null>(null);
 /** Where a dropped scope would land: above or below the row under the pointer. */
 let dropAt = $state<{ id: string; side: 'before' | 'after' } | null>(null);
+/** The order the user dragged each repo or folder's sessions into (see `railOrder`). */
+let sessionOrder = $state<SessionOrder>(readSessionOrder());
+/** The session row being dragged, and where it would land: above or below a block (a row and what it launched). */
+let dragSession = $state<{ id: string; scopeId: string } | null>(null);
+let sessionDrop = $state<{ scopeId: string; rootId: string; side: 'before' | 'after' } | null>(null);
 /** A scope being opened or removed, or a session being archived: the answer can be a clone on disk. */
 let busyId = $state<string | null>(null);
 /** The session whose conversation is loading. */
@@ -101,7 +107,9 @@ let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
 
 /**
- * The sessions under each scope: temporary runs last, newest first otherwise. The leads (the
+ * The sessions under each scope, in the order the user put them in. A session the order does not know
+ * yet (a new one, a restored one) goes above them, newest created first; `temporary` runs last. A
+ * session that updates never moves: the list is the user's, not the newest first. The leads (the
  * workspace's orchestrator, a change's change master) are cards of their own, never rows here.
  */
 const sessionsByScope = $derived.by(() => {
@@ -112,11 +120,22 @@ const sessionsByScope = $derived.by(() => {
     list.push(session);
     map.set(session.scopeId, list);
   }
-  const rank = (session: SessionSummary) => (session.kind === 'temporary' ? 1 : 0);
-  for (const list of map.values()) {
-    list.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  }
-  return map;
+  return new Map([...map].map(([scopeId, list]) => [scopeId, orderedSessions(list, sessionOrder[scopeId])]));
+});
+
+/**
+ * A repo or folder that was removed takes its order with it, so the key does not grow. Its sessions and the
+ * deleted ones are dropped by `orderedSessions` when they are missing; the next drop leaves them out for good.
+ */
+$effect(() => {
+  const scopeIds = store.app?.scopes.map((scope) => scope.id) ?? null;
+  if (!scopeIds) return;
+  untrack(() => {
+    const next = pruneSessionOrder(sessionOrder, scopeIds, (store.app?.sessions ?? []).map((session) => session.id));
+    if (next === sessionOrder) return;
+    sessionOrder = next;
+    writeSessionOrder(next);
+  });
 });
 
 const reviewsByScope = $derived.by(() => {
@@ -500,11 +519,77 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   if (ids.every((id, index) => id === current[index])) return;
   await store.reorderScopes(ids);
 }
+
+/** Sessions can be dragged in the whole list: not while a search narrows it, nor while they are multi-selected. */
+const reorderable = (scopeId: string): boolean => !query.trim() && selectingFor !== scopeId;
+
+function startSessionDrag(event: DragEvent, scopeId: string, session: SessionSummary) {
+  dragSession = { id: session.id, scopeId };
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', session.title);
+  }
+}
+
+/** The block's own row: `data-block` is on every row of a block, and the first one is its top-level row. */
+const blockRow = (event: DragEvent, rootId: string): HTMLElement | null =>
+  (event.currentTarget as HTMLElement | null)?.closest('ul.hz-sess-list')?.querySelector<HTMLElement>(`[data-block="${rootId}"]`) ?? null;
+
+function overSession(event: DragEvent, scopeId: string, rootId: string) {
+  event.preventDefault();
+  if (!dragSession || dragSession.scopeId !== scopeId || dragSession.id === rootId) {
+    sessionDrop = null;
+    return;
+  }
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const root = blockRow(event, rootId);
+  if (!root) return;
+  const bounds = root.getBoundingClientRect();
+  // Above the middle of the block's own row is above the block; lower than that is below it and what it launched.
+  const side = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+  if (sessionDrop?.rootId !== rootId || sessionDrop.side !== side) sessionDrop = { scopeId, rootId, side };
+}
+
+function leaveSession(event: DragEvent, rootId: string) {
+  if (sessionDrop?.rootId !== rootId) return;
+  const next = event.relatedTarget as Node | null;
+  if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+  sessionDrop = null;
+}
+
+function endSessionDrag() {
+  dragSession = null;
+  sessionDrop = null;
+}
+
+/** Drops the dragged block above or below the block under the pointer, and keeps the rail's order on this machine. */
+function dropSessionOn(scopeId: string, blocks: RailBlock[]) {
+  const moving = dragSession;
+  const at = sessionDrop;
+  endSessionDrag();
+  if (!moving || !at || moving.scopeId !== scopeId || at.scopeId !== scopeId) return;
+  const roots = moveBlock(blocks.map((block) => block.rootId), moving.id, at.rootId, at.side);
+  // Dropped back where it was: nothing to write, and no re-render of the list.
+  if (roots.every((id, index) => id === blocks[index]?.rootId)) return;
+  const rows = new Map(blocks.map((block) => [block.rootId, block.rows.map((row) => row.session.id)]));
+  sessionOrder = { ...sessionOrder, [scopeId]: roots.flatMap((id) => rows.get(id) ?? []) };
+  writeSessionOrder(sessionOrder);
+}
+
+/** What a row needs to be a drag handle: its block, the drop line it shows, and the drop it belongs to. */
+function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { session: SessionSummary; nested: boolean }) {
+  if (!reorderable(scopeId)) return null;
+  const side = sessionDrop?.scopeId === scopeId && sessionDrop.rootId === block.rootId ? sessionDrop.side : null;
+  let mark: 'before' | 'after' | null = null;
+  if (side === 'before' && row.session.id === block.rootId) mark = 'before';
+  else if (side === 'after' && row.session.id === block.lastId) mark = 'after';
+  return { rootId: block.rootId, mark, movable: !row.nested, drop: () => dropSessionOn(scopeId, blocks) };
+}
 </script>
 
 <svelte:window
   ondrop={(event) => { if (dragId) { event.preventDefault(); endDrag(); } }}
-  ondragend={() => endDrag()}
+  ondragend={() => { endDrag(); endSessionDrag(); }}
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
@@ -546,13 +631,22 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   </span>
 {/snippet}
 
-{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false)}
+{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
+  drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
   {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
-    class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}>
+    class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}
+    class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
+    draggable={!!drag?.movable && renamingSession !== session.id}
+    data-block={drag?.rootId}
+    ondragstart={(event) => { if (drag?.movable) startSessionDrag(event, scopeId, session); }}
+    ondragover={(event) => { if (drag) overSession(event, scopeId, drag.rootId); }}
+    ondragleave={(event) => { if (drag) leaveSession(event, drag.rootId); }}
+    ondrop={(event) => { if (!drag) return; event.preventDefault(); drag.drop(); }}
+    ondragend={() => endSessionDrag()}>
     {#if selecting}
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={hoverTitle(session, session.title)}
         onclick={() => toggleSelected(session.id)}>
@@ -969,8 +1063,12 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                 {/if}
               {/each}
             {:else}
-              {#each nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))) as row (row.session.id)}
-                {@render sessionRow(scope.id, row.session, false, row.nested)}
+              <!-- A row and the ones it launched are one block: dragging moves them together (see railBlocks). -->
+              {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))))}
+              {#each blocks as block (block.rootId)}
+                {#each block.rows as row (row.session.id)}
+                  {@render sessionRow(scope.id, row.session, false, row.nested, rowDrag(scope.id, blocks, block, row))}
+                {/each}
               {/each}
             {/if}
             {#if reviews.length > 0}
@@ -1084,6 +1182,14 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 3px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 8px; }
   .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; border-left: 2px solid transparent; }
   .hz-sess:hover { background: rgba(240, 228, 212, 0.05); }
+  .hz-sess.dragging { opacity: .45; }
+  /* The line sits in the gap above or below a block (a row and what it launched), like the repos and folders' drop line */
+  .hz-sess.drop-before::after, .hz-sess.drop-after::after {
+    content: ''; position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 1px; pointer-events: none;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .hz-sess.drop-before::after { top: -3px; }
+  .hz-sess.drop-after::after { bottom: -3px; }
   .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
