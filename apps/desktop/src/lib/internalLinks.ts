@@ -6,7 +6,10 @@ export type InternalTarget =
   | { kind: 'file'; path: string; from: number | null; to: number | null }
   | { kind: 'session'; id: string }
   | { kind: 'change'; id: string }
-  | { kind: 'artifact'; id: string };
+  | { kind: 'artifact'; id: string }
+  | { kind: 'pr'; host: string | null; repo: string; number: number }
+  | { kind: 'jira'; key: string }
+  | { kind: 'task'; change: string | null; id: string };
 
 export interface RefItem {
   target: InternalTarget;
@@ -18,9 +21,33 @@ function range(value: string): { from: number | null; to: number | null } {
   return match ? { from: Number(match[1]), to: match[2] ? Number(match[2]) : null } : { from: null, to: null };
 }
 
-/** `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`, `howlness:artifact/<id>`. */
+const JIRA_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
+
+/** `[host/]owner/repo/21`, `[host/]owner/repo#21`, or a pull request URL. */
+export function parsePrRef(value: string): Extract<InternalTarget, { kind: 'pr' }> | null {
+  const text = value.trim();
+  const url = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)/i.exec(text);
+  if (url) return { kind: 'pr', host: url[1]!.toLowerCase(), repo: `${url[2]}/${url[3]}`, number: Number(url[4]) };
+  const parts = text.replace(/#(\d+)$/, '/$1').split('/').filter(Boolean);
+  const number = Number(parts.pop());
+  if (!Number.isInteger(number) || number <= 0) return null;
+  if (parts.length === 2) return { kind: 'pr', host: null, repo: parts.join('/'), number };
+  if (parts.length === 3 && parts[0]!.includes('.')) return { kind: 'pr', host: parts[0]!.toLowerCase(), repo: `${parts[1]}/${parts[2]}`, number };
+  return null;
+}
+
+/** `[change/]10.3`: the change is optional; the session's own change fills it in. */
+export function parseTaskRef(value: string): Extract<InternalTarget, { kind: 'task' }> | null {
+  const match = /^(?:(.+?)\/)?(\d+(?:\.\d+)*)$/.exec(value.trim());
+  return match ? { kind: 'task', change: match[1] ?? null, id: match[2]! } : null;
+}
+
+/**
+ * `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`, `howlness:artifact/<id>`,
+ * `howlness:pr/[host/]owner/repo/21`, `howlness:jira/SPRINT-123`, `howlness:task/[change/]10.3`.
+ */
 export function parseInternalHref(href: string): InternalTarget | null {
-  const match = /^howlness:(file|session|change|artifact)\/(.+)$/i.exec(String(href ?? '').trim());
+  const match = /^howlness:(file|session|change|artifact|pr|jira|task)\/(.+)$/i.exec(String(href ?? '').trim());
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   let rest = match[2]!;
@@ -28,6 +55,12 @@ export function parseInternalHref(href: string): InternalTarget | null {
     rest = decodeURIComponent(rest);
   } catch {
     // keep the raw text
+  }
+  if (kind === 'pr') return parsePrRef(rest);
+  if (kind === 'task') return parseTaskRef(rest);
+  if (kind === 'jira') {
+    const key = rest.trim().toUpperCase();
+    return JIRA_KEY.test(key) ? { kind: 'jira', key } : null;
   }
   if (kind === 'file') {
     const [path = '', hash = ''] = rest.split('#', 2);
@@ -38,13 +71,24 @@ export function parseInternalHref(href: string): InternalTarget | null {
   return id ? { kind: kind as 'session' | 'change' | 'artifact', id } : null;
 }
 
-/** One line of a `mai-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`, `artifact: <id> | label`. */
+/**
+ * One line of a `mai-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
+ * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`.
+ */
 export function parseRefLine(line: string): RefItem | null {
-  const match = /^\s*[-*]?\s*(file|session|change|artifact)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
+  const match = /^\s*[-*]?\s*(file|session|change|artifact|pr|jira|task)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   const value = match[2]!.trim();
   const label = match[3]?.trim();
+  if (kind === 'pr' || kind === 'task') {
+    const target = kind === 'pr' ? parsePrRef(value) : parseTaskRef(value);
+    return target ? { target, label: label ?? value } : null;
+  }
+  if (kind === 'jira') {
+    const key = value.toUpperCase();
+    return JIRA_KEY.test(key) ? { target: { kind: 'jira', key }, label: label ?? key } : null;
+  }
   if (kind === 'file') {
     const found = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(value);
     const path = (found?.[1] ?? '').trim().replace(/^\.?\//, '');

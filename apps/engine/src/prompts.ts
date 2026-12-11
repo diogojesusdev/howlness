@@ -15,6 +15,7 @@ export const RICH_GUIDANCE = [
   '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
   'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>), [label](howlness:artifact/<artifact id>). Paths are relative to the session folder. Only link to files, sessions, changes and artifacts you know exist.',
   'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
+  'Pull requests, Jira issues and OpenSpec tasks become chips the user can hover (title, state) and click. Never leave them as bare text: link a PR as [#21](https://host/owner/repo/pull/21 "PR title"), a Jira issue as [SPRINT-1](howlness:jira/SPRINT-1 "issue title"), a task as [10.3](howlness:task/10.3) (or howlness:task/<change id>/10.3). Put the real title in the quotes when you know it. In mai-refs use "pr: owner/repo/21 | label", "jira: SPRINT-1 | label", "task: 10.3 | label".',
 ].join('\n');
 
 export const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '

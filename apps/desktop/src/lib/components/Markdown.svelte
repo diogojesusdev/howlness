@@ -2,11 +2,13 @@
 import { parseInternalHref } from '../internalLinks';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
+import { store } from '../store.svelte';
 
 let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
-let rendered = $derived(renderMarkdown(text, { highlight: !streaming }));
+let chips = $derived({ change: store.session(store.sessionId ?? '')?.openspec?.change ?? null, jiraBase: store.app?.settings.jiraBaseUrl ?? null });
+let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips }));
 let mermaidReady = false;
 
 async function drawMermaid(root: HTMLDivElement) {

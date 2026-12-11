@@ -388,7 +388,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] orchestrator/app message markers (P4) — "from orchestrator" / "from howlness" on the bubble; the app's child-finished reports start with `howlness:` (§13 C3)
 - [x] session links as buttons (P4) — `link_sessions` (PI sessions; no ACP equivalent)
 - [x] suggested next steps as buttons (P3) — `suggest_next_steps`: here / new session / open link
-- [ ] rich markdown chips (Jira/Figma) — **dropped**; generic links only
+- [x] rich markdown chips — PR, Jira and OpenSpec task chips with hover cards (`lib/chips.ts`, `RefHover.svelte`); Figma stays a generic link
 - [x] metrics line: context %, tokens, cost, compactions, skills (P1) — context used/window, in/out, cache, USD (Copilot: tokens), compactions, skills used
 - [x] error banner + retry (P1)
 - [x] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)

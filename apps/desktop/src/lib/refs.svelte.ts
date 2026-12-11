@@ -1,0 +1,85 @@
+import type { PrRefInfo, TaskRefInfo } from '@howlness/protocol';
+import { api } from './api';
+import type { InternalTarget } from './internalLinks';
+
+export type Lookup<T> = { status: 'loading' } | { status: 'ok'; data: T; at: number } | { status: 'error'; message: string; at: number };
+
+const FRESH_MS = 60_000;
+
+type PrTarget = Extract<InternalTarget, { kind: 'pr' }>;
+
+/**
+ * What hover cards and chip clicks need to know about a reference: a pull request's title and state, a task's text.
+ * Looked up when first hovered, shared by every chip that names the same thing, and asked again after a minute.
+ */
+class RefLookups {
+  private prs = $state<Record<string, Lookup<PrRefInfo>>>({});
+  private tasks = $state<Record<string, Lookup<TaskRefInfo>>>({});
+  private inflight = new Map<string, Promise<unknown>>();
+
+  private once<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const running = this.inflight.get(key) as Promise<T> | undefined;
+    if (running) return running;
+    const next = run().finally(() => this.inflight.delete(key));
+    this.inflight.set(key, next);
+    return next;
+  }
+
+  prKey(target: PrTarget): string {
+    return `${target.host ?? ''}/${target.repo}#${target.number}`.toLowerCase();
+  }
+
+  taskKey(change: string, id: string): string {
+    return `${change}/${id}`;
+  }
+
+  pr(target: PrTarget): Lookup<PrRefInfo> | undefined {
+    return this.prs[this.prKey(target)];
+  }
+
+  task(change: string, id: string): Lookup<TaskRefInfo> | undefined {
+    return this.tasks[this.taskKey(change, id)];
+  }
+
+  loadPr(scopeId: string, target: PrTarget): Promise<PrRefInfo | null> {
+    return this.once(`pr:${this.prKey(target)}`, () => this.fetchPr(scopeId, target));
+  }
+
+  loadTask(scopeId: string, change: string, id: string): Promise<TaskRefInfo | null> {
+    return this.once(`task:${this.taskKey(change, id)}`, () => this.fetchTask(scopeId, change, id));
+  }
+
+  private async fetchPr(scopeId: string, target: PrTarget): Promise<PrRefInfo | null> {
+    const key = this.prKey(target);
+    const current = this.prs[key];
+    if (current?.status === 'ok' && Date.now() - current.at < FRESH_MS) return current.data;
+    if (!current) this.prs[key] = { status: 'loading' };
+    const params = new URLSearchParams({ repo: target.repo, number: String(target.number) });
+    if (target.host) params.set('host', target.host);
+    try {
+      const data = await api.get<PrRefInfo>(`/api/scopes/${encodeURIComponent(scopeId)}/refs/pr?${params}`);
+      this.prs[key] = { status: 'ok', data, at: Date.now() };
+      return data;
+    } catch (error) {
+      this.prs[key] = { status: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() };
+      return null;
+    }
+  }
+
+  private async fetchTask(scopeId: string, change: string, id: string): Promise<TaskRefInfo | null> {
+    const key = this.taskKey(change, id);
+    const current = this.tasks[key];
+    if (current?.status === 'ok' && Date.now() - current.at < FRESH_MS) return current.data;
+    if (!current) this.tasks[key] = { status: 'loading' };
+    try {
+      const data = await api.get<TaskRefInfo>(`/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}/tasks/${encodeURIComponent(id)}`);
+      this.tasks[key] = { status: 'ok', data, at: Date.now() };
+      return data;
+    } catch (error) {
+      this.tasks[key] = { status: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() };
+      return null;
+    }
+  }
+}
+
+export const refs = new RefLookups();

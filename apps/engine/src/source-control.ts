@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PrCommentItem, PrCommentMessage, PrComments, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { remoteRepo, repoStatus, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
@@ -370,6 +370,33 @@ export function prCommentsService(deps: { hosts: Pick<GitHubHosts, 'prFor'>; ses
 
 export function registerSourceControl(server: ApiServer, deps: SourceControlDeps): void {
   server
+    // The hover card of a PR chip. A chip without a host (`howlness:pr/owner/repo/21`) is looked up on the scope's own
+    // host first, then on every host `gh` is signed in to.
+    .get('/api/scopes/:id/refs/pr', async ({ params, url }): Promise<PrRefInfo> => {
+      const scope = scopeOf(deps, params.id);
+      const repo = (url.searchParams.get('repo') ?? '').trim();
+      const number = Number(url.searchParams.get('number'));
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isInteger(number) || number <= 0) throw new HttpError(400, 'Needs repo (owner/name) and number.');
+      const given = (url.searchParams.get('host') ?? '').trim();
+      const candidates = new Set<string>();
+      if (given) {
+        candidates.add(given);
+      } else {
+        const own = scope.host ?? (await remoteRepo(scope.path).catch(() => null))?.host;
+        if (own) candidates.add(own);
+        for (const host of deps.hosts.available().hosts) candidates.add(host);
+        if (candidates.size === 0) candidates.add('github.com');
+      }
+      let failure = 'not found';
+      for (const host of candidates) {
+        try {
+          return await deps.hosts.prInfo(host, repo, number);
+        } catch (error) {
+          failure = error instanceof Error ? error.message.split('\n')[0]! : String(error);
+        }
+      }
+      throw new HttpError(404, `${repo}#${number}: ${failure}`);
+    })
     .get('/api/scopes/:id/git', async ({ params }) => {
       const scope = scopeOf(deps, params.id);
       const repos: ScopeGitRepo[] = [];

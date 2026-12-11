@@ -1,0 +1,205 @@
+<script lang="ts">
+  /**
+   * The hover card of reference chips (pull requests, Jira issues, OpenSpec tasks) and the look of the chips
+   * themselves. One instance lives in the app shell and listens on the document, so every rendered message
+   * gets it without wiring.
+   */
+  import { jiraTitle, jiraUrl } from '../chips';
+  import { openInternal } from '../openInternal';
+  import { refs } from '../refs.svelte';
+  import { store } from '../store.svelte';
+  import type { IconName } from '../icons';
+  import Icon from './Icon.svelte';
+
+  type Card = { el: HTMLElement; kind: 'pr' | 'jira' | 'task'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
+
+  let card = $state<Card | null>(null);
+  let showTimer: ReturnType<typeof setTimeout> | undefined;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const prTarget = $derived(card?.kind === 'pr' && card.data.repo
+    ? { kind: 'pr' as const, host: card.data.host || null, repo: card.data.repo, number: Number(card.data.number) }
+    : null);
+  const pr = $derived(prTarget ? refs.pr(prTarget) : undefined);
+  const task = $derived(card?.kind === 'task' && card.data.change && card.data.task ? refs.task(card.data.change, card.data.task) : undefined);
+  const jira = $derived(card?.kind === 'jira' ? { key: card.data.key ?? '', title: card.data.refTitle || jiraTitle(card.data.key ?? ''), url: jiraUrl(card.data.key ?? '', { jiraBase: store.app?.settings.jiraBaseUrl ?? null }) } : null);
+
+  function chipOf(event: Event): HTMLElement | null {
+    const node = event.target;
+    return node instanceof Element ? node.closest<HTMLElement>('.hl-ref') : null;
+  }
+
+  function show(el: HTMLElement) {
+    const kind = el.dataset.ref as Card['kind'] | undefined;
+    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task') return;
+    const rect = el.getBoundingClientRect();
+    const flip = rect.bottom + 200 > window.innerHeight && rect.top > 200;
+    card = {
+      el,
+      kind,
+      data: { ...el.dataset } as Record<string, string>,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 360)),
+      top: flip ? null : rect.bottom + 6,
+      bottom: flip ? window.innerHeight - rect.top + 6 : null,
+    };
+    const scopeId = store.scopeId;
+    if (!scopeId) return;
+    if (kind === 'pr' && card.data.repo) void refs.loadPr(scopeId, { kind: 'pr', host: card.data.host || null, repo: card.data.repo, number: Number(card.data.number) });
+    if (kind === 'task' && card.data.change && card.data.task) void refs.loadTask(scopeId, card.data.change, card.data.task);
+  }
+
+  function onOver(event: MouseEvent) {
+    const el = chipOf(event);
+    if (!el) return;
+    clearTimeout(hideTimer);
+    if (card?.el === el) return;
+    clearTimeout(showTimer);
+    showTimer = setTimeout(() => show(el), card ? 60 : 250);
+  }
+
+  function onOut(event: MouseEvent) {
+    const el = chipOf(event);
+    if (!el) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && el.contains(next)) return;
+    clearTimeout(showTimer);
+    hideTimer = setTimeout(() => (card = null), 160);
+  }
+
+  function close() {
+    clearTimeout(showTimer);
+    clearTimeout(hideTimer);
+    card = null;
+  }
+
+  function prState(state: string, draft: boolean): { label: string; icon: IconName; tone: string } {
+    if (draft) return { label: 'Draft', icon: 'git-pull-request-draft', tone: '' };
+    if (state === 'MERGED') return { label: 'Merged', icon: 'git-merge', tone: 'merged' };
+    if (state === 'CLOSED') return { label: 'Closed', icon: 'git-pull-request-closed', tone: 'bad' };
+    return { label: 'Open', icon: 'git-pull-request', tone: 'ok' };
+  }
+
+  function open() {
+    if (!card) return;
+    const { kind, data } = card;
+    if (kind === 'pr' && prTarget) openInternal(prTarget);
+    if (kind === 'jira') openInternal({ kind: 'jira', key: data.key ?? '' });
+    if (kind === 'task') openInternal({ kind: 'task', change: data.change || null, id: data.task ?? '' });
+    close();
+  }
+</script>
+
+<svelte:document onmouseover={onOver} onmouseout={onOut} onscrollcapture={close} onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
+
+{#if card}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="hl-refcard"
+    style:left="{card.left}px"
+    style:top={card.top === null ? undefined : `${card.top}px`}
+    style:bottom={card.bottom === null ? undefined : `${card.bottom}px`}
+    onmouseenter={() => clearTimeout(hideTimer)}
+    onmouseleave={() => { hideTimer = setTimeout(() => (card = null), 160); }}
+  >
+    {#if card.kind === 'pr' && prTarget}
+      <div class="hl-refcard-head">
+        <Icon name="git-pull-request" size={13} />
+        <span class="hl-refcard-id">{prTarget.repo}#{prTarget.number}</span>
+        {#if pr?.status === 'ok'}
+          {@const state = prState(pr.data.state, pr.data.draft)}
+          <span class="hl-refcard-state {state.tone}"><Icon name={state.icon} size={11} />{state.label}</span>
+        {/if}
+      </div>
+      {#if !pr || pr.status === 'loading'}
+        <p class="hl-refcard-text" class:ws-faint={!card.data.refTitle}>{card.data.refTitle || 'Loading title…'}</p>
+      {:else if pr.status === 'ok'}
+        <p class="hl-refcard-text">{pr.data.title}</p>
+        <div class="hl-refcard-facts">
+          {#if pr.data.checks}
+            {#if pr.data.checks.failing}<span class="bad"><Icon name="circle-x" size={11} />{pr.data.checks.failing} failing</span>{/if}
+            {#if pr.data.checks.pending}<span class="warn"><Icon name="clock" size={11} />{pr.data.checks.pending} running</span>{/if}
+            {#if pr.data.checks.passing && !pr.data.checks.failing && !pr.data.checks.pending}<span class="ok"><Icon name="circle-check" size={11} />checks pass</span>{/if}
+          {/if}
+          {#if pr.data.review === 'approved'}<span class="ok"><Icon name="check" size={11} />approved</span>{/if}
+          {#if pr.data.review === 'changes_requested'}<span class="bad"><Icon name="circle-alert" size={11} />changes requested</span>{/if}
+        </div>
+      {:else}
+        {#if card.data.refTitle}<p class="hl-refcard-text">{card.data.refTitle}</p>{/if}<p class="hl-refcard-note">Could not read this pull request: {pr.message}</p>
+      {/if}
+      <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open on GitHub</button>
+    {:else if card.kind === 'jira' && jira}
+      <div class="hl-refcard-head"><Icon name="ticket" size={13} /><span class="hl-refcard-id">{jira.key}</span></div>
+      <p class="hl-refcard-text" class:ws-faint={!jira.title}>{jira.title ?? 'The agent gave no title for this issue.'}</p>
+      {#if jira.url}
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open in Jira</button>
+      {:else}
+        <p class="hl-refcard-note">Add your Jira address in Settings to make this a link.</p>
+      {/if}
+    {:else if card.kind === 'task'}
+      <div class="hl-refcard-head">
+        <Icon name="list-checks" size={13} />
+        <span class="hl-refcard-id">Task {card.data.task}</span>
+        {#if task?.status === 'ok'}
+          <span class="hl-refcard-state {task.data.done ? 'ok' : ''}"><Icon name={task.data.done ? 'circle-check' : 'circle-dot'} size={11} />{task.data.done ? 'Done' : 'Open'}</span>
+        {/if}
+      </div>
+      {#if !card.data.change}
+        <p class="hl-refcard-text ws-faint">This task is not tied to a change.</p>
+      {:else if !task || task.status === 'loading'}
+        <p class="hl-refcard-text ws-faint">Loading task…</p>
+      {:else if task.status === 'ok'}
+        <p class="hl-refcard-text">{task.data.text}</p>
+        <p class="hl-refcard-note">{task.data.section ? `${task.data.section} · ` : ''}{task.data.path}:{task.data.line}</p>
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="file-code" size={11} />{task.data.filePath ? 'Open in Files' : 'Open the change'}</button>
+      {:else}
+        <p class="hl-refcard-text ws-faint">{task.message}</p>
+      {/if}
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .hl-refcard {
+    position: fixed; z-index: 1000; width: 340px; max-width: calc(100vw - 16px);
+    padding: 9px 11px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
+    display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
+  }
+  .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+  .hl-refcard-id { font: 600 12px var(--mono); }
+  .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
+  .hl-refcard-state.ok, .hl-refcard-facts .ok { color: var(--ok); }
+  .hl-refcard-state.bad, .hl-refcard-facts .bad { color: var(--error); }
+  .hl-refcard-state.merged { color: var(--lead-orchestrator-text); }
+  .hl-refcard-facts .warn { color: var(--warn); }
+  .hl-refcard-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  .hl-refcard-note { margin: 0; font: 11px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
+  .hl-refcard-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11px var(--mono); }
+  .hl-refcard-facts span { display: inline-flex; align-items: center; gap: 4px; }
+  .hl-refcard-open {
+    justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
+    border: 1px solid var(--border); background: transparent; color: var(--accent); font: 11px var(--mono); cursor: pointer;
+  }
+  .hl-refcard-open:hover { background: var(--surface-hover); }
+
+  :global(a.hl-ref) {
+    display: inline-flex; align-items: baseline; gap: 4px; padding: 0 6px; margin: 0 1px;
+    border: 1px solid var(--border); background: #231f1b; color: var(--accent);
+    font: 600 0.88em var(--mono); text-decoration: none; white-space: nowrap; vertical-align: baseline;
+  }
+  :global(a.hl-ref:hover) { border-color: var(--primary); background: #2a2413; }
+  :global(a.hl-ref::before) {
+    content: ''; align-self: center; width: 11px; height: 11px; flex: none; background-color: currentColor;
+    -webkit-mask: var(--ref-icon) center / contain no-repeat; mask: var(--ref-icon) center / contain no-repeat;
+  }
+  :global(a.hl-ref-pr) {
+    --ref-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='18' cy='18' r='3'/><circle cx='6' cy='6' r='3'/><path d='M13 6h3a2 2 0 0 1 2 2v7'/><line x1='6' x2='6' y1='9' y2='21'/></svg>");
+  }
+  :global(a.hl-ref-jira) {
+    color: var(--info);
+    --ref-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z'/><path d='M13 5v2'/><path d='M13 17v2'/><path d='M13 11v2'/></svg>");
+  }
+  :global(a.hl-ref-task) {
+    color: var(--lead-master-text);
+    --ref-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m3 17 2 2 4-4'/><path d='m3 7 2 2 4-4'/><path d='M13 6h8'/><path d='M13 12h8'/><path d='M13 18h8'/></svg>");
+  }
+</style>

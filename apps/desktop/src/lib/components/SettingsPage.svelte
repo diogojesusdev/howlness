@@ -323,6 +323,20 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </label>
   </section>
 
+  <section class="ws-group" aria-label="Jira">
+    <header class="ws-group-head"><span class="ws-group-name"><Icon name="ticket" size={14} /> Jira</span></header>
+    <label class="hl-field">
+      <span>Jira address (makes issue keys in answers clickable)</span>
+      <input
+        placeholder="https://jira.example.com"
+        value={settings?.jiraBaseUrl ?? ''}
+        onchange={(event) => {
+          const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
+          void patch({ jiraBaseUrl: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null }, 'jira');
+        }} />
+    </label>
+  </section>
+
   <section class="ws-group" aria-label="Hosts">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="globe" size={14} /> GitHub hosts</span>
       <span class="ws-count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</span>

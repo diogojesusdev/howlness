@@ -12,6 +12,9 @@
     const target = item.target;
     if (target.kind === 'file') return `${target.path}${target.from ? `:${target.from}${target.to ? `-${target.to}` : ''}` : ''}`;
     if (target.kind === 'session') return store.session(target.id)?.title ?? 'session';
+    if (target.kind === 'pr') return `${target.repo}#${target.number}`;
+    if (target.kind === 'jira') return target.key;
+    if (target.kind === 'task') return `task ${target.id}`;
     return `change ${target.id}`;
   }
 </script>
@@ -21,7 +24,7 @@
   <div class="rich-refs">
     {#each items as item, index (index)}
       <button type="button" class="ws-btn-small" title={hint(item)} onclick={() => openInternal(item.target)}>
-        <Icon name={item.target.kind === 'file' ? 'file-code' : item.target.kind === 'session' ? 'bot' : 'workflow'} size={12} />
+        <Icon name={item.target.kind === 'file' ? 'file-code' : item.target.kind === 'session' ? 'bot' : item.target.kind === 'pr' ? 'git-pull-request' : item.target.kind === 'task' ? 'list-checks' : item.target.kind === 'jira' ? 'ticket' : 'workflow'} size={12} />
         {item.label}
       </button>
     {/each}

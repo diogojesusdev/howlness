@@ -39,6 +39,26 @@ describe('parseRefLine', () => {
   });
 });
 
+describe('reference chips', () => {
+  it('reads pr, jira and task links', () => {
+    expect(parseInternalHref('howlness:pr/acme/api/21')).toEqual({ kind: 'pr', host: null, repo: 'acme/api', number: 21 });
+    expect(parseInternalHref('howlness:pr/ghe.corp.com/acme/api/21')).toEqual({ kind: 'pr', host: 'ghe.corp.com', repo: 'acme/api', number: 21 });
+    expect(parseInternalHref('howlness:jira/sprint-123')).toEqual({ kind: 'jira', key: 'SPRINT-123' });
+    expect(parseInternalHref('howlness:task/10.3')).toEqual({ kind: 'task', change: null, id: '10.3' });
+    expect(parseInternalHref('howlness:task/SPRINT-1-add-thing/10.3')).toEqual({ kind: 'task', change: 'SPRINT-1-add-thing', id: '10.3' });
+    expect(parseInternalHref('howlness:jira/not-a-key')).toBeNull();
+    expect(parseInternalHref('howlness:pr/acme/api/x')).toBeNull();
+  });
+
+  it('parses pr, jira and task lines of a refs block', () => {
+    expect(parseRefLine('pr: acme/api#21 | The fix')).toEqual({ target: { kind: 'pr', host: null, repo: 'acme/api', number: 21 }, label: 'The fix' });
+    expect(parseRefLine('pr: https://ghe.corp.com/acme/api/pull/9')?.target).toEqual({ kind: 'pr', host: 'ghe.corp.com', repo: 'acme/api', number: 9 });
+    expect(parseRefLine('jira: SPRINT-5')).toEqual({ target: { kind: 'jira', key: 'SPRINT-5' }, label: 'SPRINT-5' });
+    expect(parseRefLine('task: 4.2 | Wire it')?.target).toEqual({ kind: 'task', change: null, id: '4.2' });
+    expect(parseRefLine('jira: nope')).toBeNull();
+  });
+});
+
 describe('artifact links', () => {
   it('parses an artifact href and a refs line', () => {
     expect(parseInternalHref('howlness:artifact/a1b2')).toEqual({ kind: 'artifact', id: 'a1b2' });

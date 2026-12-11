@@ -62,6 +62,23 @@ export function parseTaskItems(markdown: string | null | undefined): { items: Ta
   return { items, done, total: items.length };
 }
 
+/**
+ * The task a message called "10.3". tasks.md usually numbers its items in their text (`- [ ] 10.3 Run verify`); when it
+ * does not, the number means the 3rd checkbox under the section that starts with `10`.
+ */
+export function findTask(items: TaskItem[], id: string): TaskItem | null {
+  const wanted = String(id ?? '').trim().replace(/\.$/, '');
+  if (!/^\d+(\.\d+)*$/.test(wanted)) return null;
+  const numberOf = (item: TaskItem) => /^(?:\*\*|__)?(\d+(?:\.\d+)*)\.?(?=\s|\*|_|:|\)|$)/.exec(item.text)?.[1];
+  const numbered = items.find((item) => numberOf(item) === wanted);
+  if (numbered) return numbered;
+  const [major = '', minor = ''] = wanted.split('.');
+  if (!minor || wanted.split('.').length !== 2) return null;
+  const inSection = items.filter((item) => item.depth === 0 && new RegExp(`^${major}[.)\\s]`).test(`${item.section} `));
+  if (inSection.some((item) => numberOf(item))) return null;
+  return inSection[Number(minor) - 1] ?? null;
+}
+
 const PROPOSE_LABELS: Record<string, string> = {
   clarify: 'Clarifying',
   proposal: 'Proposal',

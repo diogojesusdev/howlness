@@ -1,6 +1,6 @@
-import type { PullRequest, RepoSuggestions } from '@howlness/protocol';
+import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, listHosts, prForBranch, suggestRepos } from './github.js';
+import { ghAvailable, listHosts, prForBranch, prSummary, suggestRepos } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -14,6 +14,8 @@ export class GitHubHosts {
   #hosts: string[] = [];
   #prCache = new Map<string, CacheEntry>();
   #prTtl = 30_000;
+  #infoCache = new Map<string, { at: number; value: PrRefInfo }>();
+  #infoTtl = 60_000;
   #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
   #repoTtl = 60_000;
 
@@ -72,6 +74,16 @@ export class GitHubHosts {
     if (cached && Date.now() - cached.at < this.#prTtl) return cached.value;
     const value = await prForBranch({ host, repo, branch }).catch(() => null);
     this.#prCache.set(key, { at: Date.now(), value });
+    return value;
+  }
+
+  /** One pull request by number, for a chip's hover card; failures are thrown, never cached. */
+  async prInfo(host: string, repo: string, number: number): Promise<PrRefInfo> {
+    const key = `${host}/${repo}#${number}`;
+    const cached = this.#infoCache.get(key);
+    if (cached && Date.now() - cached.at < this.#infoTtl) return cached.value;
+    const value = await prSummary({ host, repo, number });
+    this.#infoCache.set(key, { at: Date.now(), value });
     return value;
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseReview, parseTaskItems, parseTasks, summarize } from '../../src/features/openspec/parse.js';
+import { findTask, parseReview, parseTaskItems, parseTasks, summarize } from '../../src/features/openspec/parse.js';
 
 // Ported from MAI Workstation test/openspec.test.js (PR discovery dropped); the
 // stage model is now Propose → Apply → Archive with schema-ordered artifacts.
@@ -30,6 +30,19 @@ describe('parseTaskItems', () => {
   it('reads CRLF files and tab indentation', () => {
     const list = parseTaskItems('## A\r\n- [ ] one\r\n\t- [x] two\r\n');
     expect(list.items.map((item) => [item.text, item.depth, item.done])).toEqual([['one', 0, false], ['two', 2, true]]);
+  });
+});
+
+describe('findTask', () => {
+  it('finds a task by the number written in its text, then by section and position', () => {
+    const numbered = parseTaskItems('## 10. Verify\n- [ ] 10.1 Run tests\n- [x] **10.3** Write verify.md\n- [ ] 11.1 Other').items;
+    expect(findTask(numbered, '10.3')?.text).toBe('**10.3** Write verify.md');
+    expect(findTask(numbered, '10.2')).toBeNull();
+    expect(findTask(numbered, '99.9')).toBeNull();
+    expect(findTask(numbered, 'abc')).toBeNull();
+    const plain = parseTaskItems('## 2. UI\n- [ ] one\n- [ ] two\n  - [ ] nested').items;
+    expect(findTask(plain, '2.2')?.text).toBe('two');
+    expect(findTask(plain, '2.3')).toBeNull();
   });
 });
 

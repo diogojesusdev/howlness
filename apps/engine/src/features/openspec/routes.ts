@@ -1,4 +1,5 @@
-import type { ChangeLog, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput } from '@howlness/protocol';
+import type { ChangeLog, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
+import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
@@ -8,6 +9,7 @@ import { quickArchive } from './archive.js';
 import type { OpenSpecCli } from './cli.js';
 import { EXAMPLE_STAGES, importStages, mergeImported, parseCustomStages } from './custom.js';
 import type { OpenSpecDetector } from './detect.js';
+import { findTask } from './parse.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { normalizeStageDefaults, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
@@ -102,6 +104,16 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .get(`${BASE}/changes/:change`, async ({ params }) => {
       const { scope, root } = rootOf(params.id!);
       return deps.runner.detail(scope, root, readSchema(root), params.change);
+    })
+    .get(`${BASE}/changes/:change/tasks/:task`, async ({ params }): Promise<TaskRefInfo> => {
+      const { scope, root } = rootOf(params.id!);
+      const detail = await deps.runner.detail(scope, root, readSchema(root), params.change);
+      const list = detail.taskList;
+      const item = list ? findTask(list.items, params.task!) : null;
+      if (!list || !item) throw new HttpError(404, `${detail.name} has no task ${params.task}.`);
+      const relative = path.relative(scope.path, path.join(root, ...list.path.split('/'))).replace(/\\/g, '/');
+      const inside = relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+      return { change: detail.name, id: params.task!, text: item.text, done: item.done, section: item.section, line: item.line, path: list.path, filePath: inside ? relative : null };
     })
     .get(`${BASE}/changes/:change/delta`, async ({ params, url }) => {
       const { root } = rootOf(params.id!);

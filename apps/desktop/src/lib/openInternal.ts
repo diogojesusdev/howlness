@@ -1,5 +1,8 @@
 import type { RepoArtifact } from '@howlness/protocol';
 import { api } from './api';
+import { jiraUrl, prUrl } from './chips';
+import { refs } from './refs.svelte';
+import { openExternal } from './shell';
 import { progressView } from './openspec/progress.svelte';
 import type { InternalTarget } from './internalLinks';
 import { store } from './store.svelte';
@@ -7,6 +10,10 @@ import { store } from './store.svelte';
 /** Takes the user to a file, session, artifact or OpenSpec change a message pointed at. */
 export function openInternal(target: InternalTarget): void {
   store.tab = 'workspace';
+  if (target.kind === 'pr' || target.kind === 'jira' || target.kind === 'task') {
+    void openReference(target);
+    return;
+  }
   if (target.kind === 'file') {
     void openFile(target);
     return;
@@ -26,6 +33,37 @@ export function openInternal(target: InternalTarget): void {
   }
   if (!store.scopeId) return;
   progressView.choose(store.scopeId, target.id);
+  store.scopeView = 'sessions';
+}
+
+/** A pull request and a Jira issue open on the web; a task opens its line of tasks.md in the Files tab. */
+async function openReference(target: Extract<InternalTarget, { kind: 'pr' | 'jira' | 'task' }>): Promise<void> {
+  const scopeId = store.scopeId;
+  if (target.kind === 'jira') {
+    const url = jiraUrl(target.key, { jiraBase: store.app?.settings.jiraBaseUrl ?? null });
+    if (url) await openExternal(url);
+    else store.toast('error', `Set your Jira address in Settings to open ${target.key}.`);
+    return;
+  }
+  if (target.kind === 'pr') {
+    let url = prUrl(target);
+    if (!url && scopeId) url = (await refs.loadPr(scopeId, target))?.url ?? null;
+    if (url) await openExternal(url);
+    else store.toast('error', `Could not find ${target.repo}#${target.number}.`);
+    return;
+  }
+  const change = target.change ?? store.session(store.sessionId ?? '')?.openspec?.change ?? null;
+  if (!scopeId || !change) {
+    store.toast('error', `Task ${target.id} needs an OpenSpec change to look in.`);
+    return;
+  }
+  const info = await refs.loadTask(scopeId, change, target.id);
+  if (info?.filePath) {
+    store.pendingFile = { path: info.filePath, from: info.line, to: null };
+    store.scopeView = 'artifacts';
+    return;
+  }
+  progressView.choose(scopeId, change);
   store.scopeView = 'sessions';
 }
 

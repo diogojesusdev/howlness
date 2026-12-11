@@ -5,6 +5,7 @@
   import ReviewsPage from './lib/components/ReviewsPage.svelte';
   import SettingsPage from './lib/components/SettingsPage.svelte';
   import TopBar from './lib/components/TopBar.svelte';
+  import RefHover from './lib/components/RefHover.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import { store } from './lib/store.svelte';
 
@@ -67,6 +68,7 @@
       {/if}
     {/if}
   </main>
+  <RefHover />
   <Toasts />
 </div>
 

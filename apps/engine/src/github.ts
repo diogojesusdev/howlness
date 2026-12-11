@@ -1,4 +1,4 @@
-import type { DiffFile, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
+import type { DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
 import { exec } from './exec.js';
 
 export interface GhPr {
@@ -143,6 +143,17 @@ export async function prView({ host, repo, number }: { host: string; repo: strin
     '--repo', `${host}/${repo}`,
     '--json', 'number,title,url,isDraft,state,author,assignees,headRefName,baseRefName,headRefOid,body,additions,deletions,files,statusCheckRollup,reviews,comments',
   ], { host });
+}
+
+/** The light view behind a PR chip's hover card: title, state and check totals, no body or files. */
+export async function prSummary({ host, repo, number }: { host: string; repo: string; number: number }): Promise<PrRefInfo> {
+  const pr = await ghJson<GhPr>([
+    'pr', 'view', String(number),
+    '--repo', `${host}/${repo}`,
+    '--json', 'number,title,url,isDraft,state,statusCheckRollup,reviews',
+  ], { host });
+  const { checks, review } = toPullRequest(pr);
+  return { host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft, ...(checks ? { checks } : {}), review: review ?? null };
 }
 
 export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {

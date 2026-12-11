@@ -1043,6 +1043,36 @@ export interface PullRequest {
   review?: 'approved' | 'changes_requested' | 'pending' | null;
 }
 
+/** What the hover card of a pull-request chip shows (`GET /api/scopes/:id/refs/pr`). */
+export interface PrRefInfo {
+  host: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  /** GitHub's own state: OPEN, CLOSED or MERGED. */
+  state: string;
+  draft: boolean;
+  checks?: { passing: number; failing: number; pending: number };
+  review?: 'approved' | 'changes_requested' | 'pending' | null;
+}
+
+/** What the hover card of a task chip shows (`GET /api/scopes/:id/openspec/changes/:change/tasks/:task`). */
+export interface TaskRefInfo {
+  change: string;
+  /** The number as written in tasks.md (`10.3`). */
+  id: string;
+  text: string;
+  done: boolean;
+  section: string;
+  /** 1-based line in tasks.md. */
+  line: number;
+  /** Path of tasks.md relative to the OpenSpec root. */
+  path: string;
+  /** Path of tasks.md relative to the folder the Files tab shows; null when it lies outside that folder. */
+  filePath: string | null;
+}
+
 export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
 
 /**
@@ -1846,6 +1876,8 @@ export interface Settings {
   copilot?: CopilotSettings;
   /** OpenSpec feature options. */
   openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; customStages?: CustomStage[] };
+  /** Web address of the Jira site (`https://jira.example.com`): lets a bare key in a message link to `/browse/KEY`. */
+  jiraBaseUrl?: string | null;
 }
 
 export type ApprovalMode = 'ask' | 'safe' | 'all';

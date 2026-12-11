@@ -380,6 +380,21 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await expect(page.getByText('trims the input')).toBeVisible();
 });
 
+test('renders PR, Jira and task chips with a hover card', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[chips] show me references');
+  await expect(page.locator('.hl-ref-pr').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.hl-ref-jira').first()).toBeVisible();
+  await expect(page.locator('.hl-ref-task').first()).toBeVisible();
+  await page.locator('.hl-ref-pr').first().hover();
+  await expect(page.locator('.hl-refcard')).toContainText('acme/app#21');
+  await expect(page.locator('.hl-refcard')).toContainText('Open on GitHub');
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.hl-refcard')).toHaveCount(0);
+  await page.locator('.hl-ref-jira').first().hover();
+  await expect(page.locator('.hl-refcard')).toContainText('Add the thing');
+});
+
 test('quotes a selected passage into the next message', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Explain the quote handling.');
