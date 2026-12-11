@@ -287,6 +287,9 @@ export function readOnlyDenial(
     const reason = shellDenial(command, scope);
     return reason ? refuse(reason) : null;
   }
+  // A name is a label the user sees, not a change to the machine: renaming
+  // itself is fine, renaming other sessions is still coordination.
+  if (toolName === 'rename_session' && !input.session_id) return null;
   if (SPAWNING_TOOLS.has(toolName)) return refuse(`${toolName} is blocked`);
   if (toolName === 'task' && input.read_only !== true) return refuse('a sub-agent must be started with read_only: true');
   if (toolName.startsWith('mcp__')) {

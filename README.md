@@ -56,7 +56,7 @@ Working first implementation (0.1):
   it appears in the Artifacts tab on the right of the session, where you open and read it. OpenRouter sessions only.
 - **Scopes** — repos (app-owned clone) and folders, each with its own new-session button and the sessions nested under
   it (the chat fills the rest of the window); every session shows an emoji the agent picks for it and, on a second line,
-  the agent driving it; archived sessions fold away under each one and can be cleared in one
+  the agent driving it; a session may also rename itself when its name stops fitting the work; archived sessions fold away under each one and can be cleared in one
   click, and a selection mode deletes several of a scope's sessions at once; top-level sessions from
   **+ New** in the app's Scratch folder; drag reorder, search, rename, per-scope git state,
   optional per-session worktrees with a pre-push guard. Click the active, open workspace header to fold it without
@@ -77,8 +77,8 @@ Working first implementation (0.1):
   are told to edit a note rather than add a near-duplicate. It lives in `<dataDir>/memory/<scopeId>.json`, never in the
   folder, and only you can add, re-prioritise or delete anything from the tab.
 - **Sub-agents & sessions talking to each other** — `task` delegations as cards with their own sessions, and every
-  session can start, message, list, rename and archive other sessions of its scope (choosing their preset and skills)
-  and link them. The Orchestrator preset has the same tools with a delegation-first prompt.
+  session can start, message, list, rename and archive other sessions of its scope (choosing their preset and skills),
+  name itself when its work changes, and link them. The Orchestrator preset has the same tools with a delegation-first prompt.
 - **Run/Stop** — a temporary session works out how to run a project (`profile.json`, `run.json`), and Stop is
   deterministic.
 - **UI testing** — agents open the running app in a headless browser, read the page as text with refs, click/type/

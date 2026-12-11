@@ -1021,6 +1021,8 @@ export class SessionHost {
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     const emojiAllowed = !preset.tools?.length || preset.tools.includes('set_session_emoji');
+    // Any session may name itself, so the guidance follows the tool rather than the preset's job.
+    const renameAllowed = !preset.tools?.length || preset.tools.includes('rename_session');
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
     const sessionSettings = SettingsManager.inMemory(record.contextLimit == null ? {} : {
       compaction: { reserveTokens: Math.min(16_384, Math.floor(record.contextLimit / 4)) },
@@ -1041,6 +1043,7 @@ export class SessionHost {
         backend: 'pi',
         presetPrompt: preset.systemPromptAppend,
         emoji: emojiAllowed,
+        rename: renameAllowed,
         ui: uiTools.length > 0,
         notes: notesAllowed,
         artifacts: artifactsAllowed,
@@ -1673,6 +1676,7 @@ export class SessionHost {
         backend: 'copilot',
         presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
         artifacts: this.#engineUrl() !== null,
+        rename: this.#engineUrl() !== null,
         contributed: this.#contributedPrompt(record),
       });
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
@@ -3149,9 +3153,11 @@ export class SessionHost {
           }
           : undefined,
         renameSession: async ({ sessionId, title }) => {
-          const refused = renameRefusal(record, this.#coordinated(sessionId));
+          // No session id names this session itself: a name that no longer fits the work is the caller's own to fix.
+          const target = sessionId || record.id;
+          const refused = renameRefusal(record, this.#coordinated(target));
           if (refused) throw new Error(refused);
-          await this.rename(sessionId, title);
+          await this.rename(target, title);
         },
         archiveSessions: async ({ sessionIds }) => {
           const outcome: ArchiveOutcome = { archived: [], refused: [] };

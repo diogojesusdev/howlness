@@ -426,6 +426,23 @@ describe('engine and chat flows (mock provider)', () => {
     expect(redefined.todos).toHaveLength(3);
   }, 60_000);
 
+  it('lets a session rename itself when its name no longer fits the work', async () => {
+    const session = await createSession('Start with the parser.');
+    const titles = async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; title: string }> }>('GET', '/api/state');
+      return state.sessions.find((entry) => entry.id === session.id)?.title ?? null;
+    };
+    expect(await titles()).toBe('Start with the parser.');
+
+    // No session_id: the tool names the session that called it.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, {
+      text: '[call rename_session {"title":"Parser: recover from bad input"}] Say what you changed.',
+    });
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'rename_session' && item.resultText !== undefined);
+    expect(tool.resultText).toBe('Renamed this session to "Parser: recover from bad input".');
+    expect(await titles()).toBe('Parser: recover from bad input');
+  }, 60_000);
+
   it('keeps what a session publishes in the repo\'s Artifacts, outside the folder, and lets the user edit and delete it', async () => {
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
     type Artifact = { id: string; title: string; kind: string; sessionId: string; etag: string; lastEditor: { by: string; sessionId?: string | null }; orphan?: boolean };

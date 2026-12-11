@@ -247,16 +247,28 @@ describe('session tools', () => {
       expect(outputOf(await findTool(tools, 'archive_sessions').execute('c2', { session_ids: many }))).toBe(`Not archived: ${TOO_MANY_ARCHIVES}`);
     });
 
-    it('cuts a new name to one short line and returns a refused rename as text', async () => {
+    it('renames this session when no id is given, names another by id or link, and cuts the name to one line', async () => {
       const { bridge, tools } = limited({
-        renameSession: vi.fn(async ({ sessionId }: { sessionId: string }) => {
-          if (sessionId === 'me') throw new Error('that is this session');
+        renameSession: vi.fn(async ({ sessionId }: { sessionId?: string }) => {
+          if (sessionId === 'gone') throw new Error('no session with this id belongs to this repo or folder');
         }),
       });
       expect(outputOf(await findTool(tools, 'rename_session').execute('c1', { session_id: 's2', title: `Apply:\n${'x'.repeat(80)}` })))
         .toMatch(/^Renamed to "Apply: x{52}…"\.$/);
       expect(bridge.renameSession).toHaveBeenCalledWith({ sessionId: 's2', title: `Apply: ${'x'.repeat(52)}…` });
-      expect(outputOf(await findTool(tools, 'rename_session').execute('c2', { session_id: 'me', title: 'Me' }))).toBe('Could not rename that session: that is this session.');
+      // No id at all names this session; the engine fills in the caller.
+      expect(outputOf(await findTool(tools, 'rename_session').execute('c2', { title: 'Fix the scope rail' })))
+        .toBe('Renamed this session to "Fix the scope rail".');
+      expect(bridge.renameSession).toHaveBeenCalledWith({ title: 'Fix the scope rail' });
+      expect(bridge.renameSession).toHaveBeenCalledTimes(2);
+      expect(outputOf(await findTool(tools, 'rename_session').execute('c3', { session_id: 'howlness://session/s3', title: 'Parse the report' })))
+        .toBe('Renamed to "Parse the report".');
+      expect(bridge.renameSession).toHaveBeenLastCalledWith({ sessionId: 's3', title: 'Parse the report' });
+      expect(outputOf(await findTool(tools, 'rename_session').execute('c4', { session_id: 'gone', title: 'x' })))
+        .toBe('Could not rename that session: no session with this id belongs to this repo or folder.');
+      expect(outputOf(await findTool(tools, 'rename_session').execute('c5', { title: '  ' })))
+        .toBe('Not renamed: give a non-empty title, then call rename_session again.');
+      expect(findTool(tools, 'rename_session').description).toContain('leave session_id out');
     });
 
     it('links 1 to 5 sessions', async () => {

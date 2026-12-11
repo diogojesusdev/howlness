@@ -96,7 +96,8 @@ export interface SessionBridge {
     approvals?: string;
     skills?: string[];
   }): Promise<string>;
-  renameSession(input: { sessionId: string; title: string }): Promise<void> | void;
+  /** Renames this session when `sessionId` is left out, or another session of the scope. */
+  renameSession(input: { sessionId?: string; title: string }): Promise<void> | void;
   /** Archives what it may; the rest comes back with the reason. */
   archiveSessions(input: { sessionIds: string[] }): Promise<ArchiveOutcome> | ArchiveOutcome | void;
   /** MAI's limits: claims room for an action, or returns the refusal text (coordination.ts). */
@@ -879,25 +880,34 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'rename_session',
         label: 'Rename a session',
         description:
-          'Rename a session of this scope so its name says what it does now: when you are about to give it new work (call it '
-          + 'before message_session), or when it has no good name. Only sessions you started or messaged, or when the user asked. '
-          + `Names are short and never an id. At most ${MAX_TURN_RENAMES} per turn.`,
+          'Rename this session (leave session_id out) whenever its name stops saying what it is doing — the goal changed, the work moved '
+          + 'somewhere else, or the first prompt no longer describes it — so the list the user works from stays right. '
+          + 'Also rename another session of this scope when you are about to give it new work (call it before message_session), or when it '
+          + 'has no good name: only sessions you started or messaged, or when the user asked. Names are short and never an id. '
+          + `At most ${MAX_TURN_RENAMES} per turn.`,
+        promptSnippet: 'rename_session: name this session (no session_id) or another one when the name no longer fits.',
+        promptGuidelines: [
+          'Rename this session in the same turn its name stops fitting the work; do not leave a name that misleads the user.',
+          'Name the work, not the app: one short line, no ids, no prefixes.',
+        ],
         parameters: schema({
-          session_id: { type: 'string' },
+          session_id: { type: 'string', description: 'The session to rename (an id from list_sessions or your state). Leave it out to rename this session.' },
           title: { type: 'string', description: `The new name, up to ${SESSION_NAME_MAX} characters.` },
-        }, ['session_id', 'title']),
+        }, ['title']),
         async execute(_callId: string, params: any) {
-          const sessionId = String(params.session_id ?? '').trim();
+          const asked = String(params.session_id ?? '').trim();
+          const sessionId = asked ? sessionIdOf(asked) : '';
           const title = oneLine(params.title, SESSION_NAME_MAX);
-          if (!sessionId || !title) return text('Not renamed: give the session_id and a non-empty title, then call rename_session again.');
+          if (asked && !sessionId) return text(`Not renamed: ${oneLine(asked, 40)} is not a session id. Give an id from list_sessions, or leave session_id out to rename this session.`);
+          if (!title) return text('Not renamed: give a non-empty title, then call rename_session again.');
           const refused = bridge.claim?.('rename') ?? null;
           if (refused) return text(`Not renamed: ${refused}`);
           try {
-            await bridge.renameSession({ sessionId, title });
-            return text(`Renamed to "${title}".`);
+            await bridge.renameSession(sessionId ? { sessionId, title } : { title });
+            return text(sessionId ? `Renamed to "${title}".` : `Renamed this session to "${title}".`);
           } catch (error) {
             bridge.release?.('rename');
-            return text(`Could not rename that session: ${failure(error)}.`);
+            return text(`Could not rename ${sessionId ? 'that session' : 'this session'}: ${failure(error)}.`);
           }
         },
       },

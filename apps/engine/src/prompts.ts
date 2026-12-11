@@ -24,6 +24,11 @@ export const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in t
   + '🧪 for tests, 📝 for docs), and change it only if the work changes direction. A session that never gets one keeps a generic '
   + 'emoji, so choose a real one early rather than leaving it.';
 
+export const NAME_GUIDANCE = 'Your name is what the user sees in their list of sessions, so keep it saying what this session is doing. When it '
+  + 'no longer fits — a new goal, another part of the repo, work that turned into something else — rename this session with '
+  + 'rename_session (a title and no session_id) in the same turn, rather than leaving a name that misleads. Keep it one short line '
+  + 'that names the work, without ids or prefixes; leave it alone while it still fits.';
+
 export const PLAN_GUIDANCE = 'Keep your plan visible: when the user gives you an objective that takes more than a couple of steps, call '
   + 'set_goal with the objective (and what "done" means when it is not obvious), and set its status to done or blocked when that '
   + 'is the truth. For multi-step work call todo_write with the ordered steps, keep exactly one in_progress, and rewrite the list '
@@ -82,6 +87,8 @@ export interface HarnessOptions {
   backend: 'pi' | 'copilot';
   presetPrompt?: string;
   emoji?: boolean;
+  /** The session can rename itself and the others (rename_session). */
+  rename?: boolean;
   ui?: boolean;
   notes?: boolean;
   /** The session can publish artifacts (PI's tool, or the howlness MCP server of a Copilot session). */
@@ -100,6 +107,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     WORKING_PRINCIPLES,
     options.presetPrompt?.trim() ?? '',
     pi && options.emoji ? EMOJI_GUIDANCE : '',
+    options.rename ? NAME_GUIDANCE : '',
     pi ? ASK_GUIDANCE : '',
     RICH_GUIDANCE,
     pi ? PLAN_GUIDANCE : '',

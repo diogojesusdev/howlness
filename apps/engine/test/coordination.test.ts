@@ -107,13 +107,14 @@ describe('who may be messaged, renamed or archived', () => {
     expect(messageRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
   });
 
-  it('never archives a running or waiting session or itself; renames any of its scope but itself', () => {
+  it('never archives a running or waiting session or itself; renames any of its scope itself included', () => {
     expect(archiveRefusal(me, target())).toBeNull();
     expect(archiveRefusal(me, target({ running: true }))).toBe('it is working right now');
     expect(archiveRefusal(me, target({ waitingOn: 'q' }))).toBe('it waits for the user\'s answer');
     expect(archiveRefusal(me, target({ id: 'o' }))).toBe('that is this session');
     expect(archiveRefusal(me, target({ kind: 'orchestrator' }))).toBe('it is the orchestrator or a change master, which are always kept');
     expect(renameRefusal(me, target({ running: true }))).toBeNull();
+    expect(renameRefusal(me, target({ id: 'o' }))).toBeNull();
     expect(renameRefusal(me, target({ scopeId: 'other' }))).toMatch(/no session/);
   });
 });

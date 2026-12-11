@@ -29,6 +29,15 @@ describe('harnessSections', () => {
     }
   });
 
+  it('asks both backends to rename a session whose name no longer fits, when they can', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend, rename: true }).join('\n');
+      expect(text).toContain('rename_session');
+      expect(text).toContain('no session_id');
+      expect(harnessSections({ backend }).join('\n')).not.toContain('rename_session');
+    }
+  });
+
   it('puts feature contributions last', () => {
     const sections = harnessSections({ backend: 'copilot', contributed: ['extra'] });
     expect(sections.at(-1)).toBe('extra');

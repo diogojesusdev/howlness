@@ -123,6 +123,8 @@ describe('read-only review sessions', () => {
     expect(denied('mcp__github__add_issue_comment', {})).toBe(true);
     expect(denied('mcp__github__create_pull_request_review', {})).toBe(true);
     expect(denied('start_session', { prompt: 'x' })).toBe(true);
+    expect(denied('rename_session', { session_id: 'other', title: 'x' })).toBe(true);
+    expect(denied('rename_session', { title: 'Review acme/widgets#12' })).toBe(false);
     expect(denied('task', { task: 'x' })).toBe(true);
     expect(denied('task', { task: 'x', read_only: true })).toBe(false);
     // Copilot reports MCP tools as a generic kind: the title decides.

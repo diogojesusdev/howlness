@@ -271,10 +271,12 @@ export class WaitGraph {
   }
 }
 
-/** Why `by` may not rename `target`. */
+/**
+ * Why `by` may not rename `target`. A session may always rename itself (that
+ * is how a name keeps up with the work), and any session of its scope.
+ */
 export function renameRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
   if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
-  if (target.id === by.id) return 'that is this session';
   return null;
 }
 
