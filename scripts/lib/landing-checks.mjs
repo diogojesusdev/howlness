@@ -27,7 +27,7 @@ const STEPS = {
 
 /** What a changed file affects. `ignore` needs no check at all. */
 export function scopeOf(file) {
-  if (file.startsWith('docs/') || file.startsWith('agents-todo/') || file.startsWith('.github/') || file.startsWith('e2e/')) return 'ignore';
+  if (file.startsWith('docs/') || file.startsWith('.github/') || file.startsWith('e2e/')) return 'ignore';
   if (/\.md$/i.test(file) || file === '.gitignore') return 'ignore';
   if (file.startsWith('packages/launcher/')) return 'launcher';
   if (file === 'scripts/package-npm.mjs' || /^scripts\/lib\/npm-[\w-]+\.(test\.)?mjs$/.test(file)) return 'packaging';

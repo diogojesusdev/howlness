@@ -511,7 +511,7 @@ Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 | C5 | The rail | In an ungrouped scope, a session an orchestrator launched is nested right under it; the orchestrator's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its orchestrator cards already lead each change). |
 | C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 
-Leads: one orchestrator per workspace, one change master per active change (`agents-todo/archived/orchestrator-change-master/`):
+Leads: one orchestrator per workspace, one change master per active change:
 
 | # | Question | Decision |
 |---|---|---|

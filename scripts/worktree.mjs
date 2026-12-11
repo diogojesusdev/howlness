@@ -292,7 +292,7 @@ function teardown(slug, force) {
  * Whichever process holds .worktrees/landing.lock works through the queue, so
  * landings run one at a time without a session waiting on another's verify.
  * A conflict or a failing check marks that entry and the queue moves on.
- * See agents-todo/landing-queue/plan.md.
+ * The full log of each entry is written step by step to .worktrees/logs/<entry>.log.
  */
 
 const queueFile = path.join(worktrees, 'landing-queue.json');

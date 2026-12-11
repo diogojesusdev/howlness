@@ -5,8 +5,8 @@ import { checksFor, scopeOf } from '../../../scripts/lib/landing-checks.mjs';
 const names = (files: string[]): string[] => checksFor(files).steps.map((step: { name: string }) => step.name);
 
 describe('landing checks', () => {
-  it('runs nothing for docs, plans and workflow files', () => {
-    expect(names(['README.md', 'docs/PLAN.md', 'agents-todo/x/plan.md', '.github/workflows/release.yml'])).toEqual([]);
+  it('runs nothing for docs, e2e specs and workflow files', () => {
+    expect(names(['README.md', 'docs/PLAN.md', 'e2e/chat.spec.ts', '.github/workflows/release.yml'])).toEqual([]);
   });
 
   it('checks a desktop change without touching the engine', () => {
