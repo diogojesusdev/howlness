@@ -78,7 +78,6 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
         presetId: configuration?.presetId ?? request.presetId,
         backend: configuration?.backend, model: configuration?.model, thinking: configuration?.thinking,
         contextTier: configuration?.contextTier === 'long_context' ? 'long_context' : undefined,
-        contextLimit: configuration?.contextLimit,
       });
       return created.record.id;
     },
@@ -295,8 +294,6 @@ export class ReviewStore {
         if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
       }
       if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
-      if (configuration.contextLimit !== undefined && (!Number.isInteger(configuration.contextLimit) || configuration.contextLimit <= 0)) throw fail('The context size must be a positive number of tokens.');
-      if (configuration.contextLimit !== undefined && configuration.contextTier !== undefined) throw fail('Choose a context tier or a token limit, not both.');
     }
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';

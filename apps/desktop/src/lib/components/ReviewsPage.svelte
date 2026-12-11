@@ -297,7 +297,6 @@ let reviewModel = $state('');
 let reviewAgent = $state('code-reviewer');
 let reviewThinking = $state('high');
 let reviewContext = $state<ContextTier>('default');
-let reviewLimit = $state<number | undefined>(undefined);
 let reviewSetupInitialized = false;
 const configuredModel = $derived(store.models.find((model) => `${model.provider}/${model.id}` === reviewModel));
 const effortLevels = $derived(configuredModel?.thinkingLevels?.length ? configuredModel.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max']);
@@ -655,9 +654,9 @@ function openReviewSetup() {
 }
 
 function startConfiguredReview() {
-  const context: Partial<ReviewConfiguration> = store.backend === 'copilot'
-    ? reviewContext === 'long_context' ? { contextTier: reviewContext } : {}
-    : reviewLimit ? { contextLimit: reviewLimit } : {};
+  const context: Partial<ReviewConfiguration> = store.backend === 'copilot' && reviewContext === 'long_context'
+    ? { contextTier: reviewContext }
+    : {};
   void start(reviewKind, {
     backend: store.backend,
     presetId: reviewAgent,
@@ -992,11 +991,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <Field label="Effort"><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></Field>
       {#if store.backend === 'copilot'}
         <Field label="Context size"><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></Field>
-      {:else}
-        <Field label="Context size (tokens)"><Input type="number" min={1} max={configuredModel?.contextWindow ?? undefined} bind:value={reviewLimit} placeholder="Model maximum" /></Field>
       {/if}
     </div>
-    <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge. Context is how much code and conversation the model can keep in mind.</p>
+    <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge.</p>
     <div class="hl-row" style="justify-content:flex-end">
       <Button onclick={() => setupDialog.close()}>Cancel</Button>
       <Button variant="send" type="submit" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</Button>

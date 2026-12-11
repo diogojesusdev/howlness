@@ -2027,7 +2027,6 @@ export interface ReviewConfiguration {
   model?: string;
   thinking?: string;
   contextTier?: ContextTier;
-  contextLimit?: number;
 }
 
 /** One piece of an earlier review that a targeted re-review looks at again. */
