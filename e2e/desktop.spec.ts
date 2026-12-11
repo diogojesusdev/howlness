@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { changeRow } from './change-picker';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
+import { checkGitHubNames } from './github-names';
 import { checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
 /**
@@ -114,6 +115,21 @@ test.afterEach(async () => {
   } catch (error) {
     console.warn(`left ${userData} behind: ${(error as Error).message}`);
   }
+});
+
+test('GitHub display names are readable in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch({ HOWLNESS_GH_STUB: path.join(process.cwd(), 'apps', 'engine', 'test', 'helpers', 'fake-gh.mjs') });
+  const { port, token } = await bridgeInfo(page);
+  const number = 10000 + Date.now() % 10000;
+  const response = await fetch(`http://127.0.0.1:${port}/api/reviews`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ url: `https://h.example/acme/widgets/pull/${number}` }),
+  });
+  expect(response.ok).toBe(true);
+  const review = await response.json() as { id: string };
+  await checkGitHubNames(page, review.id, number);
+  await page.screenshot({ path: testInfo.outputPath('github-display-names.png') });
 });
 
 test('chat reading fonts load in the desktop window while code stays monospace', async ({}, testInfo) => {

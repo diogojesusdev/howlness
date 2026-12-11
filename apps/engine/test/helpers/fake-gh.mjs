@@ -82,8 +82,18 @@ if (args[0] === '--version') {
   // What a push did: the first line of src/a.ts was edited.
   out({ files: [{ filename: 'src/a.ts', status: 'modified', patch: '@@ -1,2 +1,2 @@\n-const a = 1;\n+const a = 9;\n const b = 3;' }] });
 } else if (args[0] === 'api' && /^users\//.test(args[1] ?? '')) {
-  // A profile name lookup (`--jq .name`): the fake users have no display name, so the login shows.
-  out('');
+  const login = decodeURIComponent(args[1].slice(6));
+  if (login === 'profile-fail') {
+    process.stderr.write('Profile lookup failed\n');
+    process.exit(1);
+  }
+  const names = {
+    'profile-author': process.env.GH_HOST === 'other.example' ? 'Other Alice' : 'Alice Example (alice@example.com)',
+    'profile-assignee': 'Sam Example (sam@example.com)',
+    'profile-reviewer': 'Riley Example',
+    'profile-commenter': 'Taylor Example (taylor@example.com)',
+  };
+  out(names[login] ?? '');
 } else if (args[0] === 'api') {
   out([]);
 } else {

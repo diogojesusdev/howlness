@@ -920,7 +920,10 @@ export class ReviewStore {
     ]);
     const logins = [...new Set(comments.map((comment) => comment.user?.login).filter((login): login is string => !!login))];
     const names = new Map(await Promise.all(logins.map(async (login) =>
-      [login, await this.#github.userName({ host: review.host, login }).catch(() => null)] as const)));
+      [login, await this.#github.userName({ host: review.host, login }).catch((error) => {
+        console.warn(`[reviews] Could not look up ${login} on ${review.host}:`, error);
+        return null;
+      })] as const)));
     return { viewer, threads: buildThreads(comments, review, viewer, names) };
   }
 

@@ -54,6 +54,15 @@ describe('PR reviews (engine)', () => {
     if (sourceRoot) fs.rmSync(sourceRoot, { recursive: true, force: true });
   });
 
+  it('resolves GitHub profile names and falls back when a profile has no name', async () => {
+    expect(await harness.api('GET', '/api/github/user-name?host=h.example&login=profile-author'))
+      .toBe('Alice Example (alice@example.com)');
+    expect(await harness.api('GET', '/api/github/user-name?host=other.example&login=profile-author')).toBe('Other Alice');
+    expect(await harness.api('GET', '/api/github/user-name?host=h.example&login=no-profile')).toBeNull();
+    await expect(harness.api('GET', '/api/github/user-name?host=h.example&login=profile-fail')).rejects.toThrow(/Profile lookup failed/);
+    await expect(harness.api('GET', '/api/github/user-name?host=h.example&login=bad%2Fname')).rejects.toThrow(/400/);
+  });
+
   it('stops a running review, keeps it in the history, and runs the next one to the end', async () => {
     const review = await harness.api<Review>('POST', '/api/reviews', { url: 'https://h.example/acme/widgets/pull/5' });
     expect(review.title).toBe('Widgets [slow]');

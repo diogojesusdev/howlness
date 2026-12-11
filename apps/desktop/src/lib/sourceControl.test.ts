@@ -88,6 +88,10 @@ describe('review comment prompts', () => {
     expect(userLabel('qxz2fa9', 'Diogo-Jesus')).toBe('Diogo-Jesus');
     expect(userLabel('qxz2fa9', null)).toBe('qxz2fa9');
     expect(userLabel('qxz2fa9', '  ')).toBe('qxz2fa9');
+    expect(userLabel('qxz2fa9', 'Jane Doe (jane@example.com)')).toBe('Jane Doe');
+    expect(userLabel('Jane Doe (jane@example.com)', null)).toBe('Jane Doe');
+    expect(userLabel('qxz2fa9', '(jane@example.com)')).toBe('qxz2fa9');
+    expect(userLabel('qxz2fa9', 'Jane Doe (she/her)')).toBe('Jane Doe (she/her)');
     expect(userLabel(null)).toBe('someone');
   });
 

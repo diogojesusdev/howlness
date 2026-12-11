@@ -87,7 +87,9 @@ export function shipRequest(repo: ScopeGitRepo, { busy = false }: { busy?: boole
  * be an internal code, so the name is preferred), else `someone` for a deleted account.
  */
 export function userLabel(login: string | null | undefined, name?: string | null): string {
-  return name?.trim() || login?.trim() || 'someone';
+  const clean = (value: string | null | undefined) =>
+    value?.replace(/\s*\(\s*[^()\s@]+@[^()\s@]+\s*\)/g, '').trim();
+  return clean(name) || clean(login) || 'someone';
 }
 
 /** Open first (oldest first), then handled ones. */

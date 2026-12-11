@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+import type { AppState } from '@howlness/protocol';
+import { checkGitHubNames } from './github-names';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -43,6 +45,29 @@ async function startReview(page: Page) {
   await expect(dialog.getByText('Two independent reviewers', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Start review', exact: true }).click();
 }
+
+test('shows clean GitHub display names throughout reviews', async ({ page }) => {
+  const number = 10000 + Date.now() % 10000;
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await checkGitHubNames(page, review.id, number);
+});
+
+test('shows the GitHub account display name in settings', async ({ page }) => {
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json() as AppState;
+    data.copilot = {
+      installed: true, path: null, version: '1.0', signedIn: true,
+      account: 'profile-author', host: 'h.example', questions: true, error: null,
+    };
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Agent backend' })).toContainText('Alice Example · h.example');
+  await expect(page.getByRole('region', { name: 'Agent backend' })).not.toContainText('alice@example.com');
+});
 
 test('switching sections keeps the workspace and review state without reloading the diff or threads', async ({ page }) => {
   fs.writeFileSync(headFile, OLD);

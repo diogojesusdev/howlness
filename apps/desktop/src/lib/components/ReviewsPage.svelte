@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
+import { githubNames } from '../githubNames.svelte';
 import type { IconName } from '../icons';
 import { readSize, writeSize } from '../layout';
 import { findingComment, findingSuggestion, githubBlobUrl, newSideLines } from '../reviewLinks';
@@ -147,8 +148,9 @@ const commenters = $derived([...new Set([
 ].filter((person): person is string => !!person))]);
 const approvers = $derived(pr?.reviewers.filter((reviewer) => reviewer.state === 'APPROVED').map((reviewer) => reviewer.login) ?? []);
 const requestedChanges = $derived(pr?.reviewers.filter((reviewer) => reviewer.state === 'CHANGES_REQUESTED').map((reviewer) => reviewer.login) ?? []);
+const person = (login: string | null | undefined, name?: string | null) => githubNames.label(selected?.host, login, name);
 const filteredThreads = $derived((threads ?? []).filter((thread) =>
-  `${thread.path} ${thread.author} ${thread.authorName} ${thread.body} ${thread.replies.map((reply) => reply.body).join(' ')}`.toLowerCase().includes(threadSearch.toLowerCase())));
+  `${thread.path} ${thread.author} ${person(thread.author, thread.authorName)} ${thread.body} ${thread.replies.map((reply) => `${reply.author} ${person(reply.author, reply.authorName)} ${reply.body}`).join(' ')}`.toLowerCase().includes(threadSearch.toLowerCase())));
 const focusedThread = $derived(filteredThreads.find((thread) => thread.id === selectedThread) ?? filteredThreads[0] ?? null);
 let pollError = $state<string | null>(null);
 /** The page is on screen: polling pauses while the window is hidden or minimised. */
@@ -310,6 +312,14 @@ async function pollFreshness(id: string) {
     if (selected?.id !== id) return;
     const moved = freshness?.headSha !== undefined && freshness.headSha !== result.headSha;
     freshness = result;
+    if (result.pr) {
+      githubNames.load(selected.host, [
+        result.pr.author,
+        ...result.pr.assignees,
+        ...result.pr.reviewers.map((reviewer) => reviewer.login),
+        ...result.pr.comments.map((comment) => comment.author),
+      ]);
+    }
     pollError = result.error ?? null;
     if (moved) {
       // The pull request got new commits: refresh what is shown from it.
@@ -607,6 +617,10 @@ async function loadThreads() {
   try {
     const result = await store.loadReviewThreads(reviewId);
     if (selected?.id === reviewId) {
+      for (const thread of result.threads) {
+        githubNames.remember(selected.host, thread.author, thread.authorName);
+        for (const reply of thread.replies) githubNames.remember(selected.host, reply.author, reply.authorName);
+      }
       threads = result.threads;
       if (selectedThread === null && result.threads[0]) chooseThread(result.threads[0]);
     }
@@ -812,11 +826,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               <span class="hl-chip">{pr.checks.filter((check) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(check.state)).length}/{pr.checks.length} checks passing</span>
               <span class="hl-chip">{threads?.length ?? '…'} threads · {pr.comments.length} general comments</span>
               <span class="hl-review-people">
-                <span title="Author">👤 {pr.author ?? 'unknown'}</span>
-                {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.join(', ')}</span>{/if}
-                {#if commenters.length}<span title="Commented">💬 {commenters.join(', ')}</span>{/if}
-                {#if approvers.length}<span class="hl-review-approved" title="Approved">✅ {approvers.join(', ')}</span>{/if}
-                {#if requestedChanges.length}<span title="Requested changes">🔄 {requestedChanges.join(', ')}</span>{/if}
+                <span title="Author">👤 {person(pr.author)}</span>
+                {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.map((login) => person(login)).join(', ')}</span>{/if}
+                {#if commenters.length}<span title="Commented">💬 {commenters.map((login) => person(login)).join(', ')}</span>{/if}
+                {#if approvers.length}<span class="hl-review-approved" title="Approved">✅ {approvers.map((login) => person(login)).join(', ')}</span>{/if}
+                {#if requestedChanges.length}<span title="Requested changes">🔄 {requestedChanges.map((login) => person(login)).join(', ')}</span>{/if}
               </span>
             </div>
             <details><summary class="ws-faint small">Checks and PR description</summary>
@@ -1155,7 +1169,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <button type="button" class="ws-btn-tiny" disabled={filteredThreads.at(-1)?.id === focusedThread.id} onclick={() => nextThread(1)}>Next</button>
               </div>
               <select aria-label="Choose comment" value={focusedThread.id} onchange={(event) => { const thread = filteredThreads.find((item) => item.id === Number(event.currentTarget.value)); if (thread) chooseThread(thread); }}>
-                {#each filteredThreads as thread}<option value={thread.id}>{thread.author}: {thread.path}:{thread.line ?? '?'} — {thread.body.slice(0, 70)}</option>{/each}
+                {#each filteredThreads as thread}<option value={thread.id}>{person(thread.author, thread.authorName)}: {thread.path}:{thread.line ?? '?'} — {thread.body.slice(0, 70)}</option>{/each}
               </select>
             {/if}
             {#each focusedThread ? [focusedThread] : [] as thread (thread.id)}
@@ -1172,12 +1186,12 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     </button>
                   {/if}
                 </div>
-                <div class="ws-faint small" title={thread.authorName ?? ''}>{thread.author ?? 'unknown'} · {thread.createdAt ? fmtTime(thread.createdAt) : ''}</div>
+                <div class="ws-faint small">{person(thread.author, thread.authorName)} · {thread.createdAt ? fmtTime(thread.createdAt) : ''}</div>
                 <Markdown text={thread.body} />
                 <button type="button" class="ws-btn-tiny" disabled={!files.some((file) => file.path === thread.path)} onclick={() => chooseThread(thread)}>Show file in diff</button>
                 {#if thread.diffHunk}<details open><summary class="ws-faint small">{thread.outdated ? 'Original comment context (outdated)' : 'Comment code context'}</summary><pre class="hl-review-context">{thread.diffHunk}</pre></details>{/if}
                 {#each thread.replies as reply}
-                  <div class="hl-review-reply"><span class="ws-faint small" title={reply.authorName ?? ''}>{reply.author ?? 'unknown'}</span><Markdown text={reply.body} /></div>
+                  <div class="hl-review-reply"><span class="ws-faint small">{person(reply.author, reply.authorName)}</span><Markdown text={reply.body} /></div>
                 {/each}
                 <div class="hl-row">
                   <span class="grow"></span>
@@ -1198,7 +1212,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#if pr?.comments.length}
               <details><summary class="ws-faint small">General discussion ({pr.comments.length})</summary>
                 {#each pr.comments as comment}
-                  <div class="hl-review-finding"><div class="hl-row"><span>{comment.author}</span>
+                  <div class="hl-review-finding"><div class="hl-row"><span>{person(comment.author)}</span>
                     <button type="button" class="ws-btn-tiny" onclick={() => openExternal(comment.url)}>GitHub<Icon name="external-link" size={11} /></button></div><Markdown text={comment.body} /></div>
                 {/each}
               </details>

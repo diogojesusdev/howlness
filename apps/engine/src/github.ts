@@ -390,21 +390,30 @@ export async function viewerLogin({ host }: { host: string }): Promise<string | 
 }
 
 const userNameCache = new Map<string, string | null>();
+const userNamePending = new Map<string, Promise<string | null>>();
 
 /**
- * The display name of a GitHub user, or null when the profile has none or the lookup fails.
+ * The display name of a GitHub user, or null when the profile has none.
  * Cached per host and login: a login can be an internal code (GitHub Enterprise), the name is what people know.
  */
 export async function userName({ host, login }: { host: string; login: string }): Promise<string | null> {
-  const key = `${host}\n${login}`;
+  const key = `${host.toLowerCase()}\n${login.toLowerCase()}`;
   if (userNameCache.has(key)) return userNameCache.get(key) ?? null;
-  const result = await gh(['api', `users/${encodeURIComponent(login)}`, '--jq', '.name // empty'], { host, timeoutMs: 20_000 }).catch(() => null);
-  if (!result) return null;
-  // Only a definite answer is cached: a failed lookup (offline, rate limit) is tried again next time.
-  if (result.code !== 0) return null;
-  const name = result.stdout.trim() || null;
-  userNameCache.set(key, name);
-  return name;
+  const pending = userNamePending.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const result = await gh(['api', `users/${encodeURIComponent(login)}`, '--jq', '.name // empty'], { host, timeoutMs: 20_000 });
+    if (result.code !== 0) throw new Error(result.stderr.trim() || 'Could not look up the GitHub user.');
+    const name = result.stdout.trim() || null;
+    userNameCache.set(key, name);
+    return name;
+  })();
+  userNamePending.set(key, request);
+  try {
+    return await request;
+  } finally {
+    userNamePending.delete(key);
+  }
 }
 
 /** One GraphQL request through `gh api graphql`; the query and variables go in on stdin. */

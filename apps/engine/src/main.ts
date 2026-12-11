@@ -25,6 +25,7 @@ import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
 import { branchChanges, diff as gitDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
+import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
@@ -357,6 +358,13 @@ async function main(): Promise<void> {
       return saved;
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+    .get('/api/github/user-name', async ({ url }) => {
+      const host = (url.searchParams.get('host') ?? '').trim().toLowerCase();
+      const login = (url.searchParams.get('login') ?? '').trim();
+      if (!/^[a-z0-9][a-z0-9.-]*(?::\d{1,5})?$/.test(host)
+        || !/^[a-z0-9_.-]+(?:\[bot\])?$/i.test(login)) throw new HttpError(400, 'Invalid GitHub host or login.');
+      return userName({ host, login });
+    })
     .get('/api/repos', ({ url }) => hosts.repos(url.searchParams.get('q') ?? '', (url.searchParams.get('host') ?? '').trim().toLowerCase()))
     .get('/api/review-pull-requests', ({ url }) => reviews.pullRequests(url.searchParams.get('host') ?? '', url.searchParams.get('repo') ?? ''))
 

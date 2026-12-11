@@ -1,7 +1,9 @@
 <script lang="ts">
+import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
 import { fmtUsd, shortModel } from '../format';
+import { githubNames } from '../githubNames.svelte';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
@@ -19,7 +21,12 @@ const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'openrouter');
 const copilot = $derived(store.app?.copilot ?? null);
 /** "account · host" for the signed-in CLI, e.g. "Diogo-Jesus · bmw.ghe.com". */
-const copilotAccount = $derived([copilot?.account, copilot?.host].filter(Boolean).join(' · '));
+const copilotAccount = $derived([copilot?.account ? githubNames.label(copilot.host, copilot.account) : null, copilot?.host].filter(Boolean).join(' · '));
+$effect(() => {
+  const host = copilot?.host;
+  const account = copilot?.account;
+  untrack(() => githubNames.load(host, [account]));
+});
 /** One line fit for the OpenRouter view, where the Copilot block is collapsed. */
 const copilotSummary = $derived.by(() => {
   if (!copilot) return '';
