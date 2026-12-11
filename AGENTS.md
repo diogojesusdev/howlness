@@ -180,7 +180,14 @@ node scripts/worktree.mjs land-status                     # the queue, and what 
 
 `land` adds the branch to `.worktrees/landing-queue.json` and makes sure one **detached** background worker is
 running (closing your session cannot kill it; `land-status` restarts a dead one). `--wait` just polls the queue and
-prints progress. The worker lands the queue in order. For each entry it:
+prints progress. The worker lands the queue in order.
+
+When consecutive queued entries are compatible desktop-only changes, the worker may stage up to four together in
+an isolated checkout and check the combined tree once. It moves `main` only after that tree passes; conflicts or
+failed checks fall back to individual landings. The source worktrees and branches remain unchanged, so their commit
+IDs can differ from the landed commits. Dependency changes, signed commits and custom hooks use individual landings.
+
+For individual entries it:
 
 1. **Rebases** onto current `main` — the branch must be on top of what everyone else landed.
 2. **Checks** the *rebased* tree, scoped to what changed (`scripts/lib/landing-checks.mjs`) and **in parallel**, so
@@ -196,6 +203,8 @@ prints progress. The worker lands the queue in order. For each entry it:
    | `packages/`, root files, `scripts/` | both unit suites and applicable checks | ~90 s |
 
    Times are for an idle machine. They grow several times over when other sessions are running tests.
+   The landing-tool integration tests run for landing-tool or shared changes; the full integration suite also
+   includes them.
 3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and
    checks again.
 4. **Syncs** the primary checkout and pushes to `origin` if one exists. The worktree and branch remain; remove them

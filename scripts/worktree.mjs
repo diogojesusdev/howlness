@@ -19,6 +19,7 @@
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksFor } from './lib/landing-checks.mjs';
@@ -218,6 +219,16 @@ function unlinkReparsePoints(dir, depth = 0) {
     if (stat.isDirectory()) removed += unlinkReparsePoints(full, depth + 1);
   }
   return removed;
+}
+
+function containsReparsePoints(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) return true;
+    if (stat.isDirectory() && containsReparsePoints(full)) return true;
+  }
+  return false;
 }
 
 /** Absolute paths that must exist after a worktree is removed. */
@@ -528,15 +539,27 @@ async function runChecks(entry, plan, cwd, tree) {
   return timings;
 }
 
+function primaryEditClashes(changed) {
+  if (git(['rev-parse', '--abbrev-ref', 'HEAD']) !== 'main') return [];
+  const edited = [
+    ...git(['diff', '--name-only', 'HEAD']).split('\n'),
+    ...git(['ls-files', '--others', '--exclude-standard']).split('\n'),
+  ].filter(Boolean);
+  return changed.filter((file) => edited.some((edit) => file === edit || file.startsWith(`${edit}/`) || edit.startsWith(`${file}/`)));
+}
+
 /**
  * Rebases one branch on main, runs its checks, and moves main with a compare-and-swap,
  * so a main that moved during the checks is caught instead of silently overwritten.
  */
 async function landOne(entry) {
-  const { slug, id } = entry;
+  const { slug, id, branch } = entry;
   const destination = worktreePathOf(slug);
   const rel = toPosix(path.relative(root, destination));
   if (!fs.existsSync(destination)) throw new LandStop('failed', `no worktree at ${rel}`);
+  if (git(['branch', '--show-current'], destination) !== branch) {
+    throw new LandStop('needs-attention', `${slug} is not on ${branch}`);
+  }
   if (git(['status', '--porcelain'], destination)) {
     throw new LandStop('failed', `${slug} has uncommitted changes; commit them before landing`);
   }
@@ -559,18 +582,19 @@ async function landOne(entry) {
     }
     const plan = checksFor(changed);
     updateEntry(id, { reason: `checks: ${plan.label}` });
+    const checkedHead = git(['rev-parse', 'HEAD'], destination);
     const tree = git(['rev-parse', 'HEAD^{tree}'], destination);
     await runChecks(entry, plan, destination, tree);
 
     const head = git(['rev-parse', 'HEAD'], destination);
+    if (head !== checkedHead || git(['branch', '--show-current'], destination) !== branch || git(['status', '--porcelain'], destination)) {
+      throw new LandStop('needs-attention', `${slug} changed while its checks were running`);
+    }
     // The primary checkout is synced to the new main afterwards. Refuse now if it has edits to the same files,
     // so the sync can never half-apply.
-    if (git(['rev-parse', '--abbrev-ref', 'HEAD']) === 'main') {
-      const edited = new Set(git(['diff', '--name-only', 'HEAD']).split('\n').filter(Boolean));
-      const clash = changed.filter((file) => edited.has(file));
-      if (clash.length > 0) {
-        throw new LandStop('needs-attention', `primary checkout has local edits to ${clash.join(', ')}; commit or revert them, then land ${slug} again`);
-      }
+    const clash = primaryEditClashes(changed);
+    if (clash.length > 0) {
+      throw new LandStop('needs-attention', `primary checkout has local edits to ${clash.join(', ')}; commit or revert them, then land ${slug} again`);
     }
     const moved = spawnSync('git', ['update-ref', 'refs/heads/main', head, base], { cwd: root, encoding: 'utf8', windowsHide: true });
     if (moved.status === 0) return { base, head };
@@ -621,6 +645,195 @@ function finishLanding(base, head) {
   return notes;
 }
 
+class BatchRecoveryRequired extends Error {}
+
+/**
+ * Batch only desktop-only branches with linear histories. Other changes keep the
+ * existing individual path, including its dependency-isolation checks.
+ */
+function batchCandidate(entry, base) {
+  const cwd = worktreePathOf(entry.slug);
+  if (!fs.existsSync(cwd) || git(['status', '--porcelain'], cwd)) return null;
+  if (git(['branch', '--show-current'], cwd) !== entry.branch) return null;
+  if (!hasLinkedDependencies(cwd)) return null;
+  for (const relative of [...LINKED_DEPS, '.tools']) {
+    const source = path.join(root, relative);
+    const local = path.join(cwd, relative);
+    if (fs.existsSync(source) !== fs.existsSync(local)) return null;
+    if (fs.existsSync(local) && (!fs.lstatSync(local).isSymbolicLink() || fs.realpathSync(local) !== fs.realpathSync(source))) return null;
+  }
+  const head = git(['rev-parse', 'HEAD'], cwd);
+  const ancestor = git(['merge-base', base, head], cwd);
+  const range = `${ancestor}..${head}`;
+  if (git(['rev-list', '--merges', range], cwd)) return null;
+  const commits = git(['rev-list', '--reverse', range], cwd).split('\n').filter(Boolean);
+  if (git(['log', '--format=%G?', range], cwd).split('\n').some((signature) => signature !== 'N')) return null;
+  const changed = git(['diff', '--name-only', `${base}...${head}`], cwd).split('\n').filter(Boolean);
+  if (!commits.length || !changed.some((file) => file.startsWith('apps/desktop/'))) return null;
+  if (changed.some((file) => !file.startsWith('apps/desktop/') && !/\.md$/i.test(file))) return null;
+  if (changed.some((file) => /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/i.test(file))) return null;
+  return { entry, cwd, head, commits, changed };
+}
+
+function batchesRespectGitConfig() {
+  const configuredHooks = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd: root, encoding: 'utf8', windowsHide: true });
+  if (configuredHooks.status !== 1) return false;
+  for (const args of [['--get', 'core.attributesFile'], ['--get-regexp', '^filter\\.']]) {
+    const config = spawnSync('git', ['config', '--local', ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+    if (config.status !== 1) return false;
+  }
+  if (fs.existsSync(path.resolve(root, git(['rev-parse', '--git-path', 'info/attributes'])))) return false;
+  const signed = spawnSync('git', ['config', '--bool', '--get', 'commit.gpgsign'], { cwd: root, encoding: 'utf8', windowsHide: true });
+  if (signed.status !== 0 && signed.status !== 1) return false;
+  if (signed.status === 0 && signed.stdout.trim() === 'true') return false;
+  const hooks = path.resolve(root, git(['rev-parse', '--git-path', 'hooks']));
+  return !fs.existsSync(hooks) || fs.readdirSync(hooks).every((name) => name.endsWith('.sample'));
+}
+
+function updateBatch(ids, patch) {
+  withQueueLock(() => {
+    const entries = readQueue();
+    for (const id of ids) {
+      const entry = entries.find((item) => item.id === id);
+      if (!entry) throw new Error(`landing queue lost ${id}`);
+      Object.assign(entry, patch(entry), { at: new Date().toISOString() });
+    }
+    writeQueue(entries);
+  });
+}
+
+/**
+ * Tests a combined tree in a separate clone. A batch that cannot be staged or
+ * verified falls back to the existing one-branch path; source worktrees are
+ * never rebased or edited by this path.
+ */
+async function tryLandBatch(first) {
+  if (!batchesRespectGitConfig()) return false;
+  const base = git(['rev-parse', 'main']);
+  const queued = [first, ...readQueue().filter((entry) => entry.status === 'queued')].slice(0, 4);
+  if (queued.length < 2) return false;
+  const candidates = [];
+  for (const entry of queued) {
+    let candidate;
+    try {
+      candidate = batchCandidate(entry, base);
+    } catch {
+      break;
+    }
+    if (!candidate) break;
+    candidates.push(candidate);
+  }
+  if (candidates.length < 2) return false;
+
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-landing-batch-'));
+  const clone = path.join(scratch, 'repo');
+  const ids = candidates.map(({ entry }) => entry.id);
+  let claimed = false;
+  let moved = false;
+  try {
+    const startedAt = readQueue().find((entry) => entry.id === first.id)?.startedAt ?? new Date().toISOString();
+    updateBatch(ids, (entry) => {
+      if ((entry.id === first.id && entry.status !== 'running') || (entry.id !== first.id && entry.status !== 'queued')) {
+        throw new Error('landing queue changed before the batch started');
+      }
+      return {
+        status: 'running', phase: 'batch', reason: `batch of ${candidates.length}`,
+        startedAt: entry.startedAt ?? new Date(Math.max(Date.parse(startedAt), Date.parse(entry.queuedAt ?? startedAt))).toISOString(),
+      };
+    });
+    claimed = true;
+    git(['clone', '--shared', '--no-checkout', '--', root, clone]);
+    for (const key of ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.symlinks', 'core.longpaths']) {
+      const setting = spawnSync('git', ['config', '--get', key], { cwd: root, encoding: 'utf8', windowsHide: true });
+      if (setting.status === 0) git(['config', key, setting.stdout.trim()], clone);
+    }
+    git(['checkout', '--detach', base], clone);
+    const identity = git(['var', 'GIT_COMMITTER_IDENT']);
+    const match = /^(.*) <([^<>]+)> \d+ [+-]\d+$/.exec(identity);
+    if (!match) throw new Error('cannot determine the Git committer identity');
+    git(['config', 'user.name', match[1]], clone);
+    git(['config', 'user.email', match[2]], clone);
+    for (const candidate of candidates) {
+      git(['cherry-pick', ...candidate.commits], clone);
+      candidate.batchHead = git(['rev-parse', 'HEAD'], clone);
+    }
+    for (const relative of [...LINKED_DEPS, '.tools']) {
+      linkPath(path.join(root, relative), path.join(clone, relative));
+    }
+    const head = git(['rev-parse', 'HEAD'], clone);
+    const changed = [...new Set(candidates.flatMap((candidate) => candidate.changed))];
+    const plan = checksFor(changed);
+    updateEntry(first.id, { reason: `batch of ${candidates.length}: ${plan.label}` });
+    const tree = git(['rev-parse', 'HEAD^{tree}'], clone);
+    await runChecks(first, plan, clone, `batch-${tree}`);
+
+    for (const candidate of candidates) {
+      if (git(['rev-parse', 'HEAD'], candidate.cwd) !== candidate.head
+        || git(['branch', '--show-current'], candidate.cwd) !== candidate.entry.branch
+        || git(['status', '--porcelain'], candidate.cwd)) {
+        throw new Error(`${candidate.entry.slug} changed while the batch was checked`);
+      }
+    }
+    if (git(['status', '--porcelain', '--untracked-files=no'], clone)) {
+      throw new Error('batch checks modified tracked files');
+    }
+    if (primaryEditClashes(changed).length) throw new Error('primary checkout has overlapping edits');
+    // Copy the verified commits into the shared object store without changing a ref.
+    git(['fetch', '--no-write-fetch-head', clone, head]);
+    updateBatch(ids, (entry) => {
+      const candidate = candidates.find((item) => item.entry.id === entry.id);
+      if (!candidate || entry.status !== 'running') {
+        throw new Error('landing queue changed while the batch was checked');
+      }
+      return {
+        status: 'running', phase: 'finish', running: [],
+        batch: { base, head, sha: candidate.batchHead, ids },
+      };
+    });
+    const result = spawnSync('git', ['update-ref', 'refs/heads/main', head, base], { cwd: root, windowsHide: true });
+    if (result.status !== 0) throw new Error('main changed while the batch was checked');
+    moved = true;
+    const notes = finishLanding(base, head);
+    const finishedAt = new Date().toISOString();
+    updateBatch(ids, (entry) => ({
+      status: 'landed', phase: '', running: [], finishedAt,
+      waitSeconds: Math.round((Date.parse(entry.startedAt) - Date.parse(entry.queuedAt ?? entry.at)) / 1000),
+      runSeconds: Math.round((Date.parse(finishedAt) - Date.parse(entry.startedAt)) / 1000),
+      sha: entry.batch.sha.slice(0, 7), reason: [`batched with ${ids.length - 1} other changes`, ...notes].join('; '),
+      batch: undefined,
+    }));
+    return true;
+  } catch (error) {
+    if (moved) throw new BatchRecoveryRequired(`batch moved main; recovery is required: ${error.message}`);
+    if (claimed) {
+      try {
+        updateBatch(ids, (entry) => ({
+          status: entry.id === first.id ? 'running' : 'queued', phase: '', running: [], batch: undefined,
+        }));
+      } catch (recoveryError) {
+        throw new BatchRecoveryRequired(`batch could not be requeued: ${recoveryError.message}`);
+      }
+    }
+    fs.mkdirSync(logsDir, { recursive: true });
+    fs.appendFileSync(path.join(logsDir, `${first.id}.log`), `\nBatch skipped: ${error.message}\n`);
+    return false;
+  } finally {
+    try {
+      if (fs.existsSync(clone)) unlinkReparsePoints(clone);
+      if (containsReparsePoints(scratch)) throw new Error('a link could not be removed safely');
+      fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 1 });
+    } catch (error) {
+      const message = `land: batch scratch remains at ${scratch}: ${error.message}`;
+      console.error(message);
+      try {
+        fs.appendFileSync(path.join(logsDir, `${first.id}.log`), `\n${message}\n`);
+      } catch (logError) {
+        console.error(`land: could not log batch scratch cleanup: ${logError.message}`);
+      }
+    }
+  }
+}
+
 /** Works through the queue until it is empty. Caller must hold the lock. */
 async function drain() {
   failThrows = true;
@@ -638,12 +851,14 @@ async function drain() {
         phase: '',
       });
       try {
+        if (await tryLandBatch(next)) continue;
         const { base, head } = await landOne(next);
         updateEntry(next.id, { phase: 'finish' });
         const notes = finishLanding(base, head);
         updateEntry(next.id, { status: 'landed', reason: notes.join('; '), sha: head.slice(0, 7), ...finishTimes, ...timing(new Date().toISOString()) });
         console.log(`land: ${next.branch} is on main (${head.slice(0, 7)})${notes.length ? ` — ${notes.join('; ')}` : ''}`);
       } catch (error) {
+        if (error instanceof BatchRecoveryRequired) throw error;
         const status = error instanceof LandStop ? error.status : 'failed';
         updateEntry(next.id, { status, reason: error.message, ...timing(new Date().toISOString()) });
         console.error(`land: ${next.slug} ${status}: ${error.message}`);
@@ -659,6 +874,29 @@ async function drain() {
  * lock holder may run an entry, so once this process holds the lock, any `running` entry has no live worker.
  */
 function requeueOrphans() {
+  const batches = new Map();
+  for (const entry of readQueue()) {
+    if (entry.status === 'running' && entry.batch) batches.set(entry.batch.head, entry.batch);
+  }
+  for (const batch of batches.values()) {
+    const main = git(['rev-parse', 'main']);
+    const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', batch.head, main], { cwd: root, windowsHide: true });
+    const landed = ancestor.status === 0;
+    const safeToRetry = main === batch.base;
+    const notes = landed ? finishLanding(batch.base, main) : [];
+    const finishedAt = new Date().toISOString();
+    updateBatch(batch.ids, (entry) => {
+      if (!entry.batch || entry.batch.head !== batch.head) throw new Error('inconsistent landing batch journal');
+      if (landed) return {
+        status: 'landed', phase: '', running: [], finishedAt,
+        sha: entry.batch.sha.slice(0, 7), reason: ['recovered completed batch', ...notes].join('; '), batch: undefined,
+      };
+      return {
+        status: safeToRetry ? 'queued' : 'needs-attention', phase: '', running: [], batch: undefined,
+        reason: safeToRetry ? 'requeued interrupted batch' : 'main changed during batch recovery; inspect the branch before retrying',
+      };
+    });
+  }
   withQueueLock(() => {
     const entries = readQueue();
     const orphans = entries.filter((entry) => entry.status === 'running');

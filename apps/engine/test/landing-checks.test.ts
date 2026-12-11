@@ -26,7 +26,7 @@ describe('landing checks', () => {
   it('gives shared and unknown files every check', () => {
     expect(scopeOf('packages/protocol/src/index.ts')).toBe('shared');
     expect(scopeOf('scripts/chat-suite.mjs')).toBe('shared');
-    expect(names(['package.json'])).toEqual(['engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit-engine', 'unit-ui', 'integration']);
+    expect(names(['package.json'])).toEqual(['engine-typecheck', 'svelte-check', 'desktop-tsc', 'unit-engine', 'unit-ui', 'integration', 'integration-landing']);
   });
 
   it('adds the checks of every area a change spans, once', () => {
@@ -36,6 +36,7 @@ describe('landing checks', () => {
   });
 
   it('syntax-checks the landing script when only it changes', () => {
-    expect(names(['scripts/worktree.mjs'])).toEqual(['unit-engine', 'unit-ui', 'script-syntax']);
+    expect(names(['scripts/worktree.mjs'])).toEqual(['unit-engine', 'unit-ui', 'integration-landing', 'script-syntax']);
+    expect(names(['apps/engine/test/landing-batch.integration.test.ts'])).toEqual(['integration-landing']);
   });
 });

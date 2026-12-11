@@ -9,7 +9,7 @@
  * and temp file it generates in `.test-tmp` so other work in this repository
  * cannot change what these commands run.
  *
- * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|integration|e2e|all] [...playwright args]
+ * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|integration|integration-engine|integration-landing|e2e|all] [...playwright args]
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -110,7 +110,7 @@ function unit() {
   unitUi();
 }
 
-async function integration() {
+async function integration(includeLanding = true) {
   await buildTestEngine();
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
@@ -118,7 +118,10 @@ async function integration() {
     // Every integration file by glob, except the two that drive a real Chrome (ui-browser, ui-agent):
     // those are slow and need a browser, so they run on their own, not in the gate.
     include: ['test/**/*.integration.test.ts'],
-    exclude: ['**/node_modules/**', '**/ui-browser.integration.test.ts', '**/ui-agent.integration.test.ts'],
+    exclude: [
+      '**/node_modules/**', '**/ui-browser.integration.test.ts', '**/ui-agent.integration.test.ts',
+      ...(includeLanding ? [] : ['test/landing-batch.integration.test.ts']),
+    ],
     environment: 'node',
     // The engine these tests boot inherits this environment, so the same sandbox
     // keeps a real ~/.copilot out of it.
@@ -129,6 +132,15 @@ async function integration() {
     // time cuts the wall time from the sum of the files to about the longest one (engine.integration, ~65 s).
     fileParallelism: true,
     maxWorkers: 4,
+  });
+}
+
+function integrationLanding() {
+  vitestProject('integration-landing', path.join(root, 'apps', 'engine'), {
+    include: ['test/landing-batch.integration.test.ts'],
+    environment: 'node',
+    testTimeout: 90_000,
+    hookTimeout: 90_000,
   });
 }
 
@@ -177,6 +189,8 @@ if (mode === 'unit') unit();
 else if (mode === 'unit-engine') unitEngine();
 else if (mode === 'unit-ui') unitUi();
 else if (mode === 'integration') await integration();
+else if (mode === 'integration-engine') await integration(false);
+else if (mode === 'integration-landing') integrationLanding();
 else if (mode === 'e2e') await e2e();
 else if (mode === 'all') {
   unit();
