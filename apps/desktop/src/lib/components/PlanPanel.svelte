@@ -17,23 +17,15 @@ const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) 
 const status = $derived(goal?.status ?? 'active');
 
 let open = $state(false);
-let seen = $state(false);
 let sessionFor = $state<string | null>(null);
 
-// A new session starts collapsed; the first plan it shows opens once.
+// Every session opens folded: the bar already shows the objective, its status and how many steps are done, and
+// the conversation gets the space until the plan is asked for.
 $effect(() => {
   const id = store.sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
-  seen = false;
   open = false;
-});
-
-$effect(() => {
-  if (hasPlan && !seen) {
-    seen = true;
-    open = true;
-  }
 });
 </script>
 

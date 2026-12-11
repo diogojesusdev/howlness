@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextTiers, fmtContext, fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
+import { contextTiers, fmtContext, fmtCredits, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -8,6 +8,14 @@ describe('format helpers', () => {
     expect(fmtUsd(0.25)).toBe('$0.250');
     expect(fmtUsd(12.3456)).toBe('$12.35');
     expect(fmtUsd(Number.NaN)).toBe('$0.00');
+  });
+
+  it('formats a total to the cent, and says so when it is under one', () => {
+    expect(fmtUsdCents(0)).toBe('$0.00');
+    expect(fmtUsdCents(0.004)).toBe('<$0.01');
+    expect(fmtUsdCents(0.016)).toBe('$0.02');
+    expect(fmtUsdCents(12.3456)).toBe('$12.35');
+    expect(fmtUsdCents(Number.NaN)).toBe('$0.00');
   });
 
   it('formats Copilot credits, unknown when nothing reported them', () => {

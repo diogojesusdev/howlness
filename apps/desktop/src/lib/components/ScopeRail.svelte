@@ -4,7 +4,7 @@ import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
-import { fmtClock, fmtCredits, fmtTime } from '../format';
+import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
@@ -881,6 +881,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   <ul class="hz-scope-list">
     {#each scopes as scope (scope.id)}
       {@const status = statusOf(scope.id)}
+      {@const spend = store.spend(scope.id)}
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
       {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
@@ -952,6 +953,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-name">{scope.label}</span>
+              {#if spend > 0}
+                <span class="hz-scope-cost" title={`Estimated spend of this workspace: every session it ran, archived ones included`}>{fmtUsdCents(spend)}</span>
+              {/if}
               {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
               {#if status.waiting > 0}<StateMark state="needs" title="A session waits for you" />
               {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
@@ -1136,6 +1140,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   /* An OpenSpec planning store (the folder has .openspec-store/store.yaml). */
   .hz-os-badge { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); }
+
+  /* What the whole workspace has cost, to the cent, so two of them can be compared at a glance. */
+  .hz-scope-cost { flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
 
   /* The caret that opens a scope's sessions. It keeps its slot when the scope is
      empty, so every repo/folder icon lines up down the rail. */

@@ -28,6 +28,16 @@ export function fmtUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+/**
+ * Dollars to the cent, for a total the user compares (one workspace against another). Below a cent the exact
+ * figure says nothing, so it rounds up to "<$0.01" instead of pretending to be zero.
+ */
+export function fmtUsdCents(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '$0.00';
+  if (value < 0.01) return '<$0.01';
+  return `$${value.toFixed(2)}`;
+}
+
 /** GitHub Copilot AI credits: a running total the CLI reports, not an estimate. */
 export function fmtCredits(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '— credits';

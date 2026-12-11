@@ -54,6 +54,7 @@ import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
+import { ChatCache } from './chatCache';
 import { messageDraft } from './drafts.svelte';
 
 /** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
@@ -81,6 +82,22 @@ export interface Toast {
   level: 'info' | 'warn' | 'error';
   text: string;
 }
+
+/** Everything the chat view shows for one session, kept so returning to it is instant. */
+interface ChatSnapshot {
+  chat: ChatPayload | null;
+  timeline: TimelineItem[];
+  metrics: SessionMetrics;
+  questions: Question[];
+  approvals: Approval[];
+  subagents: SubagentInfo[];
+  queueItems: QueuedMessage[];
+  steering: string[];
+  plan: SessionPlan;
+}
+
+/** How many conversations stay cached: enough to go back and forth without a reload, small enough to forget. */
+const CHAT_CACHE_LIMIT = 8;
 
 class Store {
   app = $state<AppState | null>(null);
@@ -173,6 +190,10 @@ class Store {
   #opens = 0;
   #trayTimer: ReturnType<typeof setTimeout> | null = null;
   #eventListeners = new Set<(event: EngineEvent) => void>();
+  /** Recent conversations, so a session that is opened again shows at once instead of blanking and reloading. */
+  #chats = new ChatCache<ChatSnapshot>(CHAT_CACHE_LIMIT);
+  /** The session whose conversation the visible chat state belongs to (null while a draft is open). */
+  #shownChat: string | null = null;
 
   /** Lets a feature module hear every engine event without the store knowing it. Returns the unsubscribe. */
   onEvent(listener: (event: EngineEvent) => void): () => void {
@@ -426,16 +447,20 @@ class Store {
         return;
       }
       case 'usage': {
-        this.metrics = {
-          ...this.metrics,
-          inputTokens: this.metrics.inputTokens + event.input,
-          outputTokens: this.metrics.outputTokens + event.output,
-          cacheReadTokens: this.metrics.cacheReadTokens + event.cacheRead,
-          cacheWriteTokens: this.metrics.cacheWriteTokens + event.cacheWrite,
-          costUsd: this.metrics.costUsd + (event.costUsd || 0),
-          // Copilot reports a running total, not an increment.
-          credits: event.credits ?? this.metrics.credits,
-        };
+        // Only the open session moves the footer: another session's turn reports usage too, and it says nothing
+        // about the conversation on screen.
+        if (isSelected) {
+          this.metrics = {
+            ...this.metrics,
+            inputTokens: this.metrics.inputTokens + event.input,
+            outputTokens: this.metrics.outputTokens + event.output,
+            cacheReadTokens: this.metrics.cacheReadTokens + event.cacheRead,
+            cacheWriteTokens: this.metrics.cacheWriteTokens + event.cacheWrite,
+            costUsd: this.metrics.costUsd + (event.costUsd || 0),
+            // Copilot reports a running total, not an increment.
+            credits: event.credits ?? this.metrics.credits,
+          };
+        }
         const session = this.session(event.sessionId);
         if (session) {
           session.costUsd = Number((session.costUsd + (event.costUsd || 0)).toFixed(6));
@@ -510,17 +535,17 @@ class Store {
         return;
       }
       case 'subagent.start': {
-        this.subagents = [...this.subagents, {
-          childId: event.childId,
-          parentId: event.sessionId,
-          name: event.name,
-          task: event.task,
-          state: 'running',
-          startedAt: event.at,
-          tokens: 0,
-          toolCalls: 0,
-        }];
         if (isSelected) {
+          this.subagents = [...this.subagents, {
+            childId: event.childId,
+            parentId: event.sessionId,
+            name: event.name,
+            task: event.task,
+            state: 'running',
+            startedAt: event.at,
+            tokens: 0,
+            toolCalls: 0,
+          }];
           this.appendItem({ kind: 'subagent', id: `sa_${event.childId}`, at: event.at, childId: event.childId, name: event.name, task: event.task, state: 'running' });
         }
         return;
@@ -546,12 +571,14 @@ class Store {
         return;
       }
       case 'queue': {
-        this.queueItems = event.items ?? [];
-        this.steering = event.steering ?? [];
+        if (isSelected) {
+          this.queueItems = event.items ?? [];
+          this.steering = event.steering ?? [];
+        }
         return;
       }
       case 'plan': {
-        this.plan = event.plan;
+        if (isSelected) this.plan = event.plan;
         // Keep the rail/card badges in step without a full state refresh.
         const session = this.session(event.sessionId);
         if (session) {
@@ -615,7 +642,8 @@ class Store {
             runId: event.runId,
           });
         }
-        this.streaming = { text: '', thinking: '' };
+        // The cancelled turn's partial text is only ours to drop when the session is the one on screen.
+        if (isSelected) this.streaming = { text: '', thinking: '' };
         return;
       }
       case 'next_steps': {
@@ -712,6 +740,7 @@ class Store {
   async forgetSession(id: string): Promise<void> {
     await api.post(`/api/sessions/${id}/forget`, {});
     if (this.sessionId === id) await this.selectSession(null);
+    this.#chats.delete(id);
     await this.refreshState();
   }
 
@@ -725,6 +754,17 @@ class Store {
 
   get runningCount(): number {
     return (this.app?.sessions ?? []).filter((session) => session.state === 'running').length;
+  }
+
+  /**
+   * What a repo or folder has cost in total: every session it ever ran, archived and review sessions included,
+   * because the money was spent either way. The rail's workspace row and the scope header both read this.
+   */
+  spend(scopeId: string | null): number {
+    if (!scopeId) return 0;
+    return (this.app?.sessions ?? [])
+      .filter((session) => session.scopeId === scopeId)
+      .reduce((sum, session) => sum + (session.costUsd ?? 0), 0);
   }
 
   applyTray(): void {
@@ -803,7 +843,9 @@ class Store {
         approvals: session.approvals ?? null,
       };
     }
-    this.resetChat();
+    // A conversation seen before is shown at once; the refresh below then brings it up to date in place. The one
+    // already on screen is left alone, so a reselect cannot rewind it to an older snapshot.
+    if (this.#shownChat !== id && !this.#showCachedChat(id)) this.resetChat();
     void this.loadSessionModels();
     await this.refreshChat();
     if (this.sessionId !== id) return;
@@ -816,6 +858,8 @@ class Store {
   }
 
   resetChat(): void {
+    this.#rememberChat();
+    this.#shownChat = null;
     this.timeline = [];
     this.chat = null;
     this.metrics = { ...EMPTY_METRICS };
@@ -826,6 +870,45 @@ class Store {
     this.steering = [];
     this.plan = { goal: null, todos: [] };
     this.streaming = { text: '', thinking: '' };
+  }
+
+  /** The open session's chat state, as the cache keeps it. */
+  #snapshotChat(): ChatSnapshot {
+    return {
+      chat: this.chat,
+      timeline: this.timeline,
+      metrics: this.metrics,
+      questions: this.questions,
+      approvals: this.approvals,
+      subagents: this.subagents,
+      queueItems: this.queueItems,
+      steering: this.steering,
+      plan: this.plan,
+    };
+  }
+
+  /** Keeps the conversation the visible state belongs to, so opening it again does not start from an empty chat. */
+  #rememberChat(): void {
+    if (!this.#shownChat) return;
+    this.#chats.set(this.#shownChat, this.#snapshotChat());
+  }
+
+  /** Replaces the visible chat with a cached conversation; false when that session was not seen before. */
+  #showCachedChat(id: string): boolean {
+    const cached = this.#chats.get(id);
+    if (!cached) return false;
+    this.chat = cached.chat;
+    this.timeline = cached.timeline;
+    this.metrics = cached.metrics;
+    this.questions = cached.questions;
+    this.approvals = cached.approvals;
+    this.subagents = cached.subagents;
+    this.queueItems = cached.queueItems;
+    this.steering = cached.steering;
+    this.plan = cached.plan;
+    this.streaming = { text: '', thinking: '' };
+    this.#shownChat = id;
+    return true;
   }
 
   async refreshChat(): Promise<void> {
@@ -843,6 +926,9 @@ class Store {
       this.queueItems = data.queue ?? [];
       this.steering = data.steering ?? [];
       this.plan = data.plan ?? { goal: null, todos: [] };
+      // Keep the cache in step with what the engine just said about this session.
+      this.#shownChat = id;
+      this.#rememberChat();
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
@@ -1282,6 +1368,7 @@ class Store {
     if (unique.length === 0) return;
     for (const id of unique) await api.del(`/api/sessions/${id}`);
     if (this.sessionId && unique.includes(this.sessionId)) await this.selectSession(null);
+    for (const id of unique) this.#chats.delete(id);
     await this.refreshState();
   }
 

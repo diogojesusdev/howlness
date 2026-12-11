@@ -37,7 +37,7 @@ const run = $derived(store.scopeId ? store.runFor(store.scopeId) : null);
 const sessions = $derived(store.scopeSessions.filter((session) => !session.archivedAt));
 const needing = $derived(sessions.filter((session) => session.state === 'needs'));
 const agentsWorking = $derived(sessions.reduce((sum, session) => sum + (session.subagentsRunning ?? 0), 0));
-const spent = $derived(sessions.reduce((sum, session) => sum + (session.costUsd ?? 0), 0));
+const spent = $derived(store.spend(scope?.id ?? null));
 const cloning = $derived(scope?.kind === 'repo');
 
 const overview = $derived.by(() => {
