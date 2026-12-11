@@ -1282,6 +1282,52 @@ export interface CopilotImportRequest {
   overwrite?: boolean;
 }
 
+/** `GET /api/copilot/app`: whether the Copilot desktop app (not the CLI) is installed on this machine. */
+export interface CopilotAppStatus {
+  installed: boolean;
+}
+
+export interface CopilotAppSession {
+  id: string;
+  title: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  /** Already copied into howlness: importing again would make a duplicate. */
+  imported: boolean;
+}
+
+/** A folder that shows in the Copilot desktop app's sidebar, with the sessions it holds. */
+export interface CopilotAppFolder {
+  path: string;
+  label: string;
+  /** The folder is still on disk; one that is gone cannot be added as a workspace. */
+  exists: boolean;
+  sessions: CopilotAppSession[];
+}
+
+/** `GET /api/copilot/app/sessions` */
+export interface CopilotAppSessions {
+  folders: CopilotAppFolder[];
+}
+
+/** `POST /api/copilot/app/import`: independent copies of these Copilot app sessions, grouped under their folders. */
+export interface CopilotAppImportRequest {
+  sessionIds: string[];
+}
+
+export interface CopilotAppImportOutcome {
+  /** The Copilot app session that was copied. */
+  sourceId: string;
+  /** The new howlness session; absent when the copy failed. */
+  sessionId?: string;
+  scopeId?: string;
+  error?: string;
+}
+
+export interface CopilotAppImportResult {
+  outcomes: CopilotAppImportOutcome[];
+}
+
 export interface Preset {
   id: string;
   name: string;

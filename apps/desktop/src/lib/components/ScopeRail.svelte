@@ -8,6 +8,7 @@ import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import CopilotAppImport from './CopilotAppImport.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
 
@@ -657,6 +658,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
+      <CopilotAppImport />
       {#if onCollapse}
         <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
           aria-expanded="true" onclick={(event) => { event.stopPropagation(); onCollapse(); }}>«</button>

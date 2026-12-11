@@ -88,6 +88,13 @@ export class TimelineStore {
     }
   }
 
+  /** Write a whole imported history at once (the file does not exist yet). */
+  seed(id: string, items: TimelineItem[]): void {
+    const safe = items.map((item) => redactValue(item));
+    this.#cache.set(id, safe);
+    this.#write(id, safe);
+  }
+
   /** Remove one item (the UI can delete a cancelled message). */
   removeItem(id: string, itemId: string): boolean {
     const items = this.list(id);

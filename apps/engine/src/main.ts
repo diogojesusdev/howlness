@@ -1,10 +1,10 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotCliToggleRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
-import { BOOT_ID, paths, randomToken, VERSION } from './paths.js';
+import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
 import { SettingsStore, keyHint, openRouterKey } from './config.js';
 import { ScopeStore } from './scopes.js';
@@ -27,7 +27,8 @@ import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, 
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
-import { copilotResourceStatus } from './copilot/resources.js';
+import { copilotHome, copilotResourceStatus } from './copilot/resources.js';
+import { copilotAppInstalled, copyAppSessionState, folderOfAppSession, listAppFolders, readAppSession } from './copilot/app-sessions.js';
 import { listCopilotCli, toggleCopilotCli } from './copilot/cli-resources.js';
 import { importFromCopilot } from './copilot/import.js';
 import { toggleResources } from './resource-toggle.js';
@@ -272,6 +273,40 @@ async function main(): Promise<void> {
     // Configure tab: what the Copilot CLI keeps on this machine, and the on/off switches
     .get('/api/copilot/resources', () => copilotResourceStatus())
     .post('/api/copilot/import', ({ body }) => importFromCopilot(jsonBody<CopilotImportRequest>(body)))
+    // Copilot desktop app: its sessions, copied into howlness under the folders they were in
+    .get('/api/copilot/app', () => ({ installed: copilotAppInstalled() }))
+    .get('/api/copilot/app/sessions', () => {
+      if (!copilotAppInstalled()) throw new HttpError(404, 'the Copilot desktop app was not found on this machine');
+      return { folders: listAppFolders(sessions.importedAppSessionIds()) };
+    })
+    .post('/api/copilot/app/import', ({ body }) => {
+      const input = jsonBody<CopilotAppImportRequest>(body);
+      const ids = [...new Set(Array.isArray(input.sessionIds) ? input.sessionIds.filter((id) => typeof id === 'string') : [])];
+      if (ids.length === 0) throw new HttpError(400, 'pick at least one session to import');
+      const already = sessions.importedAppSessionIds();
+      const outcomes: CopilotAppImportOutcome[] = ids.map((sourceId) => {
+        try {
+          if (already.has(sourceId)) throw new Error('already imported');
+          const folder = folderOfAppSession(sourceId);
+          if (!folder) throw new Error('that session is not in the Copilot app');
+          const data = readAppSession(sourceId);
+          if (!data) throw new Error('the session could not be read');
+          const scope = scopes.add({ kind: 'folder', path: folder });
+          const newId = uuid();
+          const copied = copyAppSessionState(sourceId, newId);
+          try {
+            const summary = sessions.importAppSession({ scope, sourceId, data, copilotSessionId: copied ? newId : null });
+            return { sourceId, sessionId: summary.id, scopeId: scope.id };
+          } catch (error) {
+            if (copied) fs.rmSync(path.join(copilotHome(), 'session-state', newId), { recursive: true, force: true });
+            throw error;
+          }
+        } catch (error) {
+          return { sourceId, error: error instanceof Error ? error.message : String(error) };
+        }
+      });
+      return { outcomes } satisfies CopilotAppImportResult;
+    })
     .post('/api/resources/toggle', ({ body }) => toggleResources(jsonBody<ResourceToggleRequest>(body)))
     // Copilot backend: the CLI's own skills and MCP servers, switched through the CLI itself
     .get('/api/copilot/cli-resources', async ({ url }) => listCopilotCli(copilot, url.searchParams.get('cwd') ?? ''))

@@ -106,6 +106,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { APPROVAL_MODES, notesWriteDenial, policyFor, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
+import type { AppSessionData } from './copilot/app-sessions.js';
 import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
@@ -138,6 +139,8 @@ export interface SessionRecord {
   copilotSessionId?: string | null;
   /** The preset prompt was already injected into the first Copilot turn. */
   copilotGreeted?: boolean;
+  /** The Copilot desktop app session this one was copied from; the original is never touched. */
+  importedFrom?: string | null;
   branch?: string | null;
   worktree?: string | null;
   presetId: string;
@@ -849,6 +852,80 @@ export class SessionHost {
       if (!input.wait) settled.catch((error) => this.#failRun(live, error));
     }
     return { record, summary: this.summary(record), settled };
+  }
+
+  /** The Copilot app sessions that already have a howlness copy. */
+  importedAppSessionIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const record of this.#records.values()) if (record.importedFrom) ids.add(record.importedFrom);
+    return ids;
+  }
+
+  /**
+   * Add a Copilot desktop app session as a session of its own: the history shows in the chat, and the CLI
+   * resumes a copy of the original's state, so the two never share a log. Nothing is opened yet.
+   */
+  importAppSession(input: {
+    scope: Scope;
+    sourceId: string;
+    data: AppSessionData;
+    /** The id the CLI's copy of the state was written under, when the copy worked. */
+    copilotSessionId: string | null;
+  }): SessionSummary {
+    const { scope, data } = input;
+    const settings = this.#settings.get();
+    const preset = this.preset(settings.defaultPresetId, scope.path);
+    const thinkingRaw = settings.defaultThinking ?? preset.thinking ?? 'medium';
+    const createdAt = data.createdAt ?? nowIso();
+    const record: SessionRecord = {
+      id: uuid(),
+      scopeId: scope.id,
+      title: cleanTitle(data.title).slice(0, 120) || 'Imported session',
+      kind: 'work',
+      state: 'idle',
+      emoji: defaultEmoji('work', preset.id),
+      cwd: scope.path,
+      backend: 'copilot',
+      copilotSessionId: input.copilotSessionId,
+      copilotGreeted: true,
+      importedFrom: input.sourceId,
+      branch: null,
+      worktree: null,
+      presetId: preset.id,
+      model: data.model ? `copilot/${data.model}` : null,
+      thinking: THINKING.has(thinkingRaw) ? thinkingRaw : 'medium',
+      contextLimit: null,
+      contextTier: null,
+      mode: DEFAULT_SESSION_MODE,
+      skills: [],
+      parentId: null,
+      launchedBy: null,
+      reviewId: null,
+      writableDirs: null,
+      mcp: null,
+      approvals: null,
+      depth: 0,
+      temporary: false,
+      createdAt,
+      updatedAt: data.updatedAt ?? createdAt,
+      costUsd: 0,
+      tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      contextWindow: null,
+      contextTokens: 0,
+      compactions: 0,
+    };
+    const lastAssistant = [...data.items].reverse().find((item) => item.kind === 'assistant');
+    if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+    this.#records.set(record.id, record);
+    this.#timeline.seed(record.id, data.items);
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [] });
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
   }
 
   async #fallbackModel(): Promise<unknown> {
