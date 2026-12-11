@@ -559,7 +559,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-prompt-mark:hover .ws-prompt-tip, .ws-prompt-mark:focus-visible .ws-prompt-tip { visibility: visible; opacity: 1; }
 .ws-messages > .empty, .ws-messages > p { margin: 2px 0; }
 .ws-msg-user { display: flex; justify-content: flex-end; }
-.ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: #50453c; border: 1px solid rgba(217, 164, 65, 0.5); font-size: 13px; overflow-wrap: anywhere; }
+.ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: #50453c; border: 1px solid rgba(217, 164, 65, 0.5); font-size: var(--chat-prompt-size); overflow-wrap: anywhere; }
 .ws-bubble .md { white-space: normal; }
 .ws-bubble .md p, .ws-bubble .md ul, .ws-bubble .md ol, .ws-bubble .md blockquote, .ws-bubble .md .md-code { margin-bottom: 6px; }
 .ws-bubble .md-h { margin: 8px 0 4px; }

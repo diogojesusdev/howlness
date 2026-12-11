@@ -105,6 +105,7 @@ import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
   effortFromThinking,
+  thinkingFromEffort,
   elicitationContent,
   mapElicitation,
   mapToolName,
@@ -2115,6 +2116,20 @@ export class SessionHost {
         record.contextOptions = event.contextOptions;
         this.#save();
         this.#publishSummary(record);
+        return;
+      }
+      case 'config.resolved': {
+        // With `auto` (or after any change made inside the CLI) the model and effort in use are not the ones
+        // we last stored. Keep the record on what the CLI reports so every picker shows the values in use.
+        const model = event.model ? `copilot/${event.model}` : null;
+        const thinking = thinkingFromEffort(event.effort);
+        let changed = false;
+        if (model && record.model !== model) { record.model = model; changed = true; }
+        if (thinking && THINKING.has(thinking) && record.thinking !== thinking) { record.thinking = thinking; changed = true; }
+        if (changed) {
+          this.#save();
+          this.#publishSummary(record);
+        }
         return;
       }
       case 'text': {

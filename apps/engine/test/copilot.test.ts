@@ -6,6 +6,8 @@ import {
   mapElicitation,
   mapModels,
   mapToolName,
+  resolvedSelection,
+  thinkingFromEffort,
   usageFromPrompt,
   versionSupportsQuestions,
 } from '../src/copilot/types.js';
@@ -60,6 +62,17 @@ describe('Copilot ACP wire mapping', () => {
     expect(versionSupportsQuestions('GitHub Copilot CLI 1.0.115-0.')).toBe(true);
     expect(versionSupportsQuestions('1.0.124')).toBe(true);
     expect(versionSupportsQuestions(null)).toBe(false);
+  });
+
+  it('reads the model and effort the CLI reports as current (what auto resolved to)', () => {
+    const options = [
+      { id: 'model', currentValue: 'claude-sonnet-5' },
+      { id: 'reasoning_effort', currentValue: 'none' },
+    ];
+    expect(resolvedSelection(options)).toEqual({ model: 'claude-sonnet-5', effort: 'none' });
+    expect(thinkingFromEffort('none')).toBe('off');
+    expect(thinkingFromEffort('xhigh')).toBe('xhigh');
+    expect(resolvedSelection([])).toEqual({ model: null, effort: null });
   });
 
   it('maps a thinking level to a Copilot reasoning effort', () => {

@@ -212,7 +212,7 @@ function stored(name: string) {
     box-shadow: none;
     outline: none;
     color: var(--text);
-    font: 13.5px/1.5 var(--chat);
+    font: var(--chat-prompt-size)/1.5 var(--chat);
     padding: 4px 0;
     max-height: 70vh;
     overflow-y: hidden;

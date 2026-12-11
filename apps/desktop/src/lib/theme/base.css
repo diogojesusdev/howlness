@@ -39,6 +39,9 @@
   --sans: var(--field);
   --field: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --chat: "Source Sans 3 Variable", var(--field);
+  /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
+  --chat-prompt-size: 15px;
+  --chat-agent-size: 16.5px;
   color-scheme: dark;
 }
 

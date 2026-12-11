@@ -115,14 +115,8 @@ test('composer controls share one row with attach and send', async ({ page }) =>
 
   const model = page.getByRole('button', { name: /^model\s/i });
   await expect(model.locator('.hl-picker-value')).toBeVisible();
-  await expect(model.locator('.hl-picker-label')).toHaveCSS('clip-path', 'inset(50%)');
-
-  // One line: the whole row keeps a single height and nothing spills onto a second row.
-  const heights = await actions.evaluate((element) => ({
-    row: element.getBoundingClientRect().height,
-    pickers: element.querySelector('.hl-pickers')!.getBoundingClientRect().height,
-  }));
-  expect(heights.pickers).toBeLessThanOrEqual(heights.row);
+  // Two lines per picker: the label stays visible above the value.
+  await expect(model.locator('.hl-picker-label')).toBeVisible();
 
   await model.click();
   await expect(page.getByPlaceholder('Search models')).toBeVisible();

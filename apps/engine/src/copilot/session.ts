@@ -4,6 +4,7 @@ import type { AcpClient } from './acp.js';
 import {
   effortFromThinking,
   effortsFromConfig,
+  resolvedSelection,
   elicitationContent,
   extractText,
   mapElicitation,
@@ -67,6 +68,8 @@ export class CopilotSession {
   #options: CopilotSessionOptions;
   #configOptions: CopilotConfigOption[] = [];
   #catalog: CopilotModelCatalog = { currentModelId: null, models: [] };
+  #resolvedModel: string | null = null;
+  #resolvedEffort: string | null = null;
   #commands: Array<{ name: string; description?: string }> = [];
   #running = false;
   #idleWaiters: Array<() => void> = [];
@@ -442,6 +445,15 @@ export class CopilotSession {
     const options = Array.isArray(result.configOptions) ? result.configOptions : [];
     if (Array.isArray(result.configOptions)) this.#configOptions = options as CopilotConfigOption[];
     if (Array.isArray(result.configOptions)) this.#emit({ type: 'context.config', ...this.contextSelection() });
+    if (Array.isArray(result.configOptions)) {
+      // `auto` picks the model (and with it the effort) itself: tell the host what is really in use.
+      const resolved = resolvedSelection(this.#configOptions);
+      if (resolved.model !== this.#resolvedModel || resolved.effort !== this.#resolvedEffort) {
+        this.#resolvedModel = resolved.model;
+        this.#resolvedEffort = resolved.effort;
+        this.#emit({ type: 'config.resolved', ...resolved });
+      }
+    }
     const models = result.models;
     if (models && typeof models === 'object') {
       this.#catalog = mapModels(models, this.#configOptions, effortsFromConfig(this.#configOptions));

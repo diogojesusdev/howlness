@@ -60,6 +60,7 @@ export interface CopilotElicitationRequest {
 /** Normalized events the session host consumes; PI produces an analogous set. */
 export type CopilotEvent =
   | { type: 'context.config'; contextTier: ContextTier | null; contextOptions: ContextOption[] }
+  | { type: 'config.resolved'; model: string | null; effort: string | null }
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'assistant.end'; text: string }
@@ -78,6 +79,22 @@ export function effortFromThinking(thinking: string | null | undefined): string 
   if (!thinking) return null;
   if (thinking === 'off') return 'none';
   return FALLBACK_EFFORTS.includes(thinking) ? thinking : null;
+}
+
+/** Our thinking level for a Copilot effort name (`none` is our `off`); null when we have no such level. */
+export function thinkingFromEffort(effort: string | null | undefined): string | null {
+  if (!effort) return null;
+  if (effort === 'none') return 'off';
+  return FALLBACK_EFFORTS.includes(effort) ? effort : null;
+}
+
+/** The model and effort the CLI reports as current (what `auto` resolved to, or what the user set). */
+export function resolvedSelection(configOptions: CopilotConfigOption[]): { model: string | null; effort: string | null } {
+  const value = (id: string) => {
+    const current = configOptions.find((option) => option.id === id)?.currentValue;
+    return typeof current === 'string' && current ? current : null;
+  };
+  return { model: value('model'), effort: value('reasoning_effort') };
 }
 
 /** ACP tool kinds → the engine's tool vocabulary (icons, titles, policy). */

@@ -1,3 +1,4 @@
+import { picksFromSession } from './picks';
 import type {
   AddressedStatus,
   MessageOrigin,
@@ -630,7 +631,7 @@ class Store {
     if (index >= 0) this.app.sessions[index] = session;
     else this.app.sessions = [...this.app.sessions, session];
     if (this.sessionId === session.id) {
-      this.picks = { ...this.picks, contextLimit: session.contextLimit ?? null, contextTier: session.contextTier ?? null };
+      this.picks = picksFromSession(this.picks, session);
     }
   }
 

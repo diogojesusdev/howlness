@@ -94,10 +94,10 @@ body { overflow: hidden; }
 .hl-msg-copilot { max-width: 100%; }
 .hl-msg-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); }
 .hl-prose { font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; }
-.hl-msg-copilot .hl-prose { font-family: var(--chat); font-size: 15px; line-height: 1.7; }
+.hl-msg-copilot .hl-prose { font-family: var(--chat); font-size: var(--chat-agent-size); line-height: 1.7; }
 .hl-msg-copilot .hl-prose :is(h1, h2, h3, h4) { font-family: inherit; }
-.hl-msg-copilot .hl-prose h1 { font-size: 19px; }
-.hl-msg-copilot .hl-prose h2, .hl-msg-copilot .hl-prose h3, .hl-msg-copilot .hl-prose h4 { font-size: 16px; }
+.hl-msg-copilot .hl-prose h1 { font-size: 20px; }
+.hl-msg-copilot .hl-prose h2, .hl-msg-copilot .hl-prose h3, .hl-msg-copilot .hl-prose h4 { font-size: 17px; }
 .hl-prose p { margin: 0 0 8px; }
 .hl-prose p:last-child { margin-bottom: 0; }
 .hl-prose ul, .hl-prose ol { margin: 4px 0 8px; padding-left: 22px; }
@@ -184,12 +184,9 @@ body { overflow: hidden; }
 .hl-picker-btn .hl-picker-label { grid-area: label; font-size: 10px; line-height: 1.2; color: var(--faint); }
 .hl-picker-btn .hl-picker-value { grid-area: value; line-height: 1.25; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-picker-btn .hl-picker-caret { grid-area: caret; }
-/* In the composer the pickers sit in the action row: they take the free space, shrink and scroll, and leave
-   Send pinned to the right. The wrapper is the size container the strip's narrow-width rules measure: the
-   strip itself reports its scrollport, not the space it was given. */
-.hl-composer-pickers { flex: 1 1 auto; min-width: 0; display: flex; container: composer-pickers / inline-size; }
+/* In the composer the pickers sit in the action row: they take the free space and wrap, leaving Send on the right. */
+.hl-composer-pickers { flex: 1 1 0; min-width: 0; display: flex; }
 .hl-composer-pickers > .hl-pickers { flex: 1 1 auto; min-width: 0; }
-.hl-pickers.inline .hl-picker-btn { max-width: 190px; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
   min-width: min(260px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); max-height: 340px; overflow: auto;
