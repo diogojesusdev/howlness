@@ -1,4 +1,5 @@
-import type { GoalStatus, SessionPlan, TodoStatus } from '@howlness/protocol';
+import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { normalizeNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
@@ -22,12 +23,8 @@ export interface ArchiveOutcome {
   refused: Array<{ id: string; reason: string }>;
 }
 
-export interface NextStep {
-  label: string;
-  prompt: string;
-  kind?: 'session' | 'here' | 'open';
-  target?: string;
-}
+/** What the model proposes (typed `action`, or the older `prompt` + `kind`); `normalizeNextSteps` checks it. */
+export type NextStep = NextStepItem;
 
 export interface SubagentRequest {
   task: string;
@@ -205,6 +202,8 @@ export interface AskUserReply {
 export interface ToolHost extends ToolHostExtensions {
   askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<AskUserReply>;
   suggestNextSteps(steps: NextStep[]): void;
+  /** Whether a session of this scope exists (checks `open_session` / `send_message` proposals). */
+  sessionExists?(id: string): boolean;
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Other sessions of this scope: every session may coordinate them. */
@@ -266,28 +265,34 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       name: 'suggest_next_steps',
       label: 'Suggest next steps',
       description:
-        'Offer the user up to four next steps as buttons. Use it before your final reply whenever a sensible next step exists. '
-        + 'Each step has a short button label and the full prompt to run.',
-      promptSnippet: 'suggest_next_steps: offer buttons for what the user could do next.',
+        `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply whenever a sensible next step exists. `
+        + 'Nothing runs until the user clicks. Each step has a short button label and an `action` of one of these kinds '
+        + '(pick the most specific one; send_prompt is the generic fallback):\n'
+        + describeNextActions(),
+      promptSnippet: 'suggest_next_steps: offer typed action buttons for what the user could do next.',
       parameters: schema({
         steps: {
           type: 'array',
+          maxItems: MAX_NEXT_STEPS,
           items: {
             type: 'object',
             properties: {
-              label: { type: 'string' },
-              prompt: { type: 'string' },
-              kind: { type: 'string', enum: ['session', 'here', 'open'] },
-              target: { type: 'string' },
+              label: { type: 'string', description: 'Short button label (up to 60 characters).' },
+              action: nextActionJsonSchema(),
+              // Older shape, still accepted: a prompt run here / in a new session, or a link.
+              prompt: { type: 'string', description: 'Deprecated: use action.' },
+              kind: { type: 'string', enum: ['session', 'here', 'open'], description: 'Deprecated: use action.' },
+              target: { type: 'string', description: 'Deprecated: use action.' },
             },
-            required: ['label', 'prompt'],
+            required: ['label'],
           },
         },
       }, ['steps']),
       async execute(_callId: string, params: any) {
-        const steps = Array.isArray(params.steps) ? params.steps as NextStep[] : [];
-        host.suggestNextSteps(steps.slice(0, 4));
-        return text('Next steps are now buttons under your reply.');
+        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists });
+        if (steps.length) host.suggestNextSteps(steps);
+        if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'give at least one step'}.`);
+        return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);
       },
     },
     {

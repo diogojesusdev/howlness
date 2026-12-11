@@ -43,6 +43,27 @@ const outputOf = (result: unknown): string => {
 };
 
 describe('session tools', () => {
+  describe('suggest_next_steps', () => {
+    it('shows validated actions and tells the model what it dropped', async () => {
+      const shown: unknown[][] = [];
+      const host = { ...makeHost(), suggestNextSteps: (steps: unknown[]) => void shown.push(steps), sessionExists: (id: string) => id === 'a' };
+      const tool = findTool(createCustomTools(host), 'suggest_next_steps');
+      const ok = outputOf(await tool.execute('c1', { steps: [
+        { label: 'Verify', action: { kind: 'run_check', check: 'verify' } },
+        { label: 'Bad', action: { kind: 'run_check', check: 'rm -rf /' } },
+        { label: 'Ghost', action: { kind: 'open_session', session_id: 'zzz' } },
+      ] }));
+      expect(shown).toHaveLength(1);
+      expect((shown[0] as Array<{ label: string }>).map((step) => step.label)).toEqual(['Verify']);
+      expect(ok).toContain('1 next step shown');
+      expect(ok).toContain('must be one of');
+      expect(ok).toContain('no session "zzz"');
+      const none = outputOf(await tool.execute('c2', { steps: [{ label: 'x', action: { kind: 'nope' } }] }));
+      expect(none).toContain('No next steps were shown');
+      expect(shown).toHaveLength(1);
+    });
+  });
+
   describe('inter-session primitives', () => {
     function full(overrides: Partial<SessionBridge> = {}) {
       const limits = new CoordinationLimits();

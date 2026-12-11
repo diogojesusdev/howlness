@@ -1,0 +1,46 @@
+# Next-step actions and related sessions
+
+Two things shown under an agent reply. Both are buttons; nothing runs until the user clicks.
+
+## Proposed next steps
+
+The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, action }`. howlness decides what an action can be:
+the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/src/next-actions.ts).
+
+| Kind | Params | One click does |
+|---|---|---|
+| `send_prompt` | prompt | sends the prompt to this session (generic escape hatch) |
+| `start_session` | prompt, title?, model?, preset?, worktree? | new session in this workspace |
+| `openspec_stage` | stage, change? | starts that OpenSpec stage (`startStage`); change defaults to the session's |
+| `run_check` | check: verify, test, typecheck, build, lint | asks this session to run the check and report |
+| `commit_and_push` | message? | asks this session to commit and push (never the default branch, never forced) |
+| `open_pr` | title?, draft? | asks this session to open a PR |
+| `open_session` | session_id | opens another session of the workspace |
+| `send_message` | session_id, text | messages another session of the workspace |
+| `open_url` | url (http/https) | opens the link |
+
+How it stays safe:
+
+- **Validated twice.** The engine (`normalizeNextSteps`, `apps/engine/src/next-steps.ts`) checks every step against the
+  registry and tells the model what it dropped; the UI (`planStep`) checks again, so a stored item cannot exceed the registry.
+- **No commands.** `run_check` takes a name, not a shell string. `commit_and_push`, `open_pr` and `run_check` resolve to
+  a *prompt to the agent*, so its own tool approvals apply; the UI never runs git or a shell itself.
+- **Scope.** `open_session` / `send_message` ids must exist in the session's workspace; `open_url` is http(s) only.
+- Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
+
+To add an action: add a spec to `NEXT_ACTION_SPECS`, a case to `parseNextAction` types (`NextAction`) and `resolveNextAction`;
+the tool schema and description are generated from the registry. Add a new `NextEffect` (and its case in
+`NextSteps.svelte`) only when no existing effect fits.
+
+## Related sessions
+
+`RelatedSessions.svelte` shows a card per session: title, state (running / needs you / failed / stopped / idle), how it
+relates (started / messaged / linked / mentioned), backend and model, branch or OpenSpec change and stage, todo progress,
+last activity and, once idle, the last result. A click opens the session. Sources (`apps/desktop/src/lib/related.ts`):
+
+- the explicit `link_sessions` tool (a `links` timeline item);
+- sessions this session started (`launchedBy`) or messaged (`messagedBy`) during the turn, under the turn's last reply (any session, not only orchestrators);
+- sessions the replies mention (`howlness://session/<id>` or a full session id).
+
+An id already in a `links` item of the turn is not shown twice. Archived, temporary and sub-agent sessions are left out.
+The orchestrator's header list (`LaunchedSessions.svelte`) is unchanged.

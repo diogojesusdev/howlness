@@ -238,9 +238,12 @@ describe('engine and chat flows (mock provider)', () => {
   it('offers next steps as buttons under the reply', async () => {
     const session = await createSession('[next] what now?');
     const next = await waitForItem(harness, session.id, (item) => item.kind === 'next');
-    expect(next.steps).toEqual([
-      { label: 'Run the tests', prompt: 'Run the tests and report the failures', kind: 'here' },
-      { label: 'Review in a new session', prompt: 'Review the change for bugs', kind: 'session' },
+    // Every step is a typed action: the legacy `here` step became send_prompt, and the typed ones were validated.
+    expect(next.steps.map((step: { label: string; action: unknown }) => [step.label, step.action])).toEqual([
+      ['Run the tests', { kind: 'send_prompt', prompt: 'Run the tests and report the failures' }],
+      ['Review in a new session', { kind: 'start_session', prompt: 'Review the change for bugs' }],
+      ['Run verify', { kind: 'run_check', check: 'verify' }],
+      ['Commit and push', { kind: 'commit_and_push' }],
     ]);
     await waitForAssistant(session.id);
   }, 60_000);

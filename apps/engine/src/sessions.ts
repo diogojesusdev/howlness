@@ -3003,6 +3003,7 @@ export class SessionHost {
           });
         });
       },
+      sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       suggestNextSteps: (steps: NextStep[]) => {
         this.#timeline.append(record.id, {
           kind: 'next',

@@ -8,6 +8,7 @@ import { groupTimeline, processSummary, type TimelineEntry } from '../processGro
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
+import { buildRelated } from '../related';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -19,7 +20,9 @@ import Markdown from './Markdown.svelte';
 import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import Pickers from './Pickers.svelte';
+import NextSteps from './NextSteps.svelte';
 import PlanPanel from './PlanPanel.svelte';
+import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
 import Thinking from './Thinking.svelte';
@@ -74,8 +77,6 @@ let pendingQuote = '';
 let actionBusy = $state<'archive' | 'delete' | null>(null);
 let copied = $state(false);
 let retrying = $state(false);
-/** The suggestion chip whose prompt is being turned into a session or a message. */
-let stepBusy = $state<string | null>(null);
 /** Messages from other sessions show folded; the ids the user opened. */
 let openedMsgs = $state<Record<string, boolean>>({});
 const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; };
@@ -133,7 +134,7 @@ function cycleDensity() {
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and steps are folded. Click for normal.',
+  quiet: 'Quiet: reasoning, successful file reads, compactions, next steps and related sessions are hidden, and steps are folded. Click for normal.',
   normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open. Click for detailed.',
   detailed: 'Detailed: everything is shown and every step is expanded. Click for quiet.'
 };
@@ -146,9 +147,11 @@ function isQuiet(item: TimelineItem): boolean {
   switch (item.kind) {
     case 'thinking':
     case 'compaction':
+      return true;
+    // Buttons the agent offers are the point of the reply: only the quiet view hides them.
     case 'next':
     case 'links':
-      return true;
+      return density === 'quiet';
     case 'tool': {
       const pending = item.ok === undefined && !item.resultText;
       return item.ok === true && !pending && QUIET_TOOLS.test(item.name);
@@ -175,6 +178,7 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 // "all" (the header button) and a click on one row each override that, the click winning.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline));
+const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 let foldOverride = $state<Record<string, boolean>>({});
 $effect(() => {
   void store.sessionId;
@@ -479,22 +483,6 @@ async function stop() {
     await store.abort();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
-  }
-}
-
-async function runStep(step: { label: string; prompt: string; kind?: 'session' | 'here' | 'open'; target?: string }) {
-  if (step.kind === 'open' && step.target) {
-    await openExternal(step.target);
-    return;
-  }
-  stepBusy = step.label;
-  try {
-    if (step.kind === 'session') await store.createSession({ prompt: step.prompt, title: step.label });
-    else await store.sendMessage(step.prompt, []);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    stepBusy = null;
   }
 }
 
@@ -804,6 +792,7 @@ const kindLabel = $derived(session && !lead
               <RichMessage text={item.text} sessionId={store.sessionId} />
               <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
             </div>
+            {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
             <Thinking text={item.text} />
           {:else if item.kind === 'tool'}
@@ -833,29 +822,9 @@ const kindLabel = $derived(session && !lead
               {#if item.text}<div class="ws-sa-reply">{item.text.slice(0, 600)}{item.text.length > 600 ? '…' : ''}</div>{/if}
             </div>
           {:else if item.kind === 'next'}
-            <div class="hl-next">
-              <span class="hl-next-label">Next steps</span>
-              <div class="hl-next-buttons">
-                {#each item.steps as step (step.label)}
-                  <button type="button" class="ws-btn-small" class:is-busy={stepBusy === step.label} disabled={stepBusy !== null} title={step.prompt} onclick={() => runStep(step)}>
-                    {#if stepBusy === step.label}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}
-                    {step.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
+            <NextSteps steps={item.steps} />
           {:else if item.kind === 'links'}
-            <div class="hl-links">
-              {#if item.note}<span class="hl-next-label">{item.note}</span>{/if}
-              <div class="hl-next-buttons">
-                {#each item.sessionIds as linked (linked)}
-                  <button type="button" class="ws-btn-small" onclick={() => store.selectSession(linked)}>
-                    <Icon name="message-square" size={13} />
-                    {store.session(linked)?.title ?? linked.slice(0, 8)}
-                  </button>
-                {/each}
-              </div>
-            </div>
+            <RelatedSessions refs={item.sessionIds.map((id) => ({ id, relation: 'linked' as const }))} note={item.note ?? 'Related sessions'} />
           {:else if item.kind === 'cancelled'}
             <div class="ws-msg-user">
               <div class="ws-bubble ws-bubble-cancelled">
@@ -1075,9 +1044,6 @@ const kindLabel = $derived(session && !lead
   .hl-process-sum { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-process-body { display: grid; gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
-  .hl-next, .hl-links { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
-  .hl-next-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  .hl-next-buttons { display: flex; gap: 7px; flex-wrap: wrap; }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
     display: inline-flex; align-items: center; gap: 6px;

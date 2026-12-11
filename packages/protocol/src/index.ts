@@ -1639,9 +1639,13 @@ export interface Approval {
 
 export interface NextStepItem {
   label: string;
+  /** What the step does, in words (the tooltip); for a typed `action` it is derived from it. */
   prompt: string;
+  /** Older steps: a free prompt run here, in a new session, or a link. New ones carry an `action`. */
   kind?: 'session' | 'here' | 'open';
   target?: string;
+  /** A typed, validated action from the registry in `next-actions.ts`; wins over `kind`. */
+  action?: import('./next-actions.js').NextAction;
 }
 
 /** An image a tool returned (a ui_screenshot, or a read of an image file). */
@@ -2229,3 +2233,4 @@ export interface DesktopBridge {
   onEngineReady(callback: () => void): () => void;
   onEngineFailed(callback: (message: string) => void): () => void;
 }
+export * from './next-actions.js';
