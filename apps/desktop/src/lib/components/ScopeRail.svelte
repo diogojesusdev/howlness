@@ -82,6 +82,7 @@ $effect(() => {
 });
 /** Scopes whose archived sessions are showing. */
 let archivedOpen = $state<Record<string, boolean>>({});
+let reviewsOpen = $state<Record<string, boolean>>({});
 /** The scope whose sessions are in multi-select mode, and the ones ticked. */
 let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
@@ -112,11 +113,25 @@ const sessionsByScope = $derived.by(() => {
   return map;
 });
 
+const reviewsByScope = $derived.by(() => {
+  const map = new Map<string, SessionSummary[]>();
+  for (const session of store.app?.sessions ?? []) {
+    if (session.kind !== 'review' || session.archivedAt) continue;
+    const list = map.get(session.scopeId) ?? [];
+    list.push(session);
+    map.set(session.scopeId, list);
+  }
+  for (const list of map.values()) list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  return map;
+});
+
 const scopes = $derived.by(() => {
   const list = store.app?.scopes ?? [];
   if (!query.trim()) return list;
   return list.filter((scope) => matches(`${scope.label} ${scope.host ?? ''} ${scope.repo ?? ''} ${scope.path}`)
-    || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title)));
+    || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
+    || (reviewsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
+    || (archivedByScope.get(scope.id) ?? []).some((session) => matches(session.title)));
 });
 
 function matches(text: string): boolean {
@@ -128,7 +143,7 @@ function matches(text: string): boolean {
 const archivedByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
   for (const session of store.app?.sessions ?? []) {
-    if (!session.archivedAt || session.kind === 'review' || leadRole(session)) continue;
+    if (!session.archivedAt || leadRole(session)) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
     map.set(session.scopeId, list);
@@ -533,7 +548,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
-  {@const selecting = !archived && selectingFor === scopeId}
+  {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}>
@@ -785,6 +800,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
       {@const archivedAll = (archivedByScope.get(scope.id) ?? []).filter((session) => !inGroups.has(session.id))}
       {@const archived = query.trim() ? archivedAll.filter((session) => matches(session.title)) : archivedAll}
+      {@const allReviews = reviewsByScope.get(scope.id) ?? []}
+      {@const reviews = query.trim() ? allReviews.filter((session) => matches(session.title)) : allReviews}
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
@@ -893,7 +910,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 
         {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
 
-        {#if showSessions && (sessions.length + archived.length > 0 || groupsKeepEmpty)}
+        {#if showSessions && (sessions.length + reviews.length + archived.length > 0 || groupsKeepEmpty)}
           <ul class="hz-sess-list" aria-label={`Sessions in ${scope.label}`}>
             {#if groups}
               {#each groups as group (group.key)}
@@ -962,6 +979,21 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
               {#each nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))) as row (row.session.id)}
                 {@render sessionRow(scope.id, row.session, false, row.nested)}
               {/each}
+            {/if}
+            {#if reviews.length > 0}
+              <li class="hz-sess-archived">
+                <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[scope.id] || !!query.trim()}
+                  onclick={() => (reviewsOpen = { ...reviewsOpen, [scope.id]: !reviewsOpen[scope.id] })}>
+                  <Icon name={reviewsOpen[scope.id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
+                  <span>PR reviews</span>
+                  <span class="hz-sess-count">{reviews.length}</span>
+                </button>
+              </li>
+              {#if reviewsOpen[scope.id] || query.trim()}
+                {#each reviews as session (session.id)}
+                  {@render sessionRow(scope.id, session)}
+                {/each}
+              {/if}
             {/if}
             {#if archived.length > 0}
               <li class="hz-sess-archived">

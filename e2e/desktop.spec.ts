@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { changeRow } from './change-picker';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
-import { checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
 /**
  * The desktop shell, in a real Electron window: it starts and supervises the engine, the
@@ -156,6 +156,15 @@ test('workspace switching caches checks and folds headers in the desktop window'
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await checkWorkspaceSwitching(page);
   await page.screenshot({ path: testInfo.outputPath('cached-workspaces.png') });
+  expect(errors).toEqual([]);
+});
+
+test('PR review sessions appear above archived sessions in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await checkReviewSessions(page, testInfo.outputPath('review-sessions.png'));
   expect(errors).toEqual([]);
 });
 

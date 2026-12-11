@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+
+test('PR review sessions have a separate collapsible group above archived sessions', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    window.__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  await page.goto('/');
+  await checkReviewSessions(page);
+});
 
 test('workspace rename requires explicit confirmation and never starts on double-click', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {

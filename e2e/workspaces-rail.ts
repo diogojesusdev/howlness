@@ -1,5 +1,67 @@
 import { expect, type Page } from '@playwright/test';
-import type { AppState, Scope } from '@howlness/protocol';
+import type { AppState, Scope, SessionSummary } from '@howlness/protocol';
+
+export async function checkReviewSessions(page: Page, screenshotPath?: string): Promise<void> {
+  const scope: Scope = {
+    id: 'review-workspace', label: 'Review workspace', kind: 'folder',
+    path: process.env.E2E_WORKSPACE!, addedAt: new Date().toISOString(),
+  };
+  const scopes = [scope, ...[1, 2, 3].map((index) => ({
+    ...scope, id: `other-${index}`, label: `Other workspace ${index}`,
+  }))];
+  const session = (id: string, title: string, kind: SessionSummary['kind'], archivedAt: string | null = null): SessionSummary => ({
+    id, scopeId: scope.id, title, kind, state: kind === 'review' && !archivedAt ? 'running' : 'idle',
+    createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
+    archivedAt, cwd: scope.path, costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
+  } as SessionSummary);
+  const sessions = [
+    session('review-1', 'Review PR 42', 'review'),
+    session('old-review', 'Old review', 'review', '2026-12-02T10:00:00.000Z'),
+    session('other', 'Ordinary session', 'work'),
+    { ...session('review-only', 'Review only', 'review'), scopeId: 'other-1', state: 'idle' },
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem('howlness.scope', 'review-workspace');
+    localStorage.setItem('howlness.rail.expanded', JSON.stringify({ 'review-workspace': true }));
+  });
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const state: AppState = await response.json();
+    await route.fulfill({ json: { ...state, scopes, sessions } });
+  });
+  await page.route('**/api/scopes/review-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
+  await page.route('**/api/scopes/review-workspace/artifacts', (route) => route.fulfill({ json: { artifacts: [], deleted: [] } }));
+  await page.route(/\/api\/sessions\/(?:review-1|other)\/chat$/, (route) => route.fulfill({ json: {
+    items: [], questions: [], approvals: [], subagents: [], metrics: {
+      contextTokens: 0, contextWindow: null, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0,
+      cacheWriteTokens: 0, compactions: 0, costUsd: 0, credits: null, model: null, thinking: null,
+    },
+  } }));
+  await page.reload();
+  const list = page.getByRole('list', { name: 'Sessions in Review workspace' });
+  const reviews = list.getByRole('button', { name: 'PR reviews 1' });
+  const archived = list.getByRole('button', { name: 'Archived 1' });
+  await expect(reviews).toHaveAttribute('aria-expanded', 'false');
+  await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toHaveCount(0);
+  await expect(reviews).toBeVisible();
+  await expect(archived).toBeVisible();
+  expect((await reviews.boundingBox())!.y).toBeLessThan((await archived.boundingBox())!.y);
+  await reviews.click();
+  await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toBeVisible();
+  await expect(list.locator('.hz-sess', { hasText: 'Review PR 42' }).locator('.ws-status.running')).toBeVisible();
+  if (screenshotPath) await page.screenshot({ path: screenshotPath });
+  await list.getByRole('button', { name: 'Review PR 42', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Review PR 42', exact: true })).toBeVisible();
+  await reviews.click();
+  await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toHaveCount(0);
+  await archived.click();
+  await expect(list.getByRole('button', { name: 'Old review', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show sessions in Other workspace 1' }).click();
+  await expect(page.getByRole('list', { name: 'Sessions in Other workspace 1' }).getByRole('button', { name: 'PR reviews 1' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search repos, folders and sessions' }).fill('PR 42');
+  await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Ordinary session', exact: true })).toHaveCount(0);
+}
 
 export async function checkWorkspaceRename(page: Page, screenshotPath?: string): Promise<void> {
   const scope: Scope = {
