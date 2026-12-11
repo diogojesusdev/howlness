@@ -1283,9 +1283,16 @@ function fetching(review: Review, outDir: string): string {
     + 'If a read-only tool or external source is unavailable, use another read-only approach and state what you could not verify; do not repeatedly retry a blocked call.';
 }
 
+/** How finding prose is written: the app renders "problem", "fix" and review.md as GitHub-flavoured Markdown. */
+const MARKDOWN_RULES = 'Write "problem", "fix", "label" and review.md as clean GitHub-flavoured Markdown that a person reads easily: '
+  + 'put identifiers, method calls, annotations, config keys, file paths and short code in `inline code` (for example `getRows`, `@CacheResult`, `quarkus.rest-client.read-timeout=60000`, `src/main/App.java`); '
+  + 'put code of more than one line in a fenced block with a language tag; use short paragraphs or bullets, not one dense block of text; use **bold** sparingly, for the key point only. '
+  + '"problem" and "fix" are also joined into the comment the user may post to GitHub, so keep them natural prose to the author that renders correctly there. '
+  + 'The app adds the \`\`\`suggestion block itself from "suggestion" (raw replacement code): never write a fence or a suggestion block inside "suggestion", and use a suggestion block in prose only if it is a literal replacement of the commented lines.';
+
 const FINDINGS_SHAPE = '{ "version": 1, "headSha": "<the head commit you reviewed>", "verdict": "APPROVE" | "APPROVE_WITH_CHANGES" | "REVISE", '
   + '"summary": "<one or two sentences>", "findings": [ { "id": "B1", "severity": "blocker" | "major" | "minor" | "nit" | "info", '
-  + '"file": "<path as in the diff>", "startLine": 10, "line": 12, "problem": "what is wrong and why it matters", "fix": "what to do, in words", '
+  + '"file": "<path as in the diff>", "startLine": 10, "line": 12, "problem": "what is wrong and why it matters (Markdown)", "fix": "what to do, in words (Markdown)", '
   + '"suggestion": "the exact replacement for lines startLine..line (or just line) of the new file, as it should read after the fix", '
   + '"related": [ { "file": "<path>", "startLine": 40, "endLine": 52, "label": "why this code matters here", "code": "the code, copied from the repository" } ] } ] }. '
   + 'Every finding that has a concrete code fix carries a "suggestion": the exact text that replaces those lines, without markdown fences or line numbers, with the indentation of the file. '
@@ -1304,6 +1311,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
     + 'A finding that points at code uses a line of the new version of the file, inside the diff when possible (only those lines can get an inline comment).\n'
+    + `${MARKDOWN_RULES}\n`
     + 'Only report findings you are confident about; a wrong finding is worse than a missing one. Reply with a short summary when you are done.';
 }
 
@@ -1329,7 +1337,8 @@ export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inp
     + `${fetching(review, outDir)}\n\n`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
     + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
-    + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names).\n\n'
+    + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names). '
+    + `${MARKDOWN_RULES} Rewrite a reviewer's "problem" or "fix" that is not formatted that way.\n\n`
     + `Write the merged result only in ${outDir}: review.md (the pr-review template, saying it is a merged review of two reviewers `
     + `verified by a judge, ending with \`VERDICT: <verdict>\`) and findings.json in this shape: ${FINDINGS_SHAPE}, where each finding `
     + 'also has "reviewers": ["A"] | ["B"] | ["A","B"], plus a top-level "dropped": [ { "id", "reason" } ] for what you rejected.';

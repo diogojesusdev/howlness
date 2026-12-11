@@ -14,6 +14,7 @@ import { fmtContext, fmtTime } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import type { IconName } from '../icons';
 import { readSize, writeSize } from '../layout';
+import { markdownPreview } from '../markdownText';
 import { findingComment, findingQuote, findingSuggestion, githubBlobUrl, newSideLines, threadQuote } from '../reviewLinks';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
@@ -46,6 +47,8 @@ let submitBody = $state('');
 let submitEvent = $state<'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'>('COMMENT');
 /** The draft being removed. */
 let removingDraft = $state<string | null>(null);
+/** Findings whose proposed comment is shown rendered under the box. */
+let previewing = $state<Record<string, boolean>>({});
 /** The run whose findings are shown; null follows the latest run. */
 let selectedRunId = $state<string | null>(null);
 /** A run (or comment) whose action is in flight. */
@@ -170,7 +173,7 @@ function placeInline(path: string, rows: DiffRow[]): { at: Map<number, Inline[]>
 const draftFor = (finding: Finding) => store.drafts.find((item) => item.findingId === finding.id && !item.inReplyTo) ?? null;
 const proposalOf = (finding: Finding) => proposals[finding.id] ?? draftFor(finding)?.body ?? findingComment(finding);
 const replyDrafts = (thread: ReviewThread) => store.drafts.filter((item) => item.inReplyTo === thread.id);
-const firstLine = (text: string) => text.trim().split('\n')[0].replace(/[*_`#>]/g, '').slice(0, 140);
+const firstLine = (text: string) => markdownPreview(text);
 const isMe = (login: string | null | undefined) => !!login && !!viewer && login.toLowerCase() === viewer.toLowerCase();
 
 /** Where a finding stands on GitHub. */
@@ -850,8 +853,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       {#if !open}<span class="ws-faint small hl-inline-peek">{firstLine(finding.problem)}</span>{/if}
     </div>
     {#if open}
-      <Markdown text={finding.problem} />
-      {#if finding.fix}<div class="ws-faint small">Fix: {finding.fix}</div>{/if}
+      <div class="hl-find-md" data-finding-problem><Markdown text={finding.problem} /></div>
+      {#if finding.fix}<div class="hl-find-md hl-find-fix" data-finding-fix><span class="hl-fix-label">Fix</span><Markdown text={finding.fix} /></div>{/if}
       {#if suggestion}
         <div class="hl-codeblock hl-suggest" data-suggestion>
           <div class="hl-codehead"><span>Suggested change{finding.line ? ` · ${finding.file}:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span></div>
@@ -875,8 +878,12 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       {/each}
       {#if !alreadyPosted(finding)}
         <Field label={`Proposed comment${edited ? ' (edited)' : ''}`}>
-          <Textarea rows={4} value={proposal} disabled={!!existing?.ghId && rowBusy !== null} oninput={(event) => (proposals[finding.id] = event.currentTarget.value)} />
+          <Textarea autosize value={proposal} disabled={!!existing?.ghId && rowBusy !== null} oninput={(event) => (proposals[finding.id] = event.currentTarget.value)} />
         </Field>
+        <div class="hl-row hl-review-wrap">
+          <Button size="sm" pressed={!!previewing[finding.id]} title="Show the comment as GitHub will render it" onclick={() => (previewing[finding.id] = !previewing[finding.id])}>Preview</Button>
+        </div>
+        {#if previewing[finding.id]}<div class="hl-find-md hl-find-preview" data-comment-preview><Markdown text={proposal} /></div>{/if}
       {/if}
       <div class="hl-row hl-review-wrap">
         {#if !alreadyPosted(finding)}

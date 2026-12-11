@@ -886,3 +886,16 @@ describe('targeted re-review and richer findings', () => {
     expect(done.resolved).toEqual([{ id: draftId, reason: 'fixed at src/a.ts:2' }]);
   });
 });
+
+describe('review prompts ask for Markdown', () => {
+  it('tells reviewers and the judge how to format finding prose', () => {
+    const review = { number: 7, host: 'github.com', repo: 'o/r', title: 'T' } as Parameters<typeof reviewerPrompt>[0];
+    const reviewer = reviewerPrompt(review, { headSha: 'abc' }, '/out', 'review');
+    const judge = judgePrompt(review, { headSha: 'abc' }, [], '/out/j');
+    for (const prompt of [reviewer, judge]) {
+      expect(prompt).toMatch(/GitHub-flavoured Markdown/);
+      expect(prompt).toMatch(/`inline code`/);
+      expect(prompt).toMatch(/fenced block with a language tag/);
+    }
+  });
+});
