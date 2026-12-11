@@ -114,7 +114,10 @@ class Store {
   /** A Copilot CLI status probe is running (the Settings "Check again" button). */
   copilotBusy = $state(false);
 
+  /** The catalog of the backend new sessions use. */
   models = $state<ModelInfo[]>([]);
+  /** Catalogs of the other backend, fetched when an open session still runs on it. */
+  otherModels = $state<Partial<Record<BackendId, ModelInfo[]>>>({});
   presets = $state<Preset[]>([]);
   skills = $state<SkillInfo[]>([]);
   mcp = $state<McpServerInfo[]>([]);
@@ -200,9 +203,14 @@ class Store {
 
   async loadState(): Promise<void> {
     const state = await api.get<AppState>('/api/state');
+    const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
     this.models = state.models;
+    if (switched) this.otherModels = {};
+    // A draft opened before a backend switch holds a model of the old backend.
+    if (switched && this.draft) this.picks = { ...this.picks, model: null, contextLimit: null, contextTier: null };
     this.fillDraftModel();
+    void this.loadSessionModels();
     this.presets = state.presets;
     this.runs = state.runs;
     // A new engine means a new event sequence: the socket cursor starts over.
@@ -233,6 +241,24 @@ class Store {
       }
     } catch {
       // the picker keeps the catalog it had; the next refresh retries
+    }
+  }
+
+  /** The catalog for the backend the open session runs on (new sessions use the selected backend's). */
+  get pickerModels(): ModelInfo[] {
+    const runtime = this.activeSession?.backend ?? this.backend;
+    return runtime === this.backend ? this.models : (this.otherModels[runtime] ?? []);
+  }
+
+  /** An open session can run on the backend that is no longer selected: fetch that catalog for its picker. */
+  async loadSessionModels(): Promise<void> {
+    const runtime = this.activeSession?.backend;
+    if (!runtime || runtime === this.backend || this.otherModels[runtime]?.length) return;
+    try {
+      const data = await api.get<{ models: ModelInfo[] }>(`/api/models?backend=${runtime}`);
+      if (data.models.length > 0) this.otherModels = { ...this.otherModels, [runtime]: data.models };
+    } catch {
+      // the picker shows the session's current model only; the next refresh retries
     }
   }
 
@@ -719,6 +745,7 @@ class Store {
       };
     }
     this.resetChat();
+    void this.loadSessionModels();
     await this.refreshChat();
     if (session?.cwd) {
       this.cwd = session.cwd;

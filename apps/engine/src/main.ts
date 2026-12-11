@@ -150,9 +150,11 @@ async function main(): Promise<void> {
   server
     .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
     .get('/api/state', () => state())
-    .get('/api/models', async () => ({
-      models: settings.get().backend === 'copilot' ? await copilot.listModels() : await models.list(),
-    }))
+    .get('/api/models', async ({ url }) => {
+      // An open session keeps the backend it started on, so its picker may need the other catalog.
+      const wanted = url.searchParams.get('backend') || settings.get().backend;
+      return { models: wanted === 'copilot' ? await copilot.listModels() : await models.list() };
+    })
     .get('/api/copilot/status', async () => copilot.status(true))
     .get('/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '') }))
     .get('/api/skills/:name/content', ({ params, url }) => readSkill(url.searchParams.get('cwd') ?? '', params.name))

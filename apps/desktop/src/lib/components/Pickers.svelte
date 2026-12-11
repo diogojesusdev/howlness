@@ -14,7 +14,7 @@ let search = $state('');
 let saving = $state<Picker>(null);
 
 const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
-const model = $derived(store.models.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
+const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
 const mode = $derived(store.picks.mode || 'normal');
 const copilot = $derived((store.activeSession?.backend ?? store.backend) === 'copilot');
@@ -37,7 +37,7 @@ const MODES: Array<{ id: SessionMode; hint: string }> = [
 
 const models = $derived.by(() => {
   const query = search.trim().toLowerCase();
-  const list = store.models.filter((item) => !query || `${item.id} ${item.name}`.toLowerCase().includes(query));
+  const list = store.pickerModels.filter((item) => !query || `${item.id} ${item.name}`.toLowerCase().includes(query));
   return list.slice(0, 80);
 });
 
@@ -200,7 +200,7 @@ async function chooseModel(item: ModelInfo) {
           {/each}
           {#if contextOptions.length === 0}<div class="hl-picker-item"><small>This model or CLI version does not expose context-size choices.</small></div>{/if}
         {:else}
-          {#if !model}<div class="hl-picker-item"><small>{store.models.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
+          {#if !model}<div class="hl-picker-item"><small>{store.pickerModels.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
           <button type="button" class="hl-picker-item" class:on={store.picks.contextLimit === null} role="menuitem"
             onclick={() => apply('context', 'contextLimit', null)}>
             <span>Model maximum{model?.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k tokens` : ''}</span>

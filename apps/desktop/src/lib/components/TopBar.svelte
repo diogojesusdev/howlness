@@ -7,9 +7,10 @@ import Icon from './Icon.svelte';
 /** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'openrouter');
 const copilot = $derived(store.app?.copilot ?? null);
-/** The runtime the open session runs on, or the one new sessions get when none is open. */
-const runtime = $derived(store.activeSession?.backend ?? backend);
-const runtimeTitle = $derived(`${store.activeSession ? 'This session runs' : 'New sessions run'} on ${runtime === 'copilot'
+/** The backend new sessions get; an open session may still run on the one it started on. */
+const sessionRuntime = $derived(store.activeSession?.backend ?? backend);
+const runtimeName = (id: string) => (id === 'copilot' ? 'Copilot' : 'PI');
+const runtimeTitle = $derived(`New sessions run on ${backend === 'copilot'
   ? 'the GitHub Copilot CLI'
   : 'the PI agent loop (OpenRouter)'}`);
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
@@ -70,8 +71,13 @@ async function openBrowser() {
       {store.connected ? 'engine' : 'offline'}
     </span>
     <span class="hl-conn hl-runtime" title={runtimeTitle}>
-      <Icon name={runtime === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtime === 'copilot' ? 'Copilot' : 'PI'}
+      <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}
     </span>
+    {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
+      <span class="hl-conn hl-runtime" title="The open session keeps the backend it started on">
+        <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}
+      </span>
+    {/if}
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
