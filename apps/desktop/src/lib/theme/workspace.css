@@ -764,8 +764,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 
 /* Artifact links in the change progress */
 .ws-progress-title { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.ws-files-button { flex: none; }
-.ws-files-button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(224, 184, 101, 0.12); }
 .ws-file-bubble { border-radius: 0; border-color: rgba(214, 196, 172, 0.35); color: var(--muted); }
 .ws-file-bubble:hover, .ws-file-bubble[aria-pressed="true"] { border-color: var(--accent); background: rgba(224, 184, 101, 0.12); color: var(--text); }
 .ws-files-items.collapsed { max-height: 22px; overflow: hidden; }

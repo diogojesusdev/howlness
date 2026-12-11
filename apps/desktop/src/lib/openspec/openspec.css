@@ -276,7 +276,6 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-progress-col .ws-panel-head { padding: 3px 8px 2px; }
 .os-progress-col .ws-progress { display: block; padding: 0; border: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }
 .os-progress-col .ws-progress-wrap, .os-progress-col .ws-progress-main { min-width: 0; }
-.os-progress-actions { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .os-progress-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .os-progress-stack > * { min-width: 0; }
 .os-change-title { display: flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: 13px; line-height: 1.3; }
