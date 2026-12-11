@@ -302,11 +302,9 @@ async function chooseModel(item: ModelInfo) {
   /* In the composer the pickers share the action row with attach, secrets and Send; they keep the two-line
      look and wrap onto a further line when the panel is narrow. */
   .hl-pickers.inline { min-width: 0; }
-  /* Every picker grows to share the free width (the model, with the longest value, takes a larger share) and
-     wraps onto a second row only when the panel is too narrow for the basis widths. */
-  .hl-pickers.inline .hl-picker { min-width: 0; flex: 1 1 100px; }
-  .hl-pickers.inline .hl-picker-model { flex: 2.2 1 150px; }
-  .hl-pickers.inline .hl-picker-btn { width: 100%; max-width: none; }
+  /* Pickers keep their natural width (never stretched to fill the row) and shrink or wrap only when the panel is narrow. */
+  .hl-pickers.inline .hl-picker { min-width: 0; flex: 0 1 auto; }
+  .hl-pickers.inline .hl-picker-btn { min-width: 100px; max-width: 220px; }
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; padding: 3px 7px; }
