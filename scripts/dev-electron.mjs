@@ -51,6 +51,8 @@ const vite = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'b
   cwd: desktop,
   env: { ...process.env, HOWLNESS_UI_PORT: String(uiPort) },
   stdio: 'inherit',
+  // Under the desktop launcher this loop has no console, so Windows would give Vite a visible one of its own.
+  windowsHide: true,
 });
 vite.on('exit', (code) => {
   if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
