@@ -1062,6 +1062,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
+  /* Sessions of a change sit one step in from the change master card above them */
+  .hz-group-list > li:not(.hz-group-lead):not(.hz-group-empty) { margin-left: 8px; }
   /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 4px; min-width: 0; }
   /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
