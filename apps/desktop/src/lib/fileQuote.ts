@@ -53,8 +53,50 @@ export function findLines(content: string, selected: string): { start: number; e
   return null;
 }
 
-/** For the composer: whether a quote is a file, and the one line that names it. */
-export function quoteLabel(quote: string): { file: boolean; label: string } {
+const ARTIFACT_PREFIX = 'Artifact `';
+/** The longest artifact text sent with a whole-artifact quote; past this the agent is told to read it. */
+export const ARTIFACT_QUOTE_LIMIT = 12000;
+
+const fenceFor = (text: string) => (text.includes('```') ? '````' : '```');
+const artifactHead = (artifact: { id: string; title: string }) =>
+  `${ARTIFACT_PREFIX}${artifact.title.replace(/`/g, "'")}\` (howlness:artifact/${artifact.id})`;
+
+/**
+ * A whole artifact. The composer holds this reference; `store.expandQuotes` swaps it for the artifact's text when the
+ * message is sent, so the agent gets a snapshot of what the user quoted.
+ */
+export function artifactQuote(artifact: { id: string; title: string }): string {
+  return artifactHead(artifact);
+}
+
+/** Text the user selected in an artifact: kept as selected. */
+export function artifactSelectionQuote(artifact: { id: string; title: string }, selected: string): string {
+  const text = selected.trim();
+  const clipped = text.length > SNIPPET_LIMIT ? `${text.slice(0, SNIPPET_LIMIT)}…` : text;
+  const fence = fenceFor(clipped);
+  return `${artifactHead(artifact)}, selection:\n${fence}\n${clipped}\n${fence}`;
+}
+
+/** The artifact a quote points at; `snippet` when it carries a selection or a snapshot rather than the bare reference. */
+export function artifactRefOf(quote: string): { id: string; title: string; snippet: boolean } | null {
+  const match = /^Artifact `([^`]*)` \(howlness:artifact\/([^)\s]+)\)([\s\S]*)$/.exec(quote);
+  return match ? { title: match[1]!, id: match[2]!, snippet: match[3]!.length > 0 } : null;
+}
+
+/** What a whole-artifact quote becomes when the message is sent: its text as it is now, or how to read it. */
+export function artifactSnapshot(read: { artifact: { id: string; title: string; kind: string; filename: string }; content: string; binary: boolean; truncated: boolean; missing?: boolean }): string {
+  const head = artifactHead(read.artifact);
+  if (read.missing) return `${head}: its file is missing from the app data folder.`;
+  if (read.binary) return `${head}: ${read.artifact.kind === 'image' ? 'an image' : `the file ${read.artifact.filename}`}; read it with read_artifacts.`;
+  if (read.truncated || read.content.length > ARTIFACT_QUOTE_LIMIT) return `${head}: too long to quote here; read it with read_artifacts.`;
+  const fence = fenceFor(read.content);
+  return `${head}, as it was when this message was sent:\n${fence}\n${read.content}\n${fence}`;
+}
+
+/** For the composer: whether a quote is a file or an artifact, and the one line that names it. */
+export function quoteLabel(quote: string): { file: boolean; artifact?: boolean; label: string } {
+  const artifact = artifactRefOf(quote);
+  if (artifact) return { file: false, artifact: true, label: `${artifact.title}${artifact.snippet ? ' (selection)' : ''}` };
   if (!quote.startsWith(PREFIX)) return { file: false, label: quote };
   const head = quote.split('\n', 1)[0].replace(/:$/, '');
   return { file: true, label: head.slice('File '.length).replace(/`/g, '') };

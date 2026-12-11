@@ -38,3 +38,10 @@ describe('parseRefLine', () => {
     expect(segment).toMatchObject({ type: 'block', block: { kind: 'refs', body: 'file: a.ts' } });
   });
 });
+
+describe('artifact links', () => {
+  it('parses an artifact href and a refs line', () => {
+    expect(parseInternalHref('howlness:artifact/a1b2')).toEqual({ kind: 'artifact', id: 'a1b2' });
+    expect(parseRefLine('artifact: a1b2 | Icon concepts')).toEqual({ target: { kind: 'artifact', id: 'a1b2' }, label: 'Icon concepts' });
+  });
+});

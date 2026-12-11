@@ -164,8 +164,8 @@ function stored(name: string) {
     <div class="hl-quotes" aria-label="Quoted from the conversation and files">
       {#each store.quotes as quote, index (quote)}
         {@const shown = quoteLabel(quote)}
-        <div class="hl-quote" class:is-file={shown.file}>
-          <span class="hl-quote-mark"><Icon name={shown.file ? 'file-code' : 'quote'} size={12} /></span>
+        <div class="hl-quote" class:is-file={shown.file || shown.artifact}>
+          <span class="hl-quote-mark"><Icon name={shown.artifact ? 'artifact' : shown.file ? 'file-code' : 'quote'} size={12} /></span>
           <span class="hl-quote-text" title={quote}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</span>
           <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => store.removeQuote(index)}>
             <Icon name="x" size={12} />

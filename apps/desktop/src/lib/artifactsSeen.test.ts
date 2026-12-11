@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { SessionArtifact } from '@howlness/protocol';
+import type { RepoArtifact } from '@howlness/protocol';
 import { isUnseen, markSeen, readSeen, unseenCount, writeSeen } from './artifactsSeen';
 
-const artifact = (id: string, revision = 1): SessionArtifact => ({
+const artifact = (id: string, etag = 'e1', by: 'user' | 'ai' = 'ai'): RepoArtifact => ({
   id,
+  scopeId: 'scope',
   title: id,
   kind: 'markdown',
-  source: 'stored',
-  path: `${id}.md`,
+  filename: `${id}.md`,
+  mime: 'text/markdown',
+  size: 1,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
-  revision,
+  sessionId: 's1',
+  lastEditor: { by, at: '2026-01-01T00:00:00.000Z' },
+  etag,
 });
 
 /** The unit environment is plain Node: a small localStorage stands in for the browser's. */
@@ -22,34 +26,32 @@ beforeEach(() => {
   };
 });
 
-describe('what the user has seen of a session\'s artifacts', () => {
-  it('counts an artifact as new until it is opened, and as new again when it is updated', () => {
+describe('what the user has seen of a repo\'s artifacts', () => {
+  it('counts an artifact as new until it is opened, and as new again when an agent changes it', () => {
     const list = [artifact('a'), artifact('b')];
     expect(unseenCount(list, {})).toBe(2);
     const seen = markSeen({}, list[0]!, list);
     expect(isUnseen(list[0]!, seen)).toBe(false);
     expect(isUnseen(list[1]!, seen)).toBe(true);
-    expect(isUnseen(artifact('a', 2), seen)).toBe(true);
+    expect(isUnseen(artifact('a', 'e2'), seen)).toBe(true);
   });
 
-  it('never goes back to an older revision', () => {
-    const list = [artifact('a', 3)];
-    const seen = markSeen(markSeen({}, artifact('a', 3), list), artifact('a', 2), list);
-    expect(seen).toEqual({ a: 3 });
+  it('does not flag the user\'s own edit as new', () => {
+    expect(isUnseen(artifact('a', 'e2', 'user'), { a: 'e1' })).toBe(false);
   });
 
-  it('forgets artifacts that were dismissed', () => {
-    const seen = markSeen({ gone: 4, a: 1 }, artifact('a', 2), [artifact('a', 2)]);
-    expect(seen).toEqual({ a: 2 });
+  it('forgets artifacts that were deleted', () => {
+    const seen = markSeen({ gone: 'x', a: 'e1' }, artifact('a', 'e2'), [artifact('a', 'e2')]);
+    expect(seen).toEqual({ a: 'e2' });
   });
 
-  it('is kept per session and survives bad stored data', () => {
-    writeSeen('s1', { a: 2 });
-    expect(readSeen('s1')).toEqual({ a: 2 });
-    expect(readSeen('s2')).toEqual({});
-    localStorage.setItem('howlness.artifactsSeen.s3', '{not json');
-    expect(readSeen('s3')).toEqual({});
-    localStorage.setItem('howlness.artifactsSeen.s4', JSON.stringify({ a: 'x', b: 2, c: null }));
-    expect(readSeen('s4')).toEqual({ b: 2 });
+  it('is kept per repo and survives bad stored data', () => {
+    writeSeen('r1', { a: 'e2' });
+    expect(readSeen('r1')).toEqual({ a: 'e2' });
+    expect(readSeen('r2')).toEqual({});
+    localStorage.setItem('howlness.repoArtifactsSeen.r3', '{not json');
+    expect(readSeen('r3')).toEqual({});
+    localStorage.setItem('howlness.repoArtifactsSeen.r4', JSON.stringify({ a: 1, b: 'e', c: null }));
+    expect(readSeen('r4')).toEqual({ b: 'e' });
   });
 });

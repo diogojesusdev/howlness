@@ -49,7 +49,7 @@ export function indent(value: string, start: number, end: number, outdent = fals
 export const lineCount = (text: string): number => text.split('\n').length;
 
 /** The engine refused a save because the file changed since it was opened (409). */
-export const isConflict = (message: string): boolean => /changed on disk|no longer there/i.test(message);
+export const isConflict = (message: string): boolean => /changed on disk|no longer there|last changed by/i.test(message);
 
 /** A read the editor can start from: text, whole, present, with a version to quote. */
 export function canEdit(read: { binary: boolean; truncated: boolean; missing?: boolean; etag?: string } | null | undefined): boolean {

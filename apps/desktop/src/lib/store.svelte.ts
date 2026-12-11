@@ -7,12 +7,14 @@ import type {
   ApprovalMode,
   AttachmentRef,
   BackendId,
+  ArtifactContent,
   ChatPayload,
   ContextTier,
   CopilotResourceStatus,
   CopilotCliResources,
   CopilotCliToggleResult,
   CopilotStatus,
+  DeletedArtifact,
   EngineEvent,
   Finding,
   ModelInfo,
@@ -21,6 +23,8 @@ import type {
   McpServerInfo,
   Preset,
   QueuedMessage,
+  RepoArtifact,
+  RepoArtifactList,
   Question,
   Review,
   ReviewCommentDraft,
@@ -30,7 +34,6 @@ import type {
   RunState,
   Scope,
   SessionMetrics,
-  SessionArtifact,
   SessionPlan,
   ResourceToggleRequest,
   ResourceToggleResult,
@@ -49,9 +52,10 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
+import { artifactRefOf, artifactSnapshot } from './fileQuote';
 
-/** `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
+/** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'repoArtifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;
@@ -106,8 +110,14 @@ class Store {
   steering = $state<string[]>([]);
   /** The goal and todo list the agent keeps visible for this session. */
   plan = $state<SessionPlan>({ goal: null, todos: [] });
-  /** What this session published to its Artifacts tab, newest update first. */
-  artifacts = $state<SessionArtifact[]>([]);
+  /** The repo's Artifacts collection (`artifactsScope`), newest update first; every session of the repo shares it. */
+  repoArtifacts = $state<RepoArtifact[]>([]);
+  /** Artifacts deleted from it, so an old link says "deleted" rather than "not found". */
+  deletedArtifacts = $state<DeletedArtifact[]>([]);
+  /** The scope `repoArtifacts` belongs to (null until loaded). */
+  artifactsScope = $state<string | null>(null);
+  /** An artifact a link asked for: the Artifacts views select it, then clear this. */
+  pendingArtifact = $state<{ id: string; panel: boolean } | null>(null);
   /** The loaded chat payload: it says what this session's backend can do. */
   chat = $state<ChatPayload | null>(null);
   /** Text snippets the user selected in the thread and attached to the next message. */
@@ -533,7 +543,10 @@ class Store {
         return;
       }
       case 'artifacts': {
-        if (event.sessionId === this.sessionId) this.artifacts = event.artifacts;
+        if (event.scopeId === this.artifactsScope) {
+          this.repoArtifacts = event.artifacts;
+          this.deletedArtifacts = event.deleted;
+        }
         return;
       }
       case 'run.end': {
@@ -793,7 +806,6 @@ class Store {
     this.queueItems = [];
     this.steering = [];
     this.plan = { goal: null, todos: [] };
-    this.artifacts = [];
     this.streaming = { text: '', thinking: '' };
   }
 
@@ -812,7 +824,6 @@ class Store {
       this.queueItems = data.queue ?? [];
       this.steering = data.steering ?? [];
       this.plan = data.plan ?? { goal: null, todos: [] };
-      this.artifacts = data.artifacts ?? [];
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
@@ -973,8 +984,10 @@ class Store {
     const model = payload.model ?? this.picks.model;
     // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
     const backendModel = this.backend === 'copilot' && model && !model.startsWith('copilot/') ? null : model;
+    const quotes = payload.quotes?.length ? await this.expandQuotes(payload.quotes) : payload.quotes;
     const session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
       ...payload,
+      quotes,
       presetId: payload.presetId ?? this.picks.presetId,
       model: backendModel,
       thinking: payload.thinking ?? this.picks.thinking,
@@ -997,7 +1010,8 @@ class Store {
     if (!session) return;
     // While the agent works the engine queues the message (see queueItems); when
     // it is idle this starts the next turn straight away.
-    const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes });
+    const sent = await this.expandQuotes(quotes);
+    const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent });
     this.quotes = [];
     if (!result?.queued) session.state = 'running';
   }
@@ -1044,6 +1058,93 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/retry`, {});
     const session = this.session(this.sessionId);
     if (session) session.state = 'running';
+  }
+
+  // ---------- artifacts (repo-artifacts.ts in the engine) ----------
+
+  /** What the open session published: the repo's collection, filtered. */
+  get sessionArtifacts(): RepoArtifact[] {
+    return this.sessionId ? this.repoArtifacts.filter((artifact) => artifact.sessionId === this.sessionId) : [];
+  }
+
+  /** Loads a repo's Artifacts collection; later changes arrive as `artifacts` events. */
+  async loadArtifacts(scopeId: string, force = false): Promise<void> {
+    if (!force && this.artifactsScope === scopeId) return;
+    if (this.artifactsScope !== scopeId) {
+      this.repoArtifacts = [];
+      this.deletedArtifacts = [];
+    }
+    this.artifactsScope = scopeId;
+    try {
+      const data = await api.get<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts`);
+      if (this.artifactsScope !== scopeId) return;
+      this.repoArtifacts = data.artifacts;
+      this.deletedArtifacts = data.deleted;
+    } catch (error) {
+      if (this.artifactsScope === scopeId) this.artifactsScope = null;
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  readArtifact(scopeId: string, id: string): Promise<ArtifactContent> {
+    return api.get<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
+  }
+
+  /** The user's edit; the engine refuses a stale `etag` unless `force`. */
+  saveArtifact(scopeId: string, id: string, content: string, etag: string, force = false): Promise<ArtifactContent> {
+    return api.put<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`, {
+      content, etag, force, sessionId: this.sessionId,
+    });
+  }
+
+  async deleteArtifact(scopeId: string, id: string): Promise<void> {
+    const data = await api.del<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
+    if (this.artifactsScope === scopeId) {
+      this.repoArtifacts = data.artifacts;
+      this.deletedArtifacts = data.deleted;
+    }
+  }
+
+  /** A download URL (the engine checks the app token in the query, like attachments). */
+  artifactDownloadUrl(scopeId: string, id: string): string {
+    return `${api.base}/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}/raw?download=1&token=${encodeURIComponent(api.token)}`;
+  }
+
+  /** Opens an artifact: in the session's side panel when a session is open and it is one of its own, else in the tab. */
+  async openArtifact(id: string): Promise<void> {
+    this.tab = 'workspace';
+    if (this.scopeId && this.artifactsScope !== this.scopeId) await this.loadArtifacts(this.scopeId);
+    const artifact = this.repoArtifacts.find((item) => item.id === id);
+    const deleted = this.deletedArtifacts.find((item) => item.id === id);
+    if (!artifact && deleted) {
+      this.toast('warn', `“${deleted.title}” was deleted on ${new Date(deleted.deletedAt).toLocaleString()}.`);
+      return;
+    }
+    if (!artifact) {
+      this.toast('warn', 'That artifact is not in this repo’s collection. It may belong to another repo or folder.');
+      return;
+    }
+    const panel = this.scopeView === 'sessions' && !!this.sessionId && artifact.sessionId === this.sessionId;
+    this.pendingArtifact = { id, panel };
+    if (!panel) this.scopeView = 'repoArtifacts';
+  }
+
+  /**
+   * Whole-artifact quotes are sent as a snapshot of the artifact at send time: the reference the composer shows is
+   * swapped for its current text here.
+   */
+  async expandQuotes(quotes: string[]): Promise<string[]> {
+    const scopeId = this.artifactsScope;
+    return Promise.all(quotes.map(async (quote) => {
+      const ref = artifactRefOf(quote);
+      if (!ref || ref.snippet || !scopeId) return quote;
+      try {
+        const data = await this.readArtifact(scopeId, ref.id);
+        return artifactSnapshot(data);
+      } catch (error) {
+        return `${quote} (could not be read when the message was sent: ${error instanceof Error ? error.message : String(error)})`;
+      }
+    }));
   }
 
   /** Remove one timeline item (a cancelled message the user deletes). */

@@ -89,6 +89,7 @@ describe('what may leave the window', () => {
     expect(APP_CSP).toContain('connect-src');
     expect(APP_CSP).toContain('ws://127.0.0.1:*');
     expect(APP_CSP).not.toContain('unsafe-eval');
+    expect(APP_CSP).toContain('frame-src http://127.0.0.1:*');
   });
 });
 

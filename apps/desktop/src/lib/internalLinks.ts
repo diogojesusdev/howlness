@@ -5,7 +5,8 @@
 export type InternalTarget =
   | { kind: 'file'; path: string; from: number | null; to: number | null }
   | { kind: 'session'; id: string }
-  | { kind: 'change'; id: string };
+  | { kind: 'change'; id: string }
+  | { kind: 'artifact'; id: string };
 
 export interface RefItem {
   target: InternalTarget;
@@ -17,9 +18,9 @@ function range(value: string): { from: number | null; to: number | null } {
   return match ? { from: Number(match[1]), to: match[2] ? Number(match[2]) : null } : { from: null, to: null };
 }
 
-/** `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`. */
+/** `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`, `howlness:artifact/<id>`. */
 export function parseInternalHref(href: string): InternalTarget | null {
-  const match = /^howlness:(file|session|change)\/(.+)$/i.exec(String(href ?? '').trim());
+  const match = /^howlness:(file|session|change|artifact)\/(.+)$/i.exec(String(href ?? '').trim());
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   let rest = match[2]!;
@@ -34,12 +35,12 @@ export function parseInternalHref(href: string): InternalTarget | null {
     return { kind: 'file', path: path.replace(/^\.?\//, ''), ...range(hash) };
   }
   const id = rest.trim();
-  return id ? { kind: kind as 'session' | 'change', id } : null;
+  return id ? { kind: kind as 'session' | 'change' | 'artifact', id } : null;
 }
 
-/** One line of a `mai-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`. */
+/** One line of a `mai-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`, `artifact: <id> | label`. */
 export function parseRefLine(line: string): RefItem | null {
-  const match = /^\s*[-*]?\s*(file|session|change)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
+  const match = /^\s*[-*]?\s*(file|session|change|artifact)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   const value = match[2]!.trim();
@@ -52,7 +53,7 @@ export function parseRefLine(line: string): RefItem | null {
     const to = found?.[3] ? Number(found[3]) : null;
     return { target: { kind: 'file', path, from, to }, label: label ?? value };
   }
-  return { target: { kind: kind as 'session' | 'change', id: value }, label: label ?? value };
+  return { target: { kind: kind as 'session' | 'change' | 'artifact', id: value }, label: label ?? value };
 }
 
 export function parseRefs(body: string): RefItem[] {

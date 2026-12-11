@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SNIPPET_LIMIT, fileQuote, findLines, lineRange, linesQuote, quoteLabel } from './fileQuote';
+import {
+  ARTIFACT_QUOTE_LIMIT, SNIPPET_LIMIT, artifactQuote, artifactRefOf, artifactSelectionQuote, artifactSnapshot, fileQuote, findLines,
+  lineRange, linesQuote, quoteLabel,
+} from './fileQuote';
 
 const SOURCE = 'one\ntwo\nthree\nfour\n';
 
@@ -42,5 +45,23 @@ describe('file quotes', () => {
     expect(quoteLabel('File `a.ts`')).toEqual({ file: true, label: 'a.ts' });
     expect(quoteLabel('File `a.ts`, lines 2–3:\n```\ntwo\n```')).toEqual({ file: true, label: 'a.ts, lines 2–3' });
     expect(quoteLabel('plain words')).toEqual({ file: false, label: 'plain words' });
+  });
+});
+
+describe('artifact quotes', () => {
+  const artifact = { id: 'a1', title: 'Icon `concepts`', kind: 'markdown', filename: 'icons.md' };
+
+  it('round-trips a whole-artifact reference and a selection', () => {
+    expect(artifactRefOf(artifactQuote(artifact))).toEqual({ id: 'a1', title: "Icon 'concepts'", snippet: false });
+    const selection = artifactSelectionQuote(artifact, ' the wolf ');
+    expect(artifactRefOf(selection)).toEqual({ id: 'a1', title: "Icon 'concepts'", snippet: true });
+    expect(quoteLabel(selection)).toEqual({ file: false, artifact: true, label: "Icon 'concepts' (selection)" });
+  });
+
+  it('snapshots the text when sent, or says how to read it', () => {
+    expect(artifactSnapshot({ artifact, content: '# Hi', binary: false, truncated: false })).toContain('as it was when this message was sent:\n```\n# Hi');
+    expect(artifactSnapshot({ artifact, content: 'x'.repeat(ARTIFACT_QUOTE_LIMIT + 1), binary: false, truncated: false })).toContain('read_artifacts');
+    expect(artifactSnapshot({ artifact: { ...artifact, kind: 'image' }, content: '', binary: true, truncated: false })).toContain('an image');
+    expect(artifactSnapshot({ artifact, content: '', binary: false, truncated: false, missing: true })).toContain('missing');
   });
 });

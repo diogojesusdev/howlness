@@ -30,6 +30,7 @@ import {
   Code,
   Copy,
   Cpu,
+  Download,
   Eraser,
   ExternalLink,
   Eye,
@@ -78,6 +79,7 @@ import {
   Search,
   Send,
   Settings,
+  Shapes,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -103,6 +105,8 @@ import {
 export const ICONS = {
   activity: Activity,
   archive: Archive,
+  /** Something a session published to the repo's Artifacts tab. */
+  artifact: Shapes,
   'archive-restore': ArchiveRestore,
   'arrow-down': ArrowDown,
   'arrow-left': ArrowLeft,
@@ -126,6 +130,7 @@ export const ICONS = {
   code: Code,
   copy: Copy,
   cpu: Cpu,
+  download: Download,
   eraser: Eraser,
   'external-link': ExternalLink,
   eye: Eye,

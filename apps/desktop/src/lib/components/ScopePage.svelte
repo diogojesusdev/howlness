@@ -17,6 +17,7 @@ import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
+import RepoArtifacts from './RepoArtifacts.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
@@ -162,6 +163,10 @@ async function openOrchestrator() {
 }
 
 const tab = $derived(store.scopeView);
+const artifactCount = $derived(scope && store.artifactsScope === scope.id ? store.repoArtifacts.length : 0);
+$effect(() => {
+  if (scope?.id) void store.loadArtifacts(scope.id);
+});
 /** The session's Artifacts tab: only for a session whose backend can publish them. */
 const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
 
@@ -274,6 +279,10 @@ $effect(() => {
     <button type="button" class="ws-tab" class:active={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Files
     </button>
+    <button type="button" class="ws-tab" class:active={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
+      <Icon name="artifact" size={14} />Artifacts
+      {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
+    </button>
     {#if scope?.openspec}
       <button type="button" class="ws-tab" class:active={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
         <Icon name="clock" size={14} />Retro
@@ -323,6 +332,8 @@ $effect(() => {
       <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={() => loadGit(true)} onOpenSession={openSession} />
     {:else if tab === 'retro' && scope?.openspec}
       <OpenSpecRetro scopeId={scope.id} />
+    {:else if tab === 'repoArtifacts'}
+      <RepoArtifacts scopeId={scope?.id ?? ''} />
     {:else if tab === 'notes'}
       <Notes scopeId={scope?.id ?? ''} />
     {:else if tab === 'memory'}
