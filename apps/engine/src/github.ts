@@ -1,4 +1,4 @@
-import type { DiffFile, PullRequest, RepoSuggestion } from '@howlness/protocol';
+import type { DiffFile, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
 import { exec } from './exec.js';
 
 export interface GhPr {
@@ -14,10 +14,12 @@ export interface GhPr {
   additions?: number;
   deletions?: number;
   files?: { path: string; additions: number; deletions: number }[];
-  statusCheckRollup?: { conclusion?: string; state?: string }[];
-  reviews?: { state: string }[];
+  author?: { login: string };
+  assignees?: { login: string }[];
+  statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string; status?: string; detailsUrl?: string; targetUrl?: string }[];
+  reviews?: { state: string; author?: { login: string }; url?: string }[];
   reviewThreads?: { isResolved: boolean }[];
-  comments?: { totalCount?: number }[];
+  comments?: { totalCount?: number; author?: { login: string }; body?: string; url?: string; createdAt?: string }[];
 }
 
 const envFor = (host: string) => (host ? { GH_HOST: host } : {});
@@ -110,7 +112,7 @@ export async function prForBranch({ host, repo, branch }: { host: string; repo: 
 
 export function toPullRequest(pr: GhPr): PullRequest {
   const checks = (pr.statusCheckRollup ?? []).reduce((acc, check) => {
-    const state = (check.conclusion ?? check.state ?? '').toLowerCase();
+    const state = (check.conclusion || check.state || check.status || '').toLowerCase();
     if (['success', 'neutral', 'skipped'].includes(state)) acc.passing += 1;
     else if (['failure', 'timed_out', 'cancelled', 'action_required'].includes(state)) acc.failing += 1;
     else acc.pending += 1;
@@ -139,7 +141,7 @@ export async function prView({ host, repo, number }: { host: string; repo: strin
   return ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
-    '--json', 'number,title,url,isDraft,state,headRefName,baseRefName,headRefOid,body,additions,deletions,files,statusCheckRollup,reviews,comments',
+    '--json', 'number,title,url,isDraft,state,author,assignees,headRefName,baseRefName,headRefOid,body,additions,deletions,files,statusCheckRollup,reviews,comments',
   ], { host });
 }
 
@@ -149,6 +151,30 @@ export async function listPullRequests({ host, repo }: { host: string; repo: str
     '--json', 'number,title,url,isDraft,state,headRefName,baseRefName',
   ], { host });
   return list.map(toPullRequest);
+}
+
+export function reviewPrDetails(pr: GhPr): ReviewPrDetails {
+  const latest = new Map<string, NonNullable<GhPr['reviews']>[number]>();
+  for (const review of pr.reviews ?? []) {
+    if (!review.author?.login || review.state === 'PENDING') continue;
+    const previous = latest.get(review.author.login);
+    if (review.state === 'COMMENTED' && previous && ['APPROVED', 'CHANGES_REQUESTED'].includes(previous.state)) continue;
+    latest.set(review.author.login, review);
+  }
+  return {
+    state: pr.state, draft: pr.isDraft, head: pr.headRefName ?? '', base: pr.baseRefName ?? '',
+    body: pr.body ?? '', author: pr.author?.login ?? null,
+    assignees: (pr.assignees ?? []).map((person) => person.login),
+    reviewers: [...latest].map(([login, review]) => ({ login, state: review.state, url: review.url })),
+    checks: (pr.statusCheckRollup ?? []).map((check) => ({
+      name: check.name ?? check.context ?? 'Check',
+      state: check.conclusion || check.state || check.status || 'PENDING',
+      url: check.detailsUrl ?? check.targetUrl,
+    })),
+    comments: (pr.comments ?? []).filter((comment) => comment.body !== undefined).map((comment) => ({
+      author: comment.author?.login ?? 'unknown', body: comment.body ?? '', url: comment.url ?? '', createdAt: comment.createdAt ?? '',
+    })),
+  };
 }
 
 export async function prDiff({ host, repo, number }: { host: string; repo: string; number: number }): Promise<DiffFile[]> {
@@ -184,12 +210,82 @@ export interface GhReviewComment {
   line?: number | null;
   original_line?: number | null;
   position?: number | null;
+  original_position?: number | null;
   body: string;
   user?: { login?: string };
   created_at?: string;
   in_reply_to_id?: number;
   html_url?: string;
   commit_id?: string;
+  diff_hunk?: string;
+}
+
+type PrRef = { host: string; repo: string; number: number };
+export interface GhPendingReview { id: number; node_id: string; html_url: string; body: string; state: string }
+
+export async function createPendingReview(ref: PrRef, submission: Omit<ReviewSubmission, 'event'>): Promise<GhPendingReview> {
+  const viewer = await viewerLogin({ host: ref.host });
+  const existing = await ghJson<Array<GhPendingReview & { user?: { login: string } }>>(
+    ['api', `repos/${ref.repo}/pulls/${ref.number}/reviews`, '--paginate'], { host: ref.host });
+  if (existing.some((review) => review.state === 'PENDING' && review.user?.login === viewer)) {
+    throw new Error('You already have a pending review on GitHub. Finish or discard it there before saving a new draft here.');
+  }
+  // Omitting event is what makes the review pending: nothing is published.
+  return ghJson<GhPendingReview>(['api', '--method', 'POST', `repos/${ref.repo}/pulls/${ref.number}/reviews`, '--input', '-'], {
+    host: ref.host,
+    input: JSON.stringify({
+      body: submission.body ?? '', commit_id: submission.commitId,
+      comments: (submission.comments ?? []).map((comment) => ({
+        path: comment.path, line: comment.line, side: 'RIGHT', body: comment.body,
+        ...(comment.startLine && comment.startLine < comment.line ? { start_line: comment.startLine, start_side: 'RIGHT' } : {}),
+      })),
+    }),
+  });
+}
+
+export async function pendingReview(ref: PrRef, id: number): Promise<GhPendingReview | null> {
+  const result = await gh(['api', `repos/${ref.repo}/pulls/${ref.number}/reviews/${id}`], { host: ref.host });
+  if (result.code === 0) return JSON.parse(result.stdout) as GhPendingReview;
+  if (!/\bHTTP 404\b/.test(result.stderr)) throw new Error(result.stderr.trim() || 'Could not read the pending review.');
+  // Confirm the PR is still readable before treating a missing review as discarded.
+  const reviews = await ghJson<GhPendingReview[]>(['api', `repos/${ref.repo}/pulls/${ref.number}/reviews`, '--paginate'], { host: ref.host });
+  const existing = reviews.find((review) => review.id === id);
+  if (existing) throw new Error('GitHub listed the review but could not read it. Try again.');
+  return null;
+}
+
+export async function updatePendingReview(ref: PrRef, id: number, body: string): Promise<void> {
+  await ghJson(['api', '--method', 'PUT', `repos/${ref.repo}/pulls/${ref.number}/reviews/${id}`, '--input', '-'],
+    { host: ref.host, input: JSON.stringify({ body }) });
+}
+
+export async function editPendingComment(ref: PrRef, id: number, body: string): Promise<void> {
+  await ghJson(['api', '--method', 'PATCH', `repos/${ref.repo}/pulls/comments/${id}`, '--input', '-'],
+    { host: ref.host, input: JSON.stringify({ body }) });
+}
+
+export async function addPendingComment(ref: PrRef, nodeId: string, comment: { path: string; line: number; startLine?: number | null; body: string }): Promise<number> {
+  const result = await ghJson<{ data?: { addPullRequestReviewThread?: { thread: { comments: { nodes: { databaseId: number }[] } } } }; errors?: { message: string }[] }>(
+    ['api', 'graphql', '--input', '-'], { host: ref.host, input: JSON.stringify({
+      query: 'mutation($input:AddPullRequestReviewThreadInput!){addPullRequestReviewThread(input:$input){thread{comments(first:1){nodes{databaseId}}}}}',
+      variables: { input: {
+        pullRequestReviewId: nodeId, path: comment.path, line: comment.line, side: 'RIGHT', body: comment.body,
+        ...(comment.startLine && comment.startLine < comment.line ? { startLine: comment.startLine, startSide: 'RIGHT' } : {}),
+      } },
+    }) });
+  const id = result.data?.addPullRequestReviewThread?.thread.comments.nodes[0]?.databaseId;
+  if (result.errors?.length || !id) throw new Error(result.errors?.map((error) => error.message).join('; ') || 'GitHub did not return the pending comment.');
+  return id;
+}
+
+export async function removePendingComment(ref: PrRef, id: number): Promise<void> {
+  const result = await gh(['api', '--method', 'DELETE', `repos/${ref.repo}/pulls/comments/${id}`], { host: ref.host });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || 'Could not remove the pending comment');
+}
+
+export async function submitPendingReview(ref: PrRef, id: number, event: ReviewSubmission['event'], body: string): Promise<{ id: number; html_url: string }> {
+  return ghJson(['api', '--method', 'POST', `repos/${ref.repo}/pulls/${ref.number}/reviews/${id}/events`, '--input', '-'],
+    { host: ref.host, input: JSON.stringify({ event, body }) });
 }
 
 export async function prReviewComments({ host, repo, number }: { host: string; repo: string; number: number }): Promise<GhReviewComment[]> {

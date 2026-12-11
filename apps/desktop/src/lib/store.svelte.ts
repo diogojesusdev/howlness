@@ -1333,8 +1333,9 @@ class Store {
     reviewId: string,
     kind: 'single' | 'complex',
     focus?: { findings?: Array<{ id: string; runId?: string }>; drafts?: string[]; posted?: string[] },
+    configuration?: import('@howlness/protocol').ReviewConfiguration,
   ): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}) });
+    await api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}) });
     await this.loadReviews();
     await this.refreshState();
   }
@@ -1397,6 +1398,18 @@ class Store {
 
   async removeDraft(reviewId: string, draftId: string): Promise<void> {
     this.drafts = await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`);
+  }
+
+  async updateReviewDraft(reviewId: string, draftId: string, body: string): Promise<void> {
+    this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`, { body });
+  }
+
+  async saveReviewDraft(reviewId: string, body: string, force = false): Promise<void> {
+    try {
+      await api.post(`/api/reviews/${reviewId}/save-draft`, { body, force });
+    } finally {
+      await Promise.all([this.loadReviewDrafts(reviewId), this.loadReviews()]);
+    }
   }
 
   async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string, force = false): Promise<{ url?: string; inline: number; inReviewText: number }> {

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import type {
   AddressedCheck,
   AddressedStatus,
@@ -10,6 +11,7 @@ import type {
   PostedReviewComment,
   Review,
   ReviewCommentDraft,
+  ReviewConfiguration,
   ReviewFocusItem,
   ReviewFreshness,
   ReviewItemFreshness,
@@ -24,6 +26,8 @@ import { readJson, writeJson } from './store.js';
 import type { ScopeStore } from './scopes.js';
 import type { SessionHost } from './sessions.js';
 import * as github from './github.js';
+import { exec } from './exec.js';
+import { openTarget } from './open-target.js';
 
 interface StoredReview extends Review {
   scopeId: string;
@@ -41,7 +45,8 @@ interface ReviewsFile {
 /** What the review store needs from GitHub; tests give it a fake so nothing reaches GitHub. */
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
-  | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'>;
+  | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'> & Partial<Pick<typeof github,
+  'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'removePendingComment' | 'submitPendingReview'>>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -54,6 +59,7 @@ export interface ReviewSessionPort {
     reviewId: string;
     skills: string[];
     writableDirs: string[];
+    configuration?: ReviewConfiguration;
   }): Promise<string>;
   /** Sends a follow-up prompt to an existing session (resuming an interrupted run). */
   resume(sessionId: string, prompt: string): Promise<void>;
@@ -64,7 +70,14 @@ export interface ReviewSessionPort {
 export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
   return {
     async start(input) {
-      const created = await sessions.create({ ...input, kind: 'review' });
+      const { configuration, ...request } = input;
+      const created = await sessions.create({
+        ...request, kind: 'review', approvals: 'all',
+        presetId: configuration?.presetId ?? request.presetId,
+        backend: configuration?.backend, model: configuration?.model, thinking: configuration?.thinking,
+        contextTier: configuration?.contextTier === 'long_context' ? 'long_context' : undefined,
+        contextLimit: configuration?.contextLimit,
+      });
       return created.record.id;
     },
     async resume(sessionId, prompt) {
@@ -105,6 +118,7 @@ export class ReviewStore {
   #active = new Map<string, { stop: boolean }>();
   /** Set on shutdown: loops let go without writing, so the next start sees the runs as interrupted. */
   #closed = false;
+  #savingDraft = new Set<string>();
 
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>,
@@ -220,25 +234,72 @@ export class ReviewStore {
     return this.#github.prReviewComments(ref(review));
   }
 
+  async openCode(id: string, target: 'folder' | 'vscode', file?: string, line?: number | null, reviewedSha?: string | null): Promise<{ path: string }> {
+    if (target !== 'folder' && target !== 'vscode') throw fail('Choose Explorer or VS Code.');
+    const review = this.get(id);
+    if (file !== undefined && (target !== 'vscode' || typeof file !== 'string' || !file.trim() || path.isAbsolute(file) || file.split(/[\\/]/).includes('..'))) throw fail('Choose a relative reviewed file path.');
+    if (line != null && (!Number.isInteger(line) || line < 1)) throw fail('Choose a positive file line.');
+    if (reviewedSha && reviewedSha !== review.headSha && !review.runs.some((run) => run.headSha === reviewedSha)) throw fail('This commit is not in the review history.');
+    const scope = this.#scopes.get(review.scopeId);
+    if (!scope || scope.kind !== 'repo' || scope.host !== review.host || scope.repo !== review.repo) {
+      throw fail('Add this PR with its matching repository scope to open an isolated copy of its code.', 409);
+    }
+    const sha = reviewedSha ?? (await this.#github.prView(ref(review))).headRefOid;
+    if (!sha || !/^[a-f0-9]{40,64}$/i.test(sha)) throw fail('GitHub did not return a valid head commit.');
+    const dir = await this.#codeDirectory(review, scope, sha);
+    const destination = file ? path.resolve(dir, file) : dir;
+    if (!fs.existsSync(destination)) throw fail('This file does not exist at the reviewed commit.', 404);
+    const relative = path.relative(dir, fs.realpathSync(destination));
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw fail('The reviewed file must stay inside the checkout.');
+    await openTarget(destination, target, file ? line ?? 1 : undefined);
+    return { path: dir };
+  }
+
+  async #codeDirectory(review: StoredReview, scope: Scope, sha: string): Promise<string> {
+    const cwd = await this.#scopes.ensureCwd(scope);
+    // A short path also works for deep Java packages on Windows without long-path support.
+    const dir = path.join(os.tmpdir(), 'howlness-review', review.id, sha.slice(0, 12));
+    if (!fs.existsSync(path.join(dir, '.git'))) {
+      const fetched = await exec('git', ['fetch', 'origin', sha], { cwd, timeoutMs: 90_000 });
+      if (fetched.code !== 0) throw fail(fetched.stderr.trim() || 'Could not fetch the reviewed commit.', 502);
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      const configured = await exec('git', ['config', 'core.longpaths', 'true'], { cwd });
+      if (configured.code !== 0) throw fail(configured.stderr.trim() || 'Could not enable long paths for the app-owned clone.', 502);
+      const added = await exec('git', ['worktree', 'add', '--detach', dir, sha], { cwd, timeoutMs: 90_000 });
+      if (added.code !== 0) throw fail(added.stderr.trim() || 'Could not prepare the reviewed code.', 502);
+    }
+    return dir;
+  }
+
   // ---------- runs ----------
 
   /**
    * Starts a review. With `focus` it is a targeted re-review: one reviewer looks
    * again only at those findings and comments, at the head as it is now.
    */
-  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput): Promise<ReviewRun> {
+  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration): Promise<ReviewRun> {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
+    if (configuration) {
+      if (configuration.backend !== undefined && !['copilot', 'openrouter'].includes(configuration.backend)) throw fail('Unknown review backend.');
+      for (const key of ['presetId', 'model', 'thinking'] as const) {
+        if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
+      }
+      if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
+      if (configuration.contextLimit !== undefined && (!Number.isInteger(configuration.contextLimit) || configuration.contextLimit <= 0)) throw fail('The context size must be a positive number of tokens.');
+      if (configuration.contextLimit !== undefined && configuration.contextTier !== undefined) throw fail('Choose a context tier or a token limit, not both.');
+    }
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';
     const scope = this.#scopes.get(review.scopeId);
     if (!scope) throw fail('scope not found', 404);
     if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
     // Review the head as it is now; a pull request that cannot be read keeps the last known head.
-    const pr = await this.#github.prView(ref(review)).catch(() => null);
+    const pr = await this.#github.prView(ref(review));
     if (pr?.headRefOid) review.headSha = pr.headRefOid;
     if (pr?.title) review.title = pr.title;
     const run: ReviewRun = {
+      configuration,
       id: shortId('rv'),
       reviewId: id,
       kind,
@@ -376,7 +437,9 @@ export class ReviewStore {
   async #execute(review: StoredReview, run: ReviewRun, control: { stop: boolean }, resuming: boolean): Promise<void> {
     const scope = this.#scopes.get(review.scopeId);
     if (!scope) throw new Error('scope not found');
-    const cwd = await this.#scopes.ensureCwd(scope);
+    const cwd = scope.kind === 'repo' && scope.host === review.host && scope.repo === review.repo && run.headSha
+      ? await this.#codeDirectory(review, scope, run.headSha)
+      : await this.#scopes.ensureCwd(scope);
     run.state = 'running';
     this.#save();
     const slots = run.slots ?? (run.slots = slotsFor(run.kind));
@@ -437,13 +500,15 @@ export class ReviewStore {
         reviewId: review.id,
         skills: ['pr-review'],
         writableDirs: [out],
+        configuration: run.configuration,
       });
       if (!run.sessionIds.includes(slot.sessionId)) run.sessionIds.push(slot.sessionId);
       if (slot.slot === 'judge') run.judgeSessionId = slot.sessionId;
     }
     this.#save();
     const final = await this.#waitForIdle(slot.sessionId!, control);
-    slot.state = control.stop ? 'stopped' : final === 'idle' ? 'done' : 'error';
+    const verdict = final === 'idle' && !control.stop ? readFindings(out).verdict : null;
+    slot.state = control.stop ? 'stopped' : final === 'idle' && ['APPROVE', 'APPROVE_WITH_CHANGES', 'REVISE'].includes(verdict ?? '') ? 'done' : 'error';
     this.#save();
   }
 
@@ -475,6 +540,7 @@ export class ReviewStore {
   }
 
   addDraft(reviewId: string, draft: { path: string; line: number; startLine?: number | null; body: string; findingId?: string | null }): ReviewCommentDraft[] {
+    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
     const review = this.get(reviewId);
     const body = String(draft.body ?? '').trim();
     if (!body) throw fail('The comment is empty');
@@ -497,10 +563,123 @@ export class ReviewStore {
     return this.drafts(reviewId);
   }
 
-  removeDraft(reviewId: string, draftId: string): ReviewCommentDraft[] {
+  async removeDraft(reviewId: string, draftId: string): Promise<ReviewCommentDraft[]> {
+    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
+    const draft = this.drafts(reviewId).find((item) => item.id === draftId);
+    if (draft?.ghId) {
+      const review = this.get(reviewId);
+      if (!review.pendingReview || !this.#github.pendingReview || !this.#github.removePendingComment) throw fail('This comment is saved on GitHub. Remove it there.', 409);
+      this.#savingDraft.add(reviewId);
+      try {
+        const pending = await this.#github.pendingReview(ref(review), review.pendingReview.id);
+        if (!pending || pending.state !== 'PENDING') throw fail('The review is no longer pending. Keep its published comments.', 409);
+        const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
+        const remote = comments.find((comment) => comment.id === draft.ghId);
+        if (!remote || remote.body !== draft.ghBody) throw fail('This comment changed on GitHub. Keep that edit and remove it there.', 409);
+        await this.#github.removePendingComment(ref(review), draft.ghId);
+      } finally {
+        this.#savingDraft.delete(reviewId);
+      }
+    }
     this.#data.drafts = this.#data.drafts.filter((draft) => !(draft.reviewId === reviewId && draft.id === draftId));
     this.#save();
     return this.drafts(reviewId);
+  }
+
+  updateDraft(reviewId: string, draftId: string, body: string): ReviewCommentDraft[] {
+    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
+    const draft = this.drafts(reviewId).find((item) => item.id === draftId);
+    if (!draft) throw fail('Draft not found', 404);
+    if (typeof body !== 'string' || !body.trim()) throw fail('The comment is empty');
+    draft.body = body.trim();
+    this.#save();
+    return this.drafts(reviewId);
+  }
+
+  /** Saves only a pending review. Each successful remote write is persisted before the next. */
+  async saveDraft(reviewId: string, body: string, force = false): Promise<NonNullable<Review['pendingReview']>> {
+    if (this.#savingDraft.has(reviewId)) throw fail('This draft is already being saved.', 409);
+    this.#savingDraft.add(reviewId);
+    try {
+      const review = this.get(reviewId);
+      const text = String(body ?? '').trim();
+      const drafts = this.drafts(reviewId);
+      if (!drafts.length && !text && !review.pendingReview) throw fail('Write a summary or add a comment first.');
+      const check = await this.headCheck(reviewId);
+      if (check.stale && !force) throw fail('The PR has new commits. Read the current diff before saving these comments.', 409);
+      const files = await this.diff(reviewId);
+      const lines = new Map(files.map((file) => [file.path, commentableLines(file.patch)]));
+      const inline = drafts.filter((draft) => isCommentable(lines.get(draft.path), draft));
+      const general = drafts.filter((draft) => !inline.includes(draft));
+      const summary = [text, ...general.map((draft) => `**${draft.path}:${draft.line}**\n\n${draft.body}`)].filter(Boolean).join('\n\n---\n\n');
+      const create = this.#github.createPendingReview;
+      const read = this.#github.pendingReview;
+      const update = this.#github.updatePendingReview;
+      const edit = this.#github.editPendingComment;
+      const add = this.#github.addPendingComment;
+      if (!create || !read || !update || !edit || !add) throw fail('Pending GitHub reviews are not available.', 503);
+      if (!review.pendingReview) {
+        const result = await create(ref(review), { body: summary, commitId: check.headSha, comments: inline });
+        review.pendingReview = { id: result.id, nodeId: result.node_id, url: result.html_url, body: summary, summary: text };
+        this.#save();
+        const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: result.id });
+        const used = new Set<number>();
+        for (const draft of inline) {
+          const match = comments.find((comment) => !used.has(comment.id) && comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line);
+          if (!match) throw fail('GitHub saved the review but its comments could not be matched. Open the draft on GitHub before retrying.', 409);
+          used.add(match.id);
+          draft.ghId = match.id;
+          draft.ghBody = draft.body;
+          this.#save();
+        }
+        return review.pendingReview;
+      }
+      const pending = review.pendingReview;
+      const remote = await read(ref(review), pending.id);
+      if (!remote || remote.state !== 'PENDING') {
+        review.pendingReview = null;
+        this.#data.drafts = this.#data.drafts.filter((draft) =>
+          draft.reviewId !== reviewId || !remote || !draft.ghId || draft.body !== draft.ghBody);
+        for (const draft of this.drafts(reviewId)) {
+          delete draft.ghId;
+          delete draft.ghBody;
+        }
+        this.#save();
+        throw fail(remote
+          ? 'This review was submitted on GitHub. Published drafts were removed; unsaved edits are kept locally. Refresh before saving a new review.'
+          : 'This review was discarded on GitHub. Your local drafts are kept. Refresh and save again to create a new pending review.', 409);
+      }
+      if (general.some((draft) => draft.ghId)) throw fail('A saved inline comment is no longer in the current diff. Remove it and draft it again to avoid posting it twice.', 409);
+      if ((remote.body ?? '') !== pending.body) throw fail('The draft summary changed on GitHub. Keep that edit and finish the review there.', 409);
+      const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
+      for (const draft of inline) {
+        if (!draft.ghId) {
+          // Recover a write whose response was lost, rather than duplicating it.
+          const existing = comments.find((comment) => comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line && !drafts.some((item) => item.ghId === comment.id));
+          draft.ghId = existing?.id ?? await add(ref(review), pending.nodeId, draft);
+          draft.ghBody = draft.body;
+          this.#save();
+        } else {
+          const remoteComment = comments.find((comment) => comment.id === draft.ghId);
+          if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved comment changed on GitHub. Finish that draft there to preserve your edits.', 409);
+          if (draft.body !== draft.ghBody) {
+            await edit(ref(review), draft.ghId, draft.body);
+            draft.ghBody = draft.body;
+            this.#save();
+          }
+        }
+      }
+      if (summary !== pending.body) {
+        await update(ref(review), pending.id, summary);
+        pending.body = summary;
+        this.#save();
+      }
+      pending.summary = text;
+      this.#save();
+      return pending;
+    } finally {
+      this.#savingDraft.delete(reviewId);
+    }
   }
 
   /** Reads the pull request's head now and says which drafts were written on an older one. */
@@ -535,13 +714,16 @@ export class ReviewStore {
     if (check.stale && !input.force) {
       throw fail(`The pull request has new commits since ${check.stale === 1 ? 'a comment was' : `${check.stale} comments were`} written (${short(check.from)} → ${short(head)}), so their lines may have moved. Look at the diff again, or submit anyway.`, 409);
     }
-    const files = await this.#github.prDiff(ref(review)).catch(() => null);
+    const files = await this.#github.prDiff(ref(review));
     const commentable = files ? new Map(files.map((file) => [file.path, commentableLines(file.patch)])) : null;
     const inline = drafts.filter((draft) => !commentable || isCommentable(commentable.get(draft.path), draft));
     const general = drafts.filter((draft) => !inline.includes(draft));
     const generalText = general.map((draft) => `${draft.path ? `**${draft.path}:${draft.line}**\n\n` : ''}${draft.body}`);
     const reviewBody = [text, ...generalText].filter(Boolean).join('\n\n---\n\n') || (input.event === 'REQUEST_CHANGES' ? 'Changes requested.' : '');
-    const result = await this.#github.submitReview({
+    const pending = review.pendingReview ? await this.saveDraft(reviewId, text, input.force) : null;
+    const result = pending && this.#github.submitPendingReview
+      ? await this.#github.submitPendingReview(ref(review), pending.id, input.event, reviewBody)
+      : await this.#github.submitReview({
       ...ref(review),
       submission: {
         event: input.event,
@@ -550,6 +732,7 @@ export class ReviewStore {
         comments: inline.map((draft) => ({ path: draft.path, line: draft.line, startLine: draft.startLine ?? null, body: draft.body })),
       },
     });
+    review.pendingReview = null;
     let stored: github.GhReviewComment[] = [];
     if (inline.length && result.id) {
       stored = await this.#github.reviewInlineComments({ ...ref(review), reviewId: result.id }).catch(() => []);
@@ -601,6 +784,7 @@ export class ReviewStore {
     const startLine = rangeStart(input.startLine, line) ? input.startLine! : null;
     const draft = input.draftId ? this.#data.drafts.find((item) => item.reviewId === reviewId && item.id === input.draftId) : undefined;
     if (input.draftId && !draft) throw fail('There is no such draft', 404);
+    if (draft?.ghId) throw fail('This comment is part of your pending GitHub review. Submit that review, rather than posting the comment twice.', 409);
     const findingId = input.findingId ?? draft?.findingId ?? null;
     if (findingId && review.posted.some((item) => item.findingId === findingId && item.path === filePath && item.line === (line || null))) {
       throw fail('This finding was already posted from here.', 409);
@@ -655,6 +839,7 @@ export class ReviewStore {
     }
     const reviewedSha = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
     const result: ReviewFreshness = {
+      pr: github.reviewPrDetails(pr),
       headSha: head, reviewedSha, checkedAt: now(), moved: !!head && !!reviewedSha && head !== reviewedSha,
       findings: {}, drafts: {}, posted: {}, changedFiles: [], error: null,
     };
@@ -952,6 +1137,34 @@ export function commentableLines(patch: string): Set<number> {
   return lines;
 }
 
+/** Some GitHub Enterprise versions return only a diff position for pending comments. */
+export function commentLineInDiff(comment: github.GhReviewComment, patch: string): number | null {
+  if (comment.line != null || comment.original_line != null) return comment.line ?? comment.original_line ?? null;
+  const target = comment.position ?? comment.original_position;
+  if (target == null || target <= 0) return null;
+  let position = 0;
+  let next = 0;
+  let inHunk = false;
+  for (const line of patch.split('\n')) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    if (hunk) {
+      if (inHunk) position += 1;
+      next = Number(hunk[1]);
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) continue;
+    position += 1;
+    if (line.startsWith('+') || line.startsWith(' ')) {
+      if (position === target) return next;
+      next += 1;
+    } else if (position === target) {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** Groups the pull request's review comments into threads (a root and its replies). */
 export function buildThreads(
   comments: github.GhReviewComment[],
@@ -972,6 +1185,7 @@ export function buildThreads(
       author,
       authorName: author ? names.get(author) ?? null : null,
       body: root.body,
+      diffHunk: root.diff_hunk ? commentContext(root.diff_hunk, root.line ?? root.original_line ?? null) : undefined,
       createdAt: root.created_at ?? null,
       replies: comments
         .filter((comment) => comment.in_reply_to_id === root.id)
@@ -989,6 +1203,19 @@ export function buildThreads(
   });
 }
 
+export function commentContext(patch: string, line: number | null): string {
+  if (!line) return patch;
+  let next = 0;
+  const selected: string[] = [];
+  for (const text of patch.split('\n')) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+    if (hunk) { next = Number(hunk[1]); continue; }
+    if (next >= line - 6 && next <= line + 6) selected.push(text);
+    if (text.startsWith('+') || text.startsWith(' ')) next += 1;
+  }
+  return selected.length ? `Comment at new-file line ${line}\n${selected.join('\n')}` : patch;
+}
+
 // ---------- prompts ----------
 
 const READ_ONLY_RULES = 'You are reviewing the pull request of someone else. This session is read-only by policy: you cannot '
@@ -996,10 +1223,13 @@ const READ_ONLY_RULES = 'You are reviewing the pull request of someone else. Thi
   + 'Only the app posts, and only what the user submits. Nobody watches this session: do not ask the user questions. '
   + 'Decide yourself and state your assumptions in the review.';
 
-function fetching(review: Review): string {
-  return `Read the pull request with the gh CLI (GH_HOST=${review.host}): \`gh pr view ${review.number} --repo ${review.repo} --json title,body,files,commits,reviews,comments,headRefOid,baseRefName\`, `
-    + `\`gh pr diff ${review.number} --repo ${review.repo}\` and \`gh api repos/${review.repo}/pulls/${review.number}/comments\`. `
-    + 'The working folder may be on another branch: the diff is the source of truth for what changed, the folder is context.';
+function fetching(review: Review, outDir: string): string {
+  return `Read the pull request with the gh CLI: \`gh pr view ${review.number} --repo ${review.host}/${review.repo} --json title,body,files,commits,reviews,comments,headRefOid,baseRefName\`, `
+    + `\`gh pr diff ${review.number} --repo ${review.host}/${review.repo}\` and \`gh api --hostname ${review.host} repos/${review.repo}/pulls/${review.number}/comments\`. `
+    + 'Review the FULL pull request diff, not HEAD^ or only its last commit. The gh diff is the source of truth for what changed. '
+    + 'Read code at the reviewed head (use git show <head>:<path> if the working folder is on another branch). Never infer the PR scope from the local default branch. '
+    + `If you need to save a large diff, use ${path.join(outDir, 'pr.diff')}. All scratch files and redirected output must stay inside ${outDir}, never TEMP, /tmp, or the repository. Writing elsewhere is blocked and can cancel the turn. `
+    + 'If a read-only tool or external source is unavailable, use another read-only approach and state what you could not verify; do not repeatedly retry a blocked call.';
 }
 
 const FINDINGS_SHAPE = '{ "version": 1, "headSha": "<the head commit you reviewed>", "verdict": "APPROVE" | "APPROVE_WITH_CHANGES" | "REVISE", '
@@ -1018,7 +1248,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${READ_ONLY_RULES}\n\n${second}${fetching(review)}\n\n${focus?.length ? focusSection(focus) : ''}`
+    + `${READ_ONLY_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : ''}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
@@ -1045,7 +1275,7 @@ export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inp
   return `You are the judge of a two-reviewer code review of pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + `${READ_ONLY_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
-    + `${fetching(review)}\n\n`
+    + `${fetching(review, outDir)}\n\n`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
     + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
     + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names).\n\n'
@@ -1063,10 +1293,10 @@ export function addressedPrompt(review: Review, headSha: string | null, items: A
   ].filter(Boolean).join('\n')).join('\n');
   return `The user left review comments on pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}". `
     + `The author may have pushed changes since. For each comment below, decide whether the code at the current head ${headSha ?? ''} addresses it.\n\n`
-    + `${READ_ONLY_RULES}\n\n${fetching(review)} Read the replies on each thread too: an answer of the author counts for what it says, `
+    + `${READ_ONLY_RULES}\n\n${fetching(review, outDir)} Read the replies on each thread too: an answer of the author counts for what it says, `
     + 'but judge the code, not only the words. Use read-only git commands (git log, git diff <commit>..<head>) to see what changed since a comment was written.\n\n'
     + `The comments:\n${rows}\n\n`
-    + `Write ${outDir}/addressed.json (and only that file): { "headSha": "<head>", "results": [ { "id": "<the comment id>", `
+    + `Write the final result to ${outDir}/addressed.json: { "headSha": "<head>", "results": [ { "id": "<the comment id>", `
     + '"status": "addressed" | "partial" | "not-addressed" | "unclear", "evidence": "<one or two sentences, with file:line>" } ] }. '
     + 'Give one result for every comment; "unclear" is for what you cannot verify, saying why.';
 }

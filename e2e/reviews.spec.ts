@@ -36,6 +36,13 @@ async function prepareRepo(scopeId: string): Promise<void> {
 }
 
 const section = (page: Page, name: string) => page.getByRole('region', { name });
+async function startReview(page: Page) {
+  await page.getByRole('button', { name: 'AI code review', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'AI code review' });
+  await expect(dialog.getByText('One reviewer reads the PR', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('Two independent reviewers', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Start review', exact: true }).click();
+}
 
 test('adds remote pull requests by link or by repository search', async ({ page }) => {
   await page.route('**/api/repos?*', (route) => route.fulfill({ json: { repos: [{ host: 'h.example', repo: 'acme/widgets' }], note: null } }));
@@ -70,18 +77,19 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `acme/widgets#${number}` }).click();
+  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
   await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
 
   // 5.10: start a review, stop it, and find it in the history.
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await startReview(page);
   const stop = page.getByRole('button', { name: 'Stop', exact: true }).first();
   await expect(stop).toBeVisible({ timeout: 30_000 });
   await stop.click();
+  await page.getByRole('tab', { name: 'History' }).click();
   const history = section(page, 'Run history');
   await expect(history.locator('[data-state="stopped"]')).toHaveCount(1, { timeout: 30_000 });
   await expect(history.getByRole('button', { name: 'Discard this run' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'AI code review', exact: true })).toBeEnabled();
 
   // 5.11: the head moved since the draft was written: submitting asks first, then posts.
   const dialogs: string[] = [];
@@ -89,12 +97,14 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
     dialogs.push(dialog.message());
     void dialog.accept();
   });
+  await page.getByRole('tab', { name: /Drafts/ }).click();
   await expect(section(page, 'Draft comments').getByText('src/a.ts:2')).toBeVisible();
   fs.writeFileSync(headFile, NEW);
   // The page polls the pull request every 15 seconds: it notices the push and marks the draft whose lines the push edited.
   await expect(page.locator('.hl-fresh[data-fresh="moved"]')).toBeVisible({ timeout: 40_000 });
   await expect(page.locator('[data-draft][data-fresh="invalidated"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Submit review' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   const posted = section(page, 'Posted comments');
   await expect(posted.locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
   expect(dialogs[0]).toMatch(/new commits since a draft was written \(aaaaaaa → bbbbbbb\)/);
@@ -108,7 +118,8 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
 
   // ...and the threads on GitHub: outdated by a later commit, with the author's reply.
   const threads = section(page, 'Threads on GitHub');
-  await threads.getByRole('button', { name: 'Load threads' }).click();
+  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+  await threads.getByRole('button', { name: /Refresh|Load threads/ }).click();
   const thread = threads.locator('[data-thread="950"]');
   await expect(thread).toBeVisible();
   await expect(thread.getByText('outdated')).toBeVisible();
@@ -126,17 +137,55 @@ test('Post sends one drafted comment to GitHub after one confirmation', async ({
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `acme/widgets#${number}` }).click();
+  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
   const dialogs: string[] = [];
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message());
     void dialog.accept();
   });
   const drafts = section(page, 'Draft comments');
+  await page.getByRole('tab', { name: /Drafts/ }).click();
   await drafts.getByRole('button', { name: 'Post', exact: true }).click();
-  await expect(section(page, 'Posted comments').locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
   await expect(drafts.locator('[data-draft]')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'History' }).click();
+  await expect(section(page, 'Posted comments').locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
   expect(dialogs).toHaveLength(1);
   expect(dialogs[0]).toMatch(/Post this comment on src\/a\.ts:2 to GitHub now, as you\?/);
   await expect(section(page, 'Posted comments').getByRole('button', { name: 'Open on GitHub' })).toBeVisible();
+});
+
+test('comments load automatically with full context, and editable drafts save privately to GitHub', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const number = 100 + (Date.now() % 9000);
+  const review = await api<{ id: string }>('POST', '/api/reviews', { scopeId: await scopeId(), url: `https://h.example/acme/widgets/pull/${number}` });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
+  await expect(section(page, 'Pull request state').getByText('✅ reviewer')).toBeVisible();
+  await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Changed file', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 980, height: 760 });
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.hl-review-main, .hl-review-work, .hl-review-work > .hl-scroll')]
+      .every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
+  await page.getByRole('tab', { name: /Drafts/ }).click();
+  await page.getByText('Add a line comment', { exact: true }).last().click();
+  await page.getByLabel('New-file line').fill('2');
+  await page.getByLabel('Comment text').fill('Please name this value after its purpose.');
+  await page.getByRole('button', { name: 'Add local draft' }).click();
+  const drafts = section(page, 'Draft comments');
+  await expect(drafts.locator('[data-draft]')).toHaveCount(1);
+  await page.getByLabel('Summary', { exact: true }).fill('Review in progress');
+  await page.getByRole('button', { name: 'Save draft to GitHub' }).click();
+  await expect(page.getByRole('button', { name: 'Open pending review' })).toBeVisible();
+  await expect(drafts.getByText('Saved on GitHub', { exact: true })).toBeVisible();
+  await drafts.getByRole('button', { name: 'Edit', exact: true }).click();
+  await drafts.getByLabel('Comment', { exact: true }).fill('Please use a clear domain name.');
+  await drafts.getByRole('button', { name: 'Save locally' }).click();
+  await page.getByRole('button', { name: 'Save draft to GitHub' }).click();
+  await expect(drafts.getByText('Saved on GitHub', { exact: true })).toBeVisible();
+  const saved = await api<Array<{ ghBody: string }>>('GET', `/api/reviews/${review.id}/drafts`);
+  expect(saved[0].ghBody).toBe('Please use a clear domain name.');
+  const reviews = await api<Array<{ id: string; submissions: unknown[] }>>('GET', '/api/reviews');
+  expect(reviews.find((item) => item.id === review.id)?.submissions).toHaveLength(0);
 });

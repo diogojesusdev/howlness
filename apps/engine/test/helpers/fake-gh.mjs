@@ -2,12 +2,19 @@
 // The pull request title carries "[slow]" so the mock model streams a long reply that a test can stop.
 // The head commit is read from FAKE_GH_HEAD_FILE when it exists, so a test can push "new commits".
 import fs from 'node:fs';
+import path from 'node:path';
 
 const args = process.argv.slice(2);
 const headFile = process.env.FAKE_GH_HEAD_FILE;
 const head = (headFile && fs.existsSync(headFile) ? fs.readFileSync(headFile, 'utf8').trim() : '') || 'a'.repeat(40);
 const out = (value) => process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value));
 const pr = 'https://h.example/acme/widgets/pull/5';
+const endpoint = args.find((arg) => /^repos\//.test(arg)) ?? '';
+const number = /\/pulls\/(\d+)/.exec(endpoint)?.[1] ?? '5';
+const pendingFile = headFile ? path.join(path.dirname(headFile), `pending-${number}.json`) : null;
+const pending = pendingFile && fs.existsSync(pendingFile) ? JSON.parse(fs.readFileSync(pendingFile, 'utf8')) : null;
+const savePending = (value) => { if (pendingFile) fs.writeFileSync(pendingFile, JSON.stringify(value)); };
+const input = () => JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
 
 if (args[0] === '--version') {
   out('gh version 2.0.0 (fake)\n');
@@ -24,14 +31,21 @@ if (args[0] === '--version') {
     out({ data: graphqlComments() });
   }
 } else if (args[0] === 'pr' && args[1] === 'view') {
-  out({ number: Number(args[2]), title: 'Widgets [slow]', url: pr, isDraft: false, state: 'OPEN', headRefOid: head });
+  out({ number: Number(args[2]), title: 'Widgets [slow]', url: pr, isDraft: false, state: 'OPEN', headRefOid: head,
+    author: { login: 'author' }, assignees: [{ login: 'assignee' }], reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }], statusCheckRollup: [{ name: 'Build', conclusion: 'SUCCESS' }] });
 } else if (args[0] === 'pr' && args[1] === 'diff') {
   out('diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n');
 } else if (args[0] === 'api' && args[1] === 'user') {
   out('me\n');
 } else if (args[0] === 'api' && args.includes('POST')) {
   // The review submit and the replies of the Source control tab are answered; any other write fails loudly.
-  if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) out({ id: 77, html_url: `${pr}#pullrequestreview-77` });
+  if (args.some((arg) => /\/pulls\/\d+\/reviews$/.test(arg))) {
+    const payload = input();
+    const review = { id: 77, node_id: 'PRR_77', html_url: `${pr}#pullrequestreview-77`, body: payload.body, state: payload.event ? 'COMMENTED' : 'PENDING', user: { login: 'me' },
+      comments: (payload.comments ?? []).map((comment, index) => ({ ...comment, id: 901 + index })) };
+    if (!payload.event) savePending(review);
+    out(review);
+  }
   else if (args.some((arg) => /\/pulls\/\d+\/comments$/.test(arg))) out({ id: 321, html_url: `${pr}#discussion_r321` });
   else if (args.some((arg) => /\/issues\/\d+\/comments$/.test(arg))) out({ id: 99, html_url: `${pr}#issuecomment-99` });
   else if (args.some((arg) => /\/pulls\/\d+\/comments\/\d+\/replies$/.test(arg))) out({ id: 99 });
@@ -39,6 +53,26 @@ if (args[0] === '--version') {
     process.stderr.write(`fake gh: unexpected write ${args.join(' ')}\n`);
     process.exit(1);
   }
+} else if (pending && args.includes('PUT') && /\/reviews\/77$/.test(endpoint)) {
+  pending.body = input().body;
+  savePending(pending);
+  out(pending);
+} else if (args.includes('PATCH') && /\/pulls\/comments\/\d+$/.test(endpoint)) {
+  // Comments are repository-wide: find the pending review that owns this id.
+  const files = fs.readdirSync(path.dirname(headFile)).filter((name) => /^pending-\d+\.json$/.test(name));
+  const body = input().body;
+  for (const file of files) {
+    const location = path.join(path.dirname(headFile), file);
+    const review = JSON.parse(fs.readFileSync(location, 'utf8'));
+    const comment = review.comments.find((comment) => String(comment.id) === endpoint.split('/').at(-1));
+    if (comment) { comment.body = body; fs.writeFileSync(location, JSON.stringify(review)); out(comment); break; }
+  }
+} else if (/\/reviews\/77\/comments$/.test(endpoint)) {
+  out(pending?.comments ?? [{ id: 901, path: 'src/a.ts', line: 2, body: 'Rename b to something clearer', html_url: `${pr}#discussion_r901` }]);
+} else if (/\/reviews\/77$/.test(endpoint)) {
+  out(pending ?? {});
+} else if (/\/pulls\/\d+\/reviews$/.test(endpoint)) {
+  out(pending ? [pending] : []);
 } else if (args[0] === 'api' && args.some((arg) => /\/pulls\/\d+\/comments$/.test(arg))) {
   out([
     { id: 950, path: 'src/a.ts', line: null, original_line: 2, body: 'Please rename b', user: { login: 'me' }, html_url: `${pr}#discussion_r950` },

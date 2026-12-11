@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Scope, SessionState } from '@howlness/protocol';
+import type { ReviewConfiguration, Scope, SessionState } from '@howlness/protocol';
 import { tempDir } from './helpers/tmp.js';
 import {
   ReviewStore,
   addressedPrompt,
   buildThreads,
   changedRanges,
+  commentLineInDiff,
   commentableLines,
   itemFreshness,
   judgePrompt,
@@ -16,7 +17,7 @@ import {
   type ReviewGithub,
   type ReviewSessionPort,
 } from '../src/reviews.js';
-import type { GhReviewComment } from '../src/github.js';
+import { reviewPrDetails, type GhReviewComment } from '../src/github.js';
 
 const SHA = 'a'.repeat(40);
 const NEW_SHA = 'b'.repeat(40);
@@ -59,6 +60,7 @@ interface Started {
   presetId: string;
   skills: string[];
   writableDirs: string[];
+  configuration?: ReviewConfiguration;
 }
 
 /** A review store with fake GitHub and sessions. Sessions stay running until the test ends them. */
@@ -71,7 +73,7 @@ function setup() {
   const port: ReviewSessionPort = {
     async start(input) {
       const id = `s${started.length + 1}`;
-      started.push({ id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, writableDirs: input.writableDirs });
+      started.push({ id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, writableDirs: input.writableDirs, configuration: input.configuration });
       states.set(id, 'running');
       return id;
     },
@@ -127,6 +129,7 @@ function setup() {
   };
   return {
     store: make(),
+    fakeGithub,
     make,
     started,
     resumed,
@@ -142,6 +145,158 @@ function setup() {
     moveHead: (sha: string) => { head = sha; },
   };
 }
+
+describe('pending GitHub review drafts', () => {
+  async function pendingDraft() {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'inline one' });
+    const pending = { id: 77, node_id: 'PRR_77', html_url: review.url, body: 'Summary', state: 'PENDING' };
+    let comments: GhReviewComment[] = [{ id: 901, path: 'src/a.ts', line: 2, body: 'inline one' }];
+    const additions: number[] = [];
+    const deletions: number[] = [];
+    const submissions: number[] = [];
+    t.fakeGithub.createPendingReview = async () => pending;
+    t.fakeGithub.pendingReview = async () => pending;
+    t.fakeGithub.updatePendingReview = async (_ref, _id, body) => { pending.body = body; };
+    t.fakeGithub.editPendingComment = async () => undefined;
+    t.fakeGithub.reviewInlineComments = async () => comments;
+    t.fakeGithub.addPendingComment = async (_ref, _id, comment) => {
+      const id = 902 + additions.length;
+      additions.push(id);
+      comments.push({ id, path: comment.path, line: comment.line, body: comment.body });
+      return id;
+    };
+    t.fakeGithub.removePendingComment = async (_ref, id) => {
+      deletions.push(id);
+      comments = comments.filter((comment) => comment.id !== id);
+    };
+    t.fakeGithub.submitPendingReview = async (_ref, id) => {
+      submissions.push(id);
+      return { id, html_url: review.url };
+    };
+    await t.store.saveDraft(review.id, 'Summary');
+    return { ...t, review, pending, additions, deletions, submissions };
+  }
+
+  it('appends and deletes inline comments within the same pending review', async () => {
+    const t = await pendingDraft();
+    t.store.addDraft(t.review.id, { path: 'src/a.ts', line: 3, body: 'Second comment' });
+    await t.store.saveDraft(t.review.id, 'Summary');
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(t.additions).toEqual([902]);
+    await t.store.removeDraft(t.review.id, t.store.drafts(t.review.id)[0]!.id);
+    expect(t.deletions).toEqual([901]);
+    expect(t.make().drafts(t.review.id)).toHaveLength(1);
+  });
+
+  it('matches pending comments on GitHub Enterprise when only a diff position is returned', async () => {
+    const t = await pendingDraft();
+    t.fakeGithub.reviewInlineComments = async () => [{ id: 901, path: 'src/a.ts', line: null, original_line: null, position: 3, body: 'inline one' }];
+    t.store.get(t.review.id).pendingReview = null;
+    const draft = t.store.drafts(t.review.id)[0]!;
+    delete draft.ghId;
+    delete draft.ghBody;
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(draft.ghId).toBe(901);
+    expect(commentLineInDiff({ id: 1, path: 'src/a.ts', body: '', position: 9 }, PATCH)).toBe(22);
+    expect(commentLineInDiff({ id: 1, path: 'src/a.ts', body: '', position: 8 }, PATCH)).toBeNull();
+    delete draft.ghId;
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(t.additions).toHaveLength(0);
+    expect(draft.ghId).toBe(901);
+  });
+
+  it('submits the existing pending review without creating another review', async () => {
+    const t = await pendingDraft();
+    await t.store.submit(t.review.id, { event: 'COMMENT', body: 'Summary' });
+    expect(t.submissions).toEqual([77]);
+    expect(t.submitted).toHaveLength(0);
+    expect(t.store.get(t.review.id).pendingReview).toBeNull();
+    expect(t.store.get(t.review.id).posted[0]?.ghId).toBe(901);
+    expect(t.store.drafts(t.review.id)).toHaveLength(0);
+  });
+
+  it('keeps local drafts recoverable after the pending review is discarded externally', async () => {
+    const t = await pendingDraft();
+    t.fakeGithub.pendingReview = async () => null;
+    await expect(t.store.saveDraft(t.review.id, 'Summary')).rejects.toThrow('discarded on GitHub');
+    expect(t.store.get(t.review.id).pendingReview).toBeNull();
+    expect(t.store.drafts(t.review.id)[0]).toMatchObject({ body: 'inline one' });
+    expect(t.store.drafts(t.review.id)[0]?.ghId).toBeUndefined();
+    await t.store.saveDraft(t.review.id, 'Summary');
+    expect(t.store.get(t.review.id).pendingReview?.id).toBe(77);
+  });
+
+  it('does not redraft published comments, but keeps unsaved edits after an external submission', async () => {
+    const t = await pendingDraft();
+    t.store.addDraft(t.review.id, { path: 'src/a.ts', line: 3, body: 'Second comment' });
+    await t.store.saveDraft(t.review.id, 'Summary');
+    const edited = t.store.drafts(t.review.id)[1]!;
+    t.store.updateDraft(t.review.id, edited.id, 'Unsaved correction');
+    t.pending.state = 'COMMENTED';
+    await expect(t.store.saveDraft(t.review.id, 'Summary')).rejects.toThrow('submitted on GitHub');
+    expect(t.store.get(t.review.id).pendingReview).toBeNull();
+    expect(t.store.drafts(t.review.id)).toHaveLength(1);
+    expect(t.store.drafts(t.review.id)[0]?.body).toBe('Unsaved correction');
+    expect(t.store.drafts(t.review.id)[0]?.ghId).toBeUndefined();
+  });
+
+  it('refuses to duplicate an outdated saved inline comment in the summary', async () => {
+    const t = await pendingDraft();
+    t.moveHead(NEW_SHA);
+    t.fakeGithub.prDiff = async () => [];
+    await expect(t.store.saveDraft(t.review.id, 'Summary', true)).rejects.toThrow('avoid posting it twice');
+    expect(t.pending.body).toBe('Summary');
+    expect(t.store.drafts(t.review.id)[0]?.ghId).toBe(901);
+  });
+
+  it('creates a pending review without submitting, then edits its existing comment instead of duplicating it', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'inline one' });
+    const created: unknown[] = [];
+    const edits: unknown[] = [];
+    const bodies: string[] = [];
+    let body = 'Summary';
+    let commentBody = 'inline one';
+    t.fakeGithub.createPendingReview = async (_ref, input) => {
+      created.push(input);
+      return { id: 77, node_id: 'PRR_77', html_url: review.url, body, state: 'PENDING' };
+    };
+    t.fakeGithub.pendingReview = async () => ({ id: 77, node_id: 'PRR_77', html_url: review.url, body, state: 'PENDING' });
+    t.fakeGithub.updatePendingReview = async (_ref, _id, next) => { bodies.push(next); body = next; };
+    t.fakeGithub.editPendingComment = async (_ref, id, next) => { edits.push({ id, body: next }); commentBody = next; };
+    t.fakeGithub.addPendingComment = async () => { throw new Error('must not add a duplicate'); };
+    t.fakeGithub.reviewInlineComments = async () => [{ id: 901, path: 'src/a.ts', line: 2, body: commentBody }];
+    await t.store.saveDraft(review.id, 'Summary');
+    const draft = t.store.drafts(review.id)[0]!;
+    expect(draft.ghId).toBe(901);
+    expect(created).toHaveLength(1);
+    expect(created[0]).not.toHaveProperty('event');
+    expect(t.submitted).toHaveLength(0);
+    t.store.updateDraft(review.id, draft.id, 'Updated comment');
+    await t.store.saveDraft(review.id, 'Updated summary');
+    expect(edits).toEqual([{ id: 901, body: 'Updated comment' }]);
+    expect(bodies).toEqual(['Updated summary']);
+    expect(t.make().drafts(review.id)[0]?.ghBody).toBe('Updated comment');
+    body = 'Edited on GitHub';
+    await expect(t.store.saveDraft(review.id, 'Local summary')).rejects.toThrow('changed on GitHub');
+    expect(bodies).toHaveLength(1);
+    await expect(t.store.removeDraft(review.id, draft.id)).rejects.toThrow('saved on GitHub');
+    await expect(t.store.postComment(review.id, { draftId: draft.id, path: draft.path, line: draft.line, body: draft.body })).rejects.toThrow('pending GitHub review');
+  });
+
+  it('refuses stale drafts and keeps local edits when the GitHub save fails', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'Keep this comment' });
+    t.moveHead(NEW_SHA);
+    await expect(t.store.saveDraft(review.id, 'Summary')).rejects.toThrow('new commits');
+    expect(t.store.drafts(review.id)[0]?.body).toBe('Keep this comment');
+    expect(t.store.get(review.id).pendingReview).toBeUndefined();
+  });
+});
 
 const wait = async (probe: () => boolean, ms = 3000) => {
   const deadline = Date.now() + ms;
@@ -169,6 +324,47 @@ describe('review runs', () => {
     expect(selected.number).toBe(6);
   });
 
+  it('refuses code-opening paths outside the checkout and commits outside the review history', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    await expect(t.store.openCode(review.id, 'vscode', '..\\outside.ts')).rejects.toThrow('relative reviewed file');
+    await expect(t.store.openCode(review.id, 'vscode', path.join(cwd, 'a.ts'))).rejects.toThrow('relative reviewed file');
+    await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 0)).rejects.toThrow('positive file line');
+    await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, NEW_SHA)).rejects.toThrow('not in the review history');
+    await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, SHA)).rejects.toThrow('matching repository scope');
+  });
+
+  it('does not report success when a reviewer stops without producing a review', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]?.state === 'error');
+    expect(t.store.get(review.id).runs[0]?.error).toBe('The reviewer failed.');
+    expect(t.store.get(review.id).runs[0]?.slots?.[0]?.state).toBe('error');
+  });
+
+  it('passes explicit review configuration to its reviewer and persists it in history', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const configuration: ReviewConfiguration = { backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/test', thinking: 'high', contextTier: 'long_context' };
+    const run = await t.store.start(review.id, 'single', undefined, configuration);
+    await wait(() => t.started.length === 1);
+    expect(t.started[0]?.configuration).toEqual(configuration);
+    expect(t.store.get(review.id).runs[0]?.configuration).toEqual(configuration);
+    await t.store.stop(review.id, run.id);
+  });
+
+  it('shows pending checks and preserves an approval when the reviewer later comments', () => {
+    const details = reviewPrDetails({
+      number: 5, title: 'Widgets', url: '', state: 'OPEN', isDraft: false,
+      reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }, { author: { login: 'reviewer' }, state: 'COMMENTED' }],
+      statusCheckRollup: [{ name: 'Build', conclusion: '', status: 'IN_PROGRESS' }],
+    });
+    expect(details.reviewers).toEqual([{ login: 'reviewer', state: 'APPROVED', url: undefined }]);
+    expect(details.checks[0]?.state).toBe('IN_PROGRESS');
+  });
   it('a single review runs one read-only reviewer with the pr-review skill and keeps its findings', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
@@ -193,15 +389,18 @@ describe('review runs', () => {
   it('a complex review runs two isolated reviewers, then a judge that reads both', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
-    await t.store.start(review.id, 'complex');
+    const configuration: ReviewConfiguration = { backend: 'copilot', model: 'copilot/test', thinking: 'high' };
+    await t.store.start(review.id, 'complex', undefined, configuration);
     await wait(() => t.started.length === 2);
     const [a, b] = t.started;
     expect(a!.writableDirs[0]).not.toBe(b!.writableDirs[0]);
     expect(a!.prompt).toContain('one of two reviewers');
+    write(a!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     t.end('s2', 'error');
     await wait(() => t.started.length === 3);
     const judge = t.started[2]!;
+    expect(t.started.map((session) => session.configuration)).toEqual([configuration, configuration, configuration]);
     expect(judge.prompt).toContain(a!.writableDirs[0]!);
     expect(judge.prompt).toContain('this reviewer failed');
     write(judge.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
@@ -231,6 +430,7 @@ describe('review runs', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'complex');
     await wait(() => t.started.length === 2);
+    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]!.slots?.[0]?.state === 'done');
 
@@ -249,6 +449,7 @@ describe('review runs', () => {
     expect(() => after.resume(review.id, run.id)).toThrow(/Only an interrupted run/);
     t.end('s2');
     await wait(() => t.started.length === 3);
+    write(t.started[2]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s3');
     await wait(() => after.get(review.id).runs[0]!.state === 'done');
 
@@ -265,6 +466,7 @@ describe('review runs', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const first = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
+    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
     for (let index = 0; index < 11; index += 1) {
@@ -430,9 +632,12 @@ describe('review helpers', () => {
     expect(a).toMatch(/read-only by policy/);
     expect(a).toMatch(/pr-review skill/);
     expect(a).toContain('/out/a');
+    expect(a).toContain(path.join('/out/a', 'pr.diff'));
+    expect(a).toContain('never TEMP, /tmp, or the repository');
     expect(reviewerPrompt(review, { headSha: SHA }, '/out', 'review')).not.toMatch(/one of two reviewers/);
     const judge = judgePrompt(review, { headSha: SHA }, [{ label: 'Reviewer A', dir: '/out/a', failed: false }, { label: 'Reviewer B', dir: '/out/b', failed: true }], '/out/j');
     expect(judge).toContain('/out/a');
+    expect(judge).toContain(path.join('/out/j', 'pr.diff'));
     expect(judge).toMatch(/\/out\/b \(this reviewer failed/);
     expect(addressedPrompt(review, SHA, [{ id: 'c1', path: 'src/a.ts', line: 2, body: 'hm', sha: SHA }], '/out/c')).toMatch(/addressed\.json/);
   });

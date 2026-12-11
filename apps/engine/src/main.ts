@@ -585,9 +585,13 @@ async function main(): Promise<void> {
     })
     .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
     .get('/api/reviews/:id/comments', async ({ params }) => ({ comments: await reviews.comments(params.id) }))
+    .post('/api/reviews/:id/open', async ({ params, body }) => {
+      const input = jsonBody<{ target: 'folder' | 'vscode'; file?: string; line?: number | null; sha?: string | null }>(body);
+      return reviews.openCode(params.id, input.target, input.file, input.line, input.sha);
+    })
     .post('/api/reviews/:id/runs', async ({ params, body }) => {
-      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput }>(body);
-      return reviews.start(params.id, input.kind ?? 'single', input.focus);
+      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput; configuration?: import('@howlness/protocol').ReviewConfiguration }>(body);
+      return reviews.start(params.id, input.kind ?? 'single', input.focus, input.configuration);
     })
     .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
     .post('/api/reviews/:id/runs/:runId/stop', async ({ params }) => reviews.stop(params.id, params.runId))
@@ -604,7 +608,12 @@ async function main(): Promise<void> {
     .post('/api/reviews/:id/checks', async ({ params, body }) => reviews.checkAddressed(params.id, jsonBody(body)))
     .get('/api/reviews/:id/drafts', ({ params }) => reviews.drafts(params.id))
     .post('/api/reviews/:id/drafts', ({ params, body }) => reviews.addDraft(params.id, jsonBody(body)))
+    .post('/api/reviews/:id/drafts/:draftId', ({ params, body }) => reviews.updateDraft(params.id, params.draftId, jsonBody<{ body: string }>(body).body))
     .delete('/api/reviews/:id/drafts/:draftId', ({ params }) => reviews.removeDraft(params.id, params.draftId))
+    .post('/api/reviews/:id/save-draft', async ({ params, body }) => {
+      const input = jsonBody<{ body: string; force?: boolean }>(body);
+      return reviews.saveDraft(params.id, input.body, input.force);
+    })
     .post('/api/reviews/:id/submit', async ({ params, body }) => reviews.submit(params.id, jsonBody(body)))
     .post('/api/reviews/:id/reply', async ({ params, body }) => {
       const input = jsonBody<{ commentId: number; body: string }>(body);

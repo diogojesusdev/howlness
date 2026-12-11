@@ -1813,6 +1813,21 @@ export interface Review {
   checks?: AddressedCheck[];
   /** Manual (or checked) status of GitHub review threads not posted from this app, by root comment id. */
   threadStatus?: Record<string, AddressedVerdict>;
+  /** A pending GitHub review created by this app, never a submitted review. */
+  pendingReview?: { id: number; nodeId: string; url: string; body: string; summary?: string } | null;
+}
+
+export interface ReviewPrDetails {
+  state: string;
+  draft: boolean;
+  head: string;
+  base: string;
+  body: string;
+  author: string | null;
+  assignees: string[];
+  reviewers: { login: string; state: string; url?: string }[];
+  checks: { name: string; state: string; url?: string }[];
+  comments: { author: string; body: string; url: string; createdAt: string }[];
 }
 
 /** `interrupted`: the engine stopped while the run was going; it can be resumed or discarded. */
@@ -1827,6 +1842,7 @@ export interface ReviewRunSlot {
 }
 
 export interface ReviewRun {
+  configuration?: ReviewConfiguration;
   id: string;
   reviewId: string;
   kind: 'single' | 'complex';
@@ -1845,6 +1861,15 @@ export interface ReviewRun {
   focus?: ReviewFocusItem[];
   /** Of a targeted re-review: the items that no longer apply, with why. */
   resolved?: { id: string; reason: string }[];
+}
+
+export interface ReviewConfiguration {
+  backend?: BackendId;
+  presetId?: string;
+  model?: string;
+  thinking?: string;
+  contextTier?: ContextTier;
+  contextLimit?: number;
 }
 
 /** One piece of an earlier review that a targeted re-review looks at again. */
@@ -1897,6 +1922,7 @@ export type ReviewItemFreshness = 'current' | 'shifted' | 'invalidated';
 
 /** What a poll of the pull request found: the head now and which items no longer match it. */
 export interface ReviewFreshness {
+  pr?: ReviewPrDetails;
   headSha: string | null;
   /** The head of the newest completed review. */
   reviewedSha: string | null;
@@ -1950,6 +1976,7 @@ export interface ReviewThread {
   /** The person's name on GitHub, when known: shown instead of `author`. */
   authorName?: string | null;
   body: string;
+  diffHunk?: string;
   createdAt: string | null;
   replies: { author: string | null; authorName?: string | null; body: string; createdAt: string | null; url: string | null }[];
   /** The posted comment of this app the thread started from. */
@@ -1998,6 +2025,9 @@ export interface ReviewCommentDraft {
   /** The head commit the draft was written on: a newer head asks before it is posted. */
   sha?: string | null;
   createdAt?: string;
+  /** The comment in the app-created pending GitHub review. */
+  ghId?: number;
+  ghBody?: string;
 }
 
 // ---------- desktop shell bridge ----------

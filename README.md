@@ -80,7 +80,20 @@ Working first implementation (0.1):
 - **Artifacts** — browse, read and edit files of the working folder, with changed-file badges.
 - **PR Reviews** — add a remote pull request by link or by searching repositories on configured GitHub hosts and
   choosing an open pull request. The repository workspace is added automatically. Read the diff, run a single review or a complex one (two reviewers + judge),
-  collect findings, draft line comments and post them as one review. Runs can be stopped; the history keeps the last
+  collect findings, draft line comments and post them as one review. **AI code review** opens a setup dialog that explains
+  both modes and lets you choose the agent, model, effort and context size for the reviewers and judge.
+  The overview shows live PR state, checks, author, assignees, commenters and approvals.
+  **GitHub**, **Findings**, **Drafts** and **History** separate the work into short panels; GitHub comments load automatically,
+  are searchable, and can be read one at a time with their full replies and original code context.
+  **Explorer** and **VS Code** prepare a separate, detached copy of the PR head, leaving your working branch untouched.
+  Finding and related-code links open the file and line at the reviewed commit, not a different local branch.
+  Line comments and the summary can be edited locally; **Save draft to GitHub** creates or updates a private pending review
+  you can also open on GitHub. **Submit review** is a separate, confirmed action that publishes it.
+  A draft changed on GitHub is never silently overwritten: finish that edit on GitHub before continuing here.
+  If a pending review is discarded externally, local drafts are kept for the next save; if submitted externally,
+  published comments are removed from the drafts while unsaved edits are kept. Interrupted AI reviews without
+  a result are shown as failures, not as an empty successful review.
+  Runs can be stopped; the history keeps the last
   ten (runs cut short by an engine restart are marked interrupted, to resume or discard). Submitting asks first when the
   pull request has new commits since a draft was written. Each finding shows the exact code a fix would put in
   (a GitHub suggestion block, drawn as a diff against the lines it replaces) and the related code that explains it,

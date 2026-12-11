@@ -1,11 +1,10 @@
 <script lang="ts">
 import { untrack } from 'svelte';
-import type { AddressedStatus, AddressedVerdict, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
+import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtTime } from '../format';
 import { readSize, writeSize } from '../layout';
-import { findingComment, findingSuggestion, githubBlobUrl, newSideLines, vscodeUrl } from '../reviewLinks';
-import { userLabel } from '../sourceControl';
+import { findingComment, findingSuggestion, githubBlobUrl, newSideLines } from '../reviewLinks';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -16,7 +15,7 @@ import Spinner from './Spinner.svelte';
 
 let selectedId = $state<string | null>(null);
 let adding = $state(false);
-let splitWidth = $state(readSize('reviews', 300, 220, 520));
+let splitWidth = $state(readSize('reviews-rail', 240, 180, 420));
 let passUrl = $state('');
 let addMode = $state<'link' | 'browse'>('link');
 let repoQuery = $state('');
@@ -37,7 +36,7 @@ let submitEvent = $state<'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'>('COMMENT');
 let drafting = $state<string | null>(null);
 /** The draft being removed. */
 let removingDraft = $state<string | null>(null);
-/** The run whose findings are shown; null follows the latest completed run. */
+/** The run whose findings are shown; null follows the latest run. */
 let selectedRunId = $state<string | null>(null);
 /** A run (or comment) whose action is in flight. */
 let rowBusy = $state<string | null>(null);
@@ -46,6 +45,42 @@ let threadsError = $state<string | null>(null);
 /** What the last poll of the pull request found; null until the first answer. */
 let freshness = $state<ReviewFreshness | null>(null);
 let polling = $state(false);
+let diffError = $state<string | null>(null);
+let panel = $state<'findings' | 'discussion' | 'drafts' | 'history'>('discussion');
+let threadSearch = $state('');
+let selectedThread = $state<number | null>(null);
+let editingDraft = $state<string | null>(null);
+let editBody = $state('');
+let commentLine = $state(1);
+let commentBody = $state('');
+let composing = $state(false);
+let summaryCache = new Map<string, string>();
+const pr = $derived(freshness?.pr);
+let setupDialog: HTMLDialogElement;
+let reviewKind = $state<'single' | 'complex'>('single');
+let reviewModel = $state('');
+let reviewAgent = $state('code-reviewer');
+let reviewThinking = $state('high');
+let reviewContext = $state<ContextTier>('default');
+let reviewLimit = $state<number | undefined>(undefined);
+let reviewSetupInitialized = false;
+const configuredModel = $derived(store.models.find((model) => `${model.provider}/${model.id}` === reviewModel));
+const effortLevels = $derived(configuredModel?.thinkingLevels?.length ? configuredModel.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max']);
+const modelOptions = $derived([
+  { value: '', label: 'Use default model' },
+  ...store.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: model.name, hint: `${model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : ''}${model.copilotUsage ? ` · ${model.copilotUsage}` : ''}` })),
+]);
+const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, hint: preset.description ?? '' })));
+const commenters = $derived([...new Set([
+  ...(threads ?? []).flatMap((thread) => [thread.author, ...thread.replies.map((reply) => reply.author)]),
+  ...(pr?.comments ?? []).map((comment) => comment.author),
+  ...(pr?.reviewers ?? []).filter((reviewer) => reviewer.state === 'COMMENTED').map((reviewer) => reviewer.login),
+].filter((person): person is string => !!person))]);
+const approvers = $derived(pr?.reviewers.filter((reviewer) => reviewer.state === 'APPROVED').map((reviewer) => reviewer.login) ?? []);
+const requestedChanges = $derived(pr?.reviewers.filter((reviewer) => reviewer.state === 'CHANGES_REQUESTED').map((reviewer) => reviewer.login) ?? []);
+const filteredThreads = $derived((threads ?? []).filter((thread) =>
+  `${thread.path} ${thread.author} ${thread.authorName} ${thread.body} ${thread.replies.map((reply) => reply.body).join(' ')}`.toLowerCase().includes(threadSearch.toLowerCase())));
+const focusedThread = $derived(filteredThreads.find((thread) => thread.id === selectedThread) ?? filteredThreads[0] ?? null);
 let pollError = $state<string | null>(null);
 /** The page is on screen: polling pauses while the window is hidden or minimised. */
 let visible = $state(typeof document === 'undefined' || document.visibilityState !== 'hidden');
@@ -57,6 +92,7 @@ let posting = $state<string | null>(null);
 const POLL_MS = 15_000;
 
 const ACTIVE = new Set<ReviewRun['state']>(['queued', 'running']);
+const REVIEW_VERDICTS: Record<string, string> = { APPROVE: 'No issues found', APPROVE_WITH_CHANGES: 'Suggestions', REVISE: 'Changes needed' };
 const STATUSES: Array<{ value: AddressedStatus; label: string }> = [
   { value: 'addressed', label: 'Addressed' },
   { value: 'partial', label: 'Partly addressed' },
@@ -74,7 +110,7 @@ const repoOptions = $derived((chosenRepo && !repoResults.some((item) => item.hos
 const prOptions = $derived(pullRequests.map((item) => ({ value: String(item.number), label: `#${item.number} ${item.title}`, hint: item.draft ? 'draft' : '' })));
 const activeRun = $derived(selected?.runs.find((run) => ACTIVE.has(run.state)) ?? null);
 const lastDone = $derived(selected?.runs.find((run) => run.state === 'done') ?? null);
-const shownRun = $derived(selected?.runs.find((run) => run.id === selectedRunId) ?? lastDone ?? selected?.runs[0] ?? null);
+const shownRun = $derived(selected?.runs.find((run) => run.id === selectedRunId) ?? selected?.runs[0] ?? null);
 const findings = $derived(shownRun?.findings ?? []);
 const posted = $derived([...(selected?.posted ?? [])].reverse());
 const submissions = $derived(selected?.submissions ?? []);
@@ -95,7 +131,17 @@ $effect(() => {
     selectedRunId = null;
     threads = null;
     threadsError = null;
+    freshness = null;
+    pollError = null;
+    picked = [];
+    threadSearch = '';
+    selectedThread = null;
+    editingDraft = null;
+    commentBody = '';
+    composing = false;
+    submitBody = summaryCache.get(id) ?? selected?.pendingReview?.summary ?? selected?.pendingReview?.body ?? '';
     void loadReview(id);
+    void loadThreads();
   });
 });
 
@@ -159,13 +205,17 @@ async function loadReview(id: string) {
   files = [];
   openFile = null;
   busy = 'load';
+  diffError = null;
   try {
     const [diff] = await Promise.all([
-      api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`).catch(() => ({ files: [] })),
+      api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`),
       store.loadReviewDrafts(id),
     ]);
+    if (selected?.id !== id) return;
     files = diff.files;
-    if (files[0]) openFile = files[0].path;
+    openFile = files.find((file) => file.path === focusedThread?.path)?.path ?? files[0]?.path ?? null;
+  } catch (error) {
+    if (selected?.id === id) diffError = errorText(error);
   } finally {
     busy = null;
   }
@@ -196,10 +246,15 @@ async function pollFreshness(id: string) {
 
 /** Re-reads the diff after a push without losing the file being read. */
 async function refreshDiff(id: string) {
-  const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`).catch(() => null);
-  if (!diff || selected?.id !== id) return;
-  files = diff.files;
-  if (!files.some((file) => file.path === openFile)) openFile = files[0]?.path ?? null;
+  try {
+    const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`);
+    if (selected?.id !== id) return;
+    files = diff.files;
+    diffError = null;
+    if (!files.some((file) => file.path === openFile)) openFile = files[0]?.path ?? null;
+  } catch (error) {
+    if (selected?.id === id) diffError = errorText(error);
+  }
 }
 
 const ago = (iso: string | null | undefined) => {
@@ -253,9 +308,10 @@ async function reReview(keys: string[]) {
   if (!selected || !keys.length) return;
   busy = 'start';
   try {
-    await store.startReview(selected.id, 'single', focusOf(keys));
+    await store.startReview(selected.id, 'single', focusOf(keys), shownRun?.configuration);
     selectedRunId = null;
     picked = [];
+    panel = 'findings';
     store.toast('info', `Re-reviewing ${keys.length} item(s) at the current head. Its session is read-only and appears in the Harness sidebar.`);
   } catch (error) {
     store.toast('error', errorText(error));
@@ -264,10 +320,12 @@ async function reReview(keys: string[]) {
   }
 }
 
-const scopePath = $derived((store.app?.scopes ?? []).find((item) => item.id === selected?.scopeId)?.path ?? null);
+const selectedScope = $derived((store.app?.scopes ?? []).find((item) => item.id === selected?.scopeId));
+const canOpenCode = $derived(selectedScope?.kind === 'repo' && selectedScope.host === selected?.host && selectedScope.repo === selected?.repo);
 const blobLink = (sha: string | null | undefined, file: string, start?: number | null, end?: number | null) =>
   selected ? githubBlobUrl(selected, sha, file, start, end) : null;
-const codeLink = (file: string, line?: number | null) => vscodeUrl(scopePath, file, line);
+const openReviewedCode = (file: string, line?: number | null, sha?: string | null) =>
+  act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode', file, line, sha }));
 const patchOf = (file: string) => files.find((item) => item.path === file)?.patch ?? '';
 
 /** The code a suggestion replaces, when the pull request's diff shows it. */
@@ -312,12 +370,14 @@ async function addReview() {
   }
 }
 
-async function start(kind: 'single' | 'complex') {
+async function start(kind: 'single' | 'complex', configuration?: ReviewConfiguration) {
   if (!selected) return;
   busy = 'start';
   try {
-    await store.startReview(selected.id, kind);
+    await store.startReview(selected.id, kind, undefined, configuration);
     selectedRunId = null;
+    panel = 'findings';
+    setupDialog?.close();
     store.toast('info', `Review started (${kind}). Its sessions are read-only and appear in the Workspace sidebar under the scope.`);
   } catch (error) {
     store.toast('error', errorText(error));
@@ -326,12 +386,36 @@ async function start(kind: 'single' | 'complex') {
   }
 }
 
+function openReviewSetup() {
+  if (!reviewSetupInitialized) {
+    reviewThinking = store.app?.settings.defaultThinking ?? 'high';
+    reviewModel = store.app?.settings.defaultModel ?? '';
+    reviewSetupInitialized = true;
+  }
+  setupDialog.showModal();
+}
+
+function startConfiguredReview() {
+  const context: Partial<ReviewConfiguration> = store.backend === 'copilot'
+    ? reviewContext === 'long_context' ? { contextTier: reviewContext } : {}
+    : reviewLimit ? { contextLimit: reviewLimit } : {};
+  void start(reviewKind, {
+    backend: store.backend,
+    presetId: reviewAgent,
+    ...(reviewModel ? { model: reviewModel } : {}),
+    thinking: reviewThinking,
+    ...context,
+  });
+}
+
 async function draft(finding: Finding) {
   if (!selected) return;
   const body = findingComment(finding);
   drafting = finding.id;
   try {
     await store.addDraft(selected.id, { path: finding.file, line: finding.line ?? 1, startLine: finding.startLine ?? null, body, findingId: finding.id });
+    if (files.some((file) => file.path === finding.file)) openFile = finding.file;
+    panel = 'drafts';
     store.toast('info', 'Comment drafted');
   } catch (error) {
     store.toast('error', errorText(error));
@@ -366,13 +450,51 @@ const alreadyPosted = (finding: Finding) => posted.some((item) => item.findingId
 
 async function removeDraft(id: string) {
   if (!selected) return;
+  if (store.drafts.find((draft) => draft.id === id)?.ghId && !window.confirm('Remove this comment from your pending GitHub review? It has not been published.')) return;
   removingDraft = id;
   try {
     await store.removeDraft(selected.id, id);
+  } catch (error) {
+    store.toast('error', errorText(error));
   } finally {
     removingDraft = null;
   }
-}
+  }
+
+  function chooseThread(thread: ReviewThread) {
+    selectedThread = thread.id;
+    if (files.some((file) => file.path === thread.path)) openFile = thread.path;
+  }
+
+  function nextThread(delta: number) {
+    const index = filteredThreads.findIndex((thread) => thread.id === focusedThread?.id);
+    const next = filteredThreads[index + delta];
+    if (next) chooseThread(next);
+  }
+
+  async function addManualComment() {
+    if (!selected || !openFile || !commentBody.trim()) return;
+    await act('manual-draft', async () => {
+      await store.addDraft(selected!.id, { path: openFile!, line: commentLine, body: commentBody });
+      commentBody = '';
+    });
+  }
+
+  async function saveToGitHub() {
+    if (!selected) return;
+    const id = selected.id;
+    busy = 'save-draft';
+    try {
+      const check = await store.reviewHead(id);
+      if (check.stale && !window.confirm('The PR has new commits. These comments may point at older lines. Save the pending draft anyway?')) return;
+      await store.saveReviewDraft(id, submitBody, check.stale > 0);
+      store.toast('info', 'Pending review saved on GitHub. Only you can see it until you submit.');
+    } catch (error) {
+      store.toast('error', errorText(error));
+    } finally {
+      busy = null;
+    }
+  }
 
 async function submit() {
   if (!selected) return;
@@ -405,7 +527,10 @@ async function loadThreads() {
   threadsError = null;
   try {
     const result = await store.loadReviewThreads(reviewId);
-    if (selected?.id === reviewId) threads = result.threads;
+    if (selected?.id === reviewId) {
+      threads = result.threads;
+      if (selectedThread === null && result.threads[0]) chooseThread(result.threads[0]);
+    }
   } catch (error) {
     threadsError = errorText(error);
   } finally {
@@ -450,7 +575,39 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 }
 </script>
 
-<div class="hl-view" style={`grid-template-columns:clamp(220px, ${splitWidth}px, 45%) 1px minmax(0,1fr)`}>
+<dialog bind:this={setupDialog} class="hl-review-dialog" aria-labelledby="review-setup-title">
+  <form onsubmit={(event) => { event.preventDefault(); startConfiguredReview(); }}>
+    <header class="hl-row"><h2 id="review-setup-title">AI code review</h2><span class="grow"></span>
+      <button type="button" class="ws-btn-small" aria-label="Close review setup" onclick={() => setupDialog.close()}><Icon name="x" size={14} /></button>
+    </header>
+    <p class="ws-faint small">Choose the depth. Reviewers can read code but cannot change it or publish comments.</p>
+    <div class="hl-review-modes">
+      <label class:on={reviewKind === 'single'}><input type="radio" name="review-depth" value="single" bind:group={reviewKind} />
+        <strong>Single review</strong><span>One reviewer reads the PR, its instructions, tests and discussion. Faster and uses fewer credits.</span>
+      </label>
+      <label class:on={reviewKind === 'complex'}><input type="radio" name="review-depth" value="complex" bind:group={reviewKind} />
+        <strong>Deep review</strong><span>Two independent reviewers, then a judge checks and merges their findings. More thorough, slower and uses more credits.</span>
+      </label>
+    </div>
+    <div class="hl-review-options">
+      <div class="hl-field"><span>Agent</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review agent" onchange={(value) => reviewAgent = value} /></div>
+      <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
+      <label class="hl-field"><span>Effort</span><select bind:value={reviewThinking} aria-label="Review effort">{#each effortLevels as level}<option value={level}>{level}</option>{/each}</select></label>
+      {#if store.backend === 'copilot'}
+        <label class="hl-field"><span>Context size</span><select bind:value={reviewContext} aria-label="Review context size"><option value="default">Default</option><option value="long_context">Long context (if supported)</option></select></label>
+      {:else}
+        <label class="hl-field"><span>Context size (tokens)</span><input type="number" min="1" max={configuredModel?.contextWindow ?? undefined} bind:value={reviewLimit} placeholder="Model maximum" /></label>
+      {/if}
+    </div>
+    <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge. Context is how much code and conversation the model can keep in mind.</p>
+    <div class="hl-row" style="justify-content:flex-end">
+      <button type="button" class="ws-btn-small" onclick={() => setupDialog.close()}>Cancel</button>
+      <button type="submit" class="ws-btn-send" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="hl-view" style={`grid-template-columns:clamp(180px, ${splitWidth}px, 30%) 1px minmax(0,1fr)`}>
   <aside class="hl-split-rail" style="overflow:auto">
     <div class="hl-row" style="justify-content:space-between">
       <h2 style="font-size:14px">PR Reviews</h2>
@@ -504,14 +661,14 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <button type="button" class="hl-git-card" class:on={review.id === selected?.id} onclick={() => (selectedId = review.id)}>
         <span class="hl-git-name">
           {#if loadingThis}<Spinner size={11} />{:else}<Icon name="git-pull-request" size={12} />{/if}
-          {review.repo}#{review.number}
+          {review.repo.split('/').pop()} #{review.number}
         </span>
         <span class="hl-git-path">{review.title}</span>
         <span class="hl-chips">
           {#if run}
             <span class="hl-chip {chipClass(run.state)}">
               {#if run.state === 'running' || run.state === 'queued'}<Spinner size={10} />{:else if run.state === 'done'}<Icon name="check" size={11} />{:else if run.state === 'error'}<Icon name="x" size={11} />{/if}
-              {run.state === 'done' ? (run.verdict ?? `${run.findings?.length ?? 0} findings`) : run.state}
+              {run.state === 'done' ? (REVIEW_VERDICTS[run.verdict ?? ''] ?? `${run.findings?.length ?? 0} findings`) : run.state}
             </span>
             <span class="hl-chip">{run.kind}</span>
             {#if done?.headSha && review.headSha && done.headSha !== review.headSha}<span class="hl-chip warn">new commits</span>{/if}
@@ -524,9 +681,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     {/each}
     {#if reviews.length === 0 && !adding}<p class="ws-faint small">No reviews yet. Add a remote pull request to review it.</p>{/if}
   </aside>
-  <ResizeHandle class="hl-split-div" value={splitWidth} min={220} max={520} label="Resize the reviews panel"
-    onchange={(value) => { splitWidth = value; writeSize('reviews', value); }} />
-  <div class="hl-split-main" style="display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:8px">
+  <ResizeHandle class="hl-split-div" value={splitWidth} min={180} max={420} label="Resize the reviews panel"
+    onchange={(value) => { splitWidth = value; writeSize('reviews-rail', value); }} />
+  <div class="hl-split-main hl-review-main" style="display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:8px">
     {#if selected}
       <div class="hl-row" style="justify-content:space-between;flex-wrap:wrap">
         <div>
@@ -536,6 +693,10 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </button>
         </div>
         <div class="hl-row">
+          <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head, not your working branch"
+            onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))}><Icon name="folder" size={13} />Explorer</button>
+          <button type="button" class="ws-btn-small" disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head in VS Code"
+            onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode' }))}><Icon name="file-code" size={13} />VS Code</button>
           {#if activeRun}
             <span class="hl-chip info"><Spinner size={10} />{activeRun.kind} review running…</span>
             <button type="button" class="ws-btn-small" class:is-busy={rowBusy === `stop:${activeRun.id}`} disabled={rowBusy === `stop:${activeRun.id}`}
@@ -544,18 +705,40 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               Stop
             </button>
           {:else}
-            <button type="button" class="ws-btn-small" class:is-busy={busy === 'start'} disabled={busy === 'start'} onclick={() => start('single')} title="One reviewer reads the diff and reports findings">
+            <button type="button" class="ws-btn-small" class:is-busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title="Choose review depth, agent, model, effort and context">
               {#if busy === 'start'}<Spinner size={11} />{:else}<Icon name="scan-search" size={13} />{/if}
-              Review
-            </button>
-            <button type="button" class="ws-btn-small" class:is-busy={busy === 'start'} disabled={busy === 'start'} onclick={() => start('complex')} title="Two reviewers and a judge: slower, for risky changes">
-              {#if busy === 'start'}<Spinner size={11} />{:else}<Icon name="users" size={13} />{/if}
-              Complex review
+              AI code review
             </button>
           {/if}
-          {#if shownRun?.verdict}<span class="hl-chip {shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'}">{shownRun.verdict}</span>{/if}
+          {#if shownRun?.verdict}<span class="hl-chip {shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'}" title="AI recommendation, not a submitted GitHub review">AI: {REVIEW_VERDICTS[shownRun.verdict] ?? shownRun.verdict}</span>{/if}
           {#if headMoved}<span class="hl-chip warn" title="The pull request has new commits since its last review">new commits since {short(lastDone?.headSha)}</span>{/if}
         </div>
+
+        <section class="hl-review-overview" aria-label="Pull request state">
+          {#if pr}
+            <div class="hl-row hl-review-wrap">
+              <span class="hl-chip {pr.state === 'OPEN' ? 'ok' : 'info'}">{pr.draft ? 'Draft' : pr.state.toLowerCase()}</span>
+              <span class="ws-faint small">{pr.head} → {pr.base}</span>
+              <span class="hl-chip">{pr.checks.filter((check) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(check.state)).length}/{pr.checks.length} checks passing</span>
+              <span class="hl-chip">{threads?.length ?? '…'} threads · {pr.comments.length} general comments</span>
+            </div>
+            <div class="hl-review-people">
+              <span title="Author">👤 {pr.author ?? 'unknown'}</span>
+              {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.join(', ')}</span>{/if}
+              {#if commenters.length}<span title="Commented">💬 {commenters.join(', ')}</span>{/if}
+              {#if approvers.length}<span class="hl-review-approved" title="Approved">✅ {approvers.join(', ')}</span>{/if}
+              {#if requestedChanges.length}<span title="Requested changes">🔄 {requestedChanges.join(', ')}</span>{/if}
+            </div>
+            <details><summary class="ws-faint small">Checks and PR description</summary>
+              {#each pr.checks as check}
+                <div class="hl-row hl-review-wrap"><span class="hl-chip">{check.state.toLowerCase()}</span>
+                  <button type="button" class="ws-btn-tiny" disabled={!check.url} onclick={() => check.url && openExternal(check.url)}>{check.name}<Icon name="external-link" size={11} /></button>
+                </div>
+              {/each}
+              <Markdown text={pr.body || 'No description.'} />
+            </details>
+          {:else}<span class="ws-faint small">{pollError ? `Could not read PR state: ${pollError}` : 'Loading PR state…'}</span>{/if}
+        </section>
       </div>
 
       <div class="hl-row hl-fresh" role="status" aria-live="polite" data-fresh={freshness ? (freshness.moved || affected.length ? 'moved' : 'current') : 'unknown'}>
@@ -581,18 +764,20 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         </span>
       </div>
 
-      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:10px;min-height:0;overflow:hidden">
+      <div class="hl-review-work">
         <div class="hl-scroll" style="display:grid;grid-template-rows:auto minmax(0,1fr);gap:6px;min-height:0">
           {#if files.length > 0}
-            <div class="hl-chips" style="flex-wrap:wrap">
-              {#each files as file (file.path)}
-                <button type="button" class="hl-chip {file.path === openFile ? 'info' : ''}" onclick={() => (openFile = file.path)} title={file.path}>
-                  <Icon name="file-code" size={11} />{file.path.split('/').pop()} +{file.added} −{file.removed}
-                </button>
-              {/each}
-            </div>
+            <label class="hl-field"><span>Changed files ({files.length})</span>
+              <select aria-label="Changed file" bind:value={openFile}>
+                {#each files as file (file.path)}<option value={file.path}>{file.path} (+{file.added} −{file.removed})</option>{/each}
+              </select>
+            </label>
             <div class="hl-scroll" style="min-height:0">
               {#each files.filter((file) => file.path === openFile) as file (file.path)}
+                <div class="hl-row hl-review-wrap"><span class="ws-faint small">{file.path}</span><span class="grow"></span>
+                  <button type="button" class="ws-btn-tiny" onclick={() => { panel = 'drafts'; composing = true; commentLine = focusedThread?.path === file.path ? focusedThread.line ?? 1 : 1; }}>Add line comment</button>
+                  <button type="button" class="ws-btn-tiny" disabled={!blobLink(selected.headSha, file.path)} onclick={() => openExternal(blobLink(selected!.headSha, file.path)!)}>GitHub<Icon name="external-link" size={11} /></button>
+                </div>
                 <div class="hl-diff">
                   {#each file.patch.split('\n') as line}
                     <div class="hl-diff-line {line.startsWith('+') && !line.startsWith('+++') ? 'hl-diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'hl-diff-del' : line.startsWith('@@') ? 'hl-diff-hunk' : ''}">{line}</div>
@@ -602,12 +787,19 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             </div>
           {:else}
             <p class="ws-faint small hl-review-loading">
-              {#if busy === 'load'}<Spinner size={11} />Loading the diff…{:else}No diff loaded (gh may not be signed in to this host).{/if}
+              {#if busy === 'load'}<Spinner size={11} />Loading the diff…{:else}{diffError ? `Could not load diff: ${diffError}` : 'This PR has no diff.'}<button type="button" class="ws-btn-tiny" onclick={() => loadReview(selected!.id)}>Retry</button>{/if}
             </p>
           {/if}
         </div>
 
         <div class="hl-scroll" style="display:grid;align-content:start;gap:8px;min-height:0">
+          <div class="hl-row hl-review-tabs" role="tablist" aria-label="Review panels">
+            {#each [{ id: 'discussion', label: 'GitHub' }, { id: 'findings', label: 'Findings' }, { id: 'drafts', label: `Drafts (${store.drafts.length})` }, { id: 'history', label: 'History' }] as tab}
+              <button type="button" role="tab" aria-selected={panel === tab.id} class="ws-btn-small" class:on={panel === tab.id}
+                onclick={() => panel = tab.id as typeof panel}>{tab.label}</button>
+            {/each}
+          </div>
+          {#if panel === 'findings'}
           <section class="ws-group" style="padding:9px" aria-label="Findings">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="scan-search" size={13} /> Findings</span>
@@ -649,8 +841,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                       <Icon name="external-link" size={12} />GitHub
                     </button>
                   {/if}
-                  {#if codeLink(finding.file, first)}
-                    <button type="button" class="ws-btn-tiny" title="Open this file in VS Code (your working copy, which may be on another branch)" onclick={() => openExternal(codeLink(finding.file, first)!)}>
+                  {#if canOpenCode && finding.file}
+                    <button type="button" class="ws-btn-tiny" disabled={rowBusy === 'open-code'} title="Open this file in VS Code at the reviewed commit" onclick={() => openReviewedCode(finding.file, first, reviewedSha)}>
                       <Icon name="open-vscode" size={12} />VS Code
                     </button>
                   {/if}
@@ -668,13 +860,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 {/if}
                 {#each finding.related ?? [] as snippet}
                   {@const link = blobLink(reviewedSha, snippet.file, snippet.startLine, snippet.endLine ?? snippet.startLine)}
-                  {@const open = codeLink(snippet.file, snippet.startLine)}
+                  {@const open = canOpenCode && !!snippet.file}
                   <div class="hl-codeblock" data-related>
                     <div class="hl-codehead">
                       <span title={snippet.label ?? ''}>{snippet.label ?? 'Related code'} · {snippetRange(snippet)}</span>
                       <span class="grow"></span>
                       {#if link}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(link)}><Icon name="external-link" size={11} />GitHub</button>{/if}
-                      {#if open}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(open)}><Icon name="open-vscode" size={11} />VS Code</button>{/if}
+                      {#if open}<button type="button" class="ws-btn-tiny" disabled={rowBusy === 'open-code'} onclick={() => openReviewedCode(snippet.file, snippet.startLine, reviewedSha)}><Icon name="open-vscode" size={11} />VS Code</button>{/if}
                     </div>
                     <pre class="hl-code">{#each lines(snippet.code) as text, index}<span class="hl-cl"><span class="hl-ln">{snippet.startLine ? snippet.startLine + index : ''}</span> {text}</span>
 {/each}</pre>
@@ -684,7 +876,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <div class="hl-row">
                   <span class="grow"></span>
                   <button type="button" class="ws-btn-tiny" class:is-busy={drafting === finding.id} disabled={drafting !== null}
-                    title="Add this finding to the draft comments; nothing reaches GitHub until you submit" onclick={() => draft(finding)}>
+                    title="Add locally, then save privately to GitHub or submit when ready" onclick={() => draft(finding)}>
                     {#if drafting === finding.id}<Spinner size={11} />{:else}<Icon name="message-square-plus" size={12} />{/if}
                     Draft
                   </button>
@@ -703,9 +895,14 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 <div class="ws-faint small hl-review-reply">{item.id}: {item.reason}</div>
               {/each}
             {/if}
-            {#if findings.length === 0}<p class="ws-faint small">No findings yet. Start a review to fill this in.</p>{/if}
+            {#if !findings.length}
+              <p class="ws-faint small">{activeRun ? 'Review in progress. Findings appear here when the reviewer finishes.' : shownRun?.state === 'done' ? 'This review reported no findings.' : 'Start an AI code review to collect findings.'}</p>
+              {#if activeRun?.sessionIds[0]}<button type="button" class="ws-btn-small" onclick={() => openSession(activeRun!.sessionIds[0])}>Open reviewer session</button>{/if}
+              {#if shownRun?.error}<p class="ws-faint small">Review failed: {shownRun.error}</p>{/if}
+            {/if}
           </section>
-
+          {/if}
+          {#if panel === 'drafts'}
           <section class="ws-group" style="padding:9px" aria-label="Draft comments">
             <header class="ws-group-head"><span class="ws-group-name"><Icon name="message-square" size={13} /> Draft comments</span><span class="ws-count">{store.drafts.length}</span></header>
             {#each store.drafts as draftComment (draftComment.id)}
@@ -717,33 +914,60 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   {#if dstate !== 'current'}<span class="hl-chip warn" title={stateTitle(dstate)}>{stateLabel(dstate)}</span>
                   {:else if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<span class="hl-chip warn" title="Written on an older commit">{short(draftComment.sha)}</span>{/if}
                   <span class="grow"></span>
-                  <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === draftComment.id} disabled={posting !== null}
+                  <button type="button" class="ws-btn-tiny hl-post" class:is-busy={posting === draftComment.id} disabled={posting !== null || !!draftComment.ghId}
                     title="Post just this comment to GitHub now, in your name (asks once)"
                     onclick={() => postNow(draftComment.id, { path: draftComment.path, line: draftComment.line, startLine: draftComment.startLine ?? null, body: draftComment.body, findingId: draftComment.findingId ?? null, draftId: draftComment.id }, dstate !== 'current' || !!(draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha))}>
                     {#if posting === draftComment.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}Post
                   </button>
-                  <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this draft" title="Remove this draft" disabled={removingDraft === draftComment.id} onclick={() => removeDraft(draftComment.id)}>
+                  <button type="button" class="ws-btn-tiny ws-btn-icon" aria-label="Remove this draft" title="Remove this draft" disabled={removingDraft === draftComment.id || busy === 'save-draft'} onclick={() => removeDraft(draftComment.id)}>
                     {#if removingDraft === draftComment.id}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
                   </button>
                 </div>
-                <div class="ws-faint small">{draftComment.body.slice(0, 220)}</div>
+                {#if editingDraft === draftComment.id}
+                  <label class="hl-field"><span>Comment</span><textarea bind:value={editBody} rows="6"></textarea></label>
+                  <div class="hl-row">
+                    <button type="button" class="ws-btn-tiny" disabled={!editBody.trim() || rowBusy === 'edit-draft'} onclick={() => act('edit-draft', async () => { await store.updateReviewDraft(selected!.id, draftComment.id, editBody); editingDraft = null; })}>Save locally</button>
+                    <button type="button" class="ws-btn-tiny" onclick={() => editingDraft = null}>Cancel</button>
+                  </div>
+                {:else}
+                  <Markdown text={draftComment.body} />
+                  <div class="hl-row">
+                    <button type="button" class="ws-btn-tiny" onclick={() => { editingDraft = draftComment.id; editBody = draftComment.body; }}>Edit</button>
+                    <span class="ws-faint small">{draftComment.ghId ? draftComment.body === draftComment.ghBody ? 'Saved on GitHub' : 'Local changes · save to GitHub to sync' : 'Local draft'}</span>
+                  </div>
+                {/if}
               </div>
             {/each}
-            {#if store.drafts.length === 0}<p class="ws-faint small">Draft a comment from a finding. Nothing reaches GitHub until you submit.</p>{/if}
-            <label class="hl-field"><span>Summary</span><textarea bind:value={submitBody} placeholder="Optional review summary…"></textarea></label>
-            <div class="hl-row">
+            {#if store.drafts.length === 0}<p class="ws-faint small">Add a line comment or draft a finding. Saving to GitHub stays private until you submit.</p>{/if}
+            {#if openFile}
+              <details class="hl-review-compose" bind:open={composing}><summary>Add a line comment</summary>
+                <div class="ws-faint small">{openFile}</div>
+                <label class="hl-field"><span>New-file line</span><input type="number" min="1" step="1" bind:value={commentLine} /></label>
+                <label class="hl-field"><span>Comment text</span><textarea bind:value={commentBody} rows="5"></textarea></label>
+                <button type="button" class="ws-btn-small" disabled={!commentBody.trim() || !Number.isInteger(commentLine) || commentLine < 1 || rowBusy === 'manual-draft'} onclick={addManualComment}>Add local draft</button>
+              </details>
+            {/if}
+            <label class="hl-field"><span>Summary</span><textarea bind:value={submitBody} oninput={(event) => selectedKey && summaryCache.set(selectedKey, event.currentTarget.value)} rows="5" placeholder="Optional review summary…"></textarea></label>
+            <div class="hl-row hl-review-wrap">
+              <button type="button" class="ws-btn-small" disabled={!!busy || !!editingDraft || (!selected.pendingReview && !store.drafts.length && !submitBody.trim())} onclick={saveToGitHub}>
+                {#if busy === 'save-draft'}<Spinner size={12} />{/if}Save draft to GitHub
+              </button>
+              {#if selected.pendingReview}<button type="button" class="ws-btn-tiny" onclick={() => openExternal(selected!.pendingReview!.url)}>Open pending review<Icon name="external-link" size={12} /></button>{/if}
+            </div>
+            <div class="hl-row hl-review-wrap">
               <select bind:value={submitEvent} aria-label="Review event">
                 <option value="COMMENT">Comment</option>
                 <option value="APPROVE">Approve</option>
                 <option value="REQUEST_CHANGES">Request changes</option>
               </select>
-              <button type="button" class="ws-btn-send" class:is-busy={busy === 'submit'} disabled={busy === 'submit' || (store.drafts.length === 0 && !submitBody.trim())} onclick={submit}>
+              <button type="button" class="ws-btn-send" class:is-busy={busy === 'submit'} disabled={!!busy || !!editingDraft || (submitEvent === 'COMMENT' && store.drafts.length === 0 && !submitBody.trim())} onclick={submit}>
                 {#if busy === 'submit'}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
                 {busy === 'submit' ? 'Submitting…' : 'Submit review'}
               </button>
             </div>
           </section>
-
+          {/if}
+          {#if panel === 'history'}
           <section class="ws-group" style="padding:9px" aria-label="Posted comments">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="send" size={13} /> Posted</span>
@@ -806,7 +1030,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               {/each}
             {/if}
           </section>
-
+          {/if}
+          {#if panel === 'discussion'}
           <section class="ws-group" style="padding:9px" aria-label="Threads on GitHub">
             <header class="ws-group-head">
               <span class="ws-group-name"><Icon name="messages" size={13} /> On GitHub</span>
@@ -819,7 +1044,18 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               </button>
             </header>
             {#if threadsError}<p class="ws-faint small">Could not read the threads: {threadsError}</p>{/if}
-            {#each threads ?? [] as thread (thread.id)}
+            <label class="hl-field"><span>Find a comment</span><input bind:value={threadSearch} placeholder="Search people, files, comments…" /></label>
+            {#if focusedThread}
+              <div class="hl-row">
+                <button type="button" class="ws-btn-tiny" disabled={filteredThreads[0]?.id === focusedThread.id} onclick={() => nextThread(-1)}>Previous</button>
+                <span class="ws-faint small">{filteredThreads.findIndex((thread) => thread.id === focusedThread.id) + 1} of {filteredThreads.length}</span>
+                <button type="button" class="ws-btn-tiny" disabled={filteredThreads.at(-1)?.id === focusedThread.id} onclick={() => nextThread(1)}>Next</button>
+              </div>
+              <select aria-label="Choose comment" value={focusedThread.id} onchange={(event) => { const thread = filteredThreads.find((item) => item.id === Number(event.currentTarget.value)); if (thread) chooseThread(thread); }}>
+                {#each filteredThreads as thread}<option value={thread.id}>{thread.author}: {thread.path}:{thread.line ?? '?'} — {thread.body.slice(0, 70)}</option>{/each}
+              </select>
+            {/if}
+            {#each focusedThread ? [focusedThread] : [] as thread (thread.id)}
               <div class="hl-review-finding" data-thread={thread.id}>
                 <div class="hl-find-head hl-review-wrap">
                   <span class="hl-chip">{thread.path}{thread.line ? `:${thread.line}` : ''}</span>
@@ -833,9 +1069,12 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     </button>
                   {/if}
                 </div>
-                <div class="ws-faint small">{userLabel(thread.author, thread.authorName)}: {thread.body.slice(0, 200)}</div>
+                <div class="ws-faint small" title={thread.authorName ?? ''}>{thread.author ?? 'unknown'} · {thread.createdAt ? fmtTime(thread.createdAt) : ''}</div>
+                <Markdown text={thread.body} />
+                <button type="button" class="ws-btn-tiny" disabled={!files.some((file) => file.path === thread.path)} onclick={() => chooseThread(thread)}>Show file in diff</button>
+                {#if thread.diffHunk}<details open><summary class="ws-faint small">{thread.outdated ? 'Original comment context (outdated)' : 'Comment code context'}</summary><pre class="hl-review-context">{thread.diffHunk}</pre></details>{/if}
                 {#each thread.replies as reply}
-                  <div class="ws-faint small hl-review-reply">↳ {userLabel(reply.author, reply.authorName)}: {reply.body.slice(0, 160)}</div>
+                  <div class="hl-review-reply"><span class="ws-faint small" title={reply.authorName ?? ''}>{reply.author ?? 'unknown'}</span><Markdown text={reply.body} /></div>
                 {/each}
                 <div class="hl-row">
                   <span class="grow"></span>
@@ -852,8 +1091,18 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               </div>
             {/each}
             {#if threads && threads.length === 0}<p class="ws-faint small">No review threads on this pull request.</p>{/if}
+            {#if threads?.length && !filteredThreads.length}<p class="ws-faint small">No comments match your search.</p>{/if}
+            {#if pr?.comments.length}
+              <details><summary class="ws-faint small">General discussion ({pr.comments.length})</summary>
+                {#each pr.comments as comment}
+                  <div class="hl-review-finding"><div class="hl-row"><span>{comment.author}</span>
+                    <button type="button" class="ws-btn-tiny" onclick={() => openExternal(comment.url)}>GitHub<Icon name="external-link" size={11} /></button></div><Markdown text={comment.body} /></div>
+                {/each}
+              </details>
+            {/if}
           </section>
-
+          {/if}
+          {#if panel === 'history'}
           <section class="ws-group" style="padding:9px" aria-label="Run history">
             <header class="ws-group-head"><span class="ws-group-name"><Icon name="activity" size={13} /> History</span><span class="ws-count">{selected.runs.length}</span></header>
             {#each selected.runs as run (run.id)}
@@ -864,7 +1113,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     {#if ACTIVE.has(run.state)}<Spinner size={10} />{/if}{run.state}
                   </span>
                 </button>
-                {#if run.state === 'done'}<div class="ws-faint small">{run.verdict ?? 'no verdict'} · {run.findings?.length ?? 0} finding(s)</div>{/if}
+                {#if run.state === 'done'}<div class="ws-faint small">{REVIEW_VERDICTS[run.verdict ?? ''] ?? 'No recommendation'} · {run.findings?.length ?? 0} finding(s)</div>{/if}
                 {#if run.state === 'interrupted'}<div class="ws-faint small">The engine stopped while this run was going. Resume it, or discard it.</div>{/if}
                 {#if run.error}<div class="ws-faint small">{run.error}</div>{/if}
                 <div class="hl-row" style="flex-wrap:wrap">
@@ -902,13 +1151,14 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {/each}
             {#if selected.runs.length === 0}<p class="ws-faint small">No run yet.</p>{/if}
           </section>
+          {/if}
         </div>
       </div>
     {:else}
       <div class="hl-empty" style="height:auto">
         <div class="hl-empty-card">
           <h2>Review someone's pull request</h2>
-          <p>Add a remote pull request by link or by browsing repositories, then start a single review or a complex one (two reviewers and a judge). Review sessions are read-only: they cannot change the repository, push or post. Findings, the diff and your drafted comments live here; nothing is posted until you submit.</p>
+          <p>Add a pull request by link or by browsing repositories, then choose a single or deep AI review. Reviewers are read-only: they cannot change the repository, push or post. Read comments, explore the code and save a private GitHub draft here. Nothing is published without your confirmation.</p>
         </div>
       </div>
     {/if}
@@ -916,7 +1166,43 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 </div>
 
 <style>
-  .hl-review-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; }
+  .hl-review-dialog { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 60px); box-sizing: border-box; overflow: auto; color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); padding: 20px; }
+  .hl-review-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+  .hl-review-dialog form { display: grid; gap: 14px; }
+  .hl-review-dialog h2 { font-size: 17px; text-transform: none; }
+  .hl-review-modes, .hl-review-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .hl-review-modes label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; padding: 12px; border: 1px solid var(--border); cursor: pointer; }
+  .hl-review-modes label.on { border-color: var(--accent); }
+  .hl-review-modes span { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .hl-review-options > * { min-width: 0; }
+  .hl-review-people { display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: 12px; color: var(--muted); }
+  .hl-review-people span { overflow-wrap: anywhere; }
+  .hl-review-approved { color: var(--ok); }
+  .hl-view > :global(.hl-split-div) { display: block; }
+  .hl-review-main { grid-column: 3; container-type: inline-size; min-width: 0; overflow-x: hidden; }
+  .hl-review-main > .hl-row > div { min-width: 0; flex-wrap: wrap; }
+  .hl-review-main h2 { overflow-wrap: anywhere; }
+  .hl-review-overview { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--border); max-height: 220px; overflow: auto; min-width: 0; }
+  .hl-review-work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 42%); gap: 10px; min-height: 0; overflow: hidden; }
+  .hl-review-work > div { min-width: 0; }
+  .hl-review-work > .hl-scroll { overflow-x: hidden; }
+  .hl-review-work :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+  .hl-review-work :global(table) { display: block; max-width: 100%; overflow-x: hidden; table-layout: fixed; }
+  .hl-review-work :global(td), .hl-review-work :global(th) { white-space: normal; overflow-wrap: anywhere; }
+  .hl-review-work :global(.hl-diff-line) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hl-review-work :global(.ws-group), .hl-review-finding { min-width: 0; overflow-wrap: anywhere; }
+  .hl-review-finding :global(.hl-md), .hl-review-finding > div { min-width: 0; }
+  .hl-review-finding .hl-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .hl-review-tabs { position: sticky; top: 0; z-index: 2; flex-wrap: wrap; background: var(--bg); padding: 4px 0; }
+  .hl-review-tabs [aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+  .hl-review-context { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); background: rgba(127, 127, 127, 0.08); padding: 8px; }
+  .hl-review-compose { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .hl-review-work select { max-width: 100%; min-width: 0; }
+  .hl-review-work textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+  @container (max-width: 760px) {
+    .hl-review-work { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(220px, 1fr); }
+  }
+  .hl-review-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
   .hl-review-link:hover { color: var(--accent); }
   .hl-review-loading { display: inline-flex; align-items: center; gap: 7px; }
   .hl-review-run { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line, rgba(127, 127, 127, 0.15)); }
@@ -933,7 +1219,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-codeblock { border: 1px solid var(--line, rgba(127, 127, 127, 0.2)); border-radius: 6px; overflow: hidden; margin: 4px 0; }
   .hl-codehead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px 8px; font: 11px var(--mono); color: var(--muted); background: rgba(127, 127, 127, 0.08); }
   .hl-codehead > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  .hl-code { margin: 0; padding: 4px 0; overflow-x: auto; font: 12px/1.5 var(--mono); white-space: pre; }
+  .hl-code { margin: 0; padding: 4px 0; overflow-x: hidden; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   .hl-cl { display: inline; padding: 0 8px 0 0; }
   .hl-cl-add { background: rgba(138, 154, 91, 0.16); color: #cfe0a8; }
   .hl-cl-del { background: rgba(190, 80, 70, 0.16); color: #e0a8a0; }
