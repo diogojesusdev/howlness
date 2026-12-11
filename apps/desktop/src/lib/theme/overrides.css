@@ -139,8 +139,9 @@ body { overflow: hidden; }
 
 /* questions + approvals */
 .hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 6px 8px; display: grid; gap: 5px; min-width: 0; }
-.hl-ask-q { font: 600 13.5px var(--chat); border-left: 2px solid var(--warn); padding: 2px 0 2px 7px; }
-.hl-ask-context { color: var(--muted); font-size: 12.5px; }
+.hl-ask-q { font: 600 var(--chat-agent-size) var(--chat); border-left: 2px solid var(--warn); padding: 2px 0 2px 7px; }
+/* The question reads like the agent's own turns, so its text is the size of an agent output. */
+.hl-ask-context { color: var(--muted); font-size: var(--chat-agent-size); }
 .hl-ask .hl-prose { font-family: var(--chat); font-size: inherit; line-height: 1.4; }
 .hl-ask .hl-prose p { margin: 0 0 4px; }
 .hl-ask .hl-prose ul, .hl-ask .hl-prose ol { margin: 2px 0 4px; padding-left: 18px; }
