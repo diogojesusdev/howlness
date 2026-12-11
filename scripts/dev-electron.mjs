@@ -114,10 +114,15 @@ function startElectron() {
   // A shell that has ELECTRON_RUN_AS_NODE set (some terminals do) would start as plain Node and show nothing.
   const env = { ...process.env, HOWLNESS_DEV_URL: `http://localhost:${uiPort}` };
   delete env.ELECTRON_RUN_AS_NODE;
+  env.HOWLNESS_LAUNCH_NODE = process.execPath;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
   if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle;
   const child = spawn(electronPath, ['.'], { cwd: desktop, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   electron = child;
+  child.on('error', (error) => {
+    console.error(`Electron failed to start: ${error.message}`);
+    shutdown(1);
+  });
   child.on('exit', async (code) => {
     if (electron === child) electron = null;
     if (stopping) return;

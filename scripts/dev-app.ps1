@@ -1,7 +1,6 @@
 # Starts the howlness development harness: Vite + the Electron window (which starts the engine).
-# Used by the desktop shortcuts:
-#   howlness (dev)        uses OpenRouter (key from Settings or OPENROUTER_API_KEY)
-#   howlness (dev, mock)  uses the deterministic mock provider, no key needed
+# npm run app: OpenRouter (key from Settings or OPENROUTER_API_KEY), with a visible console.
+# npm run app:mock: deterministic mock provider, no key needed, with a visible console.
 param([switch]$Fake)
 
 $ErrorActionPreference = 'Stop'

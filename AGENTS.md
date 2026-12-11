@@ -87,7 +87,7 @@ swaps the links for a real install (it removes the links first, so it never writ
 |---|---|
 | `npm run dev:fake` | Engine + Vite with the deterministic mock model (no API key) |
 | `npm run dev` | Same, against OpenRouter (`OPENROUTER_API_KEY`) |
-| `npm run app` | Electron dev window; `npm run app:mock` uses the mock model |
+| `npm run app` | Electron dev window with visible logs; desktop shortcuts use a detached launcher, logging to `%LOCALAPPDATA%\howlness` |
 
 Read the ports the worktree printed and set them before running, otherwise two sessions collide:
 

@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $desktop = [Environment]::GetFolderPath('Desktop')
 $sourceIcon = Join-Path $root 'apps\desktop\build\icon.ico'
-$script = Join-Path $root 'scripts\dev-app.ps1'
+$script = Join-Path $root 'scripts\dev-launch.mjs'
 
 # Explorer will not draw an icon whose file carries the Low integrity label, and a
 # checkout written by a sandboxed process can end up labelled that way: the shortcut
@@ -17,11 +17,29 @@ $icon = Join-Path $launcherDir 'howlness.ico'
 # The hidden wscript launcher earlier versions wrote here; endpoint protection flags it, so it is removed (with its log).
 $oldLauncher = Join-Path $launcherDir 'launch.vbs'
 $oldLog = Join-Path $launcherDir 'dev.log'
-# The shortcuts run what `npm run app` runs, in a visible console (closing it stops the harness).
-$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-function Get-LaunchArgs($extraArgs) { "-NoProfile -ExecutionPolicy Bypass -File `"$script`" $extraArgs".Trim() }
+$oldDevScript = Join-Path $root 'scripts\dev-app.ps1'
+# The shortcut starts Node briefly; the launcher detaches the dev loop and writes its output to a log.
+$nodeCandidates = @($env:HOWLNESS_NODE, (Join-Path $root '.tools\node\node.exe'))
+$nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+if ($nodeCommand) { $nodeCandidates += $nodeCommand.Source }
+$node = $null
+foreach ($candidate in $nodeCandidates) {
+  if (-not $candidate) { continue }
+  try {
+    $resolved = (Get-Command $candidate -ErrorAction Stop).Source
+    $version = & $resolved --version 2>$null
+    if ($version -and ([version]($version.TrimStart('v'))) -ge [version]'22.19.0') {
+      $node = $resolved
+      break
+    }
+  } catch {
+    # try the next Node.js candidate
+  }
+}
+if (-not $node) { throw 'howlness desktop shortcuts need Node.js 22.19+; install it or set HOWLNESS_NODE.' }
+function Get-LaunchArgs($extraArgs) { "`"$script`" $extraArgs".Trim() }
 # The dev window's AppUserModelID (DEV_APP_USER_MODEL_ID in apps/desktop/electron/logic.ts). Windows groups a running
-# window with the shortcut that carries the same ID: without it, a pinned shortcut (whose own ID is PowerShell's) and the
+# window with the shortcut that carries the same ID: without it, a pinned shortcut (whose own ID is node.exe's) and the
 # window show as two taskbar buttons, and the window falls back to electron.exe's icon.
 $appUserModelId = 'com.howlness.app.dev'
 if (-not (Test-Path -LiteralPath $sourceIcon)) { throw "Missing icon: $sourceIcon" }
@@ -100,7 +118,7 @@ public static class HowlnessLinkId {
 
 function Set-HowlnessShortcut($path, $extraArgs, $description) {
   $shortcut = $shell.CreateShortcut($path)
-  $shortcut.TargetPath = $powershell
+  $shortcut.TargetPath = $node
   $shortcut.Arguments = Get-LaunchArgs $extraArgs
   $shortcut.WorkingDirectory = $root
   $shortcut.IconLocation = "$icon,0"
@@ -131,12 +149,13 @@ function Update-PinnedShortcuts() {
     $links = @(Get-ChildItem -LiteralPath $folder -Filter *.lnk -Recurse -ErrorAction SilentlyContinue)
     foreach ($link in $links) {
       $old = $shell.CreateShortcut($link.FullName)
-      $isDev = $link.Name -like 'howlness (dev*' -or $old.Arguments -like "*$script*" -or $old.Arguments -like "*$oldLauncher*"
+      $isDev = $link.Name -like 'howlness (dev*' -or $old.Arguments -like "*$script*" -or
+        $old.Arguments -like "*$oldDevScript*" -or $old.Arguments -like "*$oldLauncher*"
       if (-not $isDev) { continue }
       $mock = $link.Name -like '*mock*' -or $old.Arguments -like '*-Fake*'
-      $extraArgs = if ($mock) { '-Fake' } else { '' }
+      $extraArgs = if ($mock) { '--fake' } else { '' }
       $description = if ($mock) { 'howlness — development harness with the mock provider' } else { 'howlness — development harness (OpenRouter)' }
-      $current = $old.TargetPath -eq $powershell -and $old.Arguments -eq (Get-LaunchArgs $extraArgs) -and
+      $current = $old.TargetPath -eq $node -and $old.Arguments -eq (Get-LaunchArgs $extraArgs) -and
         [HowlnessLinkId]::Get($link.FullName) -eq $appUserModelId
       if ($current) { continue }
       Set-HowlnessShortcut $link.FullName $extraArgs $description

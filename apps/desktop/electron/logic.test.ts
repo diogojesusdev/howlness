@@ -197,9 +197,9 @@ describe('taskbar identity', () => {
   const input = {
     packaged: false,
     execPath: 'C:\\app\\howlness.exe',
+    launcherNode: 'C:\\node\\node.exe',
     iconPath: 'C:\\repo\\apps\\desktop\\build\\icon.ico',
-    devLauncher: 'C:\\repo\\scripts\\dev-app.ps1',
-    systemRoot: 'C:\\Windows',
+    devLauncher: 'C:\\repo\\scripts\\dev-launch.mjs',
     fakeModel: false,
   };
 
@@ -223,17 +223,25 @@ describe('taskbar identity', () => {
     });
   });
 
-  it('relaunches the dev window through the dev launcher script, mock flag included', () => {
+  it('relaunches the dev window through the detached Node launcher, mock flag included', () => {
     expect(appDetails(input).relaunchCommand).toBe(
-      '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "C:\\repo\\scripts\\dev-app.ps1"',
+      '"C:\\node\\node.exe" "C:\\repo\\scripts\\dev-launch.mjs"',
     );
     const mock = appDetails({ ...input, fakeModel: true });
-    expect(mock.relaunchCommand?.endsWith(' -Fake')).toBe(true);
+    expect(mock.relaunchCommand?.endsWith(' --fake')).toBe(true);
     expect(mock.relaunchDisplayName).toBe('howlness (dev, mock)');
   });
 
   it('sets only the icon when there is no dev launcher to relaunch', () => {
     expect(appDetails({ ...input, devLauncher: null })).toEqual({
+      appId: 'com.howlness.app.dev',
+      appIconPath: input.iconPath,
+      appIconIndex: 0,
+    });
+  });
+
+  it('does not add a dev relaunch command without the Node launcher', () => {
+    expect(appDetails({ ...input, launcherNode: null })).toEqual({
       appId: 'com.howlness.app.dev',
       appIconPath: input.iconPath,
       appIconIndex: 0,

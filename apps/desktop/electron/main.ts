@@ -77,13 +77,13 @@ function iconPath(): string {
 /** Gives a window the howlness taskbar icon and a relaunch command, so it groups with (and can be pinned as) howlness. */
 function setTaskbarDetails(win: BrowserWindow): void {
   if (process.platform !== 'win32') return;
-  const launcher = path.resolve(appDir, '..', '..', 'scripts', 'dev-app.ps1');
+  const launcher = path.resolve(appDir, '..', '..', 'scripts', 'dev-launch.mjs');
   win.setAppDetails(appDetails({
     packaged: app.isPackaged,
     execPath: process.execPath,
+    launcherNode: process.env.HOWLNESS_LAUNCH_NODE ?? null,
     iconPath: iconPath(),
     devLauncher: !app.isPackaged && fs.existsSync(launcher) ? launcher : null,
-    systemRoot: process.env.SystemRoot ?? 'C:\\Windows',
     fakeModel: process.env.HOWLNESS_FAKE_MODEL === '1',
   }));
 }
@@ -380,5 +380,9 @@ if (!app.requestSingleInstanceLock()) {
   process.on('message', (message) => {
     if (message === 'howlness:reload-window') mainWindow?.webContents.reloadIgnoringCache();
   });
-  void app.whenReady().then(start);
+  void app.whenReady().then(async () => {
+    await start();
+    const readyFile = process.env.HOWLNESS_DEV_READY_FILE;
+    if (!app.isPackaged && readyFile) fs.writeFileSync(readyFile, String(process.pid));
+  });
 }
