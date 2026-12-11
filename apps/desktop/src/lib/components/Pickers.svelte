@@ -298,12 +298,7 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-btn.on { border-color: var(--primary); color: var(--text); }
   .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
   .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
-  .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 5px 9px; min-height: 28px; gap: 5px; }
-  @container composer-pickers (max-width: 700px) {
-    .hl-picker-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .hl-picker-caret, .hl-picker-btn :global(.hl-picker-caret) { display: none; }
-    .hl-pickers.compact .hl-picker-btn { max-width: min(260px, 100cqw); padding-inline: 8px; }
-  }
+  .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 3px 8px; min-height: 34px; column-gap: 6px; max-width: min(200px, 100cqw); }
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }

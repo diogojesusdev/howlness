@@ -153,22 +153,25 @@ body { overflow: hidden; }
 .hl-approval-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
 /* ---------- pickers ---------- */
-.hl-pickers { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.hl-pickers { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .hl-picker { position: relative; }
+/* Two lines per picker: the label on top, the chosen value below, so every setting fits one row. */
 .hl-picker-btn {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-grid; align-items: center; column-gap: 7px; row-gap: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "ico label caret" "ico value caret";
   font: 12.5px var(--mono); color: var(--muted);
   background: #201c19; border: 1px solid var(--border-strong);
-  padding: 3px 11px; min-height: 28px; cursor: pointer; max-width: 260px;
+  padding: 3px 8px; min-height: 34px; cursor: pointer; max-width: 200px; text-align: left;
   transition: color .14s, border-color .14s, background .14s;
 }
 .hl-picker-btn:hover { color: var(--text); border-color: var(--primary); background: #241f1b; }
-.hl-picker-btn .hl-picker-value { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The picker row fills the composer so the permissions picker can sit on the far right. */
+.hl-picker-btn > :first-child { grid-area: ico; }
+.hl-picker-btn .hl-picker-label { grid-area: label; font-size: 10px; line-height: 1.2; color: var(--faint); }
+.hl-picker-btn .hl-picker-value { grid-area: value; line-height: 1.25; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-picker-btn .hl-picker-caret { grid-area: caret; }
+/* The picker row fills the composer. */
 .hl-pickers-line > .hl-pickers { flex: 1 1 auto; min-width: 0; }
-/* The permissions picker closes the row: push it right and keep it narrow. */
-.hl-picker-end { margin-left: auto; }
-.hl-picker-end .hl-picker-btn { max-width: 200px; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
   min-width: min(260px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); max-height: 340px; overflow: auto;
