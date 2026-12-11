@@ -142,7 +142,7 @@ async function chooseModel(item: ModelInfo) {
     </div>
   {/if}
 
-  <div class="hl-picker">
+  <div class="hl-picker hl-picker-model">
     <button type="button" class="hl-picker-btn" class:on={open === 'model'} title="Model" onclick={() => toggle('model')}>
       {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
       <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
@@ -302,7 +302,11 @@ async function chooseModel(item: ModelInfo) {
   /* In the composer the pickers share the action row with attach, secrets and Send; they keep the two-line
      look and wrap onto a further line when the panel is narrow. */
   .hl-pickers.inline { min-width: 0; }
-  .hl-pickers.inline .hl-picker { min-width: 0; }
+  /* Every picker grows to share the free width (the model, with the longest value, takes a larger share) and
+     wraps onto a second row only when the panel is too narrow for the basis widths. */
+  .hl-pickers.inline .hl-picker { min-width: 0; flex: 1 1 100px; }
+  .hl-pickers.inline .hl-picker-model { flex: 2.2 1 150px; }
+  .hl-pickers.inline .hl-picker-btn { width: 100%; max-width: none; }
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; padding: 3px 7px; }

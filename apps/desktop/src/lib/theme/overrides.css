@@ -185,7 +185,7 @@ body { overflow: hidden; }
 .hl-picker-btn .hl-picker-value { grid-area: value; line-height: 1.25; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-picker-btn .hl-picker-caret { grid-area: caret; }
 /* In the composer the pickers sit in the action row: they take the free space and wrap, leaving Send on the right. */
-.hl-composer-pickers { flex: 1 1 0; min-width: 0; display: flex; }
+.hl-composer-pickers { flex: 1000 1 0; min-width: 0; display: flex; }
 .hl-composer-pickers > .hl-pickers { flex: 1 1 auto; min-width: 0; }
 .hl-picker-pop {
   position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40;
