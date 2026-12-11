@@ -31,6 +31,20 @@ function missingActive(ctx, state) {
   return !state.active || !isInstalled(ctx.layout, state.active);
 }
 
+/** Waits until a process is gone (the running app, when it restarts itself to apply an update). Gives up after `timeoutMs`. */
+export async function waitForExit(pid, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error.code !== 'EPERM') return true;
+    }
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
 /** Switches to the pending version (it was downloaded and boot-checked in the background). */
 export function applyPending(ctx) {
   const state = readState(ctx.layout.state);

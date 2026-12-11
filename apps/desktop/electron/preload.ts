@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopBridge } from '@howlness/protocol';
+import type { DesktopBridge, DesktopUpdateStatus } from '@howlness/protocol';
 
 /** The only door between the page and the shell. Every method maps to one ipcMain handler in ipc.ts. */
 const bridge: DesktopBridge = {
@@ -22,6 +22,13 @@ const bridge: DesktopBridge = {
     const listener = (_event: unknown, message: string) => callback(String(message));
     ipcRenderer.on('howlness:engine-failed', listener);
     return () => ipcRenderer.removeListener('howlness:engine-failed', listener);
+  },
+  updateStatus: () => ipcRenderer.invoke('howlness:update-status'),
+  applyUpdate: () => ipcRenderer.invoke('howlness:apply-update'),
+  onUpdateStatus: (callback) => {
+    const listener = (_event: unknown, status: DesktopUpdateStatus) => callback(status);
+    ipcRenderer.on('howlness:update-status', listener);
+    return () => ipcRenderer.removeListener('howlness:update-status', listener);
   },
 };
 

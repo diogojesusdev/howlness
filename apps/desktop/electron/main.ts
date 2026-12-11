@@ -27,6 +27,8 @@ import {
 import { bundledNodeStatus, inspectNode } from './runtime.js';
 import { SPLASH_MAX_WAIT_MS, shouldRevealWindow, splashHtml } from './splash.js';
 import { createTray } from './tray.js';
+import { launcherFromEnv } from './update-status.js';
+import { UpdateManager } from './updates.js';
 import { ViewPreferenceStore, type ViewPreference } from './view-preference.js';
 
 /**
@@ -75,6 +77,7 @@ let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
 let supervisor: EngineSupervisor;
+let updates: UpdateManager;
 let preferredView: ViewPreference = 'desktop';
 let switchingView = false;
 const viewStore = new ViewPreferenceStore(path.join(userData, 'interface.json'));
@@ -368,6 +371,11 @@ async function start(): Promise<void> {
   }
   if (preferredView === 'desktop') splash = createSplash();
   const keys = new KeyStore(userData);
+  // Updates are the launcher's job; the shell only tells the page what it found and restarts through it.
+  updates = new UpdateManager({
+    launcher: layout === 'npm' ? launcherFromEnv(process.env) : null,
+    onChange: (status) => mainWindow?.webContents.send('howlness:update-status', status),
+  });
   supervisor = new EngineSupervisor({
     launch: () => {
       if (!released && customNode) {
@@ -415,7 +423,10 @@ async function start(): Promise<void> {
     notificationsEnabled: !hiddenE2e,
     browserUrl: (info) => browserFrontend.url(info),
     browserControlPort: () => browserFrontend.controlPort(),
+    updates,
+    quit,
   });
+  updates.start();
 
   // The engine is the slowest part of a start: spawn it before building the window and tray.
   supervisor.bootInBackground();
@@ -468,6 +479,7 @@ if (checkBootRequested) {
   });
   app.on('will-quit', () => {
     browserFrontend.close();
+    updates?.stop();
     supervisor?.stop();
   });
   // The tray keeps the app alive with no window.

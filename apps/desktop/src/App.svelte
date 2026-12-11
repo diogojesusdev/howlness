@@ -7,6 +7,7 @@ import Button from './lib/ui/Button.svelte';
   import ReviewsPage from './lib/components/ReviewsPage.svelte';
   import SettingsPage from './lib/components/SettingsPage.svelte';
   import TopBar from './lib/components/TopBar.svelte';
+  import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import RefHover from './lib/components/RefHover.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import { store } from './lib/store.svelte';
@@ -21,6 +22,7 @@ import Button from './lib/ui/Button.svelte';
   <!-- One header cell for the grid: the bar and its status chips stack inside it. -->
   <div class="hl-header">
     <TopBar />
+    <UpdateBanner />
   </div>
   <main class="hl-page">
     {#if store.error}

@@ -2232,5 +2232,24 @@ export interface DesktopBridge {
   zoom(action: 'in' | 'out' | 'reset'): void;
   onEngineReady(callback: () => void): () => void;
   onEngineFailed(callback: (message: string) => void): () => void;
+  /** What the launcher has installed and whether an update is waiting; `managed: false` when no launcher runs the app. */
+  updateStatus(): Promise<DesktopUpdateStatus>;
+  /** Quits the app and has the launcher start the pending version. */
+  applyUpdate(): Promise<void>;
+  onUpdateStatus(callback: (status: DesktopUpdateStatus) => void): () => void;
+}
+
+/** The launcher's state.json as the page needs it (docs/DISTRIBUTION.md). */
+export interface DesktopUpdateStatus {
+  managed: boolean;
+  /** The version running now (the launcher's `active`). */
+  current: string | null;
+  /** Downloaded and boot-checked; starts when the app restarts. */
+  pending: string | null;
+  /** A version that failed and will not be retried until a newer one is published. */
+  heldBack: string | null;
+  lastError: string | null;
+  /** A newer payload exists but needs a newer launcher (`npx howlness@latest`). */
+  launcherOutdated: string | null;
 }
 export * from './next-actions.js';

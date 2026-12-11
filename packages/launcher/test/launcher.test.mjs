@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
@@ -204,5 +204,21 @@ describe('start-menu shortcut', { skip: process.platform !== 'win32' }, () => {
     assert.equal(read.a.toLowerCase(), `"${path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')}"`.toLowerCase());
     assert.equal(read.w.toLowerCase(), env.HOWLNESS_HOME.toLowerCase());
     assert.equal(read.s, 7);
+  });
+});
+
+describe('restart to apply an update', () => {
+  it('start --after=<pid> waits for that process to exit before it starts the new version', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    await publish('1.0.1');
+    await launcher(env, 'update', '--force');
+    const running = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' });
+    const exited = new Promise((resolve) => running.on('exit', () => resolve(Date.now())));
+    const { code } = await launcher(env, 'start', `--after=${running.pid}`);
+    const startedAt = Date.now();
+    assert.equal(code, 0);
+    assert.ok(startedAt >= (await exited) - 50, 'the launcher started before the old app had exited');
+    assert.equal(appLog(env).at(-1), 'start 1.0.1 launcher=yes');
   });
 });

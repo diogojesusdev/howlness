@@ -2,7 +2,7 @@ import { createContext } from './context.mjs';
 import { rmDir } from './install.mjs';
 import { removeShortcut } from './shortcut.mjs';
 import { readState } from './state.mjs';
-import { rollback, selfInstall, start } from './start.mjs';
+import { rollback, selfInstall, start, waitForExit } from './start.mjs';
 import { update } from './update.mjs';
 import { userDataDir } from './paths.mjs';
 
@@ -40,6 +40,8 @@ export async function main(argv, { env = process.env, print = (line) => console.
   try {
     switch (command) {
       case 'start': {
+        const after = Number(argv.find((arg) => arg.startsWith('--after='))?.slice('--after='.length));
+        if (Number.isInteger(after) && after > 0) await waitForExit(after);
         const result = await start(ctx);
         if (result.rolledBack) print(`howlness ${result.failed} would not start, so ${result.started} is running instead.`);
         return 0;

@@ -1,6 +1,7 @@
 import { BrowserWindow, Notification, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
+import type { UpdateManager } from './updates.js';
 import { isAppUrl, isSafeExternalUrl, type NodeStatus } from './logic.js';
 import { checkOpenRouterKey } from '../src/lib/keyShape.js';
 
@@ -16,6 +17,8 @@ export interface IpcContext {
   notificationsEnabled: boolean;
   browserUrl: (info: Awaited<ReturnType<EngineSupervisor['engineInfo']>>) => Promise<string>;
   browserControlPort: () => Promise<number>;
+  updates: UpdateManager;
+  quit: () => void;
 }
 
 /**
@@ -48,6 +51,12 @@ export function registerIpc(context: IpcContext): void {
     }
   });
   handle('howlness:node-status', () => context.nodeStatus());
+  handle('howlness:update-status', () => context.updates.status());
+  handle('howlness:apply-update', () => {
+    // The launcher waits for this process to exit before it starts the pending version, so quit right after it is spawned.
+    context.updates.apply();
+    setTimeout(() => context.quit(), 100);
+  });
   handle('howlness:restart-engine', async () => {
     await context.supervisor.boot();
   });
