@@ -1,4 +1,17 @@
 import { expect, test } from '@playwright/test';
+import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
+
+test('Copilot Skills and MCP use nested source tabs', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mockCopilotSources(page);
+  await page.goto('/');
+  await checkCopilotSourceTabs(page);
+  expect(errors).toEqual([]);
+});
 
 test('configuration source tabs look interactive and switch sources', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {
@@ -19,7 +32,7 @@ test('configuration source tabs look interactive and switch sources', async ({ p
   await page.route('**/api/mcp-presets', (route) => route.fulfill({ json: { presets: [] } }));
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Configure', exact: true }).click();
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
 
   for (const [section, source, item] of [
     ['Skills', 'Skills source', 'skill'],

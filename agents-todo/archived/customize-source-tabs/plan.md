@@ -13,3 +13,7 @@ Give Skills and MCPs the same nested resource-source tabs as Agents in Customize
 ## Done
 
 Skills and MCPs show only the selected source group, with source counts and accessible tabs matching Agents. Existing import, refresh, and resource actions still work.
+
+## Result
+
+The Howlness library already had source tabs. Added the missing source tabs to the Copilot CLI view shared by Skills and MCP, including separate remembered selections and the always-on Howlness skills tab. Browser and visible Electron checks cover switching, counts, filtering, skill toggles, and remembered selections.

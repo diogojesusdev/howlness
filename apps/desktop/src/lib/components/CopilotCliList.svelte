@@ -1,8 +1,10 @@
 <script lang="ts">
+import { untrack } from 'svelte';
 import type { CopilotCliResource } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import { loadSubtab, saveSubtab } from '../subtab-store';
 
 export interface ShippedItem {
   name: string;
@@ -24,21 +26,33 @@ const rows = $derived<CopilotCliResource[]>((kind === 'skill' ? inventory?.skill
 
 let query = $state('');
 let working = $state<string | null>(null);
+let chosen = $state(untrack(() => loadSubtab(`copilot-${kind}`)));
 
-const visible = $derived(rows.filter((row) => {
+function matches(name: string, detail: string): boolean {
   const q = query.trim().toLowerCase();
-  return !q || row.name.toLowerCase().includes(q) || row.group.toLowerCase().includes(q) || (row.detail ?? '').toLowerCase().includes(q);
-}));
+  return !q || name.toLowerCase().includes(q) || detail.toLowerCase().includes(q);
+}
 const groups = $derived.by(() => {
   const map = new Map<string, CopilotCliResource[]>();
-  for (const row of visible) map.set(row.group, [...(map.get(row.group) ?? []), row]);
-  return [...map].map(([label, items]) => ({ label, items }));
+  for (const row of rows) map.set(row.group, [...(map.get(row.group) ?? []), row]);
+  return [...map].map(([label, items]) => ({ id: `cli:${label}`, label, items }));
 });
-const shippedVisible = $derived(shipped.filter((item) => {
-  const q = query.trim().toLowerCase();
-  return !q || item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q);
-}));
+const subtabs = $derived([
+  ...groups.map((group) => ({ id: group.id, label: group.label, count: group.items.length })),
+  ...(shipped.length ? [{ id: 'shipped', label: 'Howlness', count: shipped.length }] : []),
+]);
+const activeId = $derived(subtabs.find((tab) => tab.id === chosen)?.id ?? subtabs[0]?.id ?? '');
+const visibleGroups = $derived(groups.filter((group) => group.id === activeId).map((group) => ({
+  ...group,
+  items: group.items.filter((row) => matches(row.name, `${row.group} ${row.detail ?? ''}`)),
+})));
+const shippedVisible = $derived(activeId === 'shipped' ? shipped.filter((item) => matches(item.name, item.description)) : []);
 const off = $derived(rows.filter((row) => !row.enabled).length);
+
+function pick(id: string): void {
+  chosen = id;
+  saveSubtab(`copilot-${kind}`, id);
+}
 
 async function set(names: string[], enabled: boolean, key: string): Promise<void> {
   if (enabled && kind === 'mcp' && !window.confirm(`Enable ${names.length === 1 ? names[0] : `${names.length} MCP servers`} in the Copilot CLI? It starts the program its entry names.`)) return;
@@ -73,7 +87,17 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
     <p class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</p>
   {/if}
 
-  {#each groups as group (group.label)}
+  {#if subtabs.length > 1}
+    <div class="subtabs" role="tablist" aria-label={`Copilot ${noun} source`}>
+      {#each subtabs as tab (tab.id)}
+        <button type="button" role="tab" aria-selected={activeId === tab.id} class="subtab" class:active={activeId === tab.id} onclick={() => pick(tab.id)}>
+          {tab.label} <span class="subtab-count">{tab.count}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#each visibleGroups.filter((group) => group.items.length > 0) as group (group.label)}
     <div class="cli-group">
       <div class="cli-group-bar">
         <span class="cli-group-name">{group.label}</span>
@@ -109,7 +133,8 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
 
   {#if inventory && !inventory.error && rows.length === 0}
     <p class="ws-faint small">The Copilot CLI lists no {noun}.</p>
-  {:else if rows.length > 0 && groups.length === 0 && shippedVisible.length === 0}
+  {/if}
+  {#if subtabs.length > 0 && visibleGroups.every((group) => group.items.length === 0) && shippedVisible.length === 0}
     <p class="ws-faint small">Nothing matches “{query}”.</p>
   {/if}
 

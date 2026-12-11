@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { changeRow } from './change-picker';
+import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
 
 /**
  * The desktop shell, in a real Electron window: it starts and supervises the engine, the
@@ -125,7 +126,7 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
     })),
   } }));
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole('button', { name: 'Configure', exact: true }).click();
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
   await page.getByRole('tab', { name: /^Agents/ }).click();
   const tabs = page.getByRole('tablist', { name: 'Agents source' });
   const copilot = tabs.getByRole('tab', { name: /Copilot/ });
@@ -135,6 +136,18 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
   await copilot.click();
   await expect(copilot).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: /^copilot-agent\b/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Copilot Skills and MCP source tabs work in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await mockCopilotSources(page);
+  await page.reload();
+  await checkCopilotSourceTabs(page);
+  await page.screenshot({ path: testInfo.outputPath('copilot-source-tabs.png') });
   expect(errors).toEqual([]);
 });
 
