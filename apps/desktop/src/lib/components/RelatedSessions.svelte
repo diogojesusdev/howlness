@@ -7,8 +7,9 @@ import StateMark from './StateMark.svelte';
 
 /**
  * "Related sessions" under a reply: a button per session the reply launched, messaged, linked or mentions.
- * A click opens it; the button shows what is useful at a glance (state, model, branch or change, progress,
- * last activity, and the last result once it finished).
+ * A click opens it; the button shows what is useful at a glance (state, relation, the OpenSpec change it
+ * works on, progress, last activity, and the last result once it finished) — never the backend, the model
+ * or the branch.
  */
 let { refs, note = 'Related sessions' }: { refs: Array<RelatedRef | { id: string; relation?: Relation }>; note?: string } = $props();
 
@@ -34,8 +35,7 @@ const rows = $derived(refs.map((ref) => {
           <span class="hl-rel-meta">
             <span class={`hl-rel-state ${info.state}`}>{info.stateLabel}</span>
             {#if ref.relation}<span>{RELATION_LABEL[ref.relation]}</span>{/if}
-            {#if info.engine}<span>{info.engine}</span>{/if}
-            {#if info.where}<span class="hl-rel-where"><Icon name="git-branch" size={10} />{info.where}</span>{/if}
+            {#if info.where}<span>{info.where}</span>{/if}
             {#if info.progress}<span>{info.progress}</span>{/if}
             <span class="hl-rel-time">{fmtTime(info.activityAt)}</span>
           </span>
@@ -67,7 +67,6 @@ const rows = $derived(refs.map((ref) => {
   .hl-rel-state.running { color: #a4c04a; }
   .hl-rel-state.needs { color: var(--warn); }
   .hl-rel-state.error { color: var(--error); }
-  .hl-rel-where { display: inline-flex; align-items: center; gap: 3px; }
   .hl-rel-time { margin-left: auto; color: var(--faint); }
   .hl-rel-result { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

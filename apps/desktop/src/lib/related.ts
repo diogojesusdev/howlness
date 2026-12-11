@@ -1,5 +1,4 @@
 import type { SessionSummary, TimelineItem } from '@howlness/protocol';
-import { shortModel } from './format';
 import { launchedState, type LaunchedState } from './orchestration';
 
 /**
@@ -109,9 +108,7 @@ export interface RelatedInfo {
   state: LaunchedState;
   /** "Needs you", "Running", "Failed", "Stopped" or "Idle". */
   stateLabel: string;
-  /** Backend and model on one line, e.g. "copilot · claude sonnet-5.5". */
-  engine: string;
-  /** The branch, or the OpenSpec change and stage. */
+  /** The OpenSpec change and stage, when the session works on one. */
   where: string;
   progress: string;
   /** When it last did something (the caller formats it). */
@@ -123,13 +120,11 @@ export interface RelatedInfo {
 export function relatedInfo(session: SessionSummary): RelatedInfo {
   const state = launchedState(session);
   const change = session.openspec;
-  const where = change ? `${change.change}${change.stage ? ` · ${change.stage}` : ''}` : session.branch ?? '';
+  const where = change ? `${change.change}${change.stage ? ` · ${change.stage}` : ''}` : '';
   const total = session.todosTotal ?? 0;
   return {
     state,
     stateLabel: session.state === 'interrupted' ? 'Stopped' : STATE_LABEL[state],
-    engine: [session.backend === 'copilot' ? 'copilot' : session.backend ? 'openrouter' : '', session.model ? shortModel(session.model) : '']
-      .filter(Boolean).join(' · '),
     where,
     progress: total > 0 ? `${session.todosDone ?? 0}/${total} todos` : '',
     activityAt: session.lastTurnEndedAt ?? session.updatedAt,
