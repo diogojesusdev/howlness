@@ -1324,6 +1324,10 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-branch-field { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ws-branch-field input { background: #201c19; color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: 13px; }
 .ws-sc-path { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The collapse button sits on the title row; Add and Import take the row below and wrap when the rail is narrow */
+.hz-ws-head { row-gap: 6px; }
+.hz-ws-head .hz-head-actions { display: flex; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; margin-left: 0; }
+.hz-ws-head .hz-collapse { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-md); min-width: var(--ctl-md); padding: 0 7px; }
 .hz-head-actions { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
 /* Add is pressed while its form is open: the button says Close and keeps the accent */
 .hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }

@@ -652,17 +652,17 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   </button>
 
   <!-- The whole strip collapses the panel; the buttons inside stop the click so they keep their own job. -->
-  <div class="ws-sessions-head" role="presentation" style="cursor: pointer" onclick={() => onCollapse?.()}>
+  <div class="ws-sessions-head hz-ws-head" role="presentation" style="cursor: pointer" onclick={() => onCollapse?.()}>
     <h3 class="ws-sessions-title">Workspaces</h3>
+    {#if onCollapse}
+      <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
+        aria-expanded="true" onclick={(event) => { event.stopPropagation(); onCollapse(); }}>«</button>
+    {/if}
     <span class="hz-head-actions">
       <button type="button" class="ws-btn-small" class:on={adding} aria-pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
         <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
       </button>
       <CopilotAppImport />
-      {#if onCollapse}
-        <button type="button" class="hz-collapse" title="Collapse the repos and folders panel" aria-label="Collapse the repos and folders panel"
-          aria-expanded="true" onclick={(event) => { event.stopPropagation(); onCollapse(); }}>«</button>
-      {/if}
     </span>
   </div>
 

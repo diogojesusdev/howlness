@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { changeRow } from './change-picker';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
+import { checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
 /**
  * The desktop shell, in a real Electron window: it starts and supervises the engine, the
@@ -148,6 +149,17 @@ test('Copilot Skills and MCP source tabs work in the desktop window', async ({},
   await page.reload();
   await checkCopilotSourceTabs(page);
   await page.screenshot({ path: testInfo.outputPath('copilot-source-tabs.png') });
+  expect(errors).toEqual([]);
+});
+
+test('a narrow Workspaces rail keeps its collapse button in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await narrowWorkspacesRail(page);
+  await page.reload();
+  await page.screenshot({ path: testInfo.outputPath('workspaces-rail-narrow.png') });
+  await checkWorkspacesRailHead(page);
   expect(errors).toEqual([]);
 });
 
