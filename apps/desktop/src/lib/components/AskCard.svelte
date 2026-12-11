@@ -2,6 +2,7 @@
 import type { AttachmentRef, Question } from '@howlness/protocol';
 import { MAX_ATTACHMENTS, uploadAttachments } from '../attachments';
 import { findSecret } from '../secretDetect';
+import { splitQuestionBody } from '../questionBody';
 import AttachmentChips from './AttachmentChips.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
@@ -32,6 +33,7 @@ let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 // An answer can be attachments with no text, so the timestamp is the reliable flag.
 let answered = $derived(!!question.answeredAt);
+const content = $derived(splitQuestionBody(question.question));
 
 /** The value the user said is not a secret, so the warning does not come back for it. */
 let notSecret = $state<string | null>(null);
@@ -124,10 +126,13 @@ async function dismiss() {
     {#if answered}Answered{:else}Question for you{/if}
     {#if question.ref}<span class="ws-faint">· {question.ref}</span>{/if}
   </div>
-  <div class="hl-ask-q">{question.question}</div>
   {#if question.context}
     <div class="hl-ask-context"><Markdown text={question.context} /></div>
   {/if}
+  {#if content.body}
+    <div class="hl-ask-context"><Markdown text={content.body} /></div>
+  {/if}
+  <div class="hl-ask-q"><Markdown text={content.ask} /></div>
 
   {#if answered}
     <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>Answer:</strong> {question.answer || 'Attachments only'}</div>
@@ -199,11 +204,11 @@ async function dismiss() {
 </div>
 
 <style>
-  .hl-ask-choice-head { display: flex; align-items: center; gap: 7px; }
+  .hl-ask-choice-head { display: flex; align-items: center; gap: 5px; }
   .hl-ask-choice-mark { color: var(--faint); }
   .hl-ask-choice.on .hl-ask-choice-mark { color: var(--warn); }
-  .hl-ask-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-  .hl-ask-pickers { display: flex; gap: 6px; }
+  .hl-ask-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .hl-ask-pickers { display: flex; min-width: 0; }
   .hl-ask.drag { border-color: var(--primary); }
   .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
 </style>

@@ -275,8 +275,11 @@ test('adds a remote PR from the desktop review form', async ({}, testInfo) => {
   expect(errors).toEqual([]);
 });
 
-test('a session on the shell-started engine round-trips a question', async () => {
+test('a session on the shell-started engine shows compact Markdown questions and round-trips an answer', async ({}, testInfo) => {
   const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   const { port, token } = await bridgeInfo(page);
 
@@ -296,9 +299,37 @@ test('a session on the shell-started engine round-trips a question', async () =>
 
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator('.hl-ask-context')).toContainText('mock provider');
+  const contextBounds = await card.locator('.hl-ask-context').boundingBox();
+  const askBounds = await card.locator('.hl-ask-q').boundingBox();
+  expect(contextBounds!.y + contextBounds!.height).toBeLessThan(askBounds!.y);
+
+  await page.evaluate(async () => {
+    const modulePath = '/src/lib/store.svelte.ts';
+    const { store } = await import(modulePath);
+    const item = store.timeline.find((entry: { kind: string }) => entry.kind === 'question');
+    item.question.context = 'I checked the **warm amber** palette.';
+    item.question.question = 'Three directions:\n\n1. **Howl mark:** a bold curve.\n2. **Moon call:** a crescent.\n3. **Agent links:** a linked-node mark.\n\nWhich **direction** should I develop?';
+  });
+  await expect(card.locator('.hl-ask-context strong').first()).toHaveText('warm amber');
+  await expect(card.locator('.hl-ask-context ol li')).toHaveCount(3);
+  await expect(card.locator('.hl-ask-q')).toHaveText('Which direction should I develop?');
+  await expect(card.locator('.hl-ask-q strong')).toHaveText('direction');
+  const accentWidth = await card.locator('.hl-ask-q').evaluate((element) => parseFloat(getComputedStyle(element).borderLeftWidth));
+  expect(accentWidth).toBeGreaterThan(1);
+  expect(accentWidth).toBeLessThanOrEqual(2);
+  await expect(card).toHaveCSS('padding', '6px 8px');
+  await expect(card).toHaveCSS('row-gap', '5px');
+  await expect(card.locator('.hl-ask-choice').first()).toHaveCSS('padding', '5px 8px');
+  await page.screenshot({ path: testInfo.outputPath('compact-markdown-question.png') });
+  await card.evaluate((element) => { element.style.maxWidth = '560px'; });
+  const overflow = await card.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(overflow).toBe(false);
   await page.getByRole('radio', { name: /The focused change/ }).click();
+  await expect(card.locator('textarea')).toHaveValue('The focused change (recommended)');
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('The focused change');
+  expect(errors).toEqual([]);
 });
 
 test('renders compact prompts and readable responses in the desktop window', async ({}, testInfo) => {
