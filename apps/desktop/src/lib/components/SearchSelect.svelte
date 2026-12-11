@@ -221,7 +221,7 @@ $effect(() => {
   {#if open}
     <div class="hl-select-pop" bind:this={popupEl}>
       {#if searchable}
-        <Input bind:el={searchEl} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeOption ? `${listId}-${activeIndex}` : undefined} aria-label={ariaLabel ? `Filter ${ariaLabel.toLowerCase()}` : 'Filter options'} placeholder={searchPlaceholder} autocomplete="off" spellcheck="false" bind:value={query} oninput={() => { active = 0; onsearch?.(query); }} onkeydown={onMenuKeydown} class="hl-select-search" />
+        <Input bind:el={searchEl} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeOption ? `${listId}-${activeIndex}` : undefined} aria-label={ariaLabel ? `Filter ${ariaLabel.toLowerCase()}` : 'Filter options'} placeholder={searchPlaceholder} autocomplete="off" spellcheck="false" bind:value={query} oninput={(event) => { active = 0; onsearch?.(event.currentTarget.value); }} onkeydown={onMenuKeydown} class="hl-select-search" />
       {/if}
 
       <div
