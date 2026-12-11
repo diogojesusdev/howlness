@@ -44,6 +44,51 @@ async function startReview(page: Page) {
   await dialog.getByRole('button', { name: 'Start review', exact: true }).click();
 }
 
+test('switching sections keeps the workspace and review state without reloading the diff or threads', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const number = 10000 + Date.now() % 10000;
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  let diffLoads = 0;
+  let threadLoads = 0;
+  let freshnessLoads = 0;
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === `/api/reviews/${review.id}/diff`) diffLoads++;
+    if (url.pathname === `/api/reviews/${review.id}/threads`) threadLoads++;
+    if (url.pathname === `/api/reviews/${review.id}/freshness`) freshnessLoads++;
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const workspacePage = page.getByRole('region', { name: 'Workspace' });
+  await expect(workspacePage).toBeVisible();
+  await workspacePage.evaluate((element) => { element.setAttribute('data-navigation-test', 'retained'); });
+  const sections = page.getByRole('navigation', { name: 'Sections' });
+  await sections.getByRole('button', { name: /PR Reviews/ }).click();
+  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
+  await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Changed file', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /Drafts/ }).click();
+  await page.getByLabel('Summary', { exact: true }).fill('Unsent review summary');
+  const initialDiffLoads = diffLoads;
+  const initialThreadLoads = threadLoads;
+
+  await sections.getByRole('button', { name: 'Workspace' }).click();
+  await expect(workspacePage).toHaveAttribute('data-navigation-test', 'retained');
+  await sections.getByRole('button', { name: /PR Reviews/ }).click();
+  await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('Unsent review summary');
+  await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
+  expect(diffLoads).toBe(initialDiffLoads);
+  expect(threadLoads).toBe(initialThreadLoads);
+  await sections.getByRole('button', { name: 'Workspace' }).click();
+  const hiddenFreshnessLoads = freshnessLoads;
+  await page.waitForTimeout(16_000);
+  expect(freshnessLoads).toBe(hiddenFreshnessLoads);
+  await sections.getByRole('button', { name: /PR Reviews/ }).click();
+  await expect.poll(() => freshnessLoads).toBeGreaterThan(hiddenFreshnessLoads);
+  await expect.poll(() => threadLoads).toBeGreaterThan(initialThreadLoads);
+  await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('Unsent review summary');
+});
+
 test('adds remote pull requests by link or by repository search', async ({ page }) => {
   await page.route('**/api/repos?*', (route) => route.fulfill({ json: { repos: [{ host: 'h.example', repo: 'acme/widgets' }], note: null } }));
   await page.route('**/api/review-pull-requests?*', (route) => route.fulfill({ json: [{ number: 5, title: 'Widgets', url: 'https://h.example/acme/widgets/pull/5', state: 'OPEN', draft: false }] }));

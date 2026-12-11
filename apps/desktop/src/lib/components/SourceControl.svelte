@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { ScopeGitRepo } from '@howlness/protocol';
 import { api } from '../api';
+import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ScmColumn from './ScmColumn.svelte';
 import Spinner from './Spinner.svelte';
@@ -58,7 +59,7 @@ $effect(() => {
   let live = true;
   const isCurrent = () => live;
   void loadChange(name, id, isCurrent);
-  const timer = setInterval(() => { if (!document.hidden) void loadChange(name, id, isCurrent); }, POLL_MS);
+  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void loadChange(name, id, isCurrent); }, POLL_MS);
   return () => { live = false; clearInterval(timer); };
 });
 

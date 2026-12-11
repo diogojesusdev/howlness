@@ -65,8 +65,7 @@ async function loadGit() {
 
 $effect(() => {
   const id = scopeKey;
-  if (!id) return;
-  untrack(() => { git = null; });
+  if (!id || store.tab !== 'workspace') return;
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
   const refresh = async () => {

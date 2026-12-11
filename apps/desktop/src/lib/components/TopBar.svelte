@@ -3,9 +3,6 @@ import { store } from '../store.svelte';
 import { isDesktop } from '../boot';
 import { openInBrowser } from '../shell';
 import Icon from './Icon.svelte';
-import Spinner from './Spinner.svelte';
-
-let busyTab = $state<'reviews' | null>(null);
 
 /** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'openrouter');
@@ -22,19 +19,8 @@ const copilotWarning = $derived.by(() => {
   return '';
 });
 
-async function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
+function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
   store.tab = tab;
-  if (tab !== 'reviews') return;
-  // The review list comes from `gh` over the network: show the wait on the tab itself.
-  if (store.reviews.length > 0) return;
-  busyTab = 'reviews';
-  try {
-    await store.loadReviews();
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  } finally {
-    busyTab = null;
-  }
 }
 
 async function openBrowser() {
@@ -58,7 +44,7 @@ async function openBrowser() {
       {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
     </button>
     <button type="button" class="hl-tab" class:on={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
-      {#if busyTab === 'reviews'}<Spinner size={13} />{:else}<Icon name="git-pull-request" size={15} />{/if}
+      <Icon name="git-pull-request" size={15} />
       PR Reviews
     </button>
   </nav>

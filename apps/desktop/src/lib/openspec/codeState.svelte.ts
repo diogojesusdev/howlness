@@ -36,7 +36,7 @@ export class ChangeEnv {
     this.error = null;
     this.pair = null;
     void this.load();
-    const timer = setInterval(() => { if (!document.hidden) void this.load(); }, ENV_POLL_MS);
+    const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, ENV_POLL_MS);
     const stop = onOpenSpecChanged(scopeId, (changed) => { if (!changed || changed === change) void this.load(); }, 400);
     return () => {
       if (this.#change === change) this.#change = null;
@@ -166,7 +166,7 @@ export class ChangePrs {
     this.prs = null;
     this.error = null;
     void this.load();
-    const timer = setInterval(() => { if (!document.hidden) void this.load(); }, PR_POLL_MS);
+    const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, PR_POLL_MS);
     return () => {
       if (this.#change === change) this.#change = null;
       clearInterval(timer);

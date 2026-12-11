@@ -7,6 +7,11 @@
   import TopBar from './lib/components/TopBar.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import { store } from './lib/store.svelte';
+
+  let visitedReviews = $state(false);
+  $effect(() => {
+    if (store.tab === 'reviews') visitedReviews = true;
+  });
 </script>
 
 <div class="hl-app">
@@ -46,15 +51,26 @@
       </div>
     {:else if store.loading}
       <div class="hl-empty"><div class="hl-empty-card"><span class="ws-spinner"></span><p>Starting the engine…</p></div></div>
-    {:else if store.tab === 'configure'}
-      <ConfigurePage />
-    {:else if store.tab === 'settings'}
-      <SettingsPage />
-    {:else if store.tab === 'reviews'}
-      <ReviewsPage />
     {:else}
-      <WorkspacePage />
+      <div class="page-view" hidden={store.tab !== 'workspace'}>
+        <WorkspacePage />
+      </div>
+      {#if visitedReviews}
+        <div class="page-view" hidden={store.tab !== 'reviews'}>
+          <ReviewsPage />
+        </div>
+      {/if}
+      {#if store.tab === 'configure'}
+        <ConfigurePage />
+      {:else if store.tab === 'settings'}
+        <SettingsPage />
+      {/if}
     {/if}
   </main>
   <Toasts />
 </div>
+
+<style>
+  .page-view { display: grid; min-width: 0; min-height: 0; }
+  .page-view[hidden] { display: none; }
+</style>

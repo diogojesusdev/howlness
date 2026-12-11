@@ -90,6 +90,7 @@ let picked = $state<string[]>([]);
 /** The comment being posted (a finding id, or a draft id). */
 let posting = $state<string | null>(null);
 const POLL_MS = 15_000;
+let hiddenAt: number | null = null;
 
 const ACTIVE = new Set<ReviewRun['state']>(['queued', 'running']);
 const REVIEW_VERDICTS: Record<string, string> = { APPROVE: 'No issues found', APPROVE_WITH_CHANGES: 'Suggestions', REVISE: 'Changes needed' };
@@ -119,7 +120,16 @@ const runningCheck = $derived(selected?.checks?.find((check) => check.state === 
 const headMoved = $derived(!!(lastDone?.headSha && selected?.headSha && lastDone.headSha !== selected.headSha));
 
 $effect(() => {
-  void store.loadReviews();
+  if (store.tab !== 'reviews') {
+    hiddenAt = Date.now();
+    return;
+  }
+  const refreshThreads = hiddenAt !== null && Date.now() - hiddenAt >= POLL_MS;
+  hiddenAt = null;
+  untrack(() => {
+    void store.loadReviews().catch((error) => store.toast('error', errorText(error)));
+    if (refreshThreads && selectedKey) void loadThreads();
+  });
 });
 
 // Reload the diff only when another review is selected, not on every list refresh.
@@ -187,7 +197,7 @@ $effect(() => {
 
 $effect(() => {
   const id = selectedKey;
-  if (!id || !visible) return;
+  if (!id || !visible || store.tab !== 'reviews') return;
   void untrack(() => pollFreshness(id));
   const timer = setInterval(() => void pollFreshness(id), POLL_MS);
   const clock = setInterval(() => { tick = Date.now(); }, 5000);
@@ -196,7 +206,7 @@ $effect(() => {
 
 // While a review or an addressed check runs, keep its state fresh.
 $effect(() => {
-  if (!activeRun && !runningCheck) return;
+  if (store.tab !== 'reviews' || (!activeRun && !runningCheck)) return;
   const timer = setInterval(() => void store.loadReviews(), 2500);
   return () => clearInterval(timer);
 });

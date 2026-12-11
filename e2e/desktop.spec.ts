@@ -163,6 +163,29 @@ test('a narrow Workspaces rail keeps its collapse button in the desktop window',
   expect(errors).toEqual([]);
 });
 
+test('switches sections without rebuilding the workspace in the desktop window', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  const workspacePage = page.getByRole('region', { name: 'Workspace' });
+  await expect(workspacePage).toBeVisible({ timeout: 90_000 });
+  await workspacePage.evaluate((element) => { element.setAttribute('data-navigation-test', 'retained'); });
+  const sections = page.getByRole('navigation', { name: 'Sections' });
+  await sections.getByRole('button', { name: /PR Reviews/ }).click();
+  await expect(workspacePage).toBeHidden();
+  await expect(sections.getByRole('button', { name: /PR Reviews/ })).toHaveClass(/on/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('reviews-navigation.png') });
+  await sections.getByRole('button', { name: 'Workspace' }).click();
+  await expect(workspacePage).toBeVisible();
+  await expect(workspacePage).toHaveAttribute('data-navigation-test', 'retained');
+  await expect(sections.getByRole('button', { name: 'Workspace' })).toHaveClass(/on/);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('workspace-navigation.png') });
+  expect(errors).toEqual([]);
+});
+
 test('starts the engine itself and the page reaches it through the bridge', async () => {
   const { app: shell, page } = await launch();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });

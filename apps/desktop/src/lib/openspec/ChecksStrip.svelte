@@ -54,7 +54,7 @@ $effect(() => {
   shown = change;
   report = null;
   void load(change);
-  const timer = setInterval(() => { if (!document.hidden) void load(change); }, POLL_MS);
+  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(change); }, POLL_MS);
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === change) void load(change); }, 300);
   return () => {
     if (shown === change) shown = null;
