@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtContext, fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
+import { contextTiers, fmtContext, fmtCredits, fmtTokens, fmtUsd, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -57,5 +57,25 @@ describe('fmtContext', () => {
   it('is empty for missing sizes', () => {
     expect(fmtContext(0)).toBe('');
     expect(fmtContext(NaN)).toBe('');
+  });
+});
+
+describe('contextTiers', () => {
+  it('lists each ceiling once below a 1M window', () => {
+    expect(contextTiers(1_048_576)).toEqual([32_000, 64_000, 128_000, 200_000, 256_000, 512_000]);
+  });
+  it('keeps a 1M tier when the window is larger', () => {
+    expect(contextTiers(2_097_152)).toEqual([32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000]);
+  });
+  it('keeps tiers that read differently from a smaller maximum', () => {
+    expect(contextTiers(131_072)).toEqual([32_000, 64_000, 128_000]);
+    expect(contextTiers(524_288)).toEqual([32_000, 64_000, 128_000, 200_000, 256_000, 512_000]);
+    expect(contextTiers(163_840)).toEqual([32_000, 64_000, 128_000]);
+  });
+  it('is empty without a window, and never offers the maximum itself', () => {
+    expect(contextTiers(null)).toEqual([]);
+    expect(contextTiers(0)).toEqual([]);
+    expect(contextTiers(32_000)).toEqual([]);
+    expect(contextTiers(33_000)).toEqual([32_000]);
   });
 });

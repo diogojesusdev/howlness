@@ -1,7 +1,7 @@
 <script lang="ts">
 import Input from '../ui/Input.svelte';
 import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
-import { fmtContext, shortModel } from '../format';
+import { contextTiers, fmtContext, shortModel } from '../format';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -22,13 +22,10 @@ const copilot = $derived((store.activeSession?.backend ?? store.backend) === 'co
 const contextOptions = $derived(store.activeSession
   ? store.activeSession.contextOptions ?? []
   : [{ value: 'default' as const, name: 'Default' }, { value: 'long_context' as const, name: 'Long' }]);
-const contextLimits = $derived(model?.contextWindow
-  ? [...new Set([32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000, model.contextWindow])]
-    .filter((size) => size <= model.contextWindow!).sort((a, b) => a - b)
-  : []);
+const contextLimits = $derived(contextTiers(model?.contextWindow));
 const contextLabel = $derived(copilot
   ? contextOptions.find((item) => item.value === store.picks.contextTier)?.name ?? 'Default'
-  : store.picks.contextLimit ? `${Math.round(store.picks.contextLimit / 1000)}k` : 'Model max');
+  : store.picks.contextLimit ? fmtContext(store.picks.contextLimit) : 'Model max');
 
 const MODES: Array<{ id: SessionMode; hint: string }> = [
   { id: 'autopilot', hint: 'Keeps going until the goal is done; asks only when it truly cannot continue.' },
@@ -209,7 +206,7 @@ async function chooseModel(item: ModelInfo) {
           {#each contextLimits as size (size)}
             <button type="button" class="hl-picker-item" class:on={size === store.picks.contextLimit} role="menuitem"
               onclick={() => apply('context', 'contextLimit', size)}>
-              <span>{Math.round(size / 1000)}k tokens</span>
+              <span>{fmtContext(size)} tokens</span>
             </button>
           {/each}
         {/if}

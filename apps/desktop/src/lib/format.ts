@@ -51,6 +51,19 @@ export function fmtContext(value: number): string {
   return `${String(Math.round(value / 100_000) / 10)}M`;
 }
 
+/**
+ * Caps offered under "Model maximum": the fixed ladder, minus anything that is not a smaller window.
+ * A tier equal to the maximum, or one `fmtContext` renders like the maximum (1_000_000 on a 1M window),
+ * would be a second row for the same ceiling, so it is dropped instead of listed.
+ */
+export function contextTiers(contextWindow: number | null | undefined): number[] {
+  if (!contextWindow || !Number.isFinite(contextWindow) || contextWindow <= 0) return [];
+  const maxLabel = fmtContext(contextWindow);
+  return [32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000]
+    .filter((size) => size < contextWindow && fmtContext(size) !== maxLabel)
+    .sort((a, b) => a - b);
+}
+
 export function fmtDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
   if (ms < 1000) return `${Math.round(ms)}ms`;
