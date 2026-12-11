@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
@@ -93,10 +95,10 @@ async function ship() {
   </header>
   {#if repo && showComments}
     <nav class="scm-subtabs" aria-label="Repo views">
-      <button type="button" class="ws-tab" class:active={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes</button>
-      <button type="button" class="ws-tab" class:active={tab === 'comments'} onclick={() => (tab = 'comments')}>
+      <Tab selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes</Tab>
+      <Tab selected={tab === 'comments'} onclick={() => (tab = 'comments')}>
         Review comments{openCount !== null ? ` (${openCount} open)` : ''}
-      </button>
+      </Tab>
     </nav>
   {/if}
   <div class="scm-col-body">
@@ -105,26 +107,26 @@ async function ship() {
     {:else}
       {#if tab === 'changes' || !showComments}
         {#if next}
-          <p class="hl-git-next small"><span class="hl-chip {next.tone}">Next: {next.label}</span>
+          <p class="hl-git-next small"><Chip tone={next.tone}>Next: {next.label}</Chip>
             {#if request && !request.enabled && request.why}<span class="ws-faint">{request.why}</span>{/if}</p>
         {/if}
         <div class="hl-chips">
-          <span class="hl-chip" title="Local branch"><Icon name="git-branch" size={11} />{repo.branch ?? 'detached'}</span>
-          {#if repo.behind > 0}<span class="hl-chip warn"><Icon name="arrow-down" size={11} />{repo.behind} behind</span>{/if}
-          {#if repo.ahead > 0}<span class="hl-chip info"><Icon name="arrow-up" size={11} />{repo.ahead} ahead</span>{/if}
-          {#if repo.changed > 0}<span class="hl-chip info"><Icon name="circle-dot" size={11} />{repo.changed} uncommitted</span>{/if}
-          {#if repo.detached}<span class="hl-chip warn">detached</span>{/if}
+          <Chip title="Local branch"><Icon name="git-branch" size={11} />{repo.branch ?? 'detached'}</Chip>
+          {#if repo.behind > 0}<Chip tone="warn"><Icon name="arrow-down" size={11} />{repo.behind} behind</Chip>{/if}
+          {#if repo.ahead > 0}<Chip tone="info"><Icon name="arrow-up" size={11} />{repo.ahead} ahead</Chip>{/if}
+          {#if repo.changed > 0}<Chip tone="info"><Icon name="circle-dot" size={11} />{repo.changed} uncommitted</Chip>{/if}
+          {#if repo.detached}<Chip tone="warn">detached</Chip>{/if}
           {#if repo.pr}
-            <span class="hl-chip info"><Icon name="git-pull-request" size={11} />PR #{repo.pr.number} · {repo.pr.state}{repo.pr.draft ? ' · draft' : ''}</span>
+            <Chip tone="info"><Icon name="git-pull-request" size={11} />PR #{repo.pr.number} · {repo.pr.state}{repo.pr.draft ? ' · draft' : ''}</Chip>
           {/if}
         </div>
         {#if repo.pr?.checks}
           {@const c = repo.pr.checks}
           <div class="scm-checks" role="group" aria-label="Pull request checks">
             <span class="scm-checks-label">Checks</span>
-            <span class="hl-chip ok" title="Checks that passed"><Icon name="check" size={11} />{c.passing} passed</span>
-            <span class="hl-chip err" title="Checks that failed"><Icon name="x" size={11} />{c.failing} failed</span>
-            <span class="hl-chip" title="Checks still running or waiting"><Icon name="clock" size={11} />{c.pending} pending</span>
+            <Chip tone="ok" title="Checks that passed"><Icon name="check" size={11} />{c.passing} passed</Chip>
+            <Chip tone="err" title="Checks that failed"><Icon name="x" size={11} />{c.failing} failed</Chip>
+            <Chip title="Checks still running or waiting"><Icon name="clock" size={11} />{c.pending} pending</Chip>
           </div>
         {/if}
         {#if repo.error}<div class="banner banner-error small">{repo.error}</div>{/if}

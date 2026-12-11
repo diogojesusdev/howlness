@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
@@ -195,8 +196,8 @@ async function setOverride(on: boolean) {
         </div>
       {:else if detail.reviewOverride}
         <div class="ws-lock-row">
-          <span class="hl-chip warn" title="The review gate is open for this change">Apply anyway is on
-            <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></span>
+          <Chip tone="warn" title="The review gate is open for this change">Apply anyway is on
+            <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></Chip>
         </div>
       {/if}
       <QuickArchive {scopeId} {detail} bind:asking={quickArchive} />

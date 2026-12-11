@@ -79,13 +79,13 @@ async function remove(secret: SecretInfo) {
 </script>
 
 <div class="ws-secrets" bind:this={box}>
-  <button type="button" class="ws-btn-tiny ws-secrets-btn" {disabled}
+  <Button size="sm" class="ws-secrets-btn" {disabled}
     aria-label="Secrets for the agent" aria-expanded={open}
     title="Give the agent a secret (token, password) without typing it in the chat"
     onclick={() => void toggle()}>
     <Icon name="key-round" size={13} />
     {#if secretsState.list.length > 0}<span class="ws-secrets-count">{secretsState.list.length}</span>{/if}
-  </button>
+  </Button>
   {#if open}
     <form class="ws-secrets-pop" onsubmit={submit} autocomplete="off">
       <div class="ws-secrets-title">Secrets for the agent</div>

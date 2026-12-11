@@ -291,7 +291,7 @@ function openInTab(): void {
       {:else if detail.binary}
         <div class="av-note">
           <span class="grow">{artifact.filename} · {Math.max(1, Math.round(artifact.size / 1024))} KB. It cannot be shown here.</span>
-          <a class="ws-btn-tiny" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename}><Icon name="download" size={12} />Download</a>
+          <Button size="sm" icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename}>Download</Button>
         </div>
       {:else}
         {#if detail.truncated}<div class="av-note warn">It is large: only the start is shown.</div>{/if}
@@ -331,7 +331,7 @@ function openInTab(): void {
   .av-note { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }
   .av-body.frame .av-note { margin: 8px; }
   .av-note .grow { flex: 1; }
-  .av-note a { display: inline-flex; gap: 4px; align-items: center; text-decoration: none; color: inherit; }
+  .av-note :global(a) { display: inline-flex; gap: 4px; align-items: center; text-decoration: none; color: inherit; }
   .av-note.warn { border-color: var(--warn); color: var(--warn); }
   .av-note.err { border-color: var(--error); color: var(--error); }
 </style>

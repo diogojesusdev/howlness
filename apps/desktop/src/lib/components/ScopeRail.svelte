@@ -1,4 +1,6 @@
 <script lang="ts">
+import MenuItem from '../ui/MenuItem.svelte';
+import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime } from '../format';
@@ -522,28 +524,28 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
     </button>
     {#if menu?.kind === kind && menu.id === session.id}
-      <div class="ws-menu" role="menu">
+      <Menu>
         {#if kind === 'archived'}
-          <button type="button" class="ws-menu-item" role="menuitem" onclick={() => sessionAction(session, 'restore')}>
+          <MenuItem onclick={() => sessionAction(session, 'restore')}>
             <Icon name="archive-restore" size={14} />Restore
-          </button>
+          </MenuItem>
         {:else}
-          <button type="button" class="ws-menu-item" role="menuitem" onclick={() => openSession(session.scopeId, session)}>
+          <MenuItem onclick={() => openSession(session.scopeId, session)}>
             <Icon name="message-square" size={14} />Open
-          </button>
+          </MenuItem>
           {#if rename !== null}
-            <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startSessionRename(session, rename)}>
+            <MenuItem onclick={() => startSessionRename(session, rename)}>
               <Icon name="pencil" size={14} />Rename…
-            </button>
+            </MenuItem>
           {/if}
-          <button type="button" class="ws-menu-item" role="menuitem" onclick={() => sessionAction(session, 'archive')}>
+          <MenuItem onclick={() => sessionAction(session, 'archive')}>
             <Icon name="archive" size={14} />Archive
-          </button>
+          </MenuItem>
         {/if}
-        <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => sessionAction(session, 'delete')}>
+        <MenuItem danger onclick={() => sessionAction(session, 'delete')}>
           <Icon name="trash" size={14} />Delete…
-        </button>
-      </div>
+        </MenuItem>
+      </Menu>
     {/if}
   </span>
 {/snippet}
@@ -879,27 +881,26 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
               <Icon name="more" size={15} stroke={2} />
             </button>
             {#if menu?.kind === 'scope' && menu.id === scope.id}
-              <div class="ws-menu" role="menu">
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startIn(scope.id)}>
+              <Menu>
+                <MenuItem onclick={() => startIn(scope.id)}>
                   <Icon name="message-square-plus" size={14} />New session
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" disabled={sessions.length === 0}
-                  onclick={() => startSelecting(scope.id)}>
+                </MenuItem>
+                <MenuItem disabled={sessions.length === 0} onclick={() => startSelecting(scope.id)}>
                   <Icon name="list-checks" size={14} />Select sessions…
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('folder'); }}>
+                </MenuItem>
+                <MenuItem onclick={() => { menu = null; void store.openIn('folder'); }}>
                   <Icon name="open-explorer" size={14} />Open in Explorer
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = null; void store.openIn('vscode'); }}>
+                </MenuItem>
+                <MenuItem onclick={() => { menu = null; void store.openIn('vscode'); }}>
                   <Icon name="open-vscode" size={14} />Open in VS Code
-                </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startRename(scope.id, scope.label)}>
+                </MenuItem>
+                <MenuItem onclick={() => startRename(scope.id, scope.label)}>
                   <Icon name="pencil" size={14} />Rename…
-                </button>
-                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={() => remove(scope.id, scope.label)}>
+                </MenuItem>
+                <MenuItem danger onclick={() => remove(scope.id, scope.label)}>
                   <Icon name="trash" size={14} />Remove from tab…
-                </button>
-              </div>
+                </MenuItem>
+              </Menu>
             {/if}
           </span>
         </div>

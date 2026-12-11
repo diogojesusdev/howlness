@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import type { SpecDetail } from '@howlness/protocol';
 import Markdown from '../components/Markdown.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
@@ -14,7 +15,7 @@ let mode = $state<'requirements' | 'file'>('requirements');
     <div class="os-detail-title">
       <span class="ws-key">Spec</span>
       <h3>{spec.id}</h3>
-      <span class="hl-chip">{spec.requirements} requirement{spec.requirements === 1 ? '' : 's'}</span>
+      <Chip>{spec.requirements} requirement{spec.requirements === 1 ? '' : 's'}</Chip>
     </div>
     <div class="ws-seg" role="group" aria-label="Spec view">
       <button type="button" aria-pressed={mode === 'requirements'} onclick={() => (mode = 'requirements')}>Requirements</button>

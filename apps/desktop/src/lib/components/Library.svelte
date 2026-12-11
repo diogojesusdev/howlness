@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
@@ -257,7 +259,7 @@ async function install(overwrite = false): Promise<void> {
 <Card as="section" class="library" aria-label={title}>
   <header class="ws-group-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
-    <span class="ws-count">{items.length}</span>
+    <Chip variant="count">{items.length}</Chip>
     {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />{/if}
     <Button disabled={installing || saving} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
@@ -288,9 +290,9 @@ async function install(overwrite = false): Promise<void> {
   {#if groups.length > 1}
     <div class="subtabs" role="tablist" aria-label={`${title} source`}>
       {#each groups as group (group.origin)}
-        <button type="button" role="tab" aria-selected={activeGroup?.origin === group.origin} class="subtab" class:active={activeGroup?.origin === group.origin} onclick={() => pick(group.origin)}>
+        <Tab variant="sub" selected={activeGroup?.origin === group.origin} role="tab" aria-selected={activeGroup?.origin === group.origin} onclick={() => pick(group.origin)}>
           {group.label} <span class="subtab-count">{group.items.length}</span>
-        </button>
+        </Tab>
       {/each}
     </div>
   {/if}

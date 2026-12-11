@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import type { AttachmentRef, Question } from '@howlness/protocol';
@@ -163,7 +164,7 @@ async function dismiss() {
     {#if draft.attachments.length > 0 || draft.uploading}
       <div class="hl-chips">
         <AttachmentChips files={draft.attachments} onRemove={(file) => (draft.attachments = draft.attachments.filter((item) => item.id !== file.id))} />
-        {#if draft.uploading}<span class="hl-chip"><Spinner size={10} />uploading…</span>{/if}
+        {#if draft.uploading}<Chip><Spinner size={10} />uploading…</Chip>{/if}
       </div>
     {/if}
     {#if draft.uploadNote}<div class="hl-ask-note">{draft.uploadNote}</div>{/if}

@@ -1,4 +1,6 @@
 <script lang="ts" module>
+import MenuItem from '../ui/MenuItem.svelte';
+import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
   export interface StepMenuItem {
     label: string;
@@ -40,22 +42,22 @@ function pick(item: StepMenuItem) {
     <Icon name="more" size={14} stroke={2} />
   </Button>
   {#if open}
-    <div class="ws-menu os-step-pop" role="menu">
+    <Menu class="os-step-pop">
       {#each items as item (item.label)}
-        <button type="button" class="ws-menu-item" role="menuitem" disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
+        <MenuItem disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
           <span class="os-step-ico" aria-hidden="true">{item.icon ?? '▶'}</span>
           <span>{item.label}</span>
           {#if item.hint}<span class="grow ws-faint small os-step-hint">{item.hint}</span>{/if}
-        </button>
+        </MenuItem>
       {/each}
-    </div>
+    </Menu>
   {/if}
 </span>
 
 <style>
   .os-step-menu { flex: none; }
-  .os-step-pop { min-width: 210px; padding: 3px; }
-  .os-step-pop .ws-menu-item { padding: 6px 9px; font-size: 12.5px; gap: 7px; }
+  :global(.os-step-pop) { min-width: 210px; padding: 3px; }
+  :global(.os-step-pop .ws-menu-item) { padding: 6px 9px; font-size: 12.5px; gap: 7px; }
   .os-step-ico { width: 16px; text-align: center; flex: none; }
   .os-step-hint { text-align: right; white-space: nowrap; }
 </style>

@@ -14,14 +14,14 @@ const RULES: { name: string; use: string; re: RegExp }[] = [
   { name: 'raw icon button (ws-btn-icon / .icon-btn)', use: 'IconButton', re: /ws-btn-icon|class="icon-btn/g },
   { name: 'raw text button (ws-btn-*)', use: 'Button', re: /<(?:button|a)\b[^>]*class="[^"]*\bws-btn-(?:small|tiny|new|ghost|danger|send|save|amber)\b/g },
   { name: 'raw card (ws-group / hl-empty-card)', use: 'Card', re: /<(?:div|section|form|article)\b[^>]*class="(?:ws-group|hl-empty-card)[ "]/g },
+  { name: 'raw tab (ws-tab / subtab / hl-tab / os-tab)', use: 'Tab', re: /<button\b[^>]*class="(?:ws-tab|subtab|hl-tab|os-tab)[ "]/g },
+  { name: 'raw menu (ws-menu / ws-menu-item)', use: 'Menu / MenuItem', re: /class="ws-menu(?:-item)?[ "]/g },
+  { name: 'raw chip / count / tag', use: 'Chip', re: /<span\b[^>]*class="(?:hl-chip|ws-count|ws-tag)[ "]/g },
   { name: 'hand-rolled panel collapse (hz-collapse / hz-strip-btn)', use: 'CollapseToggle', re: /hz-collapse|hz-strip-btn/g },
 ];
 
-/** Known leftovers, with why. Each entry may only go away, never grow. */
-const ALLOWED: Record<string, string[]> = {
-  'components/ArtifactViewer.svelte': ['raw text button (ws-btn-*)'], // a download <a> that looks like a button
-  'components/SecretsButton.svelte': ['raw text button (ws-btn-*)'], // shorthand {disabled} attribute, dropdown trigger
-};
+/** Known leftovers, with why. Each entry may only go away, never grow (empty today). */
+const ALLOWED: Record<string, string[]> = {};
 
 const lib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

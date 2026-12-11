@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
@@ -434,7 +436,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           <div><Icon name="check" size={12} /> Connected{testResult.server ? ` to ${testResult.server.name} ${testResult.server.version}` : ''} · {testResult.tools.length} tool{testResult.tools.length === 1 ? '' : 's'}</div>
           {#if testResult.tools.length}
             <div class="hl-chips">
-              {#each testResult.tools as tool (tool.name)}<span class="hl-chip" title={tool.description}>{tool.name}</span>{/each}
+              {#each testResult.tools as tool (tool.name)}<Chip title={tool.description}>{tool.name}</Chip>{/each}
             </div>
           {/if}
         {:else}
@@ -446,10 +448,9 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 {/if}
 {/snippet}
 
-<Card as="section" class="mcp" aria-label="MCP servers">
-  <header class="ws-group-head">
-    <span class="ws-group-name"><Icon name="plug" size={14} /> MCP servers</span>
-    <span class="ws-count">{servers.length}</span>
+<Card as="section" class="mcp" aria-label="MCP servers" icon="plug" title="MCP servers">
+  {#snippet actions()}
+<Chip variant="count">{servers.length}</Chip>
     {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
     <Button disabled={busy || testing} onclick={() => onChanged()}>
       <Icon name="rotate-cw" size={12} /> Refresh
@@ -460,7 +461,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     <Button variant="primary" disabled={busy || testing} onclick={startNew}>
       <Icon name="plus" size={13} /> Add
     </Button>
-  </header>
+{/snippet}
   <p class="ws-faint small mcp-blurb">
     Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same <code>mcpServers</code> format as GitHub Copilot. Tools appear as <code>mcp__server__tool</code> and go through the approval gate; changes apply to new sessions.
   </p>
@@ -472,9 +473,9 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   {#if subtabs.length > 1}
     <div class="subtabs" role="tablist" aria-label="MCP server source">
       {#each subtabs as tab (tab.id)}
-        <button type="button" role="tab" aria-selected={activeId === tab.id} class="subtab" class:active={activeId === tab.id} onclick={() => pick(tab.id)}>
+        <Tab variant="sub" selected={activeId === tab.id} role="tab" aria-selected={activeId === tab.id} onclick={() => pick(tab.id)}>
           {tab.label} <span class="subtab-count">{tab.count}</span>
-        </button>
+        </Tab>
       {/each}
     </div>
   {/if}
@@ -630,5 +631,5 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   .mcp-editor-actions { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
   .mcp-test { border: 1px solid var(--border); padding: 6px 8px; display: grid; gap: 5px; font: 11.5px var(--mono); color: var(--warn); white-space: pre-wrap; }
   .mcp-test.ok { color: var(--ok, #9ece6a); }
-  .mcp-test .hl-chip { color: var(--text); }
+  .mcp-test :global(.hl-chip) { color: var(--text); }
 </style>

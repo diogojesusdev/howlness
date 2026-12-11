@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ResourceKind } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -46,8 +47,8 @@ async function setAll(disabled: boolean): Promise<void> {
 
 <div class="group-bar">
   <span class="group-name">{label}</span>
-  <span class="ws-count">{total}</span>
-  {#if off > 0}<span class="hl-chip warn" title="Switched off, still listed">{off} off</span>{/if}
+  <Chip variant="count">{total}</Chip>
+  {#if off > 0}<Chip tone="warn" title="Switched off, still listed">{off} off</Chip>{/if}
   {#if note}<span class="ws-faint small group-note">{note}</span>{/if}
   {#if locked}
     <span class="ws-faint small group-lock"><Icon name="lock" size={11} /> always on</span>

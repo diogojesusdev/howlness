@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 /**
  * The files attached to a message. Pictures show the picture itself so a paste or a
  * drop can be recognised at a glance; anything else keeps the icon-and-name chip.
@@ -41,7 +42,7 @@ const icon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind
       {/if}
     </span>
   {:else}
-    <span class="hl-chip" title={file.name}>
+    <Chip title={file.name}>
       <Icon name={icon(file.kind)} size={12} />{file.name}
       {#if onRemove}
         <button type="button" class="hl-chip-x" title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`}
@@ -49,7 +50,7 @@ const icon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind
           <Icon name="x" size={12} />
         </button>
       {/if}
-    </span>
+    </Chip>
   {/if}
 {/each}
 <ImagePreview file={preview} onClose={() => (preview = null)} />

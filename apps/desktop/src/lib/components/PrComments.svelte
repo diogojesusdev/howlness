@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 /**
  * The review comments of a checkout's pull request, in the Source control tab
@@ -170,9 +171,9 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       <span class="hl-prc-n">#{item.n}</span>
       <span class="hl-prc-author">{userLabel(item.author, item.authorName)}{item.bot ? ' (bot)' : ''}</span>
       <span class="hl-prc-where" title={where(item)}>{where(item)}</span>
-      {#if item.outdated}<span class="hl-chip warn" title="Later commits moved the code under it">outdated</span>{/if}
-      {#if item.handledBy}<span class="hl-chip ok">{HANDLED_LABELS[item.handledBy]}</span>{/if}
-      {#if item.messages.length > 1}<span class="hl-chip" title="Messages in the thread">{item.messages.length} messages</span>{/if}
+      {#if item.outdated}<Chip tone="warn" title="Later commits moved the code under it">outdated</Chip>{/if}
+      {#if item.handledBy}<Chip tone="ok">{HANDLED_LABELS[item.handledBy]}</Chip>{/if}
+      {#if item.messages.length > 1}<Chip title="Messages in the thread">{item.messages.length} messages</Chip>{/if}
       <span class="grow"></span>
       {#if item.kind === 'thread' && !item.resolved}
         <Button size="sm" disabled={!!busy} title="Resolve the thread on GitHub" onclick={() => resolve(item)}>

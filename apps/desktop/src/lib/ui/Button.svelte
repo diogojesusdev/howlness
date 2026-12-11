@@ -18,6 +18,7 @@ let {
   pressed,
   title,
   type = 'button',
+  href,
   class: extra = '',
   onclick,
   children,
@@ -34,6 +35,8 @@ let {
   /** Tooltip: explain what the button does when its label is short. */
   title?: string;
   type?: 'button' | 'submit';
+  /** Renders a link that looks like the button (downloads, external pages). */
+  href?: string;
   class?: string;
   onclick?: (event: MouseEvent) => void;
   children: Snippet;
@@ -52,7 +55,13 @@ const base = $derived(
 const px = $derived(size === 'sm' ? 12 : 13);
 </script>
 
+{#if href}
+  <a {...rest} {href} class={`${base} ${extra}`.trim()} {title} {onclick}>
+    {#if icon}<Icon name={icon} size={px} />{/if}{@render children()}
+  </a>
+{:else}
 <button {...rest} {type} class={`${base} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
   disabled={disabled || busy} aria-pressed={pressed} {onclick}>
   {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render children()}
 </button>
+{/if}

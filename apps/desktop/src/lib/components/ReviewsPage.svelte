@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
@@ -840,8 +841,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <Icon name="scan-search" size={12} />
       <span class="hl-sev {finding.severity}">{finding.severity}</span>
       <span class="small">{finding.file}{finding.line ? `:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span>
-      {#if status}<span class="hl-chip {status.cls}">{status.label}</span>{/if}
-      {#if state !== 'current'}<span class="hl-chip warn" title={stateTitle(state)}>{stateLabel(state)}</span>{/if}
+      {#if status}<Chip tone={status.cls}>{status.label}</Chip>{/if}
+      {#if state !== 'current'}<Chip tone="warn" title={stateTitle(state)}>{stateLabel(state)}</Chip>{/if}
       {#if !open}<span class="ws-faint small hl-inline-peek">{firstLine(finding.problem)}</span>{/if}
     </div>
     {#if open}
@@ -910,11 +911,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
       <Icon name="messages" size={12} />
       <strong class="small">{person(thread.author, thread.authorName)}</strong>
-      {#if thread.mine}<span class="hl-chip hl-you">You</span>{/if}
-      {#if thread.replies.length}<span class="hl-chip">{thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}</span>{/if}
-      {#if pending.length}<span class="hl-chip info">{pending.length} reply draft{pending.length === 1 ? '' : 's'}</span>{/if}
-      {#if thread.outdated}<span class="hl-chip warn">outdated</span>{/if}
-      {#if thread.addressed}<span class="hl-chip {chipClass(thread.addressed.status)}">{verdictLabel(thread.addressed)}</span>{/if}
+      {#if thread.mine}<Chip class="hl-you">You</Chip>{/if}
+      {#if thread.replies.length}<Chip>{thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}</Chip>{/if}
+      {#if pending.length}<Chip tone="info">{pending.length} reply draft{pending.length === 1 ? '' : 's'}</Chip>{/if}
+      {#if thread.outdated}<Chip tone="warn">outdated</Chip>{/if}
+      {#if thread.addressed}<Chip tone={chipClass(thread.addressed.status)}>{verdictLabel(thread.addressed)}</Chip>{/if}
       {#if !open}<span class="ws-faint small hl-inline-peek">{firstLine(thread.body)}</span>{/if}
     </button>
     {#if open}
@@ -922,13 +923,13 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <div class="hl-inline-post" class:mine={thread.mine}><Markdown text={thread.body} /></div>
       {#each thread.replies as reply}
         <div class="hl-inline-post" class:mine={isMe(reply.author)}>
-          <div class="ws-faint small"><strong>{person(reply.author, reply.authorName)}</strong>{#if isMe(reply.author)} <span class="hl-chip hl-you">You</span>{/if}{reply.createdAt ? ` · ${fmtTime(reply.createdAt)}` : ''}</div>
+          <div class="ws-faint small"><strong>{person(reply.author, reply.authorName)}</strong>{#if isMe(reply.author)} <Chip class="hl-you">You</Chip>{/if}{reply.createdAt ? ` · ${fmtTime(reply.createdAt)}` : ''}</div>
           <Markdown text={reply.body} />
         </div>
       {/each}
       {#each pending as reply (reply.id)}
         <div class="hl-inline-post mine" data-reply-draft={reply.id}>
-          <div class="hl-row hl-review-wrap"><span class="hl-chip hl-you">You</span><span class="hl-chip {reply.ghId ? 'info' : ''}">{reply.ghId ? 'In pending review' : 'Local draft'}</span>
+          <div class="hl-row hl-review-wrap"><Chip class="hl-you">You</Chip><Chip tone={reply.ghId ? 'info' : ''}>{reply.ghId ? 'In pending review' : 'Local draft'}</Chip>
             <span class="grow"></span>
             {#if !reply.ghId}<Button size="sm" class="hl-post" disabled={rowBusy !== null} onclick={() => replyNow(thread, reply.body, reply.id)}><Icon name="send" size={12} />Post now</Button>{/if}
             <IconButton icon="x" label="Remove this reply draft" disabled={removingDraft === reply.id} onclick={() => removeDraft(reply.id)} />
@@ -953,8 +954,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 {#snippet draftCard(item: ReviewCommentDraft)}
   <div class="hl-inline hl-inline-draft mine" data-inline-draft={item.id}>
     <div class="hl-find-head hl-review-wrap">
-      <Icon name="square-pen" size={12} /><span class="hl-chip hl-you">You</span>
-      <span class="hl-chip {item.ghId ? 'info' : ''}">{item.ghId ? 'In pending review' : 'Local draft'}</span>
+      <Icon name="square-pen" size={12} /><Chip class="hl-you">You</Chip>
+      <Chip tone={item.ghId ? 'info' : ''}>{item.ghId ? 'In pending review' : 'Local draft'}</Chip>
       <span class="grow"></span>
       <Button size="sm" onclick={() => showPanel('drafts')}>Pending review</Button>
       <IconButton icon="x" label="Remove this comment" disabled={removingDraft === item.id} onclick={() => removeDraft(item.id)} />
@@ -1063,16 +1064,16 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         <span class="hl-git-path">{review.title}</span>
         <span class="hl-chips">
           {#if run}
-            <span class="hl-chip {chipClass(run.state)}">
+            <Chip tone={chipClass(run.state)}>
               {#if run.state === 'running' || run.state === 'queued'}<Spinner size={10} />{:else if run.state === 'done'}<Icon name="check" size={11} />{:else if run.state === 'error'}<Icon name="x" size={11} />{/if}
               {run.state === 'done' ? (REVIEW_VERDICTS[run.verdict ?? ''] ?? `${run.findings?.length ?? 0} findings`) : run.state}
-            </span>
-            <span class="hl-chip">{run.kind}</span>
-            {#if done?.headSha && review.headSha && done.headSha !== review.headSha}<span class="hl-chip warn">new commits</span>{/if}
+            </Chip>
+            <Chip>{run.kind}</Chip>
+            {#if done?.headSha && review.headSha && done.headSha !== review.headSha}<Chip tone="warn">new commits</Chip>{/if}
           {:else}
-            <span class="hl-chip">not reviewed</span>
+            <Chip>not reviewed</Chip>
           {/if}
-          {#if review.posted?.length}<span class="hl-chip">{review.posted.length} posted</span>{/if}
+          {#if review.posted?.length}<Chip>{review.posted.length} posted</Chip>{/if}
         </span>
       </button>
     {/each}
@@ -1098,7 +1099,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <Button disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head, not your working branch" onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))}><Icon name="folder" size={13} />Explorer</Button>
           <Button disabled={rowBusy === 'open-code'} title="Open an isolated copy of the PR head in VS Code" onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode' }))}><Icon name="file-code" size={13} />VS Code</Button>
           {#if activeRun}
-            <span class="hl-chip info"><Spinner size={10} />{activeRun.kind} review running…</span>
+            <Chip tone="info"><Spinner size={10} />{activeRun.kind} review running…</Chip>
             <Button class={` ${rowBusy === `stop:${activeRun.id}` ? 'is-busy' : ''}`} disabled={rowBusy === `stop:${activeRun.id}`} title="Stop the running review sessions" onclick={() => act(`stop:${activeRun.id}`, () => store.stopReview(selected!.id, activeRun.id), 'Review stopped')}>
               {#if rowBusy === `stop:${activeRun.id}`}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
               Stop
@@ -1110,17 +1111,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             </Button>
           {/if}
           <Button class={` ${drawerOpen && panel === 'drafts' ? 'on' : ''}`} title="Your comments and replies waiting to be submitted as one review" onclick={() => showPanel('drafts')}><Icon name="square-pen" size={13} />Pending review ({store.drafts.length})</Button>
-          {#if shownRun?.verdict}<span class="hl-chip {shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'}" title="AI recommendation, not a submitted GitHub review">AI: {REVIEW_VERDICTS[shownRun.verdict] ?? shownRun.verdict}</span>{/if}
-          {#if headMoved}<span class="hl-chip warn" title="The pull request has new commits since its last review">new commits since {short(lastDone?.headSha)}</span>{/if}
+          {#if shownRun?.verdict}<Chip tone={shownRun.verdict === 'APPROVE' ? 'ok' : 'warn'} title="AI recommendation, not a submitted GitHub review">AI: {REVIEW_VERDICTS[shownRun.verdict] ?? shownRun.verdict}</Chip>{/if}
+          {#if headMoved}<Chip tone="warn" title="The pull request has new commits since its last review">new commits since {short(lastDone?.headSha)}</Chip>{/if}
         </div>
 
         <section class="hl-review-overview" aria-label="Pull request state">
           {#if pr}
             <div class="hl-row hl-review-wrap">
-              <span class="hl-chip {pr.state === 'OPEN' ? 'ok' : 'info'}">{pr.draft ? 'Draft' : pr.state.toLowerCase()}</span>
+              <Chip tone={pr.state === 'OPEN' ? 'ok' : 'info'}>{pr.draft ? 'Draft' : pr.state.toLowerCase()}</Chip>
               <span class="ws-faint small">{pr.head} → {pr.base}</span>
-              <span class="hl-chip">{pr.checks.filter((check) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(check.state)).length}/{pr.checks.length} checks passing</span>
-              <span class="hl-chip">{threads?.length ?? '…'} threads · {pr.comments.length} general comments</span>
+              <Chip>{pr.checks.filter((check) => ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(check.state)).length}/{pr.checks.length} checks passing</Chip>
+              <Chip>{threads?.length ?? '…'} threads · {pr.comments.length} general comments</Chip>
               <span class="hl-review-people">
                 <span title="Author">👤 {person(pr.author)}</span>
                 {#if pr.assignees.length}<span title="Assignees">📌 {pr.assignees.map((login) => person(login)).join(', ')}</span>{/if}
@@ -1131,7 +1132,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             </div>
             <details><summary class="ws-faint small">Checks and PR description</summary>
               {#each pr.checks as check}
-                <div class="hl-row hl-review-wrap"><span class="hl-chip">{check.state.toLowerCase()}</span>
+                <div class="hl-row hl-review-wrap"><Chip>{check.state.toLowerCase()}</Chip>
                   <Button size="sm" disabled={!check.url} onclick={() => check.url && openExternal(check.url)}>{check.name}<Icon name="external-link" size={11} /></Button>
                 </div>
               {/each}
@@ -1143,16 +1144,16 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 
       <div class="hl-row hl-fresh" role="status" aria-live="polite" data-fresh={freshness ? (freshness.moved || affected.length ? 'moved' : 'current') : 'unknown'}>
         {#if !freshness}
-          <span class="hl-chip">{#if pollError}<Icon name="triangle-alert" size={11} />Could not check the pull request{:else}<Spinner size={10} />Checking the pull request…{/if}</span>
+          <Chip>{#if pollError}<Icon name="triangle-alert" size={11} />Could not check the pull request{:else}<Spinner size={10} />Checking the pull request…{/if}</Chip>
         {:else if freshness.moved}
-          <span class="hl-chip warn"><Icon name="git-commit" size={11} />Pull request updated {short(freshness.reviewedSha)} → {short(freshness.headSha)}</span>
+          <Chip tone="warn"><Icon name="git-commit" size={11} />Pull request updated {short(freshness.reviewedSha)} → {short(freshness.headSha)}</Chip>
         {:else}
-          <span class="hl-chip ok"><Icon name="check" size={11} />Up to date at {short(freshness.headSha)}</span>
+          <Chip tone="ok"><Icon name="check" size={11} />Up to date at {short(freshness.headSha)}</Chip>
         {/if}
         {#if affected.length}
-          <span class="hl-chip warn" title="Findings, drafts and posted comments whose file changed after the commit they were written on">
+          <Chip tone="warn" title="Findings, drafts and posted comments whose file changed after the commit they were written on">
             {affected.length} affected{invalidatedCount ? ` · ${invalidatedCount} code changed` : ''}
-          </span>
+          </Chip>
           <Button size="sm" disabled={!!activeRun || busy === 'start'} onclick={() => reReview(affected)} title="One read-only reviewer looks again at only the affected findings and comments, at the current head">
             <Icon name="scan-search" size={12} />Re-review affected ({affected.length})
           </Button>
@@ -1229,12 +1230,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             <Button size="sm" aria-label="Close the review panel" title="Close the panel to give the diff the full width" onclick={() => setDrawer(false)}><Icon name="x" size={12} /></Button>
           </div>
           {#if panel === 'findings'}
-          <Card as="section" style="padding:9px" aria-label="Findings">
-            <header class="ws-group-head">
-              <span class="ws-group-name"><Icon name="scan-search" size={13} /> Findings</span>
-              {#if shownRun}<span class="ws-faint small">{fmtTime(shownRun.createdAt)} · {short(shownRun.headSha)}</span>{/if}
-              <span class="ws-count">{findings.length}</span>
-            </header>
+          <Card as="section" style="padding:9px" aria-label="Findings" icon="scan-search" title="Findings">
+            {#snippet actions()}
+{#if shownRun}<span class="ws-faint small">{fmtTime(shownRun.createdAt)} · {short(shownRun.headSha)}</span>{/if}
+              <Chip variant="count">{findings.length}</Chip>
+{/snippet}
             {#if shownRun?.focus?.length}
               <p class="ws-faint small">Targeted re-review of {shownRun.focus.length} item(s): only what still applies is listed.</p>
             {/if}
@@ -1268,8 +1268,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <span class="hl-row hl-review-wrap">
                     <span class="hl-sev {finding.severity}">{finding.severity}</span>
                     <span class="small">{finding.file.split('/').pop()}{finding.line ? `:${first !== finding.line ? `${first}-` : ''}${finding.line}` : ''}</span>
-                    {#if status}<span class="hl-chip {status.cls}">{status.label}</span>{/if}
-                    {#if state !== 'current'}<span class="hl-chip warn" title={stateTitle(state)}>{stateLabel(state)}</span>{/if}
+                    {#if status}<Chip tone={status.cls}>{status.label}</Chip>{/if}
+                    {#if state !== 'current'}<Chip tone="warn" title={stateTitle(state)}>{stateLabel(state)}</Chip>{/if}
                   </span>
                   <span class="ws-faint small hl-inline-peek">{firstLine(finding.problem)}</span>
                 </button>
@@ -1289,17 +1289,19 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </Card>
           {/if}
           {#if panel === 'drafts'}
-          <Card as="section" style="padding:9px" aria-label="Draft comments">
-            <header class="ws-group-head"><span class="ws-group-name"><Icon name="message-square" size={13} /> Draft comments</span><span class="ws-count">{store.drafts.length}</span></header>
+          <Card as="section" style="padding:9px" aria-label="Draft comments" icon="message-square" title="Draft comments">
+            {#snippet actions()}
+<Chip variant="count">{store.drafts.length}</Chip>
+{/snippet}
             {#each store.drafts as draftComment (draftComment.id)}
               {@const dstate = draftState(draftComment.id)}
               <div class="hl-review-finding" class:hl-stale={dstate === 'invalidated'} data-draft={draftComment.id} data-fresh={dstate}>
                 <div class="hl-find-head hl-review-wrap">
                   <input type="checkbox" aria-label="Select this draft for a re-review" checked={picked.includes(`draft:${draftComment.id}`)} onchange={() => togglePick(`draft:${draftComment.id}`)} />
-                  {#if draftComment.inReplyTo}<span class="hl-chip">Reply to thread</span>{/if}
-                  <span class="hl-chip info">{draftComment.path}:{draftComment.startLine && draftComment.startLine < draftComment.line ? `${draftComment.startLine}-` : ''}{draftComment.line}</span>
-                  {#if dstate !== 'current'}<span class="hl-chip warn" title={stateTitle(dstate)}>{stateLabel(dstate)}</span>
-                  {:else if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<span class="hl-chip warn" title="Written on an older commit">{short(draftComment.sha)}</span>{/if}
+                  {#if draftComment.inReplyTo}<Chip>Reply to thread</Chip>{/if}
+                  <Chip tone="info">{draftComment.path}:{draftComment.startLine && draftComment.startLine < draftComment.line ? `${draftComment.startLine}-` : ''}{draftComment.line}</Chip>
+                  {#if dstate !== 'current'}<Chip tone="warn" title={stateTitle(dstate)}>{stateLabel(dstate)}</Chip>
+                  {:else if draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha}<Chip tone="warn" title="Written on an older commit">{short(draftComment.sha)}</Chip>{/if}
                   <span class="grow"></span>
                   <Button size="sm" class={`hl-post ${posting === draftComment.id ? 'is-busy' : ''}`} disabled={posting !== null || !!draftComment.ghId || !!draftComment.inReplyTo} title={draftComment.inReplyTo ? 'Post a reply now from its thread in the diff' : 'Post just this comment to GitHub now, in your name (asks once)'} onclick={() => postNow(draftComment.id, { path: draftComment.path, line: draftComment.line, startLine: draftComment.startLine ?? null, body: draftComment.body, findingId: draftComment.findingId ?? null, draftId: draftComment.id }, dstate !== 'current' || !!(draftComment.sha && selected.headSha && draftComment.sha !== selected.headSha))}>
                     {#if posting === draftComment.id}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}Post
@@ -1347,10 +1349,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </Card>
           {/if}
           {#if panel === 'history'}
-          <Card as="section" style="padding:9px" aria-label="Posted comments">
-            <header class="ws-group-head">
-              <span class="ws-group-name"><Icon name="send" size={13} /> Posted</span>
-              <span class="ws-count">{posted.length}</span>
+          <Card as="section" style="padding:9px" aria-label="Posted comments" icon="send" title="Posted">
+            {#snippet actions()}
+<Chip variant="count">{posted.length}</Chip>
               <span class="grow"></span>
               {#if runningCheck}
                 <Button size="sm" onclick={() => runningCheck.sessionId && openSession(runningCheck.sessionId)} title="Open the session of the running check">
@@ -1362,16 +1363,16 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   Check if addressed
                 </Button>
               {/if}
-            </header>
+{/snippet}
             {#each posted as comment (comment.id)}
               {@const pstate = postedState(comment.id)}
               <div class="hl-review-finding" class:hl-stale={pstate === 'invalidated'} data-posted={comment.id} data-fresh={pstate}>
                 <div class="hl-find-head hl-review-wrap">
                   {#if comment.path}<input type="checkbox" aria-label="Select this comment for a re-review" checked={picked.includes(`posted:${comment.id}`)} onchange={() => togglePick(`posted:${comment.id}`)} />{/if}
-                  <span class="hl-chip">{comment.path || 'general'}{comment.line ? `:${comment.startLine && comment.startLine < comment.line ? `${comment.startLine}-` : ''}${comment.line}` : ''}</span>
-                  {#if pstate !== 'current'}<span class="hl-chip warn" title={stateTitle(pstate)}>{stateLabel(pstate)}</span>{/if}
-                  {#if comment.inReviewText}<span class="hl-chip" title="The line was outside the diff, so it went into the review text or a general comment">in review text</span>{/if}
-                  <span class="hl-chip {comment.addressed ? chipClass(comment.addressed.status) : ''}" title={comment.addressed?.evidence ?? ''}>{verdictLabel(comment.addressed)}</span>
+                  <Chip>{comment.path || 'general'}{comment.line ? `:${comment.startLine && comment.startLine < comment.line ? `${comment.startLine}-` : ''}${comment.line}` : ''}</Chip>
+                  {#if pstate !== 'current'}<Chip tone="warn" title={stateTitle(pstate)}>{stateLabel(pstate)}</Chip>{/if}
+                  {#if comment.inReviewText}<Chip title="The line was outside the diff, so it went into the review text or a general comment">in review text</Chip>{/if}
+                  <Chip tone={comment.addressed ? chipClass(comment.addressed.status) : ''} title={comment.addressed?.evidence ?? ''}>{verdictLabel(comment.addressed)}</Chip>
                   <span class="grow"></span>
                   {#if comment.url}
                     <IconButton icon="external-link" label="Open on GitHub" onclick={() => openExternal(comment.url!)} />
@@ -1402,16 +1403,15 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </Card>
           {/if}
           {#if panel === 'discussion'}
-          <Card as="section" style="padding:9px" aria-label="Threads on GitHub">
-            <header class="ws-group-head">
-              <span class="ws-group-name"><Icon name="messages" size={13} /> On GitHub</span>
-              {#if threads}<span class="ws-count">{threads.length}</span>{/if}
+          <Card as="section" style="padding:9px" aria-label="Threads on GitHub" icon="messages" title="On GitHub">
+            {#snippet actions()}
+{#if threads}<Chip variant="count">{threads.length}</Chip>{/if}
               <span class="grow"></span>
               <Button size="sm" class={` ${busy === 'threads' ? 'is-busy' : ''}`} disabled={busy === 'threads'} onclick={loadThreads} title="Read the review threads of the pull request: replies, and whether later commits moved the code (outdated)">
                 {#if busy === 'threads'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
                 {threads ? 'Refresh' : 'Load threads'}
               </Button>
-            </header>
+{/snippet}
             {#if threadsError}<p class="ws-faint small">Could not read the threads: {threadsError}</p>{/if}
             <label class="hl-field"><span>Find a comment</span><input bind:value={threadSearch} placeholder="Search people, files, comments…" /></label>
             {#if focusedThread}
@@ -1425,10 +1425,10 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#each focusedThread ? [focusedThread] : [] as thread (thread.id)}
               <div class="hl-review-finding" data-thread={thread.id}>
                 <div class="hl-find-head hl-review-wrap">
-                  <span class="hl-chip">{thread.path}{thread.line ? `:${thread.line}` : ''}</span>
-                  {#if thread.outdated}<span class="hl-chip warn" title="Later commits changed the code under this comment">outdated</span>{/if}
-                  {#if thread.mine}<span class="hl-chip info">yours</span>{/if}
-                  <span class="hl-chip {thread.addressed ? chipClass(thread.addressed.status) : ''}" title={thread.addressed?.evidence ?? ''}>{verdictLabel(thread.addressed)}</span>
+                  <Chip>{thread.path}{thread.line ? `:${thread.line}` : ''}</Chip>
+                  {#if thread.outdated}<Chip tone="warn" title="Later commits changed the code under this comment">outdated</Chip>{/if}
+                  {#if thread.mine}<Chip tone="info">yours</Chip>{/if}
+                  <Chip tone={thread.addressed ? chipClass(thread.addressed.status) : ''} title={thread.addressed?.evidence ?? ''}>{verdictLabel(thread.addressed)}</Chip>
                   <span class="grow"></span>
                   {#if thread.url}
                     <IconButton icon="external-link" label="Open the thread on GitHub" onclick={() => openExternal(thread.url!)} />
@@ -1463,15 +1463,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </Card>
           {/if}
           {#if panel === 'history'}
-          <Card as="section" style="padding:9px" aria-label="Run history">
-            <header class="ws-group-head"><span class="ws-group-name"><Icon name="activity" size={13} /> History</span><span class="ws-count">{selected.runs.length}</span></header>
+          <Card as="section" style="padding:9px" aria-label="Run history" icon="activity" title="History">
+            {#snippet actions()}
+<Chip variant="count">{selected.runs.length}</Chip>
+{/snippet}
             {#each selected.runs as run (run.id)}
               <div class="hl-review-run" class:on={run.id === shownRun?.id} data-run={run.id} data-state={run.state}>
                 <button type="button" class="hl-review-run-head" onclick={() => (selectedRunId = run.id)} title="Show the findings of this run">
                   <span>{fmtTime(run.createdAt)} · {run.kind} · {short(run.headSha)}</span>
-                  <span class="hl-chip {chipClass(run.state)}">
+                  <Chip tone={chipClass(run.state)}>
                     {#if ACTIVE.has(run.state)}<Spinner size={10} />{/if}{run.state}
-                  </span>
+                  </Chip>
                 </button>
                 {#if run.state === 'done'}<div class="ws-faint small">{REVIEW_VERDICTS[run.verdict ?? ''] ?? 'No recommendation'} · {run.findings?.length ?? 0} finding(s)</div>{/if}
                 {#if run.state === 'interrupted'}<div class="ws-faint small">The engine stopped while this run was going. Resume it, or discard it.</div>{/if}
@@ -1585,7 +1587,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-work :global(td), .hl-review-work :global(th) { white-space: normal; overflow-wrap: anywhere; }
   .hl-review-drawer :global(.ws-group), .hl-review-finding { min-width: 0; overflow-wrap: anywhere; }
   .hl-review-finding :global(.hl-md), .hl-review-finding > div { min-width: 0; }
-  .hl-review-finding .hl-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .hl-review-finding :global(.hl-chip) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .hl-review-context { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); background: rgba(127, 127, 127, 0.08); padding: 8px; }
   .hl-review-compose { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
   .hl-review-work textarea { width: 100%; box-sizing: border-box; resize: vertical; }

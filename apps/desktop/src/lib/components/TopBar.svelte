@@ -1,4 +1,5 @@
 <script lang="ts">
+import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { isDesktop } from '../boot';
@@ -40,15 +41,15 @@ async function openBrowser() {
     <span>howlness</span>
   </div>
   <nav class="hl-tabs" aria-label="Sections">
-    <button type="button" class="hl-tab" class:on={store.tab === 'workspace'} onclick={() => go('workspace')}>
+    <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
       <Icon name="panels-top-left" size={15} />
       Workspace
       {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
-    </button>
-    <button type="button" class="hl-tab" class:on={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
+    </Tab>
+    <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
       <Icon name="git-pull-request" size={15} />
       PR Reviews
-    </button>
+    </Tab>
   </nav>
   <div class="hl-top-right">
     {#if backend === 'copilot'}

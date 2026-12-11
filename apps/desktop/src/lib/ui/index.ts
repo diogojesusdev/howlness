@@ -5,6 +5,10 @@
 export { default as Button } from './Button.svelte';
 export { default as IconButton } from './IconButton.svelte';
 export { default as CollapseToggle } from './CollapseToggle.svelte';
+export { default as Chip } from './Chip.svelte';
+export { default as Menu } from './Menu.svelte';
+export { default as MenuItem } from './MenuItem.svelte';
+export { default as Tab } from './Tab.svelte';
 export { default as Card } from './Card.svelte';
 export { default as Select } from './Select.svelte';
 export { default as Icon } from '../components/Icon.svelte';

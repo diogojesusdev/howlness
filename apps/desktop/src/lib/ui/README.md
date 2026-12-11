@@ -10,6 +10,9 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
+| `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
+| `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
+| `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent` | `hl-chip`, `ws-count`, `ws-tag` spans |
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
@@ -37,8 +40,19 @@ Only the toggle itself is clickable — the header around it is not.
 ```
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
+## Menu, Tab, Chip
+`Menu` wraps `MenuItem`s (`danger`, `disabled`, `title`, `onclick`). `Tab` only styles the tab; pass `role="tab"` / `aria-selected` yourself on a real tab set. `Chip` takes `tone` as a string, so a computed tone works: `<Chip tone={status.cls}>`. `Button` also takes `href` and then renders a link that looks like the button.
+```svelte
+<Menu>
+  <MenuItem onclick={rename}>Rename</MenuItem>
+  <MenuItem danger onclick={remove}>Delete</MenuItem>
+</Menu>
+<Tab variant="sub" selected={view === 'a'} onclick={() => (view = 'a')}>A</Tab>
+<Chip tone="warn">needs you</Chip>
+```
+
 ## Card
-Props: `variant` (`group` \| `empty`), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.
+Props: `variant` (`group` \| `empty`), `icon` + `title` (header), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.
 
 ## Adding a primitive
 Add it when the same control exists three or more times. Put it in `lib/ui/`, export it from `index.ts`, document it here, reuse

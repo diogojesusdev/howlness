@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import type { ChangeLog, OpenSpecOverview, OpenSpecStep } from '@howlness/protocol';
 import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
@@ -138,7 +140,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
     <div class="hz-strip">
       <CollapseToggle variant="strip" side="right" collapsed label="OpenSpec progress panel" title="OpenSpec progress"
         onToggle={(next) => setCollapsed(next)}>
-        {#if needs.size > 0}<span class="ws-count warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</span>{/if}
+        {#if needs.size > 0}<Chip variant="count" tone="warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</Chip>{/if}
       </CollapseToggle>
     </div>
   </aside>
@@ -179,9 +181,8 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {/if}
                 {#if detail}
                   <div class="os-tabs" role="tablist" aria-label="Change side bar">
-                    <button type="button" role="tab" class="os-tab" class:on={tab === 'progress'} aria-selected={tab === 'progress'} onclick={() => (tab = 'progress')}>Progress</button>
-                    <button type="button" role="tab" class="os-tab" class:on={tab === 'credits'} aria-selected={tab === 'credits'} onclick={() => (tab = 'credits')}
-                      title="What this change's Copilot sessions spent">Credits{#if (detail.cost?.credits ?? 0) > 0}<span class="os-tab-count">{fmtCredits(detail.cost?.credits)}</span>{/if}</button>
+                    <Tab variant="panel" selected={tab === 'progress'} role="tab" aria-selected={tab === 'progress'} onclick={() => (tab = 'progress')}>Progress</Tab>
+                    <Tab variant="panel" selected={tab === 'credits'} role="tab" aria-selected={tab === 'credits'} onclick={() => (tab = 'credits')} title="What this change's Copilot sessions spent">Credits{#if (detail.cost?.credits ?? 0) > 0}<span class="os-tab-count">{fmtCredits(detail.cost?.credits)}</span>{/if}</Tab>
                   </div>
                 {/if}
                 {#if detail && tab === 'credits'}

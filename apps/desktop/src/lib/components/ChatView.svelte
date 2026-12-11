@@ -1,4 +1,7 @@
 <script lang="ts">
+import MenuItem from '../ui/MenuItem.svelte';
+import Chip from '../ui/Chip.svelte';
+import Menu from '../ui/Menu.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -640,9 +643,9 @@ const kindLabel = $derived(session && !lead
           {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title}</h2>
         {/if}
-        {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
-        {#if session.state === 'needs'}<span class="ws-tag warn"><Icon name="circle-alert" size={12} />needs you</span>{/if}
-        {#if session.state === 'interrupted'}<span class="ws-tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</span>{/if}
+        {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run"></span> working</Chip>{/if}
+        {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
+        {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
           {#if session.skillsUsed?.length}
@@ -651,7 +654,7 @@ const kindLabel = $derived(session && !lead
                 <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
               </Button>
               {#if skillsOpen}
-                <div class="ws-menu hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
+                <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
                   {#if skillsBusy}
                     <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
                   {:else if skillLoads.length === 0}
@@ -664,7 +667,7 @@ const kindLabel = $derived(session && !lead
                       </div>
                     {/each}
                   {/if}
-                </div>
+                </Menu>
               {/if}
             </span>
           {/if}
@@ -672,35 +675,35 @@ const kindLabel = $derived(session && !lead
           <span class="ws-head-menu">
             <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
-              <div class="ws-menu" role="menu">
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
+              <Menu>
+                <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                   <Icon name="pencil" size={14} />Rename…
-                </button>
+                </MenuItem>
                 {#if !lead}
-                  <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
+                  <MenuItem onclick={archive}>
                     <Icon name="archive" size={14} />Archive
-                  </button>
+                  </MenuItem>
                 {/if}
-                <button type="button" class="ws-menu-item" role="menuitem" title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
+                <MenuItem title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
                   <Icon name="eraser" size={14} />Clear…
-                </button>
+                </MenuItem>
                 {#if !lead}
-                  <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
+                  <MenuItem danger onclick={remove}>
                     <Icon name="trash" size={14} />Delete…
-                  </button>
+                  </MenuItem>
                 {/if}
-              </div>
+              </Menu>
             {/if}
           </span>
         </div>
       </div>
       <div class="ws-chips">
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
-        {#if session.branch}<span class="hl-chip"><Icon name="git-branch" size={12} />{session.branch}</span>{/if}
-        {#if session.model}<span class="hl-chip info"><Icon name="cpu" size={12} />{shortModel(session.model)}</span>{/if}
-        {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
-        {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
-        {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<span class="hl-chip ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</span>{/if}
+        {#if session.branch}<Chip><Icon name="git-branch" size={12} />{session.branch}</Chip>{/if}
+        {#if session.model}<Chip tone="info"><Icon name="cpu" size={12} />{shortModel(session.model)}</Chip>{/if}
+        {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<Chip><Icon name="bot" size={12} />{session.presetName}</Chip>{/if}
+        {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
+        {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
       </div>
       {#if head}{@render head(session)}{/if}
       {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
@@ -765,7 +768,7 @@ const kindLabel = $derived(session && !lead
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
-                    {#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}
+                    {#each item.quotes as quote (quote)}<Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip>{/each}
                   </div>
                 {/if}
                 {#if item.attachments?.length && !item.from}
@@ -916,7 +919,7 @@ const kindLabel = $derived(session && !lead
             {:else}
               <span class="hl-queue-text" title={item.text}>{item.text}</span>
               <span class="hl-queue-actions">
-                {#if item.attachments?.length}<span class="hl-chip" title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</span>{/if}
+                {#if item.attachments?.length}<Chip title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</Chip>{/if}
                 <Button size="sm" class="hl-queue-send" title="Send now: jumps the queue and interrupts the running turn" onclick={() => void sendQueuedNow(item)}>
                   {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
                 </Button>
@@ -1003,7 +1006,7 @@ const kindLabel = $derived(session && !lead
   .hl-back-btn:hover { border-color: var(--primary); }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
-  .hl-skills-list { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
+  :global(.hl-skills-list) { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
   .hl-skills-empty { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 12px; }
   .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }
   .hl-skills-load-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import { untrack } from 'svelte';
@@ -67,16 +69,15 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
 }
 </script>
 
-<Card as="section" class="cli" aria-label={`Copilot ${noun}`}>
-  <header class="ws-group-head">
-    <span class="ws-group-name"><Icon name="terminal" size={14} /> Copilot {noun}</span>
-    <span class="ws-count">{rows.length}</span>
-    {#if off > 0}<span class="hl-chip warn" title="Switched off in Copilot">{off} off</span>{/if}
+<Card as="section" class="cli" aria-label={`Copilot ${noun}`} icon="terminal" title={`Copilot ${noun}`}>
+  {#snippet actions()}
+<Chip variant="count">{rows.length}</Chip>
+    {#if off > 0}<Chip tone="warn" title="Switched off in Copilot">{off} off</Chip>{/if}
     <input class="cli-search" bind:value={query} placeholder={`Filter ${noun}`} spellcheck="false" aria-label={`Filter Copilot ${noun}`} />
     <Button disabled={store.copilotCliLoading} onclick={() => store.loadCopilotCli()}>
       {#if store.copilotCliLoading}<Spinner size={12} />{:else}<Icon name="rotate-cw" size={12} />{/if} Refresh
     </Button>
-  </header>
+{/snippet}
   <p class="ws-faint small">
     Listed by the Copilot CLI itself, including plugin and built-in ones. On and Off change Copilot's own settings, so they also apply
     when you use <code>copilot</code> in a terminal. They take effect for new sessions.
@@ -92,9 +93,9 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
   {#if subtabs.length > 1}
     <div class="subtabs" role="tablist" aria-label={`Copilot ${noun} source`}>
       {#each subtabs as tab (tab.id)}
-        <button type="button" role="tab" aria-selected={activeId === tab.id} class="subtab" class:active={activeId === tab.id} onclick={() => pick(tab.id)}>
+        <Tab variant="sub" selected={activeId === tab.id} role="tab" aria-selected={activeId === tab.id} onclick={() => pick(tab.id)}>
           {tab.label} <span class="subtab-count">{tab.count}</span>
-        </button>
+        </Tab>
       {/each}
     </div>
   {/if}
@@ -103,8 +104,8 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
     <div class="cli-group">
       <div class="cli-group-bar">
         <span class="cli-group-name">{group.label}</span>
-        <span class="ws-count">{group.items.length}</span>
-        {#if group.items.some((row) => !row.enabled)}<span class="hl-chip warn">{group.items.filter((row) => !row.enabled).length} off</span>{/if}
+        <Chip variant="count">{group.items.length}</Chip>
+        {#if group.items.some((row) => !row.enabled)}<Chip tone="warn">{group.items.filter((row) => !row.enabled).length} off</Chip>{/if}
         <span class="cli-group-actions">
           <Button size="sm" disabled={working !== null || group.items.every((row) => row.enabled)} onclick={() => set(group.items.filter((row) => !row.enabled).map((row) => row.name), true, `all:${group.label}`)}>
             <Icon name="check" size={11} /> Enable all
@@ -140,7 +141,7 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
     <div class="cli-group">
       <div class="cli-group-bar">
         <span class="cli-group-name">Howlness</span>
-        <span class="ws-count">{shippedVisible.length}</span>
+        <Chip variant="count">{shippedVisible.length}</Chip>
         <span class="ws-faint small cli-lock"><Icon name="lock" size={11} /> ships with howlness · always on</span>
       </div>
       {#each shippedVisible as item (item.name)}

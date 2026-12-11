@@ -4,11 +4,14 @@
  * `empty` is the dashed centred card for "nothing here yet" states.
  */
 import type { Snippet } from 'svelte';
+import Icon from '../components/Icon.svelte';
+import type { IconName } from '../icons';
 
 let {
   as: tag = 'div',
   variant = 'group',
   title,
+  icon,
   class: extra = '',
   actions,
   children,
@@ -18,6 +21,8 @@ let {
   as?: 'div' | 'section' | 'form' | 'article';
   variant?: 'group' | 'empty';
   title?: string;
+  /** Icon before the title. */
+  icon?: IconName;
   class?: string;
   /** Buttons shown at the right of the title row. */
   actions?: Snippet;
@@ -28,9 +33,9 @@ let {
 </script>
 
 <svelte:element this={tag} {...rest} class={`${variant === 'empty' ? 'hl-empty-card' : 'ws-group'} ${extra}`.trim()}>
-  {#if title || actions}
+  {#if title || icon || actions}
     <div class="ws-group-head">
-      {#if title}<span class="ws-group-name">{title}</span>{/if}
+      {#if title}<span class="ws-group-name">{#if icon}<Icon name={icon} size={14} /> {/if}{title}</span>{/if}
       {@render actions?.()}
     </div>
   {/if}

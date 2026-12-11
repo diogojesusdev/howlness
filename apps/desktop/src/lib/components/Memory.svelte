@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
@@ -113,8 +114,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
     </div>
     <div class="mem-tools">
       {#if memory}
-        <span class="hl-chip" title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}
-          class:warn={full}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</span>
+        <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</Chip>
         {#if memory.memories.length > 1}
           <label class="os-mem-sort small">Sort
             <Select options={Object.entries(SORTS).map(([key, item]) => ({ value: key, label: item.label }))} value={sort} onchange={(next) => { sort = next as typeof sort; }} ariaLabel="Sort memories" />

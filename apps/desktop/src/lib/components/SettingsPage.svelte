@@ -1,4 +1,5 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
@@ -171,8 +172,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </header>
 
   {#if viewPreference}
-    <Card as="section" aria-label="Open howlness in">
-      <header class="ws-group-head"><span class="ws-group-name"><Icon name="panels-top-left" size={14} /> Open howlness in</span></header>
+    <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
       <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
         <Button class={` ${viewPreference === 'desktop' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
           <Icon name="panels-top-left" size={13} />Desktop
@@ -185,10 +185,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </Card>
   {/if}
 
-  <Card as="section" aria-label="Agent backend">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="bot" size={14} /> Agent backend</span>
-      <span class="ws-count">{backend === 'copilot' ? 'copilot cli' : 'openrouter'}</span>
-    </header>
+  <Card as="section" aria-label="Agent backend" icon="bot" title="Agent backend">
+    {#snippet actions()}
+<Chip variant="count">{backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
+{/snippet}
     <div class="hl-row" role="radiogroup" aria-label="Agent backend">
       {#each backendOptions as option (option.id)}
         <Button class={` ${backend === option.id ? 'on' : ''} ${saving === 'backend' ? 'is-busy' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note} onclick={() => void chooseBackend(option.id)}>
@@ -213,14 +213,14 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {:else}
           <div class="hl-chips">
             {#if copilot.installed}
-              <span class="hl-chip ok" title={copilot.path ?? undefined}><Icon name="check" size={11} />copilot {copilot.version ?? '(version unknown)'}</span>
+              <Chip tone="ok" title={copilot.path ?? undefined}><Icon name="check" size={11} />copilot {copilot.version ?? '(version unknown)'}</Chip>
             {:else}
-              <span class="hl-chip warn"><Icon name="circle-alert" size={11} />not installed</span>
+              <Chip tone="warn"><Icon name="circle-alert" size={11} />not installed</Chip>
             {/if}
             {#if copilot.signedIn}
-              <span class="hl-chip ok"><Icon name="circle-check" size={11} />{copilotAccount || 'signed in'}</span>
+              <Chip tone="ok"><Icon name="circle-check" size={11} />{copilotAccount || 'signed in'}</Chip>
             {:else if copilot.installed}
-              <span class="hl-chip warn"><Icon name="circle-alert" size={11} />not signed in</span>
+              <Chip tone="warn"><Icon name="circle-alert" size={11} />not signed in</Chip>
             {/if}
           </div>
           {#if copilot.path}
@@ -248,10 +248,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
-  <Card as="section" aria-label="OpenRouter">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="key-round" size={14} /> OpenRouter</span>
-      <span class="ws-count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</span>
-    </header>
+  <Card as="section" aria-label="OpenRouter" icon="key-round" title="OpenRouter">
+    {#snippet actions()}
+<Chip variant="count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</Chip>
+{/snippet}
     <div class="hl-field">
       <span>API key</span>
       <div class="hl-row">
@@ -265,8 +265,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
   </Card>
 
-  <Card as="section" aria-label="Defaults">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="sliders" size={14} /> Defaults for new sessions</span></header>
+  <Card as="section" aria-label="Defaults" icon="sliders" title="Defaults for new sessions">
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div class="hl-field" style="min-width:280px">
         <span>Model</span>
@@ -298,8 +297,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
-  <Card as="section" aria-label="Approvals">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="shield-check" size={14} /> Tool permissions</span><span class="ws-count">{policy.mode}</span></header>
+  <Card as="section" aria-label="Approvals" icon="shield-check" title="Tool permissions">
+    {#snippet actions()}
+<Chip variant="count">{policy.mode}</Chip>
+{/snippet}
     <div class="hl-row" role="radiogroup" aria-label="Approval mode">
       {#each modes as mode (mode.id)}
         <Button class={` ${policy.mode === mode.id ? 'on' : ''} ${saving === 'mode' ? 'is-busy' : ''}`} role="radio" aria-checked={policy.mode === mode.id} title={mode.note} onclick={() => patch({ approvalPolicy: { ...policy, mode: mode.id } }, 'mode')}>
@@ -320,8 +321,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </label>
   </Card>
 
-  <Card as="section" aria-label="Jira">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="ticket" size={14} /> Jira</span></header>
+  <Card as="section" aria-label="Jira" icon="ticket" title="Jira">
     <label class="hl-field">
       <span>Jira address (makes issue keys in answers clickable)</span>
       <input
@@ -334,17 +334,17 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </label>
   </Card>
 
-  <Card as="section" aria-label="Hosts">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="globe" size={14} /> GitHub hosts</span>
-      <span class="ws-count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</span>
+  <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
+    {#snippet actions()}
+<Chip variant="count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</Chip>
       <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
         {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         Refresh
       </Button>
-    </header>
+{/snippet}
     <div class="hl-chips">
       {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
-        <span class="hl-chip info"><Icon name="globe" size={11} />{host}</span>
+        <Chip tone="info"><Icon name="globe" size={11} />{host}</Chip>
       {/each}
       {#if (hosts?.hosts ?? []).length === 0}
         <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
@@ -352,14 +352,13 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
   </Card>
 
-  <Card as="section" aria-label="About">
-    <header class="ws-group-head"><span class="ws-group-name"><Icon name="info" size={14} /> About</span></header>
+  <Card as="section" aria-label="About" icon="info" title="About">
     <div class="hl-chips">
-      <span class="hl-chip"><Icon name="activity" size={11} />engine {store.app?.version}</span>
-      <span class="hl-chip"><Icon name="cpu" size={11} />node {store.app?.node}</span>
-      <span class="hl-chip"><Icon name="blocks" size={11} />PI SDK 1.8.0</span>
-      {#if store.app?.openrouter}<span class="hl-chip ok"><Icon name="check" size={11} />OpenRouter ready</span>{:else}<span class="hl-chip warn"><Icon name="key-round" size={11} />no API key</span>{/if}
-      <span class="hl-chip">total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</span>
+      <Chip><Icon name="activity" size={11} />engine {store.app?.version}</Chip>
+      <Chip><Icon name="cpu" size={11} />node {store.app?.node}</Chip>
+      <Chip><Icon name="blocks" size={11} />PI SDK 1.8.0</Chip>
+      {#if store.app?.openrouter}<Chip tone="ok"><Icon name="check" size={11} />OpenRouter ready</Chip>{:else}<Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>{/if}
+      <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</Chip>
     </div>
     <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>
   </Card>

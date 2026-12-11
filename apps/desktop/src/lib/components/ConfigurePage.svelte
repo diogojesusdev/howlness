@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import { onMount } from 'svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -59,8 +61,8 @@ onMount(() => {
 {#snippet viewSwitch()}
   {#if copilotMode}
     <div class="subtabs" role="tablist" aria-label="Where to configure">
-      <button type="button" role="tab" aria-selected={view === 'copilot'} class="subtab" class:active={view === 'copilot'} onclick={() => (view = 'copilot')}>Copilot CLI</button>
-      <button type="button" role="tab" aria-selected={view === 'howlness'} class="subtab" class:active={view === 'howlness'} onclick={() => (view = 'howlness')}>Howlness library</button>
+      <Tab variant="sub" selected={view === 'copilot'} role="tab" aria-selected={view === 'copilot'} onclick={() => (view = 'copilot')}>Copilot CLI</Tab>
+      <Tab variant="sub" selected={view === 'howlness'} role="tab" aria-selected={view === 'howlness'} onclick={() => (view = 'howlness')}>Howlness library</Tab>
     </div>
   {/if}
 {/snippet}
@@ -71,25 +73,25 @@ onMount(() => {
     <span class="ws-faint small">Skills, agents and MCP servers that sessions can use. Changes apply to new sessions.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}
-      <span class="hl-chip ok" title="As listed by the Copilot CLI">
+      <Chip tone="ok" title="As listed by the Copilot CLI">
         <Icon name="terminal" size={11} />Copilot backend · {cli.skills.length} skills · {cli.mcp.length} MCP
-      </span>
+      </Chip>
     {:else if copilot?.found}
-      <span class="hl-chip ok" title={copilot.home}>
+      <Chip tone="ok" title={copilot.home}>
         <Icon name="terminal" size={11} />Copilot found · {copilot.skills} skills · {copilot.agents} agents · {copilot.mcp} MCP
-      </span>
+      </Chip>
     {:else if copilot}
-      <span class="hl-chip" title={copilot.home}><Icon name="terminal" size={11} />Copilot folder not found</span>
+      <Chip title={copilot.home}><Icon name="terminal" size={11} />Copilot folder not found</Chip>
     {/if}
   </header>
 
   <div class="configure-tabs" aria-label="Resource type" role="tablist">
     {#each tabs as tab (tab.id)}
-      <button type="button" role="tab" aria-selected={section === tab.id} class="hl-tab" class:on={section === tab.id} onclick={() => (section = tab.id)}>
+      <Tab variant="top" selected={section === tab.id} role="tab" aria-selected={section === tab.id} onclick={() => (section = tab.id)}>
         <Icon name={tab.icon} size={14} /> {tab.label}
-        <span class="ws-count">{tab.count}</span>
+        <Chip variant="count">{tab.count}</Chip>
         {#if tab.off > 0}<span class="ws-tab-badge warn" title={`${tab.off} switched off`}>{tab.off} off</span>{/if}
-      </button>
+      </Tab>
     {/each}
   </div>
 

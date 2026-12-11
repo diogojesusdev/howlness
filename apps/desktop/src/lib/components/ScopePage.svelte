@@ -1,4 +1,6 @@
 <script lang="ts">
+import Chip from '../ui/Chip.svelte';
+import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
@@ -200,7 +202,7 @@ $effect(() => {
       <h2>{scope?.label}</h2>
       {#if scope?.openspec}
         {#if current}
-          <span class="ws-tag accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</span>
+          <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
         {/if}
         <StoreVersion scopeId={scope.id} compact />
       {/if}
@@ -221,16 +223,16 @@ $effect(() => {
         </button>
       {/if}
       {#if agentsWorking > 0}
-        <span class="ws-tag ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</span>
+        <Chip variant="tag" class="ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</Chip>
       {/if}
       <span class="hz-gitsep" aria-hidden="true"></span>
       {#if scope?.kind === 'repo'}
         {#if overview && overview.totals.repos > 0}
-          {#if overview.totals.trees > 0}<span class="hl-chip" title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</span>{/if}
-          {#if overview.totals.dirty > 0}<span class="hl-chip info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</span>{/if}
-          {#if overview.totals.toPush > 0}<span class="hl-chip info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</span>{/if}
-          {#if overview.totals.noPr > 0}<span class="hl-chip warn" title="Branches without a pull request"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</span>{/if}
-          {#if overview.totals.failing > 0}<span class="hl-chip err" title="Pull requests with failing checks"><Icon name="x" size={12} />{overview.totals.failing} failing</span>{/if}
+          {#if overview.totals.trees > 0}<Chip title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</Chip>{/if}
+          {#if overview.totals.dirty > 0}<Chip tone="info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</Chip>{/if}
+          {#if overview.totals.toPush > 0}<Chip tone="info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</Chip>{/if}
+          {#if overview.totals.noPr > 0}<Chip tone="warn" title="Branches without a pull request"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</Chip>{/if}
+          {#if overview.totals.failing > 0}<Chip tone="err" title="Pull requests with failing checks"><Icon name="x" size={12} />{overview.totals.failing} failing</Chip>{/if}
         {:else}
           <span class="ws-faint small" title="Source control">{cloning ? 'Nothing checked out yet: new sessions run in the app\'s clone.' : 'Not a git repo'}</span>
         {/if}
@@ -240,14 +242,14 @@ $effect(() => {
           {#if /not a git/i.test(item.error)}
             <span class="ws-faint small">Not a git repo</span>
           {:else}
-            <span class="hl-chip err" title="Source control"><Icon name="circle-alert" size={12} />git error</span>
+            <Chip tone="err" title="Source control"><Icon name="circle-alert" size={12} />git error</Chip>
           {/if}
         {:else}
-          <span class="hl-chip" title="Current branch"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</span>
-          {#if item.unpublished}<span class="hl-chip warn" title="Source control">no remote branch</span>{/if}
-          {#if item.behind > 0}<span class="hl-chip warn" title="Commits to pull"><Icon name="arrow-down" size={12} />{item.behind} behind</span>{/if}
-          {#if item.ahead > 0}<span class="hl-chip info" title="Commits to push"><Icon name="arrow-up" size={12} />{item.ahead} ahead</span>{/if}
-          {#if item.changed > 0}<span class="hl-chip info" title="Uncommitted changes"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</span>{/if}
+          <Chip title="Current branch"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</Chip>
+          {#if item.unpublished}<Chip tone="warn" title="Source control">no remote branch</Chip>{/if}
+          {#if item.behind > 0}<Chip tone="warn" title="Commits to pull"><Icon name="arrow-down" size={12} />{item.behind} behind</Chip>{/if}
+          {#if item.ahead > 0}<Chip tone="info" title="Commits to push"><Icon name="arrow-up" size={12} />{item.ahead} ahead</Chip>{/if}
+          {#if item.changed > 0}<Chip tone="info" title="Uncommitted changes"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</Chip>{/if}
           {#if item.pr}
             <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
               <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
@@ -264,31 +266,31 @@ $effect(() => {
   </div>
 
   <nav class="ws-tabs" aria-label="Scope views">
-    <button type="button" class="ws-tab" class:active={tab === 'sessions'} onclick={() => (store.scopeView = 'sessions')}>
+    <Tab selected={tab === 'sessions'} onclick={() => (store.scopeView = 'sessions')}>
       <Icon name="messages" size={14} />Sessions
       {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
-    </button>
-    <button type="button" class="ws-tab" class:active={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
+    </Tab>
+    <Tab selected={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
-    </button>
-    <button type="button" class="ws-tab" class:active={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+    </Tab>
+    <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Files
-    </button>
-    <button type="button" class="ws-tab" class:active={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
+    </Tab>
+    <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
       <Icon name="artifact" size={14} />Artifacts
       {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
-    </button>
+    </Tab>
     {#if scope?.openspec}
-      <button type="button" class="ws-tab" class:active={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
+      <Tab selected={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
         <Icon name="clock" size={14} />Retro
-      </button>
+      </Tab>
     {/if}
-    <button type="button" class="ws-tab" class:active={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
+    <Tab selected={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
-    </button>
-    <button type="button" class="ws-tab" class:active={tab === 'memory'} onclick={() => (store.scopeView = 'memory')}>
+    </Tab>
+    <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')}>
       <Icon name="sparkles" size={14} />Memory
-    </button>
+    </Tab>
   </nav>
 
   <div class="ws-panes">
