@@ -128,7 +128,7 @@ test('the change picker says "needs you" when a session of the change asks a que
   await expect(other).toBeVisible({ timeout: 60_000 });
   const row = changeRow(page);
   await row.locator('.hz-change-btn').click();
-  await expect(row.locator('.hz-change-opt', { hasText: 'harden-auth' }).locator('.ws-status.needs')).toHaveCount(1);
+  await expect(row.locator('.hz-change-opt', { hasText: 'harden-auth' }).locator('.state-q')).toHaveCount(1);
   await page.keyboard.press('Escape');
 
   // Picking it shows the badge next to the picker.

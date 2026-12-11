@@ -2,6 +2,7 @@
 import type { Scope } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
+import StateMark from '../components/StateMark.svelte';
 import { changeLine, NEW_CHANGE_PROMPT } from './changePick';
 import { needsByChange } from './needs';
 import { progressView } from './progress.svelte';
@@ -56,7 +57,7 @@ function onWindowClick(event: MouseEvent) {
     onclick={() => (open = !open)}>
     <span class="hz-change-k">Change</span>
     <span class="hz-change-v" class:faint={!current}>{current ? (current.archived ? current.name : current.id) : active === null ? '…' : 'none yet'}</span>
-    {#if needsTotal > 0}<span class="ws-status needs" title="A session waits for you"></span>{/if}
+    {#if needsTotal > 0}<StateMark state="needs" title="A session waits for you" />{/if}
     <Icon name={open ? 'chevron-up' : 'chevron-down'} size={11} />
   </button>
   {#if open}
@@ -66,7 +67,7 @@ function onWindowClick(event: MouseEvent) {
           <button type="button" class="hz-change-opt" class:on={change.id === selected} onclick={() => void pick(change.id)}>
             <span class="hz-change-name">{change.id}</span>
             <span class="hz-change-meta">{change.label}{change.tasks ? ` ${change.tasks.done}/${change.tasks.total}` : ''}</span>
-            {#if needs.get(change.id)}<span class="ws-status needs" title="A session of this change waits for you"></span>{/if}
+            {#if needs.get(change.id)}<StateMark state="needs" title="A session of this change waits for you" />{/if}
           </button>
         </li>
       {/each}

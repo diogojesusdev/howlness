@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime } from '../format';
-import { findOrchestrator, launchedSessions, leadRole, nestLaunched } from '../orchestration';
+import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
@@ -14,6 +14,7 @@ import Icon from './Icon.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
+import StateMark from './StateMark.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
@@ -159,18 +160,12 @@ const archivedByScope = $derived.by(() => {
 
 function statusOf(scopeId: string) {
   const sessions = (store.app?.sessions ?? []).filter((session) => session.scopeId === scopeId && !session.archivedAt);
+  const states = sessions.map(launchedState);
   return {
-    waiting: sessions.filter((session) => session.state === 'needs').length,
-    running: sessions.filter((session) => session.state === 'running').length,
+    waiting: states.filter((state) => state === 'needs').length,
+    running: states.filter((state) => state === 'running').length,
     agents: sessions.reduce((sum, session) => sum + (session.subagentsRunning ?? 0), 0),
   };
-}
-
-function stateDot(session: SessionSummary) {
-  if (session.state === 'needs') return 'needs';
-  if (session.state === 'running') return 'running';
-  if (session.state === 'error') return 'error';
-  return '';
 }
 
 /** A search shows every match with its sessions: that is what the user is looking for. */
@@ -590,8 +585,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
             <Spinner size={10} />
           {:else if archived}
             <Icon name="archive" size={11} />
-          {:else if stateDot(session)}
-            <span class={`ws-status ${stateDot(session) === 'error' ? 'failed' : stateDot(session)}`}></span>
+          {:else if stateMark(session)}
+            <StateMark state={stateMark(session)} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -639,7 +634,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<span class={`ws-status ${dot}`}></span>{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
@@ -864,8 +859,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
               </span>
               <span class="hz-scope-name">{scope.label}</span>
               {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
-              {#if status.waiting > 0}<span class="ws-status needs" title="A session waits for you"></span>
-              {:else if status.running > 0}<span class="ws-status running" title="A session is working"></span>{/if}
+              {#if status.waiting > 0}<StateMark state="needs" title="A session waits for you" />
+              {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
               {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
             </button>
           {/if}
@@ -925,7 +920,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
                       <span class="hz-group-label">{group.label}</span>
                       {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
-                      {#if group.state}<span class={`ws-status ${group.state}`}></span>{/if}
+                      {#if group.state}<StateMark state={group.state} />{/if}
                       {#if !groupOpen && group.sessions.length > 0}<span class="hz-sess-count">{group.sessions.length}</span>{/if}
                     </button>
                     {#if groupOpen}

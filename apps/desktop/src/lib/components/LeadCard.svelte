@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadRole, waitingFor, type LeadRole } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
@@ -9,6 +9,7 @@ import { cardLine } from '../openspec/sessionList';
 import { stageClass, stageIcon } from '../openspec/stageStyle';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import StateMark from './StateMark.svelte';
 
 /**
  * A lead session's card at the top of the rail: the workspace's orchestrator (no `group`, purple, under the
@@ -50,10 +51,6 @@ async function open() {
 }
 
 const openLaunched = (item: SessionSummary) => void store.openSession(item.scopeId, item.id);
-const dotOf = (item: SessionSummary) => {
-  const state = launchedState(item);
-  return state === 'error' ? 'failed' : state === 'idle' ? '' : state;
-};
 </script>
 
 <div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'}
@@ -62,7 +59,7 @@ const dotOf = (item: SessionSummary) => {
   title={[line.text, about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
-  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<span class={`ws-status ${dot}`}></span>{/if}</span>
+  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} />{/if}</span>
   <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
   {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
   {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
@@ -80,7 +77,7 @@ const dotOf = (item: SessionSummary) => {
         role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
         onclick={() => openLaunched(item)}
         onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLaunched(item); } }}>
-        <span class={`ws-status ${dotOf(item)}`} title={state}></span>
+        <StateMark state={stateMark(item)} />
         {#if itemRole}
           <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
         {:else if stage}

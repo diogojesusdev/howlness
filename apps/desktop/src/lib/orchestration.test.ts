@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, nestLaunched, parentOf, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -36,6 +36,15 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     expect(launchedLine(list[5]!).tone).toBe('red');
     expect(launchedLine(list[2]!)).toEqual({ text: 'Finished · “All tests pass.”', tone: '' });
     expect(launchedLine(session('x')).text).toBe('Idle');
+  });
+
+  it('marks a session that waits on a question with needs, even though its turn still runs', () => {
+    expect(stateMark(session('asks', { state: 'running', hasQuestions: true }))).toBe('needs');
+    expect(stateMark(session('asks', { state: 'needs' }))).toBe('needs');
+    expect(stateMark(session('busy', { state: 'running' }))).toBe('running');
+    expect(stateMark(session('failed', { state: 'error' }))).toBe('failed');
+    expect(stateMark(session('stopped', { state: 'interrupted' }))).toBe('failed');
+    expect(stateMark(session('idle'))).toBe('');
   });
 
   it('nests the sessions a session started under it in the rail', () => {

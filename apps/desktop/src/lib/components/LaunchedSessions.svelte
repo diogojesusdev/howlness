@@ -2,9 +2,10 @@
 import Button from '../ui/Button.svelte';
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { launchedLine, launchedSessions, launchedState, leadRole, waitingFor } from '../orchestration';
+import { launchedLine, launchedSessions, launchedState, leadRole, stateMark, waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import StateMark from './StateMark.svelte';
 
 /**
  * Under an orchestrator's chat header: "Orchestrating… waiting for …" while
@@ -24,10 +25,6 @@ const shown = $derived(showAll ? every : current);
 const waiting = $derived(waitingFor(orchestrator, sessions));
 const idle = $derived(orchestrator.state !== 'running');
 
-const dot = (session: SessionSummary) => {
-  const state = launchedState(session);
-  return state === 'error' ? 'failed' : state === 'idle' ? '' : state;
-};
 const openOne = (session: SessionSummary) => void store.openSession(session.scopeId, session.id);
 </script>
 
@@ -66,7 +63,7 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
             <li>
               <button type="button" class="hl-launched-row" class:needs={launchedState(session) === 'needs'}
                 title={`${session.title}\n${line.text}`} onclick={() => openOne(session)}>
-                <span class={`ws-status ${dot(session)}`}></span>
+                <StateMark state={stateMark(session)} />
                 {#if session.emoji}<span class="hl-launched-emoji" aria-hidden="true">{session.emoji}</span>{/if}
                 <span class="hl-launched-title">{session.title || 'Untitled session'}</span>
                 <span class={`hl-launched-sub ${line.tone}`}>{line.text}</span>
