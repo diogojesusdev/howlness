@@ -95,27 +95,34 @@ export function launchedLine(session: SessionSummary): { text: string; tone: '' 
 }
 
 /**
- * The rail's order with each orchestrator's own sessions (`launchedBy`)
- * right under it, marked `nested`. Sessions it only messaged stay where they
- * are; everything else keeps its order.
+ * The rail's order with the sessions a session started (`launchedBy`) right under their launcher,
+ * marked `nested`: an orchestrator's, or any other session's. Sessions it only messaged stay where
+ * they are; a launcher that is not in the list leaves its sessions where they are; everything else
+ * keeps its order.
  */
 export function nestLaunched(sessions: SessionSummary[]): Array<{ session: SessionSummary; nested: boolean }> {
-  const orchestrators = new Set(sessions.filter(isOrchestrator).map((session) => session.id));
+  const ids = new Set(sessions.map((session) => session.id));
   const childrenOf = new Map<string, SessionSummary[]>();
+  const nested = new Set<string>();
   for (const session of sessions) {
     const by = session.launchedBy;
-    if (!by || !orchestrators.has(by) || by === session.id) continue;
+    if (!by || !ids.has(by) || by === session.id) continue;
     const list = childrenOf.get(by) ?? [];
     list.push(session);
     childrenOf.set(by, list);
+    nested.add(session.id);
   }
-  const nested = new Set([...childrenOf.values()].flat().map((session) => session.id));
   const out: Array<{ session: SessionSummary; nested: boolean }> = [];
-  for (const session of sessions) {
-    if (nested.has(session.id)) continue;
-    out.push({ session, nested: false });
-    for (const child of childrenOf.get(session.id) ?? []) out.push({ session: child, nested: true });
-  }
+  const seen = new Set<string>();
+  const add = (session: SessionSummary, isNested: boolean) => {
+    if (seen.has(session.id)) return;
+    seen.add(session.id);
+    out.push({ session, nested: isNested });
+    for (const child of childrenOf.get(session.id) ?? []) add(child, true);
+  };
+  for (const session of sessions) if (!nested.has(session.id)) add(session, false);
+  // A launch cycle has no root: keep those where they are rather than dropping them.
+  for (const session of sessions) add(session, false);
   return out;
 }
 

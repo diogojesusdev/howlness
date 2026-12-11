@@ -574,13 +574,16 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-msg-copilot p { margin: 4px 0; }
 .ws-msg-copilot ul, .ws-msg-copilot ol { margin: 2px 0; padding-left: 18px; }
 .ws-msg-label { font-size: 9px; letter-spacing: .08em; color: #edd9b7; font-weight: 700; margin-bottom: 1px; }
+/* messages that did not come from the user: folded by default, on a soft tint of their sender's colour */
+.ws-bubble-folded { width: 85%; padding-top: 3px; padding-bottom: 3px; }
+.ws-bubble-folded .ws-msg-label { margin-bottom: 0; }
 /* the first prompt of a session the orchestrator started: same purple as the messages it sends later */
-.ws-bubble-orchestrator { border-style: dashed; border-left: 3px solid #8c7fd1; }
+.ws-bubble-orchestrator { border: 1px solid rgba(140, 127, 209, 0.35); border-left: 3px solid #8c7fd1; background: linear-gradient(90deg, rgba(140, 127, 209, 0.16), rgba(140, 127, 209, 0.05)), #1f1d27; }
 .ws-msg-from-orchestrator { color: #b9aef0; margin-bottom: 4px; }
-/* a message another session wrote (message_session, start_session, a sub-agent's task): teal, dashed, names the sender */
-.ws-bubble-agent { border-style: dashed; border-left: 3px solid #5fb3a6; background: #1c2321; }
+/* a message another session wrote (message_session, start_session, a sub-agent's task): teal, names the sender */
+.ws-bubble-agent { border: 1px solid rgba(95, 179, 166, 0.32); border-left: 3px solid #5fb3a6; background: linear-gradient(90deg, rgba(95, 179, 166, 0.15), rgba(95, 179, 166, 0.04)), #1b2220; }
 /* the app's report on a session that ended its turn */
-.ws-bubble-report { border-style: dotted; border-left: 3px solid #8a7f72; }
+.ws-bubble-report { border: 1px solid rgba(138, 127, 114, 0.35); border-left: 3px solid #8a7f72; background: linear-gradient(90deg, rgba(138, 127, 114, 0.14), rgba(138, 127, 114, 0.04)), #211e1b; }
 .ws-msg-sender { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; text-transform: none; }
 .ws-bubble-agent .ws-msg-sender { color: #9ad8cd; }
 .ws-msg-sender-link { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 0; cursor: pointer; }

@@ -343,7 +343,7 @@ $effect(() => {
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
-  .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; }
+  .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */
   @media (max-width: 700px) {
     .hz-sessions-row { flex-direction: column; }

@@ -76,6 +76,10 @@ let copied = $state(false);
 let retrying = $state(false);
 /** The suggestion chip whose prompt is being turned into a session or a message. */
 let stepBusy = $state<string | null>(null);
+/** Messages from other sessions show folded; the ids the user opened. */
+let openedMsgs = $state<Record<string, boolean>>({});
+const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; };
+const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The queued message being edited inline, and the one the engine is acting on. */
 let editingId = $state<string | null>(null);
 let editingText = $state('');
@@ -753,16 +757,31 @@ const kindLabel = $derived(session && !lead
           {#if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" data-prompt-id={item.from ? undefined : item.id}>
-              <div class="ws-bubble {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
-                <MessageFrom from={item.from} sender={item.sender} />
+              <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
-                <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
-                {#if item.quotes?.length}
+                {#if item.from}
+                  {@const folded = !openedMsgs[item.id]}
+                  <div class="hl-fold-head">
+                    <button type="button" class="hl-fold-toggle" aria-expanded={!folded} title={folded ? 'Show the whole message' : 'Fold the message'} onclick={() => toggleMsg(item.id)}>
+                      <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
+                    </button>
+                    <MessageFrom from={item.from} sender={item.sender} />
+                    {#if folded}
+                      <button type="button" class="hl-fold-preview" title="Show the whole message" onclick={() => toggleMsg(item.id)}>{preview(item.text)}</button>
+                    {/if}
+                  </div>
+                  {#if !folded}
+                    <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
+                  {/if}
+                {:else}
+                  <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
+                {/if}
+                {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
                     {#each item.quotes as quote (quote)}<span class="hl-chip"><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</span>{/each}
                   </div>
                 {/if}
-                {#if item.attachments?.length}
+                {#if item.attachments?.length && !item.from}
                   <div class="hl-chips">
                     <AttachmentChips files={item.attachments} />
                   </div>
@@ -1021,12 +1040,17 @@ const kindLabel = $derived(session && !lead
   .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }
   .hl-skills-load-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-skills-load-time { flex: none; color: var(--faint); font: 11.5px var(--mono); }
-  .ws-chat { grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   .ws-chat-head { display: grid; gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
+  .hl-fold-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .hl-fold-toggle { flex: none; display: inline-flex; padding: 1px; color: inherit; opacity: .75; background: transparent; border: 0; cursor: pointer; }
+  .hl-fold-toggle:hover { opacity: 1; }
+  .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-fold-preview:hover { color: var(--text); }
   .hl-composer-wrap { display: grid; gap: 2px; }
   .hl-verbose { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; background: transparent; border: 1px solid transparent; color: var(--muted); font: 10.5px var(--mono); cursor: pointer; }
   .hl-verbose:hover { color: var(--text); border-color: var(--border-strong); }

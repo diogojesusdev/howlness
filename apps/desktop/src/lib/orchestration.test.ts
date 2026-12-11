@@ -38,11 +38,11 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     expect(launchedLine(session('x')).text).toBe('Idle');
   });
 
-  it('nests the sessions an orchestrator started under it in the rail', () => {
+  it('nests the sessions a session started under it in the rail', () => {
     const rail = [orchestrator, session('a'), session('child', { launchedBy: 'orch' }), session('b', { messagedBy: 'orch' }), session('byWork', { launchedBy: 'a' })];
-    expect(nestLaunched(rail).map(({ session: item, nested }) => `${item.id}${nested ? '>' : ''}`)).toEqual(['orch', 'child>', 'a', 'b', 'byWork']);
+    expect(nestLaunched(rail).map(({ session: item, nested }) => `${item.id}${nested ? '>' : ''}`)).toEqual(['orch', 'child>', 'a', 'byWork>', 'b']);
     // A launcher that is not in the list leaves its sessions where they are.
-    expect(nestLaunched(rail.slice(1)).every((row) => !row.nested)).toBe(true);
+    expect(nestLaunched(rail.slice(1)).filter((row) => row.nested).map((row) => row.session.id)).toEqual(['byWork']);
   });
 });
 
