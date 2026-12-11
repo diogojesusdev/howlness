@@ -24,7 +24,8 @@ onMount(() => {
 });
 
 const selectable = (folder: CopilotAppFolder) => folder.sessions.filter((session) => !session.imported);
-const chosen = $derived(Object.keys(picked).filter((id) => picked[id]));
+const chosenFolders = $derived(folders.filter((folder) => picked[folder.path] && selectable(folder).length > 0));
+const chosen = $derived(chosenFolders.flatMap((folder) => selectable(folder).map((session) => session.id)));
 
 async function show(): Promise<void> {
   open = true;
@@ -47,7 +48,7 @@ function close(): void {
 }
 
 function toggleFolder(folder: CopilotAppFolder, on: boolean): void {
-  for (const session of selectable(folder)) picked[session.id] = on;
+  picked[folder.path] = on;
 }
 
 async function run(): Promise<void> {
@@ -78,7 +79,6 @@ async function run(): Promise<void> {
   }
 }
 
-const when = (value: string | null) => (value ? new Date(value).toLocaleDateString() : '');
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape' && open) close(); }} />
@@ -95,12 +95,12 @@ const when = (value: string | null) => (value ? new Date(value).toLocaleDateStri
     <div class="hl-modal cai-dialog" role="dialog" aria-modal="true" aria-label="Import sessions from Copilot">
       <header class="hl-modal-head">
         <span><Icon name="arrow-down" size={14} /> Import from Copilot</span>
-        <button type="button" class="ws-btn-icon" aria-label="Close" title="Close" disabled={importing} onclick={close}>
+        <button type="button" class="ws-btn-small ws-btn-icon cai-close" aria-label="Close" title="Close" disabled={importing} onclick={close}>
           <Icon name="x" size={14} />
         </button>
       </header>
       <div class="hl-modal-body">
-        <p class="ws-faint small">Pick the sessions to copy. The copies continue on their own in howlness; the Copilot app keeps the originals unchanged.</p>
+        <p class="ws-faint small">Pick the folders to copy. Every session in a picked folder is copied into howlness and continues on its own; the Copilot app keeps the originals unchanged.</p>
         {#if loading}
           <p class="ws-faint small"><Spinner size={11} /> Reading the Copilot app…</p>
         {:else if folders.length === 0 && !error}
@@ -109,25 +109,16 @@ const when = (value: string | null) => (value ? new Date(value).toLocaleDateStri
         {#if error}<div class="banner banner-error small">{error}</div>{/if}
         <div class="cai-list">
           {#each folders as folder (folder.path)}
-            {@const free = selectable(folder)}
-            {@const allOn = free.length > 0 && free.every((session) => picked[session.id])}
-            <section class="cai-folder">
-              <label class="cai-folder-head" title={folder.path}>
-                <input type="checkbox" checked={allOn} disabled={free.length === 0 || importing} onchange={(event) => toggleFolder(folder, event.currentTarget.checked)} />
-                <Icon name="folder" size={13} />
-                <strong>{folder.label}</strong>
-                <span class="ws-faint small">{folder.path}</span>
-                {#if !folder.exists}<span class="cai-tag" title="This folder is not on disk any more">missing</span>{/if}
-              </label>
-              {#each folder.sessions as session (session.id)}
-                <label class="cai-session" class:done={session.imported}>
-                  <input type="checkbox" checked={!!picked[session.id] || session.imported} disabled={session.imported || importing}
-                    onchange={(event) => (picked[session.id] = event.currentTarget.checked)} />
-                  <span class="cai-title">{session.title}</span>
-                  <span class="ws-faint small">{session.imported ? 'already imported' : when(session.updatedAt)}</span>
-                </label>
-              {/each}
-            </section>
+            {@const free = selectable(folder).length}
+            <label class="cai-folder" class:done={free === 0} title={folder.path}>
+              <input type="checkbox" checked={!!picked[folder.path] && free > 0} disabled={free === 0 || importing}
+                onchange={(event) => toggleFolder(folder, event.currentTarget.checked)} />
+              <Icon name="folder" size={13} />
+              <strong>{folder.label}</strong>
+              <span class="ws-faint small cai-path">{folder.path}</span>
+              {#if !folder.exists}<span class="cai-tag" title="This folder is not on disk any more">missing</span>{/if}
+              <span class="ws-faint small cai-count">{free === 0 ? 'already imported' : `${free} session${free === 1 ? '' : 's'}`}</span>
+            </label>
           {/each}
         </div>
         {#if failures.length > 0}
@@ -136,10 +127,9 @@ const when = (value: string | null) => (value ? new Date(value).toLocaleDateStri
           </div>
         {/if}
         <div class="cai-foot">
-          <button type="button" class="ws-btn-small" disabled={importing} onclick={close}>Close</button>
           <button type="button" class="ws-btn-send" class:is-busy={importing} disabled={importing || chosen.length === 0} onclick={() => void run()}>
             {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={14} />{/if}
-            {importing ? 'Importing…' : chosen.length > 0 ? `Import ${chosen.length}` : 'Import'}
+            {importing ? 'Importing…' : chosenFolders.length > 0 ? `Import ${chosenFolders.length} folder${chosenFolders.length === 1 ? '' : 's'} (${chosen.length} sessions)` : 'Import'}
           </button>
         </div>
       </div>
@@ -149,14 +139,14 @@ const when = (value: string | null) => (value ? new Date(value).toLocaleDateStri
 
 <style>
   .cai-dialog { width: min(620px, 94vw); }
-  .cai-list { max-height: 52vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
-  .cai-folder { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
-  .cai-folder-head, .cai-session { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; min-width: 0; }
-  .cai-folder-head strong { white-space: nowrap; }
-  .cai-folder-head span.small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .cai-session { padding-left: 22px; }
-  .cai-session.done { opacity: .55; cursor: default; }
-  .cai-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  .cai-close { margin-left: auto; flex: none; }
+  .cai-list { max-height: 52vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+  .cai-folder { display: flex; align-items: center; gap: 7px; padding: 7px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; }
+  .cai-folder:hover:not(.done) { border-color: var(--primary); }
+  .cai-folder.done { opacity: .55; cursor: default; }
+  .cai-folder strong { white-space: nowrap; }
+  .cai-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .cai-count { white-space: nowrap; }
   .cai-tag { font-size: 10.5px; color: var(--warn); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
   .cai-foot { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
