@@ -217,16 +217,20 @@ function stored(name: string) {
 </div>
 
 <style>
-  .hl-composer-row { display: grid; gap: 6px; }
-  .hl-composer-row textarea {
+  .ws-composer { padding: 14px 16px; gap: 6px; transition: border-color .15s, box-shadow .15s; }
+  .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
+  .hl-composer-row { display: grid; gap: 10px; }
+  .hl-composer-row textarea,
+  .hl-composer-row textarea:focus {
     width: 100%;
     resize: none;
     background: transparent;
     border: 0;
+    box-shadow: none;
     outline: none;
     color: var(--text);
     font: 13.5px/1.5 var(--sans);
-    padding: 4px 2px;
+    padding: 4px 6px;
     max-height: 70vh;
     overflow-y: hidden;
   }
