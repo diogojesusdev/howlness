@@ -1,4 +1,5 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { OpenSpecStageDefaults, StageInfo } from '@howlness/protocol';
@@ -89,7 +90,7 @@ function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: st
               </Button>
             </div>
             {#if open === stage.name}
-              <textarea class="os-textarea" rows="8" aria-label={`Prompt template for ${stage.name}`} bind:value={draft}></textarea>
+              <Textarea rows={8} aria-label={`Prompt template for ${stage.name}`} bind:value={draft} class="os-textarea" />
               <div class="os-dialog-foot">
                 {#if custom}
                   <Button disabled={saving !== null} onclick={() => void run(`tpl:${stage.name}`, async () => { await openspec.saveSettings({ templates: { [stage.name]: null } }); draft = stage.template; })}>

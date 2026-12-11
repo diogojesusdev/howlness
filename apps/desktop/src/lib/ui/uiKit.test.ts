@@ -17,11 +17,19 @@ const RULES: { name: string; use: string; re: RegExp }[] = [
   { name: 'raw tab (ws-tab / subtab / hl-tab / os-tab)', use: 'Tab', re: /<button\b[^>]*class="(?:ws-tab|subtab|hl-tab|os-tab)[ "]/g },
   { name: 'raw menu (ws-menu / ws-menu-item)', use: 'Menu / MenuItem', re: /class="ws-menu(?:-item)?[ "]/g },
   { name: 'raw chip / count / tag', use: 'Chip', re: /<span\b[^>]*class="(?:hl-chip|ws-count|ws-tag)[ "]/g },
+  { name: 'raw text input (use Input; checkbox/radio/file/range stay native)', use: 'Input', re: /<input\b(?![^>]*type="(?:checkbox|radio|file|range|hidden)")/g },
+  { name: 'raw <textarea>', use: 'Textarea', re: /<textarea\b/g },
+  { name: 'raw field label (hl-field / os-field)', use: 'Field', re: /<label\b[^>]*class="(?:hl-field|os-field)[ "]/g },
   { name: 'hand-rolled panel collapse (hz-collapse / hz-strip-btn)', use: 'CollapseToggle', re: /hz-collapse|hz-strip-btn/g },
 ];
 
-/** Known leftovers, with why. Each entry may only go away, never grow (empty today). */
-const ALLOWED: Record<string, string[]> = {};
+/** Known leftovers, with why. Each entry may only go away, never grow . */
+const ALLOWED: Record<string, string[]> = {
+  // The code editor is a low-level textarea overlay with its own styling and syntax colouring.
+  'components/CodeEditor.svelte': ['raw <textarea>'],
+  // Inline rename fields use a `use:focusOnMount` action, which a component cannot take.
+  'components/ScopeRail.svelte': ['raw text input (use Input; checkbox/radio/file/range stay native)'],
+};
 
 const lib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

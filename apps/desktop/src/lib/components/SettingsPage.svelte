@@ -1,4 +1,7 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
+import Field from '../ui/Field.svelte';
+import Input from '../ui/Input.svelte';
 import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
@@ -236,12 +239,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           {/if}
           {#if copilot.error}<small class="copilot-error">{copilot.error}</small>{/if}
         {/if}
-        <label class="hl-field">
-          <span>CLI path</span>
-          <input value={settings?.copilot?.path ?? ''} placeholder={copilot?.path ?? 'copilot (found on PATH)'} autocomplete="off" spellcheck="false"
-            onchange={(event) => patch({ copilot: { ...(settings?.copilot ?? {}), path: event.currentTarget.value.trim() || null } }, 'copilot')} />
+        <Field label="CLI path">
+          <Input value={settings?.copilot?.path ?? ''} placeholder={copilot?.path ?? 'copilot (found on PATH)'} autocomplete="off" spellcheck="false" onchange={(event) => patch({ copilot: { ...(settings?.copilot ?? {}), path: event.currentTarget.value.trim() || null } }, 'copilot')} />
           <small class="ws-faint">Only needed when the desktop app cannot find <code>copilot</code> on PATH.</small>
-        </label>
+        </Field>
       </div>
     {:else if copilot}
       <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
@@ -255,7 +256,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     <div class="hl-field">
       <span>API key</span>
       <div class="hl-row">
-        <input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
+        <Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
         <Button variant="send" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
           {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
           {keyBusy ? 'Saving…' : 'Save key'}
@@ -277,10 +278,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           ariaLabel="Default model"
           onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
       </div>
-      <label class="hl-field" style="min-width:160px">
-        <span>Effort</span>
+      <Field label="Effort" style="min-width:160px">
         <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
-      </label>
+      </Field>
       <div class="hl-field" style="min-width:200px">
         <span>Agent preset</span>
         <SearchSelect
@@ -309,29 +309,21 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         </Button>
       {/each}
     </div>
-    <label class="hl-field">
-      <span>Always denied (one pattern per line, * wildcard)</span>
-      <textarea value={(policy.denyPatterns ?? []).join('\n')}
-        onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')}></textarea>
-    </label>
-    <label class="hl-field">
-      <span>Always allowed tools (comma separated)</span>
-      <input value={(policy.alwaysAllow ?? []).join(', ')}
-        onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
-    </label>
+    <Field label="Always denied (one pattern per line, * wildcard)">
+      <Textarea value={(policy.denyPatterns ?? []).join('\n')} onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')} />
+    </Field>
+    <Field label="Always allowed tools (comma separated)">
+      <Input value={(policy.alwaysAllow ?? []).join(', ')} onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
+    </Field>
   </Card>
 
   <Card as="section" aria-label="Jira" icon="ticket" title="Jira">
-    <label class="hl-field">
-      <span>Jira address (makes issue keys in answers clickable)</span>
-      <input
-        placeholder="https://jira.example.com"
-        value={settings?.jiraBaseUrl ?? ''}
-        onchange={(event) => {
+    <Field label="Jira address (makes issue keys in answers clickable)">
+      <Input placeholder="https://jira.example.com" value={settings?.jiraBaseUrl ?? ''} onchange={(event) => {
           const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
           void patch({ jiraBaseUrl: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null }, 'jira');
         }} />
-    </label>
+    </Field>
   </Card>
 
   <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">

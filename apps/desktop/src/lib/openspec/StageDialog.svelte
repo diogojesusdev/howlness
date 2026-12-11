@@ -1,4 +1,6 @@
 <script lang="ts">
+import Field from '../ui/Field.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { StagePreview } from '@howlness/protocol';
@@ -114,31 +116,29 @@ function resetPrompt() {
             </span>
           </div>
         {/if}
-        <label class="os-field">
-          <span class="os-field-label">Prompt {#if edited}<button type="button" class="os-link small" onclick={resetPrompt}>reset</button>{/if}</span>
-          <textarea class="os-textarea" rows="10" aria-label="Prompt" value={prompt} oninput={(event) => { prompt = event.currentTarget.value; edited = true; }}></textarea>
-        </label>
-        <label class="os-field">
-          <span class="os-field-label">Notes <small class="ws-faint">added after the prompt</small></span>
-          <textarea class="os-textarea" rows="3" aria-label="Notes" placeholder="Anything this session should know" bind:value={notes}></textarea>
-        </label>
+        <Field variant="os">
+{#snippet caption()}Prompt {#if edited}<button type="button" class="os-link small" onclick={resetPrompt}>reset</button>{/if}{/snippet}
+          <Textarea rows={10} aria-label="Prompt" value={prompt} oninput={(event) => { prompt = event.currentTarget.value; edited = true; }} class="os-textarea" />
+        </Field>
+        <Field variant="os">
+{#snippet caption()}Notes <small class="ws-faint">added after the prompt</small>{/snippet}
+          <Textarea rows={3} aria-label="Notes" placeholder="Anything this session should know" bind:value={notes} class="os-textarea" />
+        </Field>
         <div class="os-grid">
-          <label class="os-field">
-            <span class="os-field-label">Agent</span>
+          <Field label="Agent" variant="os">
             <Select options={[...store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId).map((item) => ({ value: item.id, label: item.name })), ...(!store.presets.some((item) => item.id === presetId) ? [{ value: presetId, label: presetId }] : [])]} value={presetId} onchange={(next) => { presetId = next; }} ariaLabel="Agent" />
-          </label>
-          <label class="os-field">
-            <span class="os-field-label">Model <small class="ws-faint">{preview.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small></span>
+          </Field>
+          <Field variant="os">
+{#snippet caption()}Model <small class="ws-faint">{preview!.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small>{/snippet}
             <Select options={[{ value: '', label: `Session default (${defaultModel ? shortModel(defaultModel) : 'agent default'})` }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(model && !store.models.some((item) => `${item.provider}/${item.id}` === model) ? [{ value: model, label: model }] : [])]} value={model} onchange={(next) => { model = next; }} ariaLabel="Model" />
-          </label>
-          <label class="os-field">
-            <span class="os-field-label">Effort</span>
+          </Field>
+          <Field label="Effort" variant="os">
             <Select options={[...THINKING.map((level) => ({ value: level, label: level }))]} value={thinking} onchange={(next) => { thinking = next as typeof thinking; }} ariaLabel="Effort" />
-          </label>
-          <label class="os-field">
-            <span class="os-field-label">Skill <small class="ws-faint">{preview.skillMatchedBy ?? ''}</small></span>
+          </Field>
+          <Field variant="os">
+{#snippet caption()}Skill <small class="ws-faint">{preview!.skillMatchedBy ?? ''}</small>{/snippet}
             <Select options={[{ value: '__auto', label: `Automatic${preview.skill && skill === '__auto' ? `: ${preview.skill}` : ''}` }, { value: '', label: 'Plain session (no skill)' }, ...preview.skillOptions.map((name) => ({ value: name, label: name }))]} value={skill} onchange={(next) => { skill = next; void load(false); }} ariaLabel="Skill" />
-          </label>
+          </Field>
         </div>
         {#if error}<div class="os-banner err" role="alert">{error}</div>{/if}
         <div class="os-dialog-foot">

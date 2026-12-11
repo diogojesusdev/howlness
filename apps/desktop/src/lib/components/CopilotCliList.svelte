@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
@@ -73,7 +74,7 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
   {#snippet actions()}
 <Chip variant="count">{rows.length}</Chip>
     {#if off > 0}<Chip tone="warn" title="Switched off in Copilot">{off} off</Chip>{/if}
-    <input class="cli-search" bind:value={query} placeholder={`Filter ${noun}`} spellcheck="false" aria-label={`Filter Copilot ${noun}`} />
+    <Input bind:value={query} placeholder={`Filter ${noun}`} spellcheck="false" aria-label={`Filter Copilot ${noun}`} class="cli-search" />
     <Button disabled={store.copilotCliLoading} onclick={() => store.loadCopilotCli()}>
       {#if store.copilotCliLoading}<Spinner size={12} />{:else}<Icon name="rotate-cw" size={12} />{/if} Refresh
     </Button>
@@ -159,7 +160,7 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
 
 <style>
   :global(.cli) { display: grid; gap: 8px; }
-  .cli-search { margin-left: auto; width: 200px; }
+  :global(.cli-search) { margin-left: auto; width: 200px; }
   .cli-group { display: grid; gap: 4px; margin-top: 6px; }
   .cli-group-bar { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .cli-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }

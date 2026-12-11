@@ -1,4 +1,5 @@
 <script lang="ts">
+import Field from '../ui/Field.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { BulkInstallResult, BulkItem, BulkOutcome } from '@howlness/protocol';
@@ -163,9 +164,9 @@ function clear(): void {
   {/if}
 
   <div class="bulk-actions">
-    <label class="hl-field" style="min-width:170px"><span>Install into</span>
+    <Field label="Install into" style="min-width:170px">
       <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'This folder', disabled: !projectDir }]} value={target} onchange={(next) => { target = next as typeof target; check(); }} disabled={installing || installed} />
-    </label>
+    </Field>
     <label class="bulk-check">
       <input type="checkbox" bind:checked={overwrite} onchange={check} disabled={installing || installed} />
       Replace {noun}s that already exist

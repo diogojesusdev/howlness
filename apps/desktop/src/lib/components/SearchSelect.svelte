@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 /**
  * A select for option lists that can grow long. The dropdown gets a filter
  * input as soon as it holds more than `searchThreshold` options, and the
@@ -220,23 +221,7 @@ $effect(() => {
   {#if open}
     <div class="hl-select-pop" bind:this={popupEl}>
       {#if searchable}
-        <input
-          bind:this={searchEl}
-          class="hl-select-search"
-          type="text"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={activeOption ? `${listId}-${activeIndex}` : undefined}
-          aria-label={ariaLabel ? `Filter ${ariaLabel.toLowerCase()}` : 'Filter options'}
-          placeholder={searchPlaceholder}
-          autocomplete="off"
-          spellcheck="false"
-          bind:value={query}
-          oninput={() => { active = 0; onsearch?.(query); }}
-          onkeydown={onMenuKeydown}
-        />
+        <Input bind:el={searchEl} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeOption ? `${listId}-${activeIndex}` : undefined} aria-label={ariaLabel ? `Filter ${ariaLabel.toLowerCase()}` : 'Filter options'} placeholder={searchPlaceholder} autocomplete="off" spellcheck="false" bind:value={query} oninput={() => { active = 0; onsearch?.(query); }} onkeydown={onMenuKeydown} class="hl-select-search" />
       {/if}
 
       <div
@@ -317,7 +302,7 @@ $effect(() => {
     box-shadow: var(--shadow-pop);
     overflow: hidden;
   }
-  .hl-select-search {
+  :global(.hl-select-search) {
     flex: none;
     width: 100%;
     padding: 8px 11px;
@@ -327,8 +312,8 @@ $effect(() => {
     color: var(--text);
     font: 13.5px var(--sans);
   }
-  .hl-select-search:focus { outline: none; }
-  .hl-select-search::placeholder { color: var(--faint); }
+  :global(.hl-select-search:focus) { outline: none; }
+  :global(.hl-select-search::placeholder) { color: var(--faint); }
   .hl-select-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
   .hl-select-list:focus { outline: none; }
   .hl-select-option {

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { CustomStage, OpenSpecStep } from '@howlness/protocol';
@@ -166,11 +168,11 @@ async function copy(key: string, stages: CustomStage[]) {
     {#if draft}
       <form class="os-custom-form" aria-label={draft.original ? `Edit ${draft.original}` : 'New custom stage'} onsubmit={(event) => { event.preventDefault(); void save(); }}>
         <span class="os-field-label">Name</span>
-        <input type="text" aria-label="Stage name" bind:value={draft.name} maxlength="40" required />
+        <Input aria-label="Stage name" bind:value={draft.name} maxlength={40} required />
         <span class="os-field-label">Step</span>
         <Select options={[...STEPS.map((step) => ({ value: step, label: step }))]} value={draft.step} onchange={(next) => { draft!.step = next as NonNullable<typeof draft>['step']; }} ariaLabel="Stage step" />
         <span class="os-field-label">Icon</span>
-        <input type="text" aria-label="Stage icon" bind:value={draft.icon} maxlength="8" placeholder="an emoji (optional)" />
+        <Input aria-label="Stage icon" bind:value={draft.icon} maxlength={8} placeholder="an emoji (optional)" />
         <span class="os-field-label">Kind</span>
         <label class="small"><input type="checkbox" aria-label="Code check" bind:checked={draft.check} /> Code check (Checks strip, goes out of date)</label>
         <span class="os-field-label">Model tier</span>
@@ -178,13 +180,13 @@ async function copy(key: string, stages: CustomStage[]) {
         <span class="os-field-label">Preset</span>
         <Select options={[{ value: '', label: 'Default preset' }, ...store.presets.map((preset) => ({ value: preset.id, label: preset.name }))]} value={draft.preset} onchange={(next) => { draft!.preset = next as NonNullable<typeof draft>['preset']; }} ariaLabel="Stage preset" />
         <span class="os-field-label">Skill words</span>
-        <input type="text" aria-label="Skill words" bind:value={draft.words} placeholder="sonarqube, quality (a skill whose name has one runs it)" />
+        <Input aria-label="Skill words" bind:value={draft.words} placeholder="sonarqube, quality (a skill whose name has one runs it)" />
         <span class="os-field-label">Skill name</span>
-        <input type="text" aria-label="Skill name" bind:value={draft.own} placeholder="the skill to use when no name matches (optional)" />
+        <Input aria-label="Skill name" bind:value={draft.own} placeholder="the skill to use when no name matches (optional)" />
         <span class="os-field-label os-span">Prompt template · variables: {settings.variables.map((name) => `{${name}}`).join(' ')}</span>
-        <textarea class="os-textarea os-span" rows="8" aria-label="Stage prompt template" bind:value={draft.task} required></textarea>
+        <Textarea rows={8} aria-label="Stage prompt template" bind:value={draft.task} required class="os-textarea os-span" />
         <span class="os-field-label os-span">Follow-up context (where its earlier work lives, optional)</span>
-        <textarea class="os-textarea os-span" rows="2" aria-label="Stage follow-up context" bind:value={draft.context}></textarea>
+        <Textarea rows={2} aria-label="Stage follow-up context" bind:value={draft.context} class="os-textarea os-span" />
         <div class="os-custom-actions os-span">
           <span class="ws-faint small">{draft.target === 'library' ? 'Saved for every folder' : 'Saved for this folder'}</span>
           <span class="grow"></span>
@@ -206,7 +208,7 @@ async function copy(key: string, stages: CustomStage[]) {
           </Button>
         {/each}
       </div>
-      <textarea class="os-textarea" rows="3" aria-label="Stages JSON to import" placeholder="Paste exported stages (JSON), or open a file" bind:value={importText}></textarea>
+      <Textarea rows={3} aria-label="Stages JSON to import" placeholder="Paste exported stages (JSON), or open a file" bind:value={importText} class="os-textarea" />
       <div class="os-custom-actions">
         <label class="ws-btn-tiny"><Icon name="upload" size={11} />Open file<input type="file" accept=".json,application/json" hidden onchange={(event) => void readFile(event)} /></label>
         <Select options={[{ value: 'scope', label: 'into this folder' }, { value: 'library', label: 'into every folder' }]} value={importTarget} onchange={(next) => { importTarget = next as typeof importTarget; }} ariaLabel="Import into" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { AgentMemory, AgentMemoryState, MemoryPriority } from '@howlness/protocol';
@@ -119,8 +120,7 @@ async function saveEdit(note: AgentMemory) {
               <Select options={memory.priorities.map((level) => ({ value: level, label: level }))} value={note.priority} onchange={(next) => void act(() => updateMemory(scopeId, note.id, { priority: next as MemoryPriority }))} disabled={busy} ariaLabel="Priority: low notes are forgotten first" />
               <div class="os-mem-body">
                 {#if editing === note.id}
-                  <textarea class="os-mem-edit" rows="3" maxlength={memory.maxText} aria-label="Edit memory" bind:value={draft}
-                    onkeydown={(event) => { if (event.key === 'Escape') editing = null; else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void saveEdit(note); }}></textarea>
+                  <Textarea rows={3} maxlength={memory.maxText} aria-label="Edit memory" bind:value={draft} onkeydown={(event) => { if (event.key === 'Escape') editing = null; else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void saveEdit(note); }} class="os-mem-edit" />
                   <div class="os-mem-actions">
                     <Button size="sm" disabled={busy || !draft.trim()} onclick={() => void saveEdit(note)}>Save</Button>
                     <Button size="sm" onclick={() => (editing = null)}>Cancel</Button>
@@ -141,7 +141,7 @@ async function saveEdit(note: AgentMemory) {
         <p class="ws-faint small">Nothing yet. The agent saves notes as you work with it, or add one below.</p>
       {/if}
       <div class="os-mem-add">
-        <textarea rows="2" maxlength={memory.maxText} aria-label="New memory" placeholder="Add a memory (a short fact or preference)" bind:value={text}></textarea>
+        <Textarea rows={2} maxlength={memory.maxText} aria-label="New memory" placeholder="Add a memory (a short fact or preference)" bind:value={text} />
         <div class="os-mem-actions">
           <Select options={memory.priorities.map((level) => ({ value: level, label: level }))} value={priority} onchange={(next) => { priority = next as typeof priority; }} ariaLabel="New memory priority" />
           <Button size="sm" disabled={busy || !text.trim()} onclick={() => void add()}><Icon name="plus" size={11} />Add</Button>

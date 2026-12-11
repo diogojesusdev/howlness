@@ -1,4 +1,6 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Select from '../ui/Select.svelte';
@@ -225,7 +227,7 @@ async function install(overwrite = false): Promise<void> {
       <span><Icon name="file-code" size={13} /> {editing.name}</span>
       <span class="ws-faint small">{editing.path ?? (editing.id ? 'embedded' : 'new file')}</span>
     </header>
-    <textarea bind:value={content} spellcheck="false" aria-label={`${editing.name} source`}></textarea>
+    <Textarea bind:value={content} spellcheck="false" aria-label={`${editing.name} source`} />
     <small class="ws-faint">
       {#if kind === 'agent'}
         Copilot <code>.agent.md</code> format: frontmatter <code>name</code>, <code>description</code>, <code>model</code>, <code>thinking</code>, <code>tools</code>, <code>skills</code>; the body is appended to the system prompt.
@@ -278,7 +280,7 @@ async function install(overwrite = false): Promise<void> {
   {/if}
 
   <div class="library-install">
-    <input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
+    <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
     <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
     <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
       {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
@@ -352,7 +354,7 @@ async function install(overwrite = false): Promise<void> {
   :global(.library) { display: grid; gap: 8px; }
   .library-blurb { margin: 0; }
   .library-install { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .library-install input { flex: 1; min-width: 260px; }
+  .library-install :global(input) { flex: 1; min-width: 260px; }
   .library-group { margin-top: 6px; display: grid; gap: 4px; }
   .library-items { display: grid; gap: 4px; }
   .library-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
@@ -368,6 +370,6 @@ async function install(overwrite = false): Promise<void> {
   .origin-badge.edited { color: #edd9b7; border-color: rgba(217, 164, 65, 0.7); }
   .library-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
   .library-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
-  .library-editor textarea { min-height: 260px; font: 12px var(--mono); }
+  .library-editor :global(textarea) { min-height: 260px; font: 12px var(--mono); }
   .library-editor-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 </style>

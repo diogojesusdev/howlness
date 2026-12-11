@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import Button from '../ui/Button.svelte';
 import { onMount } from 'svelte';
 import type { SecretInfo } from '@howlness/protocol';
@@ -105,8 +106,8 @@ async function remove(secret: SecretInfo) {
         </ul>
       {/if}
       <div class="ws-secrets-fields">
-        <input type="text" bind:value={name} placeholder="NAME (e.g. TOKEN)" spellcheck="false" autocomplete="off" aria-label="Secret name" />
-        <input type="password" bind:value={value} placeholder="Value (hidden)" autocomplete="new-password" aria-label="Secret value" />
+        <Input bind:value={name} placeholder="NAME (e.g. TOKEN)" spellcheck="false" autocomplete="off" aria-label="Secret name" />
+        <Input type="password" bind:value={value} placeholder="Value (hidden)" autocomplete="new-password" aria-label="Secret value" />
         <Button variant="send" type="submit" disabled={busy || !name.trim() || !value}>{busy ? 'Saving…' : 'Save'}</Button>
       </div>
       {#if saved}

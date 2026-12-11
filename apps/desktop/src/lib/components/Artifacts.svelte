@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import type { GitFileChange } from '@howlness/protocol';
@@ -432,7 +433,7 @@ $effect(() => {
       </div>
       <div class="hl-filter">
         <Icon name="search" size={12} />
-        <input bind:value={filter} placeholder="Filter files…" aria-label="Filter files by name or path" spellcheck="false" autocomplete="off" />
+        <Input bind:value={filter} placeholder="Filter files…" aria-label="Filter files by name or path" spellcheck="false" autocomplete="off" />
         {#if searching}<Spinner size={11} />{:else if filter}
           <IconButton icon="x" label="Clear the filter" onclick={() => (filter = '')} />
         {/if}
@@ -582,7 +583,7 @@ $effect(() => {
         </div>
         <form class="hl-term-form" onsubmit={(event) => { event.preventDefault(); void runTerm(); }}>
           <span class="hl-term-prompt">$</span>
-          <input class="hl-term-input" bind:value={termInput} onkeydown={onTermKey} placeholder="command" aria-label="Command to run in the scope folder" spellcheck="false" autocomplete="off" disabled={termRunning} />
+          <Input bind:value={termInput} onkeydown={onTermKey} placeholder="command" aria-label="Command to run in the scope folder" spellcheck="false" autocomplete="off" disabled={termRunning} class="hl-term-input" />
           {#if termRunning}
             <Button onclick={stopTerm}><Icon name="square" size={11} />Stop</Button>
           {:else}
@@ -657,8 +658,8 @@ $effect(() => {
   .hl-artifacts :global(.hl-code) { height: max(460px, calc(100% - 64px)); }
   .hl-file-dirty { color: var(--warn); }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
-  .hl-filter input { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
-  .hl-filter input:focus { outline: none; box-shadow: none; background: transparent; }
+  .hl-filter :global(input) { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
+  .hl-filter :global(input:focus) { outline: none; box-shadow: none; background: transparent; }
   .hl-tree { display: flex; flex-direction: column; gap: 1px; padding: 2px 0; }
   .hl-tree-row {
     display: flex; align-items: center; gap: 6px; width: 100%;
@@ -689,7 +690,7 @@ $effect(() => {
   }
   .hl-term-form { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-top: 1px solid var(--border); }
   .hl-term-prompt { color: var(--primary); font: 12px var(--mono); }
-  .hl-term-input { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); }
-  .hl-term-input:focus { outline: none; box-shadow: none; background: transparent; }
+  :global(.hl-term-input) { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); }
+  :global(.hl-term-input:focus) { outline: none; box-shadow: none; background: transparent; }
   .hl-artifacts-loading { display: flex; align-items: center; gap: 9px; padding: 10px 4px; color: var(--muted); font: 12.5px var(--sans); }
 </style>

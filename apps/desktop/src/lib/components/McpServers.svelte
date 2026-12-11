@@ -1,4 +1,7 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
+import Field from '../ui/Field.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
@@ -350,66 +353,67 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     </header>
 
     <div class="mcp-grid">
-      <label class="hl-field"><span>Name</span>
-        <input bind:value={name} disabled={Boolean(editing)} placeholder="playwright" spellcheck="false" />
-      </label>
+      <Field label="Name">
+        <Input bind:value={name} disabled={Boolean(editing)} placeholder="playwright" spellcheck="false" />
+      </Field>
       {#if !editing}
-        <label class="hl-field"><span>Where</span>
+        <Field label="Where">
           <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace' }]} value={target} onchange={(next) => { target = next as typeof target; }} />
-        </label>
+        </Field>
       {/if}
-      <label class="hl-field"><span>Transport</span>
+      <Field label="Transport">
         <Select options={[{ value: 'stdio', label: 'STDIO (local process)' }, { value: 'http', label: 'HTTP (remote)' }]} value={transport} onchange={(next) => { transport = next as typeof transport; }} />
-      </label>
-      <label class="hl-field"><span>Timeout (seconds)</span>
-        <input type="number" min="1" max="600" bind:value={timeout} />
-      </label>
+      </Field>
+      <Field label="Timeout (seconds)">
+        <Input type="number" min={1} max={600} bind:value={timeout} />
+      </Field>
     </div>
 
     {#if transport === 'stdio'}
       <div class="mcp-grid">
-        <label class="hl-field"><span>Command</span>
-          <input bind:value={command} placeholder="npx" spellcheck="false" />
-        </label>
-        <label class="hl-field"><span>Arguments (one per line)</span>
-          <textarea bind:value={argsText} placeholder="-y&#10;@playwright/mcp@latest" spellcheck="false" rows="3"></textarea>
-        </label>
-        <label class="hl-field"><span>Working directory (optional)</span>
-          <input bind:value={workdir} placeholder="." spellcheck="false" />
-        </label>
+        <Field label="Command">
+          <Input bind:value={command} placeholder="npx" spellcheck="false" />
+        </Field>
+        <Field label="Arguments (one per line)">
+          <Textarea bind:value={argsText} placeholder="-y&#10;@playwright/mcp@latest" spellcheck="false" rows={3} />
+        </Field>
+        <Field label="Working directory (optional)">
+          <Input bind:value={workdir} placeholder="." spellcheck="false" />
+        </Field>
       </div>
-      <label class="hl-field"><span>Environment (KEY=VALUE, one per line; <code>{'${VAR}'}</code> is expanded)</span>
-        <textarea bind:value={envText} placeholder={'GITHUB_TOKEN=${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
-      </label>
+      <Field>
+{#snippet caption()}Environment (KEY=VALUE, one per line; <code>{'${VAR}'}</code> is expanded){/snippet}
+        <Textarea bind:value={envText} placeholder={'GITHUB_TOKEN=${GITHUB_TOKEN}'} spellcheck="false" rows={3} />
+      </Field>
     {:else}
       <div class="mcp-grid">
-        <label class="hl-field"><span>URL</span>
-          <input bind:value={url} placeholder="https://api.githubcopilot.com/mcp/" spellcheck="false" />
-        </label>
-        <label class="hl-field"><span>Headers (Name: value, one per line)</span>
-          <textarea bind:value={headersText} placeholder={'Authorization: Bearer ${GITHUB_TOKEN}'} spellcheck="false" rows="3"></textarea>
-        </label>
+        <Field label="URL">
+          <Input bind:value={url} placeholder="https://api.githubcopilot.com/mcp/" spellcheck="false" />
+        </Field>
+        <Field label="Headers (Name: value, one per line)">
+          <Textarea bind:value={headersText} placeholder={'Authorization: Bearer ${GITHUB_TOKEN}'} spellcheck="false" rows={3} />
+        </Field>
       </div>
     {/if}
 
     <div class="mcp-grid">
-      <label class="hl-field"><span>Tools</span>
+      <Field label="Tools">
         <Select options={[{ value: 'all', label: 'All tools' }, { value: 'only', label: 'Only listed tools' }, { value: 'none', label: 'None (disabled)' }]} value={toolsMode} onchange={(next) => { toolsMode = next as typeof toolsMode; }} />
-      </label>
+      </Field>
       {#if toolsMode === 'only'}
-        <label class="hl-field"><span>Tool names (comma separated)</span>
-          <input bind:value={toolsText} placeholder="search_code, get_file" spellcheck="false" />
-        </label>
+        <Field label="Tool names (comma separated)">
+          <Input bind:value={toolsText} placeholder="search_code, get_file" spellcheck="false" />
+        </Field>
       {:else if toolsMode === 'all'}
-        <label class="hl-field"><span>Exposure</span>
+        <Field label="Exposure">
           <Select options={[{ value: 'direct', label: 'Direct — tools declared to the model' }, { value: 'deferred', label: 'Searchable — loaded by tool_search' }, { value: 'codemode', label: 'Script only — through codemode' }, { value: 'hidden', label: 'Hidden' }]} value={exposure} onchange={(next) => { exposure = next as typeof exposure; }} />
-        </label>
+        </Field>
       {:else}
         <div class="hl-field"><span>Exposure</span><small class="ws-faint">Hidden — no tools are exposed</small></div>
       {/if}
-      <label class="hl-field"><span>Description</span>
-        <input bind:value={description} placeholder="What this server offers" />
-      </label>
+      <Field label="Description">
+        <Input bind:value={description} placeholder="What this server offers" />
+      </Field>
       <label class="mcp-check"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
     </div>
 
@@ -562,14 +566,15 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   {#if importOpen}
     <div class="mcp-editor">
       <header class="mcp-editor-head"><span><Icon name="arrow-down" size={13} /> Import MCP JSON</span></header>
-      <label class="hl-field"><span>Paste one or more GitHub <code>mcpServers</code> blocks, a bare server map, or one server with a <code>name</code></span>
-        <textarea bind:value={importJson} rows="8" spellcheck="false" onchange={checkImport} placeholder={`{
+      <Field>
+{#snippet caption()}Paste one or more GitHub <code>mcpServers</code> blocks, a bare server map, or one server with a <code>name</code>{/snippet}
+        <Textarea bind:value={importJson} rows={8} spellcheck="false" onchange={checkImport} placeholder={`{
   "mcpServers": {
     "playwright": { "type": "local", "command": "npx", "args": ["@playwright/mcp@latest"], "tools": ["*"] },
     "docs": { "type": "http", "url": "https://example.com/mcp" }
   }
-}`}></textarea>
-      </label>
+}`} />
+      </Field>
       <div class="mcp-editor-actions">
         <Button disabled={importing} onclick={() => importFileInput?.click()}>
           <Icon name="upload" size={12} /> Load .json files
@@ -585,9 +590,9 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         <ImportReview outcomes={importOutcomes} dryRun={importPreview} />
       {/if}
       <div class="mcp-editor-actions">
-        <label class="hl-field" style="min-width:180px"><span>Where</span>
+        <Field label="Where" style="min-width:180px">
           <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace' }]} value={importTarget} onchange={(next) => { importTarget = next as typeof importTarget; checkImport(); }} />
-        </label>
+        </Field>
         <label class="import-check">
           <input type="checkbox" bind:checked={importOverwrite} onchange={checkImport} /> Replace servers that already exist
         </label>
@@ -626,7 +631,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   .mcp-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
   .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
   .mcp-grid { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
-  .mcp-grid .hl-field { flex: 1; min-width: 200px; }
+  .mcp-grid :global(.hl-field) { flex: 1; min-width: 200px; }
   .mcp-check { display: inline-flex; gap: 6px; align-items: center; align-self: center; font-size: 12px; }
   .mcp-editor-actions { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
   .mcp-test { border: 1px solid var(--border); padding: 6px 8px; display: grid; gap: 5px; font: 11.5px var(--mono); color: var(--warn); white-space: pre-wrap; }

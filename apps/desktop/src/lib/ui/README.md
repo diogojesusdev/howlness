@@ -13,6 +13,8 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
 | `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
 | `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent` | `hl-chip`, `ws-count`, `ws-tag` spans |
+| `Input` / `Textarea` | single- and multi-line text fields (`bind:value`, `bind:el` for the element) | raw `<input>` / `<textarea>` (checkbox, radio, file, range stay native) |
+| `Field` | a caption above any control, plus optional hint | `<label class="hl-field">` |
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
@@ -50,6 +52,15 @@ Inline expandable rows (a chevron beside a tree node or finding) are a different
 <Tab variant="sub" selected={view === 'a'} onclick={() => (view = 'a')}>A</Tab>
 <Chip tone="warn">needs you</Chip>
 ```
+
+## Input, Textarea, Field
+`Input` takes `type` (`text` \| `search` \| `password` \| `number` \| `url`), `class`, and passes everything else (placeholder, oninput, onkeydown, min/max…) to the element; typed like a native input. `Textarea` is the same for `<textarea>`. `Field` takes `label` (or a `caption` snippet for rich text), `hint`, `variant` (`default` \| `os`).
+```svelte
+<Field label="Folder path">
+  <Input bind:value={path} placeholder="Full path" />
+</Field>
+```
+Known exceptions (see the guard test): the code editor's textarea and the rename inputs that need `use:focusOnMount`.
 
 ## Card
 Props: `variant` (`group` \| `empty`), `icon` + `title` (header), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.

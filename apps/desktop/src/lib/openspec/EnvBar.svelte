@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { StageAction } from '@howlness/protocol';
@@ -89,7 +90,7 @@ function startPair() {
         <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.from} onchange={(next) => { env.pair!.from = next as typeof env.pair.from; }} ariaLabel="Service that calls" />
         <span aria-hidden="true">→</span>
         <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.to} onchange={(next) => { env.pair!.to = next as typeof env.pair.to; }} ariaLabel="Service that is called" />
-        <input type="text" class="os-env-note" placeholder="Hint (optional): setting name, file…" aria-label="Hint for the session" bind:value={env.pair.note} />
+        <Input placeholder="Hint (optional): setting name, file…" aria-label="Hint for the session" bind:value={env.pair.note} class="os-env-note" />
         <Button size="sm" disabled={!!env.busy || env.pair.from === env.pair.to} onclick={startPair}>
           {#if env.busy === 'pair'}<Spinner size={10} />{/if}Start
         </Button>

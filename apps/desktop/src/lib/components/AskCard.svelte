@@ -1,4 +1,5 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
@@ -172,8 +173,7 @@ async function dismiss() {
     <div class="hl-ask-pickers"><Pickers compact answer /></div>
 
     <div class="hl-ask-row">
-      <textarea class="ws-setup-input" disabled={busy !== null} placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text}
-        onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }}></textarea>
+      <Textarea disabled={busy !== null} placeholder={question.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text} onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); } }} class="ws-setup-input" />
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <IconButton icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />

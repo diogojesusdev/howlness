@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
@@ -715,9 +716,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   {#if (store.app?.scopes.length ?? 0) > 3}
     <div class="hz-search-wrap">
       <Icon name="search" size={13} />
-      <input class="hz-search" type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions"
-        oninput={(event) => (query = event.currentTarget.value)}
-        onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} />
+      <Input type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions" oninput={(event) => (query = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} class="hz-search" />
     </div>
   {/if}
 
@@ -733,8 +732,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
       </div>
       {#if addingKind === 'folder'}
         <div class="hz-add-row">
-          <input class="ws-setup-input grow" value={folder} placeholder="Full path of the folder" aria-label="Folder path" spellcheck="false"
-            oninput={(event) => (folder = event.currentTarget.value)} />
+          <Input value={folder} placeholder="Full path of the folder" aria-label="Folder path" spellcheck="false" oninput={(event) => (folder = event.currentTarget.value)} class="ws-setup-input grow" />
           <Button disabled={browsing} onclick={browse}>
             {#if browsing}<Spinner size={11} />{:else}<Icon name="folder-open" size={13} />{/if}
             Browse

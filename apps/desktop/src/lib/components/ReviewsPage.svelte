@@ -1,4 +1,7 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
+import Textarea from '../ui/Textarea.svelte';
+import Field from '../ui/Field.svelte';
 import Chip from '../ui/Chip.svelte';
 import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
@@ -870,10 +873,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         </div>
       {/each}
       {#if !alreadyPosted(finding)}
-        <label class="hl-field"><span>Proposed comment{edited ? ' (edited)' : ''}</span>
-          <textarea rows="4" value={proposal} disabled={!!existing?.ghId && rowBusy !== null}
-            oninput={(event) => (proposals[finding.id] = event.currentTarget.value)}></textarea>
-        </label>
+        <Field label={`Proposed comment${edited ? ' (edited)' : ''}`}>
+          <Textarea rows={4} value={proposal} disabled={!!existing?.ghId && rowBusy !== null} oninput={(event) => (proposals[finding.id] = event.currentTarget.value)} />
+        </Field>
       {/if}
       <div class="hl-row hl-review-wrap">
         {#if !alreadyPosted(finding)}
@@ -937,9 +939,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <Markdown text={reply.body} />
         </div>
       {/each}
-      <label class="hl-field"><span>Reply</span>
-        <textarea rows="3" value={text} placeholder="Write a reply…" oninput={(event) => (replyText[thread.id] = event.currentTarget.value)}></textarea>
-      </label>
+      <Field label="Reply">
+        <Textarea rows={3} value={text} placeholder="Write a reply…" oninput={(event) => (replyText[thread.id] = event.currentTarget.value)} />
+      </Field>
       <div class="hl-row hl-review-wrap">
         <Button size="sm" class={` ${rowBusy === `reply:${thread.id}` ? 'is-busy' : ''}`} disabled={rowBusy !== null || !text.trim() || !thread.nodeId} title={thread.nodeId ? 'Add to your private pending review. Nothing is published until you submit the review.' : 'Refresh the threads first'} onclick={() => replyToReview(thread)}><Icon name="message-square-plus" size={12} />Add to pending review</Button>
         <Button size="sm" class="hl-post" disabled={rowBusy !== null || !text.trim()} title="Post this reply now, in your name (asks once)" onclick={() => replyNow(thread, text)}><Icon name="send" size={12} />Post reply now</Button>
@@ -987,11 +989,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     <div class="hl-review-options">
       <div class="hl-field"><span>Agent</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review agent" onchange={(value) => reviewAgent = value} /></div>
       <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
-      <label class="hl-field"><span>Effort</span><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></label>
+      <Field label="Effort"><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></Field>
       {#if store.backend === 'copilot'}
-        <label class="hl-field"><span>Context size</span><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></label>
+        <Field label="Context size"><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></Field>
       {:else}
-        <label class="hl-field"><span>Context size (tokens)</span><input type="number" min="1" max={configuredModel?.contextWindow ?? undefined} bind:value={reviewLimit} placeholder="Model maximum" /></label>
+        <Field label="Context size (tokens)"><Input type="number" min={1} max={configuredModel?.contextWindow ?? undefined} bind:value={reviewLimit} placeholder="Model maximum" /></Field>
       {/if}
     </div>
     <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge. Context is how much code and conversation the model can keep in mind.</p>
@@ -1022,9 +1024,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <button type="button" aria-pressed={addMode === 'browse'} onclick={() => (addMode = 'browse')}>Browse repositories</button>
         </div>
         {#if addMode === 'link'}
-          <label class="hl-field"><span>Pull request link</span>
-            <input bind:value={passUrl} placeholder="https://host/owner/name/pull/12" spellcheck="false" />
-          </label>
+          <Field label="Pull request link">
+            <Input bind:value={passUrl} placeholder="https://host/owner/name/pull/12" spellcheck="false" />
+          </Field>
         {:else}
           <div class="hl-field"><span>Repository</span>
             <SearchSelect options={repoOptions} value={chosenRepo ? `${chosenRepo.host}/${chosenRepo.repo}` : ''}
@@ -1195,7 +1197,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   {#each placed.at.get(index) ?? [] as item}{@render inlineItem(item, false)}{/each}
                   {#if row.new !== null && inlineLine === row.new}
                     <form class="hl-inline hl-inline-compose" aria-label={`New comment on line ${row.new}`} onsubmit={(event) => { event.preventDefault(); void addLineComment(row.new!); }}>
-                      <label class="hl-field"><span>Comment on {file.path}:{row.new}</span><textarea rows="3" bind:value={inlineBody} placeholder="Write a review comment…"></textarea></label>
+                      <Field label={`Comment on ${file.path}:${row.new}`}><Textarea rows={3} bind:value={inlineBody} placeholder="Write a review comment…" /></Field>
                       <div class="hl-row hl-review-wrap">
                         <Button size="sm" type="submit" disabled={!inlineBody.trim() || rowBusy !== null} title="Add to your private pending review"><Icon name="message-square-plus" size={12} />Add to review</Button>
                         <Button size="sm" class="hl-post" disabled={!inlineBody.trim() || posting !== null} onclick={async () => { if (await postNow(`line:${row.new}`, { path: file.path, line: row.new!, body: inlineBody }, false)) { inlineLine = null; inlineBody = ''; } }}><Icon name="send" size={12} />Post now</Button>
@@ -1309,7 +1311,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <IconButton icon="x" label="Remove this draft" disabled={removingDraft === draftComment.id || busy === 'save-draft'} onclick={() => removeDraft(draftComment.id)} busy={removingDraft === draftComment.id} />
                 </div>
                 {#if editingDraft === draftComment.id}
-                  <label class="hl-field"><span>Comment</span><textarea bind:value={editBody} rows="6"></textarea></label>
+                  <Field label="Comment"><Textarea bind:value={editBody} rows={6} /></Field>
                   <div class="hl-row">
                     <Button size="sm" disabled={!editBody.trim() || rowBusy === 'edit-draft'} onclick={() => act('edit-draft', async () => { await store.updateReviewDraft(selected!.id, draftComment.id, editBody); editingDraft = null; })}>Save locally</Button>
                     <Button size="sm" onclick={() => editingDraft = null}>Cancel</Button>
@@ -1327,12 +1329,12 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#if openFile}
               <details class="hl-review-compose" bind:open={composing}><summary>Add a line comment</summary>
                 <div class="ws-faint small">{openFile}</div>
-                <label class="hl-field"><span>New-file line</span><input type="number" min="1" step="1" bind:value={commentLine} /></label>
-                <label class="hl-field"><span>Comment text</span><textarea bind:value={commentBody} rows="5"></textarea></label>
+                <Field label="New-file line"><Input type="number" min={1} step={1} bind:value={commentLine} /></Field>
+                <Field label="Comment text"><Textarea bind:value={commentBody} rows={5} /></Field>
                 <Button disabled={!commentBody.trim() || !Number.isInteger(commentLine) || commentLine < 1 || rowBusy === 'manual-draft'} onclick={addManualComment}>Add local draft</Button>
               </details>
             {/if}
-            <label class="hl-field"><span>Summary</span><textarea bind:value={submitBody} oninput={(event) => selectedKey && summaryCache.set(selectedKey, event.currentTarget.value)} rows="5" placeholder="Optional review summary…"></textarea></label>
+            <Field label="Summary"><Textarea bind:value={submitBody} oninput={(event) => selectedKey && summaryCache.set(selectedKey, event.currentTarget.value)} rows={5} placeholder="Optional review summary…" /></Field>
             <div class="hl-row hl-review-wrap">
               <Button disabled={!!busy || !!editingDraft || (!selected.pendingReview && !store.drafts.length && !submitBody.trim())} onclick={saveToGitHub}>
                 {#if busy === 'save-draft'}<Spinner size={12} />{/if}Save draft to GitHub
@@ -1413,7 +1415,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               </Button>
 {/snippet}
             {#if threadsError}<p class="ws-faint small">Could not read the threads: {threadsError}</p>{/if}
-            <label class="hl-field"><span>Find a comment</span><input bind:value={threadSearch} placeholder="Search people, files, comments…" /></label>
+            <Field label="Find a comment"><Input bind:value={threadSearch} placeholder="Search people, files, comments…" /></Field>
             {#if focusedThread}
               <div class="hl-row">
                 <Button size="sm" disabled={filteredThreads[0]?.id === focusedThread.id} onclick={() => nextThread(-1)}>Previous</Button>
@@ -1590,7 +1592,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-finding :global(.hl-chip) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .hl-review-context { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); background: rgba(127, 127, 127, 0.08); padding: 8px; }
   .hl-review-compose { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
-  .hl-review-work textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+  .hl-review-work :global(textarea) { width: 100%; box-sizing: border-box; resize: vertical; }
   @container (max-width: 760px) {
     /* Too narrow for side by side: the panel floats over the diff instead of squeezing it. */
     .hl-review-work.drawer { grid-template-columns: minmax(0, 1fr) 56px; }

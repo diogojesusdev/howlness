@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
 import { shortModel } from '../format';
 import { store } from '../store.svelte';
@@ -150,7 +151,7 @@ async function chooseModel(item: ModelInfo) {
     </button>
     {#if open === 'model'}
       <div class="hl-picker-pop" role="menu" use:fitPicker>
-        <input class="hl-picker-search" placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} />
+        <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
         {#each models as item (`${item.provider}/${item.id}`)}
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
             onclick={() => chooseModel(item)}>
@@ -244,7 +245,7 @@ async function chooseModel(item: ModelInfo) {
     {#if open === 'skills'}
       <div class="hl-picker-pop" role="menu" use:fitPicker>
         {#if store.skills.length > 8}
-          <input class="hl-picker-search" placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} />
+          <Input placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
         {/if}
         <button type="button" class="hl-picker-item multi" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [], true)}>
           <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.length === 0} tabindex="-1" aria-hidden="true" />

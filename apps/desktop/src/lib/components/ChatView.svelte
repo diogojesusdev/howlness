@@ -1,4 +1,6 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
+import Textarea from '../ui/Textarea.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Chip from '../ui/Chip.svelte';
 import Menu from '../ui/Menu.svelte';
@@ -636,9 +638,7 @@ const kindLabel = $derived(session && !lead
           </span>
         {/if}
         {#if renaming}
-          <input class="hz-scope-input" value={renameText} oninput={(event) => (renameText = event.currentTarget.value)}
-            onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }}
-            onblur={saveRename} aria-label="Session name" />
+          <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
           {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title}</h2>
@@ -905,11 +905,10 @@ const kindLabel = $derived(session && !lead
         {#each store.queueItems as item, index (item.id)}
           <div class="hl-queue-item">
             {#if editingId === item.id}
-              <textarea class="hl-queue-edit" bind:value={editingText} rows="2" aria-label="Edit the queued message"
-                onkeydown={(event) => {
+              <Textarea bind:value={editingText} rows={2} aria-label="Edit the queued message" onkeydown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void saveEdit(item); }
                   if (event.key === 'Escape') editingId = null;
-                }}></textarea>
+                }} class="hl-queue-edit" />
               <span class="hl-queue-actions">
                 <Button size="sm" title="Save the edit" onclick={() => void saveEdit(item)}>
                   {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if} Save
@@ -1037,7 +1036,7 @@ const kindLabel = $derived(session && !lead
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   :global(.hl-queue-send) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
   :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
-  .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
+  :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
   .hl-process { display: grid; gap: 6px; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }

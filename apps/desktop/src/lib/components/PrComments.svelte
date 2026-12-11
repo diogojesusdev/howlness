@@ -1,4 +1,5 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 /**
@@ -198,8 +199,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {/if}
     {#if replyingTo === item.id}
       <div class="hl-prc-replybox">
-        <textarea rows="3" bind:value={replyText} placeholder={`Reply to #${item.n} on GitHub…`} aria-label={`Reply to comment #${item.n}`}
-          onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) reply(item); if (event.key === 'Escape') replyingTo = null; }}></textarea>
+        <Textarea rows={3} bind:value={replyText} placeholder={`Reply to #${item.n} on GitHub…`} aria-label={`Reply to comment #${item.n}`} onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) reply(item); if (event.key === 'Escape') replyingTo = null; }} />
         <div class="hl-row">
           <Button disabled={!replyText.trim() || !!busy} onclick={() => reply(item)}>
             {#if busy === `reply:${item.id}`}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}Send reply
@@ -276,5 +276,5 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
   .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
   .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
   .hl-prc-replybox { display: grid; gap: 6px; }
-  .hl-prc-replybox textarea { resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
+  .hl-prc-replybox :global(textarea) { resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
 </style>

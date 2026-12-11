@@ -1,4 +1,5 @@
 <script lang="ts">
+import Input from '../ui/Input.svelte';
 import Button from '../ui/Button.svelte';
 import type { FoundSecret } from '../secretDetect';
 import { nameFrom } from '../secretDetect';
@@ -47,7 +48,7 @@ async function store() {
 
 <div class="ws-secret-warn" role="alert">
   <span><Icon name="key-round" size={12} /> This looks like a secret. Keep it out of the chat: store it and the agent will use it by name.</span>
-  <input type="text" value={name} spellcheck="false" aria-label="Secret name" oninput={(event) => (typed = event.currentTarget.value)} />
+  <Input value={name} spellcheck="false" aria-label="Secret name" oninput={(event) => (typed = event.currentTarget.value)} />
   <Button variant="send" disabled={busy || !name.trim()} onclick={() => void store()}>
     {busy ? 'Storing…' : 'Store as secret'}
   </Button>

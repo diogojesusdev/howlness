@@ -1,4 +1,5 @@
 <script lang="ts">
+import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
@@ -169,9 +170,7 @@ function stored(name: string) {
   {/if}
 
   <div class="hl-composer-row">
-    <textarea bind:this={area} bind:value={draft.text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder}
-      rows="1" spellcheck="true" aria-label="Message"
-      onkeydown={keydown}></textarea>
+    <Textarea bind:el={area} bind:value={draft.text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder} rows={1} spellcheck="true" aria-label="Message" onkeydown={keydown} />
 
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
@@ -202,8 +201,8 @@ function stored(name: string) {
   .ws-composer { padding: 14px 12px 10px; gap: 6px; transition: border-color .15s, box-shadow .15s; }
   .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
   .hl-composer-row { display: grid; gap: 10px; }
-  .hl-composer-row textarea,
-  .hl-composer-row textarea:focus {
+  .hl-composer-row :global(textarea),
+  .hl-composer-row :global(textarea:focus) {
     width: 100%;
     resize: none;
     background: transparent;
