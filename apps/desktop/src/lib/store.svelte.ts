@@ -48,6 +48,7 @@ import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type 
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
+import { leadRole } from './orchestration';
 
 /** `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
@@ -89,7 +90,7 @@ class Store {
   sessionId = $state<string | null>(null);
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
-  draft = $state<{ scopeId: string; kind: 'session' | 'orchestrator'; prompt?: string; worktree?: boolean } | null>(null);
+  draft = $state<{ scopeId: string; prompt?: string; worktree?: boolean } | null>(null);
   /** A prompt waiting to land in a composer (see `prefillComposer`). */
   composerPrefill = $state<{ sessionId: string | null; text: string } | null>(null);
 
@@ -657,7 +658,29 @@ class Store {
   }
 
   get orchestrator(): SessionSummary | null {
-    return this.scopeSessions.find((session) => session.kind === 'orchestrator' && !session.archivedAt) ?? null;
+    return this.scopeSessions.find((session) => leadRole(session) === 'orchestrator' && !session.archivedAt) ?? null;
+  }
+
+  /**
+   * The workspace's orchestrator, started when it has none (it is one per workspace, so this never
+   * adds a second), selected in the Sessions tab. Returns the session, which `prefillComposer` can then fill.
+   */
+  async openOrchestrator(scopeId: string): Promise<SessionSummary> {
+    const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/orchestrator`, {});
+    this.upsertSession(session);
+    await this.openSession(scopeId, session.id);
+    void this.refreshState();
+    return session;
+  }
+
+  /**
+   * Wipes a lead (orchestrator or change master) for good, which `deleteSession` refuses: the Clear dialog's
+   * "forget it" choice. A fresh lead is made the next time its row is opened.
+   */
+  async forgetSession(id: string): Promise<void> {
+    await api.post(`/api/sessions/${id}/forget`, {});
+    if (this.sessionId === id) await this.selectSession(null);
+    await this.refreshState();
   }
 
   get temporarySessions(): SessionSummary[] {
@@ -699,7 +722,7 @@ class Store {
     const sessions = this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'temporary' && !session.parentId);
     const remembered = localStorage.getItem(`howlness.session.${id}`);
     const pick = sessions.find((session) => session.id === remembered)
-      ?? sessions.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+      ?? sessions.filter((session) => !leadRole(session)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
       ?? this.orchestrator
       ?? null;
     if (pick) await this.selectSession(pick.id);
@@ -800,14 +823,13 @@ class Store {
     return api.get<SessionSkills>(`/api/sessions/${id}/skills`);
   }
 
-  newSessionDraft(kind: 'session' | 'orchestrator' = 'session'): void {
+  newSessionDraft(): void {
     if (!this.scopeId) return;
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
-    const presetId = kind === 'orchestrator' ? 'orchestrator' : (settings?.defaultPresetId ?? 'default');
     this.picks = {
-      presetId,
+      presetId: settings?.defaultPresetId ?? 'default',
       // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
       model: (this.backend === 'copilot' ? null : (settings?.defaultModel ?? null)) ?? preferredModel(this.models),
       thinking: settings?.defaultThinking ?? 'high',
@@ -817,7 +839,7 @@ class Store {
       skills: [],
       approvals: null,
     };
-    this.draft = { scopeId: this.scopeId, kind };
+    this.draft = { scopeId: this.scopeId };
   }
 
   /**
@@ -825,7 +847,7 @@ class Store {
    * the scope first, then open the draft. Nothing is cloned or fetched yet; the
    * engine does that when the first message starts the session.
    */
-  newSessionIn(scopeId: string, kind: 'session' | 'orchestrator' = 'session'): void {
+  newSessionIn(scopeId: string): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
     if (this.scopeId !== scopeId) {
       this.scopeId = scopeId;
@@ -834,7 +856,7 @@ class Store {
       this.loading = false;
     }
     this.scopeView = 'sessions';
-    this.newSessionDraft(kind);
+    this.newSessionDraft();
   }
 
   /**
@@ -941,7 +963,7 @@ class Store {
     model?: string | null;
     thinking?: string | null;
     worktree?: boolean;
-    kind?: 'session' | 'orchestrator' | 'temporary';
+    kind?: 'session' | 'temporary';
     attachments?: AttachmentRef[];
     skills?: string[];
     quotes?: string[];

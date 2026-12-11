@@ -32,22 +32,12 @@ async function pick(id: string) {
   if (store.scopeId !== scope.id) await store.selectScope(scope.id);
 }
 
-/** The workspace orchestrator: the newest live one that belongs to no change. */
-const rootOrchestrator = () => (store.app?.sessions ?? [])
-  .filter((session) => session.scopeId === scope.id && session.kind === 'orchestrator' && !session.archivedAt && !session.openspec)
-  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0] ?? null;
-
+/** "+ New change…": the workspace orchestrator opens (it is made on first use) with a prompt to edit. */
 async function startNew() {
   open = false;
   try {
-    const orchestrator = rootOrchestrator();
-    if (orchestrator) {
-      await store.openSession(scope.id, orchestrator.id);
-      store.prefillComposer(orchestrator.id, NEW_CHANGE_PROMPT);
-    } else {
-      store.newSessionIn(scope.id, 'orchestrator');
-      store.prefillComposer(null, NEW_CHANGE_PROMPT);
-    }
+    const orchestrator = await store.openOrchestrator(scope.id);
+    store.prefillComposer(orchestrator.id, NEW_CHANGE_PROMPT);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   }

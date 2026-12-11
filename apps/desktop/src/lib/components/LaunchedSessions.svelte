@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { launchedLine, launchedSessions, launchedState, waitingFor } from '../orchestration';
+import { launchedLine, launchedSessions, launchedState, leadRole, waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 
@@ -46,7 +46,7 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
       <button type="button" class="hl-launched-toggle" aria-expanded={open} onclick={() => (open = !open)}>
         <Icon name={open ? 'chevron-down' : 'chevron-right'} size={11} />
         <Icon name="orbit" size={11} />
-        <span>Launched by this orchestrator</span>
+        <span>Launched by this {leadRole(orchestrator) ?? 'orchestrator'}</span>
         <span class="hz-sess-count">{shown.length}</span>
       </button>
       {#if every.length > current.length}

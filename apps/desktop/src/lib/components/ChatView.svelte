@@ -3,10 +3,10 @@ import type { Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
-import { openOrchestrator } from '../openspec/openspec.svelte';
+import { openChangeMaster } from '../openspec/openspec.svelte';
 import { groupTimeline, processSummary, type TimelineEntry } from '../processGroups';
 import { store } from '../store.svelte';
-import { isOrchestrator, parentOf } from '../orchestration';
+import { leadRole, parentOf } from '../orchestration';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -486,7 +486,7 @@ async function copyLink() {
 
 async function archive() {
   menu = false;
-  if (!session) return;
+  if (!session || lead) return;
   actionBusy = 'archive';
   try {
     await store.archiveSession(session.id, true);
@@ -497,7 +497,7 @@ async function archive() {
 
 async function remove() {
   menu = false;
-  if (!session) return;
+  if (!session || lead) return;
   if (!window.confirm(`Delete ${session.title}? This cannot be undone.`)) return;
   actionBusy = 'delete';
   try {
@@ -524,28 +524,34 @@ function showCleared() {
   clearedAt = null;
 }
 
-/** The change a change's orchestrator belongs to: forgetting it starts a fresh orchestrator for that change. */
-const forgetsOrchestratorOf = $derived(session?.kind === 'orchestrator' && session.openspec && !session.openspec.stage ? session.openspec.change : null);
-const forgetNote = $derived(forgetsOrchestratorOf
-  ? `Forgets this conversation: the session is removed and a new orchestrator for ${forgetsOrchestratorOf} starts from the current state of the change.`
+/** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
+const lead = $derived(session ? leadRole(session) : null);
+const forgetNote = $derived(lead
+  ? `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${lead} opens from the current state of ${lead === 'change master' ? `the change${session?.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${lead} stays.`
   : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
 
 /**
  * Forgets the conversation (a running turn is stopped): the session is removed and a fresh one takes its place. A
- * change's orchestrator starts again from the up-to-date state of the change; any other session reopens as a new draft
+ * lead is made again from the up-to-date state of its change or workspace; any other session reopens as a new draft
  * in its folder. Its cost stays in its change's total. The "Clear…" dialog is the confirmation.
  */
 async function clearAndForget() {
   menu = false;
   clearOpen = false;
   if (!session) return;
-  const orchestratorOf = forgetsOrchestratorOf;
+  const role = lead;
+  const change = session.openspec?.change ?? null;
   actionBusy = 'delete';
   const scopeId = session.scopeId;
   try {
-    await store.deleteSession(session.id);
-    if (orchestratorOf) await openOrchestrator(scopeId, orchestratorOf);
-    else store.newSessionIn(scopeId, 'session');
+    if (role) {
+      await store.forgetSession(session.id);
+      if (role === 'change master' && change) await openChangeMaster(scopeId, change);
+      else await store.openOrchestrator(scopeId);
+    } else {
+      await store.deleteSession(session.id);
+      store.newSessionIn(scopeId);
+    }
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -567,11 +573,11 @@ const contextPct = $derived.by(() => {
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
 });
 
-const orchestrator = $derived(!!session && isOrchestrator(session));
-/** Where "Back" above the prompt box goes: the session that started this one, or the orchestrator that messaged it. */
+/** Where "Back" above the prompt box goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
+const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
-const kindLabel = $derived(session && !orchestrator
+const kindLabel = $derived(session && !lead
   ? session.kind === 'temporary'
       ? { icon: 'play' as const, text: 'run' }
       : session.kind === 'review'
@@ -589,12 +595,11 @@ const kindLabel = $derived(session && !orchestrator
   onkeydown={(event) => { if (event.key === 'Escape') { menu = false; skillsOpen = false; } }} />
 
 <div class="ws-chat">
-  <div class="ws-chat-head" class:hl-head-orch={orchestrator && !draft}>
+  <div class="ws-chat-head" class:hl-head-lead={!!lead && !draft} class:master={lead === 'change master'}>
     {#if draft}
       <div class="hz-id">
         <span class="ws-key">
-          <Icon name={store.draft?.kind === 'orchestrator' ? 'workflow' : 'message-square'} size={13} />
-          {store.draft?.kind === 'orchestrator' ? 'orchestrator' : 'new session'}
+          <Icon name="message-square" size={13} />new session
         </span>
         <h2>New session · {scope?.label}</h2>
       </div>
@@ -603,9 +608,11 @@ const kindLabel = $derived(session && !orchestrator
         {#if kindLabel}
           <span class="ws-key"><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
         {/if}
-        {#if orchestrator}
-          <span class="hl-orch-badge" title="An orchestrator: it starts and messages the other sessions of this scope">
-            <Icon name="workflow" size={13} stroke={2.2} />Orchestrator
+        {#if lead}
+          <span class="hl-lead-badge" title={lead === 'change master'
+            ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
+            : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}>
+            <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} />{lead}
           </span>
         {/if}
         {#if renaming}
@@ -613,8 +620,8 @@ const kindLabel = $derived(session && !orchestrator
             onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }}
             onblur={saveRename} aria-label="Session name" />
         {:else}
-          {#if session.emoji && !orchestrator}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{orchestrator ? session.title.replace(/^Orchestrator\s·\s/i, '') : session.title}</h2>
+          {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title}</h2>
         {/if}
         {#if running}<span class="ws-tag" title="Working"><span class="hl-dot run"></span> working</span>{/if}
         {#if session.state === 'needs'}<span class="ws-tag warn"><Icon name="circle-alert" size={12} />needs you</span>{/if}
@@ -656,15 +663,19 @@ const kindLabel = $derived(session && !orchestrator
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                   <Icon name="pencil" size={14} />Rename…
                 </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
-                  <Icon name="archive" size={14} />Archive
-                </button>
+                {#if !lead}
+                  <button type="button" class="ws-menu-item" role="menuitem" onclick={archive}>
+                    <Icon name="archive" size={14} />Archive
+                  </button>
+                {/if}
                 <button type="button" class="ws-menu-item" role="menuitem" title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
                   <Icon name="eraser" size={14} />Clear…
                 </button>
-                <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
-                  <Icon name="trash" size={14} />Delete…
-                </button>
+                {#if !lead}
+                  <button type="button" class="ws-menu-item danger" role="menuitem" onclick={remove}>
+                    <Icon name="trash" size={14} />Delete…
+                  </button>
+                {/if}
               </div>
             {/if}
           </span>
@@ -674,7 +685,7 @@ const kindLabel = $derived(session && !orchestrator
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
         {#if session.branch}<span class="hl-chip"><Icon name="git-branch" size={12} />{session.branch}</span>{/if}
         {#if session.model}<span class="hl-chip info"><Icon name="cpu" size={12} />{shortModel(session.model)}</span>{/if}
-        {#if session.presetName && !(orchestrator && session.presetId === 'orchestrator')}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
+        {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<span class="hl-chip"><Icon name="bot" size={12} />{session.presetName}</span>{/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<span class="hl-chip ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</span>{/if}
         {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<span class="hl-chip ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</span>{/if}
       </div>
@@ -703,9 +714,11 @@ const kindLabel = $derived(session && !orchestrator
             <p>The conversation is still there; this view only hides it. <button type="button" class="ws-btn-small" onclick={showCleared}>Show it again</button></p>
           {:else}
           <h2>Start the conversation</h2>
-          <p>{session?.kind === 'orchestrator'
-            ? 'Ask where the work stands, or have it start and message the other sessions of this scope.'
-            : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
+          <p>{lead === 'change master'
+            ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the orchestrator.'
+            : lead === 'orchestrator'
+              ? 'Ask where the work stands, or have it delegate to the change masters and start other sessions of this workspace.'
+              : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
           {/if}
         </div>
       </div>
@@ -899,11 +912,11 @@ const kindLabel = $derived(session && !orchestrator
     {/if}
     {#if parent && !draft}
       <div class="hl-back-line">
-        <button type="button" class="hl-back-btn" class:orch={parent.orchestrator}
-          title={parent.orchestrator ? `Open ${parent.session.title}, the orchestrator that ${session?.launchedBy === parent.session.id ? 'started' : 'messaged'} this session` : `Open ${parent.session.title}, the session that started this one`}
+        <button type="button" class="hl-back-btn" class:orch={parentLead === 'orchestrator'} class:master={parentLead === 'change master'}
+          title={parentLead ? `Open ${parent.session.title}, the ${parentLead} that ${session?.launchedBy === parent.session.id ? 'started' : 'messaged'} this session` : `Open ${parent.session.title}, the session that started this one`}
           onclick={() => store.selectSession(parent.session.id)}>
           <Icon name="arrow-left" size={12} />
-          {#if parent.orchestrator}<Icon name="workflow" size={12} />Back to orchestrator{:else}Back to {parent.session.title}{/if}
+          {#if parentLead}<Icon name={parentLead === 'change master' ? 'target' : 'workflow'} size={12} />Back to {parentLead}{:else}Back to {parent.session.title}{/if}
         </button>
       </div>
     {/if}
@@ -946,16 +959,19 @@ const kindLabel = $derived(session && !orchestrator
 </div>
 
 <style>
-  /* An orchestrator's header: an accent edge and tint, and a badge next to the title. */
-  .ws-chat-head.hl-head-orch {
-    box-shadow: inset 3px 0 0 var(--primary);
+  /* A lead's header: an edge and tint in its colour, and a badge next to the title. The orchestrator is purple, a change master teal. */
+  .ws-chat-head.hl-head-lead {
+    --lead: var(--lead-orchestrator);
+    --lead-text: var(--lead-orchestrator-text);
+    box-shadow: inset 3px 0 0 var(--lead);
     padding-left: 12px;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 13%, transparent), transparent 70%);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 18%, transparent), transparent 70%);
   }
-  .hl-orch-badge {
+  .ws-chat-head.hl-head-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
+  .hl-lead-badge {
     display: inline-flex; align-items: center; gap: 5px; flex: none;
     padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-    color: var(--bg); background: var(--primary); border: 1px solid var(--primary-2);
+    color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
   .hl-back-line { display: flex; margin: 0 0 6px; }
   .hl-back-btn {
@@ -963,7 +979,8 @@ const kindLabel = $derived(session && !orchestrator
     color: var(--text); background: var(--surface); border: 1px solid var(--border);
   }
   .hl-back-btn:hover { border-color: var(--primary); }
-  .hl-back-btn.orch { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); }
+  .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
+  .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
   .hl-skills-list { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
   .hl-skills-empty { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 12px; }
   .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }

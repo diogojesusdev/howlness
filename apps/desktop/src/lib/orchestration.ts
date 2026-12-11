@@ -6,6 +6,28 @@ import type { SessionSummary } from '@howlness/protocol';
  * orchestrator card (`orchestratedSessions` in pbiBoard.js).
  */
 
+/** The two kinds of lead session: one orchestrator per workspace, one change master per active change. */
+export type LeadRole = 'orchestrator' | 'change master';
+
+/**
+ * What a session leads, or null for an ordinary one. Mirrors the engine's `leadRole`: a lead has the orchestrator kind,
+ * and a change master also carries the tag of its change (with no stage).
+ */
+export function leadRole(session: Pick<SessionSummary, 'kind' | 'openspec'>): LeadRole | null {
+  if (session.kind !== 'orchestrator') return null;
+  if (!session.openspec) return 'orchestrator';
+  return session.openspec.stage ? null : 'change master';
+}
+
+/** The workspace's orchestrator among `sessions` (not archived), or null before it was first used. */
+export const findOrchestrator = (sessions: SessionSummary[], scopeId: string): SessionSummary | null =>
+  sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator') ?? null;
+
+/** The change master of `change` among `sessions` (not archived), or null before it was first used. */
+export const findChangeMaster = (sessions: SessionSummary[], scopeId: string, change: string): SessionSummary | null =>
+  sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && session.openspec?.change === change
+    && leadRole(session) === 'change master') ?? null;
+
 export type LaunchedState = 'needs' | 'running' | 'error' | 'idle';
 
 /** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */
@@ -40,13 +62,14 @@ const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, id
  * messaged that still works or waits for the user, plus the ones of the
  * user's last request (`requestAt`) that already finished; `all` keeps the
  * earlier ones too. Needs-you first, then running, failed, the rest; newest
- * first within each. Archived, temporary and sub-agent sessions are left out.
+ * first within each. Archived, temporary and sub-agent sessions are left out;
+ * another lead is kept when this one messaged it (the orchestrator handing a change to its change master).
  */
 export function launchedSessions(orchestrator: SessionSummary, sessions: SessionSummary[], options: { all?: boolean } = {}): SessionSummary[] {
   const since = time(orchestrator.requestAt ?? orchestrator.createdAt);
   return sessions
     .filter((session) => drivenBy(session, orchestrator.id) && !session.archivedAt && !session.parentId
-      && session.kind !== 'temporary' && session.kind !== 'orchestrator')
+      && session.kind !== 'temporary')
     .filter((session) => options.all || pending(session) || launchedAt(session, orchestrator.id) >= since)
     .sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)]
       || time(b.lastTurnEndedAt ?? b.updatedAt) - time(a.lastTurnEndedAt ?? a.updatedAt));

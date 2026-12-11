@@ -16,8 +16,9 @@ describe('notifyTitle', () => {
     expect(notifyTitle('finished', review)).toBe('howlness — harden-auth · Review finished');
   });
 
-  it('calls a change orchestrator by its role, and a stage-less session by its change', () => {
-    expect(notifyTitle('question', session({ id: 'o', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth · Orchestrator needs you');
+  it('calls a change master by its role, the workspace orchestrator by its own, and a stage-less session by its change', () => {
+    expect(notifyTitle('question', session({ id: 'o', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth · Change master needs you');
+    expect(notifyTitle('finished', session({ id: 'x', kind: 'orchestrator' }))).toBe('howlness — Orchestrator finished');
     expect(notifyTitle('finished', session({ id: 'w', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth finished');
   });
 

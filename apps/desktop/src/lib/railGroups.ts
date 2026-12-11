@@ -20,7 +20,7 @@ export interface RailGroup {
   /** A session of the group works or waits for the user. */
   state?: 'running' | 'needs' | null;
   sessions: SessionSummary[];
-  /** Rendered at the top of the group, before its sessions (OpenSpec: the change's orchestrator card). */
+  /** Rendered at the top of the group, before its sessions (OpenSpec: the change's change master card). */
   lead?: Component<{ scope: Scope; group: RailGroup }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;

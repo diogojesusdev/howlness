@@ -16,17 +16,18 @@ const GENERIC: Record<NotifyKind, string> = {
 
 type Tagged = Pick<SessionSummary, 'openspec' | 'kind'> | null | undefined;
 
-/** "Review", "Orchestrator" for a change's orchestrator, else null (a tagged session of no stage). */
+/** "Review", "Change master" for a change's change master, else null (a tagged session of no stage). */
 function stageLabel(session: Tagged): string | null {
   const tag = session?.openspec;
   if (!tag) return null;
   if (tag.stage) return tag.stage;
-  return session?.kind === 'orchestrator' ? 'Orchestrator' : null;
+  return session?.kind === 'orchestrator' ? 'Change master' : null;
 }
 
 export function notifyTitle(kind: NotifyKind, session: Tagged): string {
   const change = session?.openspec?.change;
-  if (!change) return GENERIC[kind];
+  const verb = kind === 'finished' ? 'finished' : 'needs you';
+  if (!change) return session?.kind === 'orchestrator' ? `howlness — Orchestrator ${verb}` : GENERIC[kind];
   const who = [change, stageLabel(session)].filter(Boolean).join(' · ');
-  return `howlness — ${who} ${kind === 'finished' ? 'finished' : 'needs you'}`;
+  return `howlness — ${who} ${verb}`;
 }

@@ -510,6 +510,15 @@ Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 | C5 | The rail | In an ungrouped scope, a session an orchestrator launched is nested right under it; the orchestrator's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its orchestrator cards already lead each change). |
 | C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 
+Leads: one orchestrator per workspace, one change master per active change (`agents-todo/archived/orchestrator-change-master/`):
+
+| # | Question | Decision |
+|---|---|---|
+| L1 | Who are the leads? | The **orchestrator** (one per workspace, OpenSpec or not) sees the whole workspace and delegates: to a change's change master, or to new sessions. A **change master** (one per active OpenSpec change, `kind: 'orchestrator'` tagged `{ change, stage: null }`) has the same tools and handles everything inside its change; only work outside the change goes to the orchestrator (`message_orchestrator`). The orchestrator reaches it with `message_change_master`, and makes the change first with `openspec_new_change` when it does not exist. A lead's messages to another lead have no hop limit or guard; the orchestrator is woken when a change master it messaged finishes a turn. |
+| L2 | Always there | Their rows are virtual: always shown (the orchestrator right under the workspace row, a change master first in its change), with no Start button. The engine makes the session on first use (the first message, delegation, or opening the row) with a get-or-create under a lock, so there are never two. Purple is the orchestrator and teal the change master (`--lead-orchestrator`, `--lead-master`); gold stays for selection. |
+| L3 | Cannot be removed | `archive`/`remove` refuse a lead (409) unless the engine itself does it. "Clear…" keeps working: the view is cleared, or "Forget" removes the session through `POST /api/sessions/:id/forget` and a fresh lead opens. A change master is archived with its change (history included) and comes back when the change is active again. |
+| L4 | Migration | None. Old per-change orchestrators have the same shape as a change master, so they would become one; instead every session was deleted once after landing (workspaces kept, a backup of the sessions folder made first). |
+
 Shell rewrite (2026-12-09), decided while the user was away; the reasoning, parity map and risks are in [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md):
 
 | # | Question | Decision |

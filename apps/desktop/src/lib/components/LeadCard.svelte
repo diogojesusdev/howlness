@@ -1,0 +1,101 @@
+<script lang="ts">
+import type { Scope, SessionSummary } from '@howlness/protocol';
+import { fmtTime, fmtUsd } from '../format';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadRole, waitingFor, type LeadRole } from '../orchestration';
+import type { RailGroup } from '../railGroups';
+import { store } from '../store.svelte';
+import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
+import { cardLine } from '../openspec/sessionList';
+import { stageClass, stageIcon } from '../openspec/stageStyle';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+/**
+ * A lead session's card at the top of the rail: the workspace's orchestrator (no `group`, purple, under the
+ * workspace header) or a change's change master (with its `group`, teal, first in the change's group). Both are
+ * always listed and cannot be deleted. Until one was used there is no session behind the card: opening it makes
+ * the session (the engine never makes a second), so there is no "Start" step. Right under the card are the
+ * sessions it launched or messaged.
+ */
+let { scope, group }: { scope: Scope; group?: RailGroup } = $props();
+
+let busy = $state(false);
+const everySession = $derived(store.app?.sessions ?? []);
+const role = $derived<LeadRole>(group ? 'change master' : 'orchestrator');
+const master = $derived(role === 'change master');
+const session = $derived(group ? findChangeMaster(everySession, scope.id, group.key) : findOrchestrator(everySession, scope.id));
+const runState = $derived(session ? liveState(session) : null);
+const active = $derived(!!session && store.sessionId === session.id && !store.draft);
+const driving = $derived(session ? waitingFor(session, everySession) : []);
+const dot = $derived(runState ?? (driving.length > 0 ? 'running' : ''));
+const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
+const launched = $derived(session ? launchedSessions(session, everySession) : []);
+const label = $derived(master ? 'Change master' : 'Orchestrator');
+const about = $derived(master
+  ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the orchestrator`
+  : `Sees every session, change and repo of ${scope.label}: ask it anything, or have it delegate to the change masters and to new sessions`);
+
+async function open() {
+  if (busy) return;
+  busy = true;
+  try {
+    if (session) await store.openSession(scope.id, session.id);
+    else if (group) await openChangeMaster(scope.id, group.key);
+    else await store.openOrchestrator(scope.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    busy = false;
+  }
+}
+
+const openLaunched = (item: SessionSummary) => void store.openSession(item.scopeId, item.id);
+const dotOf = (item: SessionSummary) => {
+  const state = launchedState(item);
+  return state === 'error' ? 'failed' : state === 'idle' ? '' : state;
+};
+</script>
+
+<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'}
+  role="button" tabindex="0"
+  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}`}
+  title={[line.text, about].filter(Boolean).join('\n')}
+  onclick={() => void open()}
+  onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
+  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<span class={`ws-status ${dot}`}></span>{/if}</span>
+  <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
+  {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
+  {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
+</div>
+
+{#if launched.length > 0}
+  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}`}>
+    <div class="ws-launched-head"><span>↳ Launched by the {label.toLowerCase()}</span><span class="ws-launched-count">{launched.length}</span></div>
+    {#each launched as item (item.id)}
+      {@const stage = item.openspec?.stage ?? null}
+      {@const itemRole = leadRole(item)}
+      {@const state = launchedState(item)}
+      <div class="ws-launched-row" class:selected={store.sessionId === item.id} class:needs={state === 'needs'}
+        title={[item.title, cardLine(item, everySession).text].join('\n')}
+        role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
+        onclick={() => openLaunched(item)}
+        onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLaunched(item); } }}>
+        <span class={`ws-status ${dotOf(item)}`} title={state}></span>
+        {#if itemRole}
+          <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
+        {:else if stage}
+          <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+        {/if}
+        <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
+        <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .os-tag-ico { margin-right: 3px; }
+  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
+  .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 10px; gap: 6px; align-items: center; }
+  .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+</style>

@@ -13,11 +13,11 @@ const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
 const ids = (list: SessionSummary[]) => list.map((item) => item.id);
 
 describe('earlier sessions (MAI splitSessions)', () => {
-  const orchestrator = session('orch', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, requestAt: at(30), lastTurnEndedAt: null });
+  const master = session('orch', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, requestAt: at(30), lastTurnEndedAt: null });
 
-  it('with an orchestrator, keeps pending work, the open session and the last request, and puts the rest away', () => {
+  it('with a change master, keeps pending work, the open session and the last request, and puts the rest away', () => {
     const list = [
-      orchestrator,
+      master,
       session('old', { launchedBy: 'orch', createdAt: at(10), lastTurnEndedAt: at(12) }),
       session('fresh', { launchedBy: 'orch', createdAt: at(31), lastTurnEndedAt: at(40) }),
       session('busy', { state: 'running' }),
@@ -30,9 +30,10 @@ describe('earlier sessions (MAI splitSessions)', () => {
     expect(ids(earlierSessions(list, { scopeId: 'scope', selectedId: 'open', now }))).toEqual(['old', 'manual']);
   });
 
-  it('never picks orchestrators, sub-agents, temporary, archived or untagged sessions, nor another folder\'s', () => {
+  it('never picks leads, sub-agents, temporary, archived or untagged sessions, nor another folder\'s', () => {
     const list = [
-      orchestrator,
+      master,
+      session('workspace-lead', { kind: 'orchestrator', openspec: null, lastTurnEndedAt: at(5) }),
       session('sub', { parentId: 'old', lastTurnEndedAt: at(5) }),
       session('temp', { kind: 'temporary', lastTurnEndedAt: at(5) }),
       session('gone', { archivedAt: at(8), lastTurnEndedAt: at(5) }),
@@ -45,14 +46,14 @@ describe('earlier sessions (MAI splitSessions)', () => {
   it('puts away a session that never finished a turn once it has sat for a day, and keeps a fresh one', () => {
     const day = 24 * 60 * 60 * 1000;
     const list = [
-      orchestrator,
+      master,
       session('stuck', { lastTurnEndedAt: null, createdAt: new Date(now - 2 * day).toISOString(), updatedAt: new Date(now - 2 * day).toISOString() }),
       session('fresh-draft', { lastTurnEndedAt: null }),
     ];
     expect(ids(earlierSessions(list, { scopeId: 'scope', now }))).toEqual(['stuck']);
   });
 
-  it('without an orchestrator, keeps recent sessions and puts away old or superseded ones', () => {
+  it('without a change master, keeps recent sessions and puts away old or superseded ones', () => {
     const day = 24 * 60 * 60 * 1000;
     const list = [
       session('recent-review', { openspec: { change: 'c1', stage: 'Review' }, lastTurnEndedAt: at(50) }),

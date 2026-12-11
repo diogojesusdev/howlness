@@ -225,13 +225,7 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-review-toggle[data-review='reviewed'] { color: var(--ok); border-color: var(--ok); }
 .os-review-toggle[data-review='changed'] { color: var(--warn); border-color: var(--warn); }
 
-/* ---------- Phase 3: orchestrator, checks, chat line ---------- */
-
-/* The change's orchestrator: a button in the OpenSpec tab; in the session rail it is a card (OrchestratorCard). */
-.os-orch-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.os-orch-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.os-orch-btn.on { border-color: var(--primary); color: var(--text); }
-.os-orch-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: var(--muted); }
+/* ---------- Phase 3: checks, chat line ---------- */
 
 /* The Checks strip: ○ never run · ✓ up to date · ↻ out of date. */
 .os-checks { display: flex; flex-direction: column; gap: 4px; padding: 4px 10px; border: 1px solid var(--border); }

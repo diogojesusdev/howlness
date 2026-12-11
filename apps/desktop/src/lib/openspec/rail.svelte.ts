@@ -1,10 +1,11 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
+import LeadCard from '../components/LeadCard.svelte';
+import { findChangeMaster, leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { groupVisible, pickedChange } from './changePick';
 import { needsByChange } from './needs';
-import { fetchOverview, liveState, onOpenSpecChanged, orchestratorOf } from './openspec.svelte';
-import OrchestratorCard from './OrchestratorCard.svelte';
+import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention, iterationLabels, rowInfo } from './sessionList';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
@@ -12,13 +13,11 @@ import './openspec.css';
 
 /**
  * The rail in an OpenSpec folder: its sessions grouped by change (the change
- * name, its step and task progress, the change's orchestrator card first),
+ * name, its step and task progress, the change master's card first),
  * untagged sessions under "Other". Registered once from main.ts through the
  * generic `addRailGrouper` hook, so the rail itself knows nothing of OpenSpec.
  */
 
-/** Active changes without sessions still get a group (and an orchestrator card), up to this many. */
-const EMPTY_GROUPS = 5;
 export const OTHER_GROUP = '__other';
 
 /** The change list of each OpenSpec scope the rail shows, kept fresh by `openspec.changed`. */
@@ -86,7 +85,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const archivedByChange = new Map<string, SessionSummary[]>();
   for (const session of ofScope) {
     const change = session.openspec?.change;
-    if (!session.archivedAt || !change) continue;
+    if (!session.archivedAt || !change || leadRole(session)) continue;
     archivedByChange.set(change, [...(archivedByChange.get(change) ?? []), session]);
   }
   for (const list of archivedByChange.values()) list.sort((a, b) => Date.parse(b.archivedAt ?? '') - Date.parse(a.archivedAt ?? ''));
@@ -94,38 +93,38 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const byChange = new Map<string, SessionSummary[]>();
   const other: SessionSummary[] = [];
   for (const session of sessions) {
+    // A lead is a card (the change master's, the orchestrator's), never a row.
+    if (leadRole(session)) continue;
     const change = session.openspec?.change;
     if (!change) {
       other.push(session);
       continue;
     }
-    const list = byChange.get(change) ?? [];
-    // The change's orchestrator is its group's card, not a row.
-    if (!(session.kind === 'orchestrator' && !session.openspec?.stage)) list.push(session);
-    byChange.set(change, list);
+    byChange.set(change, [...(byChange.get(change) ?? []), session]);
   }
   const groups: RailGroup[] = [];
-  const make = (name: string, summary: ChangeSummary | null, index: number): RailGroup => {
+  const make = (name: string, summary: ChangeSummary | null): RailGroup => {
     const list = byAttention(byChange.get(name) ?? []);
     const archived = archivedByChange.get(name) ?? [];
-    const orchestrator = orchestratorOf(scope.id, name);
+    const master = findChangeMaster(everySession, scope.id, name);
     const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
     return {
       key: name,
       label: name,
       hint: summary ? `${summary.label}${tasks}` : 'not active',
       title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}` : `${name} (archived or not on disk)`,
-      state: groupState(orchestrator ? [...list, orchestrator] : list),
+      state: groupState(master ? [...list, master] : list),
       sessions: list,
-      lead: summary || orchestrator ? OrchestratorCard : undefined,
-      keepEmpty: !!orchestrator || (!!summary && (index < EMPTY_GROUPS || archived.length > 0)),
+      // Every active change has a change master, even before it is first used.
+      lead: summary || master ? LeadCard : undefined,
+      keepEmpty: !!summary || !!master,
       describe,
       archived,
     };
   };
-  changes.forEach((summary, index) => groups.push(make(summary.id, summary, index)));
+  for (const summary of changes) groups.push(make(summary.id, summary));
   const known = new Set(changes.map((summary) => summary.id));
-  for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null, EMPTY_GROUPS));
+  for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null));
   if (other.length) {
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
     groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other), describe });

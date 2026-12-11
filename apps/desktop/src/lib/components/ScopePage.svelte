@@ -148,8 +148,17 @@ function openSession(id: string) {
   void store.selectSession(id);
 }
 
-function newSession(kind: 'session' | 'orchestrator') {
-  store.newSessionDraft(kind);
+function newSession() {
+  store.newSessionDraft();
+}
+
+async function openOrchestrator() {
+  if (!scope) return;
+  try {
+    await store.openOrchestrator(scope.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 const tab = $derived(store.scopeView);
@@ -295,10 +304,10 @@ $effect(() => {
                 <h2>{scope?.label}</h2>
                 <p>No session selected. Start one with <strong>New session</strong>, or pick one from the list on the left.</p>
                 <div class="hl-keys">
-                  <button type="button" class="ws-btn-new" onclick={() => newSession('session')}>
+                  <button type="button" class="ws-btn-new" onclick={() => newSession()}>
                     <Icon name="plus" size={14} />New session
                   </button>
-                  <button type="button" class="ws-btn-small" onclick={() => newSession('orchestrator')}>
+                  <button type="button" class="ws-btn-small" onclick={() => void openOrchestrator()}>
                     <Icon name="workflow" size={14} />Orchestrator
                   </button>
                 </div>

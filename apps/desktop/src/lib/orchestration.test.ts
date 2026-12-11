@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { isOrchestrator, launchedLine, launchedSessions, launchedState, nestLaunched, parentOf, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, nestLaunched, parentOf, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -51,6 +51,37 @@ describe('isOrchestrator', () => {
     expect(isOrchestrator(orchestrator)).toBe(true);
     expect(isOrchestrator(session('p', { presetId: 'orchestrator' }))).toBe(true);
     expect(isOrchestrator(session('w', { presetId: 'default' }))).toBe(false);
+  });
+});
+
+describe('leads: the workspace orchestrator and a change\'s change master', () => {
+  const master = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
+  const other = session('master2', { kind: 'orchestrator', openspec: { change: 'c2', stage: null } });
+
+  it('tells the two roles apart by the change tag', () => {
+    expect(leadRole(orchestrator)).toBe('orchestrator');
+    expect(leadRole(master)).toBe('change master');
+    expect(leadRole(session('stage', { openspec: { change: 'c1', stage: 'Apply' } }))).toBeNull();
+    expect(leadRole(session('tagged', { kind: 'orchestrator', openspec: { change: 'c1', stage: 'Apply' } }))).toBeNull();
+    expect(leadRole(session('plain'))).toBeNull();
+  });
+
+  it('finds the orchestrator of a workspace and the change master of a change, never an archived or another workspace\'s', () => {
+    const list = [
+      session('gone', { kind: 'orchestrator', archivedAt: at(5) }),
+      session('elsewhere', { kind: 'orchestrator', scopeId: 'other' }),
+      master, other, orchestrator,
+    ];
+    expect(findOrchestrator(list, 'scope')?.id).toBe('orch');
+    expect(findOrchestrator([list[0]!, list[1]!], 'scope')).toBeNull();
+    expect(findChangeMaster(list, 'scope', 'c1')?.id).toBe('master');
+    expect(findChangeMaster(list, 'scope', 'c2')?.id).toBe('master2');
+    expect(findChangeMaster(list, 'scope', 'c3')).toBeNull();
+  });
+
+  it('lists a change master under the orchestrator that messaged it', () => {
+    const handed = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, messagedBy: 'orch', messagedAt: at(40), state: 'running' });
+    expect(launchedSessions(orchestrator, [orchestrator, handed]).map((item) => item.id)).toEqual(['master']);
   });
 });
 

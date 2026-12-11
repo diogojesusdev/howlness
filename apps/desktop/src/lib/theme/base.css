@@ -20,6 +20,11 @@
   --warn: #c9962e;
   --error: #b5533c;
   --info: #6f8fa0;
+  /* The two lead sessions: the workspace orchestrator (purple) and a change's change master (teal). Gold stays for selection. */
+  --lead-orchestrator: #8c7fd1;
+  --lead-orchestrator-text: #b9aef0;
+  --lead-master: #46b3a3;
+  --lead-master-text: #8fd9cb;
   --radius: 0;
   --radius-sm: 0;
   --shadow: none;

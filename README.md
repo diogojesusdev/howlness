@@ -130,8 +130,10 @@ Working first implementation (0.1):
   **Retro** (the change's questions, decisions and corrections). The rail is grouped by
   change, after MAI Workstation's workspace:
   sessions are cards (stage tag, "1st Iteration" until named, what each does now, cost), what needs you comes first,
-  one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, an **Orchestrator** card per change
-  with the sessions it launched under it, and each change's earlier sessions fold under its own **Archived** list.
+  one-line rows for Code review / Code quality / Open PR / SonarQube / Local env, a **Change master** card per change
+  (teal) with the sessions it launched under it, and each change's earlier sessions fold under its own **Archived** list.
+  The workspace's **Orchestrator** (purple, one per workspace, OpenSpec or not) sits on top of its sessions; neither lead can be
+  deleted or archived, only cleared.
 - **Desktop shell** — Electron window (TypeScript), tray, native notifications, the engine supervised as a child
   process on Electron's own Node, OpenRouter key encrypted with the OS (Electron `safeStorage`, DPAPI on Windows).
 

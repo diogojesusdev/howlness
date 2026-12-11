@@ -1,12 +1,13 @@
 <script lang="ts">
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime } from '../format';
-import { isOrchestrator, nestLaunched, waitingFor } from '../orchestration';
+import { leadRole, nestLaunched } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
@@ -92,16 +93,19 @@ let groupClosed = $state<Record<string, boolean>>({});
 let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
 
-/** The sessions under each scope: the orchestrator first, temporary runs last, newest first otherwise. */
+/**
+ * The sessions under each scope: temporary runs last, newest first otherwise. The leads (the
+ * workspace's orchestrator, a change's change master) are cards of their own, never rows here.
+ */
 const sessionsByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
   for (const session of store.app?.sessions ?? []) {
-    if (session.archivedAt || session.kind === 'review') continue;
+    if (session.archivedAt || session.kind === 'review' || leadRole(session)) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
     map.set(session.scopeId, list);
   }
-  const rank = (session: SessionSummary) => (isOrchestrator(session) ? 0 : session.kind === 'temporary' ? 2 : 1);
+  const rank = (session: SessionSummary) => (session.kind === 'temporary' ? 1 : 0);
   for (const list of map.values()) {
     list.sort((a, b) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
@@ -124,7 +128,7 @@ function matches(text: string): boolean {
 const archivedByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
   for (const session of store.app?.sessions ?? []) {
-    if (!session.archivedAt || session.kind === 'review') continue;
+    if (!session.archivedAt || session.kind === 'review' || leadRole(session)) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
     map.set(session.scopeId, list);
@@ -369,12 +373,6 @@ function startIn(id: string) {
   store.newSessionIn(id);
 }
 
-function startOrchestrator(id: string) {
-  menu = null;
-  stopSelecting();
-  store.newSessionIn(id, 'orchestrator');
-}
-
 async function openScope(id: string) {
   if (id === store.scopeId) return;
   stopSelecting();
@@ -535,7 +533,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
-  {@const driving = !archived && session.kind === 'orchestrator' ? waitingFor(session, store.app?.sessions ?? []).length : 0}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
@@ -585,9 +582,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
             {/if}
             {#if (session.queued ?? 0) > 0}
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
-            {/if}
-            {#if driving > 0}
-              <span class="hz-orch-badge" title={`Waiting for ${driving} session${driving === 1 ? '' : 's'} it started or messaged`}><Icon name="orbit" size={9} />{driving}</span>
             {/if}
           </span>
           {#if session.presetName}
@@ -821,7 +815,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           ondrop={(event) => { event.preventDefault(); if (dropAt) void drop(dropAt); else endDrag(); }}
           ondragend={() => endDrag()}>
           <button type="button" class="hz-scope-caret" aria-expanded={showSessions} aria-label={`${showSessions ? 'Hide' : 'Show'} sessions in ${scope.label}`}
-            disabled={sessions.length + archived.length === 0 && !groupsKeepEmpty}
             onclick={() => toggleOpen(scope)}>
             <Icon name={showSessions ? 'chevron-down' : 'chevron-right'} size={12} />
           </button>
@@ -873,9 +866,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                 <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startIn(scope.id)}>
                   <Icon name="message-square-plus" size={14} />New session
                 </button>
-                <button type="button" class="ws-menu-item" role="menuitem" onclick={() => startOrchestrator(scope.id)}>
-                  <Icon name="workflow" size={14} />Start an orchestrator
-                </button>
                 <button type="button" class="ws-menu-item" role="menuitem" disabled={sessions.length === 0}
                   onclick={() => startSelecting(scope.id)}>
                   <Icon name="list-checks" size={14} />Select sessions…
@@ -896,6 +886,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
             {/if}
           </span>
         </div>
+
+        {#if showSessions}<div class="hz-lead"><LeadCard {scope} /></div>{/if}
 
         {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
 
@@ -931,7 +923,7 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
                         {/each}
                         {#if describe && group.sessions.length === 0 && !query.trim()}
                           <li class="ws-faint small hz-group-empty">
-                            {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the orchestrator, or start a stage.'}
+                            {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the change master, or start a stage.'}
                           </li>
                         {/if}
                         {#if groupDone.length > 0}
@@ -1036,6 +1028,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
+  /* The workspace orchestrator's card sits right under the workspace row, lined up with the Change picker. */
+  .hz-lead { margin: 1px 0 2px 18px; min-width: 0; }
   /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
   .hz-group-list.hz-cards { gap: 4px; padding: 2px 0 4px; }
   .hz-card-item { position: relative; list-style: none; min-width: 0; }
@@ -1074,7 +1068,6 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
-  .hz-orch-badge { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border: 1px solid rgba(164, 192, 74, 0.45); color: #a4c04a; font: 9.5px var(--mono); line-height: 14px; }
   .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }

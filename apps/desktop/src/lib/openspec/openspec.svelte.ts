@@ -25,7 +25,7 @@ import type {
   ValidationReport,
 } from '@howlness/protocol';
 import { api } from '../api';
-import { waitingFor } from '../orchestration';
+import { findChangeMaster, waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 import { earlierSessions } from './earlier';
 
@@ -133,18 +133,15 @@ export async function newChange(scopeId: string, description: string, id: string
   return created;
 }
 
-/** The change's orchestrator, started when it has none, selected in the Sessions tab. */
-export async function openOrchestrator(scopeId: string, change: string): Promise<SessionSummary> {
-  const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/orchestrator`, {});
+/** The change's change master, started when it has none, selected in the Sessions tab. */
+export async function openChangeMaster(scopeId: string, change: string): Promise<SessionSummary> {
+  const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/change-master`, {});
   await landOn(scopeId, session);
   return session;
 }
 
-/** The orchestrator of a change among the store's sessions (not archived), or null. */
-export function orchestratorOf(scopeId: string, change: string): SessionSummary | null {
-  return (store.app?.sessions ?? []).find((session) => session.scopeId === scopeId && session.kind === 'orchestrator' && !session.archivedAt
-    && session.openspec?.change === change && !session.openspec.stage) ?? null;
-}
+/** The change master of a change among the store's sessions (not archived), or null. */
+export const changeMasterOf = (scopeId: string, change: string): SessionSummary | null => findChangeMaster(store.app?.sessions ?? [], scopeId, change);
 
 const archiving = new Set<string>();
 
@@ -174,7 +171,7 @@ export const liveState = (session: SessionSummary): 'running' | 'needs' | null =
   return session.state === 'running' ? 'running' : null;
 };
 
-/** The sessions an orchestrator started or messaged that still work or wait for the user. */
+/** The sessions a lead (orchestrator or change master) is waiting for: see `waitingFor`. */
 export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummary[] {
   return waitingFor(orchestrator, store.app?.sessions ?? []);
 }

@@ -517,16 +517,21 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-delete { padding: 12px; border-radius: 0; border: 1px solid var(--error); background: #181113; display: grid; gap: 8px; }
 .ws-delete p { margin: 0; color: var(--muted); font-size: 12px; }
 .ws-delete-actions { display: flex; gap: 8px; }
-/* The orchestrator: the filled tag and the card on top of the sessions, and its Clear button and first-message help in the chat */
-.ws-orch-tag { color: #1f1b18; border-color: var(--primary); background: var(--primary); }
-.ws-card.ws-orchestrator { border-color: rgba(217, 164, 65, 0.55); background: #2a231a; }
-.ws-card.ws-orchestrator:hover { border-color: var(--primary); }
-.ws-card.ws-orchestrator.selected { border-color: var(--primary); background: #3e362f; }
-.ws-card.ws-orchestrator.selected.needs { border-color: var(--warn); background: #1e1a10; }
+/* A lead's card on top of the rail: the workspace orchestrator (purple) and a change's change master (teal), in a filled, edged look no other session has. Gold marks the selection. */
+.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); background: color-mix(in srgb, var(--lead) 15%, #1b1714); box-shadow: inset 3px 0 0 var(--lead); }
+.ws-card.ws-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
+.ws-card.ws-lead:hover { border-color: var(--lead); }
+.ws-card.ws-lead.selected { border-color: var(--primary); background: color-mix(in srgb, var(--lead) 26%, #2a241f); }
+.ws-card.ws-lead.selected.needs { border-color: var(--warn); background: #1e1a10; }
+.ws-lead-name { color: var(--lead-text); }
+.ws-launched.lead-orchestrator { --launched-line: rgba(140, 127, 209, 0.7); }
+.ws-launched.lead-master { --launched-line: rgba(70, 179, 163, 0.7); }
+.ws-launched.lead-orchestrator .ws-launched-head { color: var(--lead-orchestrator-text); }
+.ws-launched.lead-master .ws-launched-head { color: var(--lead-master-text); }
+.ws-stage-tag.ws-lead-tag { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 65%, transparent); background: color-mix(in srgb, var(--lead-orchestrator) 14%, transparent); }
+.ws-stage-tag.ws-lead-tag.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 65%, transparent); background: color-mix(in srgb, var(--lead-master) 14%, transparent); }
 .ws-clear-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 6px; border: 1px solid var(--error); background: #181113; }
 .ws-clear-confirm .ws-btn-danger { padding: 2px 10px; font-size: 12px; }
-.ws-orch-intro { display: grid; gap: 8px; padding: 8px 10px; border: 1px dashed var(--primary); background: rgba(217, 164, 65, 0.06); font-size: 13px; }
-.ws-orch-intro p { margin: 0; }
 
 /* chat */
 .ws-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; padding: 4px 10px; gap: 4px; }
