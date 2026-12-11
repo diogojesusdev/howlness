@@ -15,6 +15,7 @@ export interface IpcContext {
   showWindow: () => void;
   notificationsEnabled: boolean;
   browserUrl: (info: Awaited<ReturnType<EngineSupervisor['engineInfo']>>) => Promise<string>;
+  browserControlPort: () => Promise<number>;
 }
 
 /**
@@ -41,7 +42,7 @@ export function registerIpc(context: IpcContext): void {
   handle('howlness:engine-info', async () => {
     const info = await context.supervisor.engineInfo();
     try {
-      return { ...info, browserUrl: await context.browserUrl(info) };
+      return { ...info, browserUrl: await context.browserUrl(info), controlPort: await context.browserControlPort() };
     } catch (error) {
       return { ...info, browserError: error instanceof Error ? error.message : String(error) };
     }

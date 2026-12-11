@@ -8,7 +8,7 @@ afterEach(() => {
 describe('browser engine connection', () => {
   it('removes the launch credentials from the URL and keeps them for a refresh', async () => {
     const values = new Map<string, string>();
-    const encoded = new URLSearchParams({ 'howlness-engine': JSON.stringify({ port: 4321, token: 'secret' }) });
+    const encoded = new URLSearchParams({ 'howlness-engine': JSON.stringify({ port: 4321, token: 'secret', controlPort: 5678 }) });
     const replaceState = vi.fn();
     vi.stubGlobal('window', {
       location: { hash: `#${encoded}`, pathname: '/', search: '' },
@@ -16,11 +16,11 @@ describe('browser engine connection', () => {
       history: { replaceState },
     });
     const boot = await import('./boot');
-    expect(await boot.engineInfo()).toEqual({ port: 4321, token: 'secret' });
+    expect(await boot.engineInfo()).toEqual({ port: 4321, token: 'secret', controlPort: 5678 });
     expect(replaceState).toHaveBeenCalledWith(null, '', '/');
     vi.resetModules();
     window.location.hash = '';
-    expect(await (await import('./boot')).engineInfo()).toEqual({ port: 4321, token: 'secret' });
+    expect(await (await import('./boot')).engineInfo()).toEqual({ port: 4321, token: 'secret', controlPort: 5678 });
   });
 
   it('rejects invalid launch credentials', async () => {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BrowserWindow, Menu, app, net, protocol, session, shell } from 'electron';
+import { BrowserWindow, Menu, app, dialog, net, protocol, session, shell } from 'electron';
 import { BrowserFrontend } from './browser.js';
 import { EngineSupervisor } from './engine.js';
 import { registerIpc } from './ipc.js';
@@ -23,6 +23,7 @@ import {
 import { bundledNodeStatus, inspectNode } from './runtime.js';
 import { SPLASH_MAX_WAIT_MS, shouldRevealWindow, splashHtml } from './splash.js';
 import { createTray } from './tray.js';
+import { ViewPreferenceStore, type ViewPreference } from './view-preference.js';
 
 /**
  * howlness desktop shell: one window, a tray, the engine as a supervised child
@@ -61,7 +62,14 @@ let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
 let supervisor: EngineSupervisor;
-const browserFrontend = new BrowserFrontend(path.join(appDir, 'dist'), devUrl);
+let preferredView: ViewPreference = 'desktop';
+let switchingView = false;
+const viewStore = new ViewPreferenceStore(path.join(userData, 'interface.json'));
+const browserFrontend = new BrowserFrontend(path.join(appDir, 'dist'), devUrl, {
+  token: () => supervisor?.current?.token ?? null,
+  get: () => preferredView,
+  set: (view, source) => switchView(view, source),
+});
 let zoomLevel = 0;
 // The loader window, and what it waits for before the main window takes its place.
 let splash: BrowserWindow | null = null;
@@ -104,6 +112,41 @@ function showWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+async function openBrowser(): Promise<void> {
+  const info = await supervisor.engineInfo();
+  await shell.openExternal(await browserFrontend.url(info));
+}
+
+function showPreferred(): void {
+  if (preferredView === 'desktop') {
+    showWindow();
+    return;
+  }
+  void openBrowser().catch((error: unknown) => {
+    showWindow();
+    dialog.showErrorBox('Could not open howlness in the browser', error instanceof Error ? error.message : String(error));
+  });
+}
+
+async function switchView(view: ViewPreference, source: ViewPreference): Promise<void> {
+  if (switchingView) throw new Error('An interface switch is already in progress');
+  switchingView = true;
+  try {
+    if (view === 'browser' && source === 'desktop') await openBrowser();
+    viewStore.write(view);
+    preferredView = view;
+    mainWindow?.webContents.send('howlness:view-changed');
+    if (view === 'browser') {
+      if (splash && !splash.isDestroyed()) splash.close();
+      mainWindow?.hide();
+    } else {
+      showWindow();
+    }
+  } finally {
+    switchingView = false;
+  }
 }
 
 function applyZoom(action: 'in' | 'out' | 'reset'): void {
@@ -153,6 +196,7 @@ function setSplashStatus(text: string): void {
 function revealMainWindow(): void {
   if (revealTimer) clearTimeout(revealTimer);
   revealTimer = null;
+  if (preferredView === 'browser') return;
   const win = mainWindow;
   if (!win || win.isDestroyed()) return;
   if (!splash || splash.isDestroyed()) {
@@ -301,7 +345,13 @@ async function start(): Promise<void> {
   if (!devUrl) registerAppProtocol();
 
   trace('app ready');
-  splash = createSplash();
+  fs.mkdirSync(userData, { recursive: true });
+  try {
+    preferredView = viewStore.read();
+  } catch (error) {
+    dialog.showErrorBox('Could not read the startup interface preference', error instanceof Error ? error.message : String(error));
+  }
+  if (preferredView === 'desktop') splash = createSplash();
   const keys = new KeyStore(userData);
   supervisor = new EngineSupervisor({
     launch: () => {
@@ -322,18 +372,20 @@ async function start(): Promise<void> {
       });
     },
   });
-  fs.mkdirSync(userData, { recursive: true });
-
   supervisor.on('ready', (info) => {
     trace('engine ready');
     engineSettled = true;
     mainWindow?.webContents.send('howlness:engine-ready', info);
-    revealMainWindow();
+    if (preferredView === 'browser') showPreferred();
+    else revealMainWindow();
   });
   supervisor.on('failed', (message: string) => {
     engineSettled = true;
     mainWindow?.webContents.send('howlness:engine-failed', message);
-    revealMainWindow();
+    if (preferredView === 'browser') {
+      showWindow();
+      dialog.showErrorBox('The howlness engine failed to start', message);
+    } else revealMainWindow();
   });
 
   registerIpc({
@@ -347,6 +399,7 @@ async function start(): Promise<void> {
     showWindow,
     notificationsEnabled: !hiddenE2e,
     browserUrl: (info) => browserFrontend.url(info),
+    browserControlPort: () => browserFrontend.controlPort(),
   });
 
   // The engine is the slowest part of a start: spawn it before building the window and tray.
@@ -354,9 +407,9 @@ async function start(): Promise<void> {
   mainWindow = createWindow();
   tray = createTray({
     iconPath: iconPath(),
-    show: showWindow,
+    show: showPreferred,
     restartHarness: () => {
-      showWindow();
+      if (preferredView === 'desktop') showWindow();
       supervisor.bootInBackground();
     },
     openDataFolder: () => {
@@ -371,7 +424,7 @@ if (!app.requestSingleInstanceLock()) {
   // Another howlness already owns this data folder: it shows its window, this one leaves.
   app.quit();
 } else {
-  app.on('second-instance', showWindow);
+  app.on('second-instance', showPreferred);
   app.on('before-quit', () => {
     quitting = true;
   });

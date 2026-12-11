@@ -90,9 +90,9 @@ async function openBrowser() {
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
     {#if isDesktop()}
-      <button type="button" class="ws-btn-small ws-btn-icon" onclick={openBrowser}
+      <button type="button" class="ws-btn-small" onclick={openBrowser}
         title="Open in browser" aria-label="Open in browser">
-        <Icon name="globe" size={15} />
+        <Icon name="globe" size={15} />Open in browser
       </button>
     {/if}
     <button type="button" class="ws-btn-small" class:on={store.tab === 'configure'} onclick={() => go('configure')}

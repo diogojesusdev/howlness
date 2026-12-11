@@ -4,6 +4,7 @@ import { desktop } from '../boot';
 import { fmtUsd, shortModel } from '../format';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
+import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
@@ -12,6 +13,7 @@ let key = $state('');
 let keyBusy = $state(false);
 let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
+let viewPreference = $state<ViewPreference | null>(null);
 
 const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'openrouter');
@@ -52,7 +54,34 @@ const backendOptions = [
 
 $effect(() => {
   void loadHosts();
+  void loadViewPreference();
+  window.addEventListener('focus', loadViewPreference);
+  window.addEventListener('howlness:view-changed', loadViewPreference);
+  return () => {
+    window.removeEventListener('focus', loadViewPreference);
+    window.removeEventListener('howlness:view-changed', loadViewPreference);
+  };
 });
+
+async function loadViewPreference() {
+  try {
+    viewPreference = await getViewPreference();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function chooseView(view: ViewPreference) {
+  saving = 'view';
+  try {
+    await setViewPreference(view);
+    viewPreference = view;
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    saving = null;
+  }
+}
 
 async function loadHosts() {
   try {
@@ -130,6 +159,23 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <span class="ws-faint small">{store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
     </span>
   </header>
+
+  {#if viewPreference}
+    <section class="ws-group" aria-label="Open howlness in">
+      <header class="ws-group-head"><span class="ws-group-name"><Icon name="panels-top-left" size={14} /> Open howlness in</span></header>
+      <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
+        <button type="button" role="radio" aria-checked={viewPreference === 'desktop'} class="ws-btn-small"
+          class:on={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
+          <Icon name="panels-top-left" size={13} />Desktop
+        </button>
+        <button type="button" role="radio" aria-checked={viewPreference === 'browser'} class="ws-btn-small"
+          class:on={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
+          <Icon name="globe" size={13} />Browser
+        </button>
+      </div>
+      <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
+    </section>
+  {/if}
 
   <section class="ws-group" aria-label="Agent backend">
     <header class="ws-group-head"><span class="ws-group-name"><Icon name="bot" size={14} /> Agent backend</span>

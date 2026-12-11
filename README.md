@@ -169,8 +169,12 @@ shell the main process starts the engine, reads the key and hands the page the p
 
 The globe button in the desktop top bar opens the running app in your local browser. It uses the same engine and data,
 and only works while howlness is running. The browser does not have the desktop's native folder picker, notifications,
-or encrypted key storage. If the engine is restarted, open a fresh browser tab from the desktop app. The launch link
-grants access to the local engine, so do not share it.
+or encrypted key storage. If the engine is restarted, open a fresh browser tab from the desktop app or tray. The
+launch link grants access to the local engine, so do not share it.
+
+Settings → Open howlness in selects Desktop or Browser. Changing it switches immediately and remembers the choice for
+the next launch. In browser mode the engine keeps running in the system tray; switching back to Desktop leaves the
+browser tab with a message because browsers do not reliably let an app close its own tab.
 
 The mock provider (`--fake`, or `HOWLNESS_FAKE_MODEL=1`) speaks the OpenAI streaming protocol locally. Send a message
 containing `[tool]` to trigger a shell tool call (and the approval card), `[ask]` to trigger an `ask_user` question, or

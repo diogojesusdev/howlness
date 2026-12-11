@@ -25,7 +25,9 @@ describe('local browser frontend', () => {
     frontend = new BrowserFrontend(directory, null);
     const url = new URL(await frontend.url(info));
     expect(url.hostname).toBe('127.0.0.1');
-    expect(JSON.parse(new URLSearchParams(url.hash.slice(1)).get('howlness-engine')!)).toEqual({ port: 4321, token: 'test-token' });
+    expect(JSON.parse(new URLSearchParams(url.hash.slice(1)).get('howlness-engine')!)).toEqual({
+      port: 4321, token: 'test-token', controlPort: Number(url.port),
+    });
     const response = await fetch(url);
     expect(await response.text()).toBe('<html>howlness</html>');
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
@@ -36,5 +38,32 @@ describe('local browser frontend', () => {
   it('refuses to send engine credentials to a remote development URL', async () => {
     frontend = new BrowserFrontend('', 'https://example.com');
     await expect(frontend.url(info)).rejects.toThrow('localhost');
+  });
+
+  it('only accepts authenticated interface changes from the app origin', async () => {
+    let view: 'desktop' | 'browser' = 'desktop';
+    frontend = new BrowserFrontend('', 'http://localhost:1461', {
+      token: () => info.token,
+      get: () => view,
+      set: async (next) => { view = next; },
+    });
+    const port = await frontend.controlPort();
+    const endpoint = `http://127.0.0.1:${port}/howlness/view`;
+    const headers = { origin: 'http://localhost:1461', authorization: 'Bearer test-token', 'content-type': 'application/json' };
+    const request = (origin: string, token: string) => fetch(endpoint, {
+      method: 'PUT',
+      headers: { ...headers, origin, authorization: token },
+      body: JSON.stringify({ view: 'browser', source: 'desktop' }),
+    });
+    expect((await request('http://evil.example', 'Bearer test-token')).status).toBe(403);
+    expect((await request(headers.origin, 'Bearer wrong')).status).toBe(401);
+    expect(view).toBe('desktop');
+    expect((await request(headers.origin, headers.authorization)).status).toBe(200);
+    expect(view).toBe('browser');
+    const saved = await fetch(endpoint, { headers });
+    expect(await saved.json()).toEqual({ view: 'browser' });
+    const sameOrigin = await fetch(endpoint, { headers: { authorization: headers.authorization, 'sec-fetch-site': 'same-origin' } });
+    expect(await sameOrigin.json()).toEqual({ view: 'browser' });
+    expect((await fetch(endpoint, { headers: { authorization: headers.authorization } })).status).toBe(403);
   });
 });

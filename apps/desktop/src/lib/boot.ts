@@ -6,9 +6,11 @@ export interface EngineInfo {
   dataDir?: string;
   version?: string;
   node?: string;
+  controlPort?: number;
+  browserError?: string;
 }
 
-let browserEngine: { port: number; token: string } | null = null;
+let browserEngine: EngineInfo | null = null;
 const BROWSER_ENGINE_KEY = 'howlness-browser-engine';
 
 declare global {
@@ -35,7 +37,14 @@ export function isDesktop(): boolean {
  */
 export async function engineInfo(): Promise<EngineInfo> {
   const bridge = desktop();
-  if (bridge) return bridge.engineInfo();
+  if (bridge) {
+    const info = await bridge.engineInfo();
+    return {
+      ...info,
+      ...('controlPort' in info && typeof info.controlPort === 'number' ? { controlPort: info.controlPort } : {}),
+      ...('browserError' in info && typeof info.browserError === 'string' ? { browserError: info.browserError } : {}),
+    };
+  }
   if (!browserEngine) {
     const fragment = new URLSearchParams(window.location.hash.slice(1)).get('howlness-engine');
     const saved = fragment ?? window.sessionStorage.getItem(BROWSER_ENGINE_KEY);
@@ -46,7 +55,15 @@ export async function engineInfo(): Promise<EngineInfo> {
         || !Number.isInteger(parsed.port) || parsed.port < 1 || parsed.port > 65535 || !parsed.token) {
         throw new Error('Invalid browser connection information. Open the browser from howlness again.');
       }
-      browserEngine = { port: parsed.port, token: parsed.token };
+      let controlPort: number | undefined;
+      if ('controlPort' in parsed) {
+        if (typeof parsed.controlPort !== 'number' || !Number.isInteger(parsed.controlPort)
+          || parsed.controlPort < 1 || parsed.controlPort > 65535) {
+          throw new Error('Invalid browser connection information. Open the browser from howlness again.');
+        }
+        controlPort = parsed.controlPort;
+      }
+      browserEngine = { port: parsed.port, token: parsed.token, ...(controlPort === undefined ? {} : { controlPort }) };
       if (fragment) {
         window.sessionStorage.setItem(BROWSER_ENGINE_KEY, saved);
         window.history.replaceState(null, '', window.location.pathname + window.location.search);

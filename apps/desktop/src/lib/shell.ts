@@ -1,4 +1,42 @@
-import { desktop } from './boot';
+import { desktop, engineInfo, isDesktop } from './boot';
+
+export type ViewPreference = 'desktop' | 'browser';
+
+async function viewRequest(view?: ViewPreference): Promise<{ view: ViewPreference; controlPort: number } | null> {
+  const info = await engineInfo();
+  if (info.browserError) throw new Error(info.browserError);
+  if (!info.controlPort) return null;
+  const response = await fetch(`http://127.0.0.1:${info.controlPort}/howlness/view`, {
+    method: view ? 'PUT' : 'GET',
+    headers: {
+      authorization: `Bearer ${info.token}`,
+      ...(view ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(view ? { body: JSON.stringify({ view, source: isDesktop() ? 'desktop' : 'browser' }) } : {}),
+  });
+  const result: unknown = await response.json();
+  if (!response.ok) {
+    const message = result && typeof result === 'object' && 'error' in result && typeof result.error === 'string'
+      ? result.error : `Could not change the interface (${response.status})`;
+    throw new Error(message);
+  }
+  if (!result || typeof result !== 'object' || !('view' in result) || (result.view !== 'desktop' && result.view !== 'browser')) {
+    throw new Error('Invalid interface preference response');
+  }
+  return { view: result.view, controlPort: info.controlPort };
+}
+
+export async function getViewPreference(): Promise<ViewPreference | null> {
+  return (await viewRequest())?.view ?? null;
+}
+
+export async function setViewPreference(view: ViewPreference): Promise<void> {
+  const result = await viewRequest(view);
+  if (!result) throw new Error('The desktop app is required to switch interfaces.');
+  if (view === 'desktop' && !isDesktop()) {
+    window.location.replace(`http://127.0.0.1:${result.controlPort}/howlness/switched-to-desktop`);
+  }
+}
 
 export async function openInBrowser(): Promise<void> {
   const bridge = desktop();

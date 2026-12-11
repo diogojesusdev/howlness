@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DesktopBridge } from '@howlness/protocol';
 
@@ -25,3 +26,4 @@ const bridge: DesktopBridge = {
 };
 
 contextBridge.exposeInMainWorld('howlness', bridge);
+ipcRenderer.on('howlness:view-changed', () => window.dispatchEvent(new Event('howlness:view-changed')));
