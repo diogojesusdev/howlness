@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PostedReviewComment, Review, ReviewFreshness, Scope } from '@howlness/protocol';
 import { startEngine, type Harness } from './helpers/engine.js';
+import { tempDir } from './helpers/tmp.js';
 
 /**
  * PR Reviews on a booted engine with the mock model and a fake gh CLI: a
@@ -12,6 +13,9 @@ import { startEngine, type Harness } from './helpers/engine.js';
  * history keeps the stopped run next to the next one.
  */
 let harness: Harness;
+let sourceRoot: string;
+let sourceRepo: string;
+let headSha: string;
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -29,6 +33,16 @@ const reviewOf = async (id: string) => (await harness.api<Review[]>('GET', '/api
 
 describe('PR reviews (engine)', () => {
   beforeAll(async () => {
+    sourceRoot = tempDir('review-source-');
+    sourceRepo = path.join(sourceRoot, 'repo');
+    fs.mkdirSync(path.join(sourceRepo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(sourceRepo, 'src', 'a.ts'), 'const a = 1;\nconst b = 3;\n');
+    execFileSync('git', ['init', '-q', sourceRepo]);
+    execFileSync('git', ['add', '.'], { cwd: sourceRepo });
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Create reviewed head'], { cwd: sourceRepo });
+    headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: sourceRepo, encoding: 'utf8' }).trim();
+    process.env.FAKE_GH_HEAD_FILE = path.join(sourceRoot, 'head.txt');
+    fs.writeFileSync(process.env.FAKE_GH_HEAD_FILE, headSha);
     process.env.HOWLNESS_GH_STUB = path.join(import.meta.dirname, 'helpers', 'fake-gh.mjs');
     harness = await startEngine(await freePort());
   }, 90_000);
@@ -36,17 +50,18 @@ describe('PR reviews (engine)', () => {
   afterAll(() => {
     harness?.stop();
     delete process.env.HOWLNESS_GH_STUB;
+    delete process.env.FAKE_GH_HEAD_FILE;
+    if (sourceRoot) fs.rmSync(sourceRoot, { recursive: true, force: true });
   });
 
   it('stops a running review, keeps it in the history, and runs the next one to the end', async () => {
     const review = await harness.api<Review>('POST', '/api/reviews', { url: 'https://h.example/acme/widgets/pull/5' });
     expect(review.title).toBe('Widgets [slow]');
-    expect(review.headSha).toBe('a'.repeat(40));
+    expect(review.headSha).toBe(headSha);
     const state = await harness.api<{ scopes: Scope[] }>('GET', '/api/state');
     const repo = state.scopes.find((item) => item.id === review.scopeId)!;
     expect(repo).toMatchObject({ kind: 'repo', host: 'h.example', repo: 'acme/widgets' });
-    fs.mkdirSync(repo.path, { recursive: true });
-    execFileSync('git', ['init', '-q', repo.path]);
+    execFileSync('git', ['clone', '-q', sourceRepo, repo.path]);
 
     const first = await harness.api<Review['runs'][number]>('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' });
     const running = await harness.waitFor(async () => {
@@ -69,6 +84,10 @@ describe('PR reviews (engine)', () => {
     expect(stopped.finishedAt).toBeTruthy();
 
     const second = await harness.api<Review['runs'][number]>('POST', `/api/reviews/${review.id}/runs`, { kind: 'single' });
+    // The deterministic model streams text but does not write review artifacts.
+    const output = path.join(harness.dataDir, 'reviews', review.id, second.id, 'review');
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(path.join(output, 'findings.json'), JSON.stringify({ verdict: 'APPROVE', findings: [] }));
     const done = await harness.waitFor(async () => {
       const run = (await reviewOf(review.id)).runs[0];
       return run?.state === 'done' || run?.state === 'error' ? run : null;
@@ -81,10 +100,10 @@ describe('PR reviews (engine)', () => {
 
     await harness.api('DELETE', `/api/reviews/${review.id}/runs/${first.id}`);
     expect((await reviewOf(review.id)).runs.map((run) => run.id)).toEqual([second.id]);
-    expect(await harness.api('GET', `/api/reviews/${review.id}/head`)).toMatchObject({ headSha: 'a'.repeat(40), stale: 0 });
+    expect(await harness.api('GET', `/api/reviews/${review.id}/head`)).toMatchObject({ headSha, stale: 0 });
 
     // The page polls the pull request: nothing moved, so nothing is flagged.
-    expect(await harness.api<ReviewFreshness>('GET', `/api/reviews/${review.id}/freshness`)).toMatchObject({ headSha: 'a'.repeat(40), moved: false, findings: {}, posted: {} });
+    expect(await harness.api<ReviewFreshness>('GET', `/api/reviews/${review.id}/freshness`)).toMatchObject({ headSha, moved: false, findings: {}, posted: {} });
     // One comment goes to GitHub on its own, in the user's name, and is kept in the posted list.
     const single = await harness.api<PostedReviewComment>('POST', `/api/reviews/${review.id}/comment`, { path: 'src/a.ts', line: 2, body: 'One comment, posted alone' });
     expect(single).toMatchObject({ ghId: 321, line: 2, path: 'src/a.ts' });
