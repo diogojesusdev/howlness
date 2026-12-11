@@ -1245,13 +1245,13 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-retro .ws-qa-list { max-height: none; overflow: visible; }
 .ws-retro .ws-qa-list summary { padding: 8px 2px; font-size: 14px; }
 
-/* every text field reads in the same sans font (--field); code-like fields (the Markdown editor, cron expressions) stay monospace */
-.ws-setup-input, .ws-setup-add select, .ws-propose-row select, .ws-runin select, .ws-prompt, .ws-card-rename,
-.ws-bubble-cancelled textarea, .ws-ask-input, .ws-composer textarea, .ws-filter, .ws-git-message,
+/* General fields keep Inter; code-like fields (the Markdown editor, cron expressions) stay monospace. */
+.ws-setup-input, .ws-setup-add select, .ws-propose-row select, .ws-runin select, .ws-card-rename, .ws-filter, .ws-git-message,
 .ws-sc-field input, .ws-sc-field textarea, .ws-sc-field select { font-family: var(--field); }
 .ws-prompt, .ws-composer textarea, .ws-git-message, .ws-bubble-cancelled textarea { line-height: 1.55; }
-/* chat messages (yours, Copilot's, and its questions) use the same font; code inside them stays monospace */
-.ws-bubble, .ws-msg-copilot, .ws-ask, .ws-ask-choice { font-family: var(--field); }
+/* Prompts, replies and questions share the reading face; code inside them stays monospace. */
+.ws-prompt, .ws-composer textarea, .ws-bubble-cancelled textarea, .ws-ask-input,
+.ws-bubble, .ws-msg-copilot, .ws-ask, .ws-ask-choice { font-family: var(--chat); }
 
 /* ---- Workspace tab: repos and folders on the left, the selected one's chat and sessions on the right ---- */
 .hz-page { grid-template-rows: minmax(0, 1fr); }

@@ -137,7 +137,7 @@ test('composer controls fit a narrow panel and retain their labels', async ({ pa
   await expect(model.locator('.hl-picker-label')).not.toHaveCSS('clip-path', 'inset(50%)');
 });
 
-test('streams an answer with markdown and a cost line', async ({ page }) => {
+test('streams an answer with markdown and a cost line', async ({ page }, testInfo) => {
   await openScope(page);
   await startSession(page, 'Summarise this project.');
   await waitForAssistant(page, 'the engine is wired correctly');
@@ -157,6 +157,24 @@ test('streams an answer with markdown and a cost line', async ({ page }) => {
   });
   expect(replyStyle.fontSize).toBeGreaterThan(13.5);
   expect(replyStyle.lineHeight / replyStyle.fontSize).toBeGreaterThan(1.6);
+
+  await expect(prompt).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(page.locator('.hl-msg-copilot .hl-prose strong').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(page.locator('.hl-msg-copilot pre code').first()).toHaveCSS('font-family', /monospace/);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS('font-family', /monospace/);
+  const loadedFaces = await page.evaluate(async () => {
+    const faces = await Promise.all([
+      document.fonts.load('400 15px "Source Sans 3 Variable"', 'Comfortable reading'),
+      document.fonts.load('700 15px "Source Sans 3 Variable"', 'ĀŁǽ'),
+      document.fonts.load('italic 400 15px "Source Sans 3 Variable"', 'Comfortable reading'),
+      document.fonts.load('italic 700 15px "Source Sans 3 Variable"', 'ĀŁǽ'),
+    ]);
+    return faces.map((group) => group.length > 0 && group.every((face) => face.status === 'loaded'));
+  });
+  expect(loadedFaces).toEqual([true, true, true, true]);
+  await page.screenshot({ path: testInfo.outputPath('chat-reading-font.png') });
 
   await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line');
   await page.getByRole('button', { name: 'Send' }).click();

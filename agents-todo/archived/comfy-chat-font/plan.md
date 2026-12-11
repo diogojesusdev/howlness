@@ -20,3 +20,13 @@ Keep Inter for other text fields and the existing monospace for controls and cod
 - Code, paths, tool rows and compact UI labels keep their existing typography.
 - The font works offline in the packaged desktop app, without an external service.
 - The scoped landing checks pass and the change is on main.
+
+## Implementation
+
+Source Sans 3 is bundled with its OFL license and applied through `--chat`.
+The composer and queued prompts also use it. Inter, code fonts, compact labels,
+font sizes and line spacing are unchanged.
+
+The focused Chrome and Electron chat checks pass. A production build also loads
+all four font faces under `app://howlness`; Chromium confirms that response glyphs
+come from the bundled Source Sans 3 font. Both desktop previews were inspected.

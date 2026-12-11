@@ -116,6 +116,39 @@ test.afterEach(async () => {
   }
 });
 
+test('chat reading fonts load in the desktop window while code stays monospace', async ({}, testInfo) => {
+  const { page } = await launch();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
+  const { port, token } = await bridgeInfo(page);
+  const response = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: workspace }),
+  });
+  expect(response.ok).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.hz-scope', { hasText: scopeName }).first().click();
+  await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Summarise this project. Keep it comfortable to read.');
+  await expect(composer).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const reply = page.locator('.hl-msg-copilot .hl-prose').first();
+  await expect(reply).toContainText('the engine is wired correctly', { timeout: 45_000 });
+  await expect(page.locator('.ws-bubble').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(reply).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(reply.locator('strong').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
+  await expect(page.locator('.hl-msg-copilot pre code').first()).toHaveCSS('font-family', /monospace/);
+  const faces = await page.evaluate(() => document.fonts.load('italic 600 15px "Source Sans 3 Variable"', 'Comfortable ĀŁǽ')
+    .then((loaded) => loaded.map((face) => face.status)));
+  expect(faces).toEqual(['loaded', 'loaded']);
+  await page.screenshot({ path: testInfo.outputPath('chat-reading-font.png') });
+  expect(errors).toEqual([]);
+});
+
 test('configuration source tabs work in the desktop window', async ({}, testInfo) => {
   const { page } = await launch();
   const errors: string[] = [];

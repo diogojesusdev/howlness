@@ -94,7 +94,8 @@ body { overflow: hidden; }
 .hl-msg-copilot { max-width: 100%; }
 .hl-msg-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); }
 .hl-prose { font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; }
-.hl-msg-copilot .hl-prose { font-size: 15px; line-height: 1.7; }
+.hl-msg-copilot .hl-prose { font-family: var(--chat); font-size: 15px; line-height: 1.7; }
+.hl-msg-copilot .hl-prose :is(h1, h2, h3, h4) { font-family: inherit; }
 .hl-msg-copilot .hl-prose h1 { font-size: 19px; }
 .hl-msg-copilot .hl-prose h2, .hl-msg-copilot .hl-prose h3, .hl-msg-copilot .hl-prose h4 { font-size: 16px; }
 .hl-prose p { margin: 0 0 8px; }
@@ -138,19 +139,19 @@ body { overflow: hidden; }
 
 /* questions + approvals */
 .hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 6px 8px; display: grid; gap: 5px; min-width: 0; }
-.hl-ask-q { font: 600 13.5px var(--sans); border-left: 2px solid var(--warn); padding: 2px 0 2px 7px; }
+.hl-ask-q { font: 600 13.5px var(--chat); border-left: 2px solid var(--warn); padding: 2px 0 2px 7px; }
 .hl-ask-context { color: var(--muted); font-size: 12.5px; }
-.hl-ask .hl-prose { font-size: inherit; line-height: 1.4; }
+.hl-ask .hl-prose { font-family: var(--chat); font-size: inherit; line-height: 1.4; }
 .hl-ask .hl-prose p { margin: 0 0 4px; }
 .hl-ask .hl-prose ul, .hl-ask .hl-prose ol { margin: 2px 0 4px; padding-left: 18px; }
 .hl-ask .hl-prose li { margin: 1px 0; }
-.hl-ask .hl-prose h1, .hl-ask .hl-prose h2, .hl-ask .hl-prose h3, .hl-ask .hl-prose h4 { margin: 6px 0 3px; }
+.hl-ask .hl-prose h1, .hl-ask .hl-prose h2, .hl-ask .hl-prose h3, .hl-ask .hl-prose h4 { font-family: inherit; margin: 6px 0 3px; }
 .hl-ask .hl-prose blockquote { margin: 3px 0; padding: 2px 6px; }
 .hl-ask .hl-prose pre { margin: 4px 0; padding: 6px 8px; }
 .hl-ask .hl-prose > :first-child { margin-top: 0; }
 .hl-ask .hl-prose > :last-child { margin-bottom: 0; }
 .hl-ask-choices { display: grid; gap: 3px; }
-.hl-ask-choice { display: grid; gap: 2px; border: 1px solid var(--border-strong); background: #201c19; padding: 5px 8px; cursor: pointer; text-align: left; font: 13.5px var(--sans); color: var(--text); transition: border-color .14s, background .14s; }
+.hl-ask-choice { display: grid; gap: 2px; border: 1px solid var(--border-strong); background: #201c19; padding: 5px 8px; cursor: pointer; text-align: left; font: 13.5px var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
 .hl-ask-choice:hover { border-color: var(--warn); background: #241f14; }
 .hl-ask-choice.on { border-color: var(--warn); background: #2a2413; }
 .hl-ask-choice small { color: var(--muted); }

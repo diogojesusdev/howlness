@@ -1004,11 +1004,11 @@ const kindLabel = $derived(session && !lead
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
   .hl-queue-item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
   .hl-queue-item:first-of-type { border-top: 0; }
-  .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--sans); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   .hl-queue-send { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
   .hl-queue-send:hover:not(:disabled) { background: rgba(217, 164, 65, 0.12); }
-  .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
+  .hl-queue-edit { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
   .hl-process { display: grid; gap: 6px; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }
