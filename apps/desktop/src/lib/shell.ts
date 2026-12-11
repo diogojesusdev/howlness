@@ -1,5 +1,16 @@
 import { desktop } from './boot';
 
+export async function openInBrowser(): Promise<void> {
+  const bridge = desktop();
+  if (!bridge) throw new Error('The desktop app is required to open the browser.');
+  const info = await bridge.engineInfo();
+  if ('browserError' in info && typeof info.browserError === 'string') throw new Error(info.browserError);
+  if (!('browserUrl' in info) || typeof info.browserUrl !== 'string') {
+    throw new Error('The browser interface is not available.');
+  }
+  await bridge.openExternal(info.browserUrl);
+}
+
 /** Native folder picker in the desktop shell; null in a plain browser. */
 export async function pickFolder(): Promise<string | null> {
   const bridge = desktop();

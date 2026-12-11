@@ -14,6 +14,7 @@ export interface IpcContext {
   zoom: (action: 'in' | 'out' | 'reset') => void;
   showWindow: () => void;
   notificationsEnabled: boolean;
+  browserUrl: (info: Awaited<ReturnType<EngineSupervisor['engineInfo']>>) => Promise<string>;
 }
 
 /**
@@ -37,7 +38,14 @@ export function registerIpc(context: IpcContext): void {
     });
   };
 
-  handle('howlness:engine-info', () => context.supervisor.engineInfo());
+  handle('howlness:engine-info', async () => {
+    const info = await context.supervisor.engineInfo();
+    try {
+      return { ...info, browserUrl: await context.browserUrl(info) };
+    } catch (error) {
+      return { ...info, browserError: error instanceof Error ? error.message : String(error) };
+    }
+  });
   handle('howlness:node-status', () => context.nodeStatus());
   handle('howlness:restart-engine', async () => {
     await context.supervisor.boot();

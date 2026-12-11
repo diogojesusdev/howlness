@@ -8,6 +8,9 @@ export interface EngineInfo {
   node?: string;
 }
 
+let browserEngine: { port: number; token: string } | null = null;
+const BROWSER_ENGINE_KEY = 'howlness-browser-engine';
+
 declare global {
   interface Window {
     /** The desktop shell's bridge (Electron preload). Absent in a plain browser. */
@@ -33,6 +36,24 @@ export function isDesktop(): boolean {
 export async function engineInfo(): Promise<EngineInfo> {
   const bridge = desktop();
   if (bridge) return bridge.engineInfo();
+  if (!browserEngine) {
+    const fragment = new URLSearchParams(window.location.hash.slice(1)).get('howlness-engine');
+    const saved = fragment ?? window.sessionStorage.getItem(BROWSER_ENGINE_KEY);
+    if (saved) {
+      const parsed: unknown = JSON.parse(saved);
+      if (!parsed || typeof parsed !== 'object' || !('port' in parsed) || !('token' in parsed)
+        || typeof parsed.port !== 'number' || typeof parsed.token !== 'string'
+        || !Number.isInteger(parsed.port) || parsed.port < 1 || parsed.port > 65535 || !parsed.token) {
+        throw new Error('Invalid browser connection information. Open the browser from howlness again.');
+      }
+      browserEngine = { port: parsed.port, token: parsed.token };
+      if (fragment) {
+        window.sessionStorage.setItem(BROWSER_ENGINE_KEY, saved);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }
+  if (browserEngine) return browserEngine;
   const injected = window.__HOWLNESS_ENGINE__;
   if (injected?.port) return { port: injected.port, token: injected.token };
   const env = import.meta.env as Record<string, string | undefined>;

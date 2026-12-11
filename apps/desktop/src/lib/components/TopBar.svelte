@@ -1,5 +1,7 @@
 <script lang="ts">
 import { store } from '../store.svelte';
+import { isDesktop } from '../boot';
+import { openInBrowser } from '../shell';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -32,6 +34,14 @@ async function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busyTab = null;
+  }
+}
+
+async function openBrowser() {
+  try {
+    await openInBrowser();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
 </script>
@@ -79,13 +89,19 @@ async function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
-    <button type="button" class="ws-btn-small ws-btn-icon" class:on={store.tab === 'configure'} onclick={() => go('configure')}
-      title="Configure skills, agents and MCP servers" aria-label="Configure">
-      <Icon name="wrench" size={15} />
+    {#if isDesktop()}
+      <button type="button" class="ws-btn-small ws-btn-icon" onclick={openBrowser}
+        title="Open in browser" aria-label="Open in browser">
+        <Icon name="globe" size={15} />
+      </button>
+    {/if}
+    <button type="button" class="ws-btn-small" class:on={store.tab === 'configure'} onclick={() => go('configure')}
+      title="Configure skills, agents and MCP servers">
+      <Icon name="wrench" size={15} />Customize
     </button>
-    <button type="button" class="ws-btn-small ws-btn-icon" class:on={store.tab === 'settings'} onclick={() => go('settings')}
-      title="Settings" aria-label="Settings">
-      <Icon name="settings" size={15} />
+    <button type="button" class="ws-btn-small" class:on={store.tab === 'settings'} onclick={() => go('settings')}
+      title="Settings">
+      <Icon name="settings" size={15} />Settings
     </button>
   </div>
 </header>

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BrowserWindow, Menu, app, net, protocol, session, shell } from 'electron';
+import { BrowserFrontend } from './browser.js';
 import { EngineSupervisor } from './engine.js';
 import { registerIpc } from './ipc.js';
 import { KeyStore } from './keys.js';
@@ -60,6 +61,7 @@ let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
 let supervisor: EngineSupervisor;
+const browserFrontend = new BrowserFrontend(path.join(appDir, 'dist'), devUrl);
 let zoomLevel = 0;
 // The loader window, and what it waits for before the main window takes its place.
 let splash: BrowserWindow | null = null;
@@ -344,6 +346,7 @@ async function start(): Promise<void> {
     zoom: applyZoom,
     showWindow,
     notificationsEnabled: !hiddenE2e,
+    browserUrl: (info) => browserFrontend.url(info),
   });
 
   // The engine is the slowest part of a start: spawn it before building the window and tray.
@@ -372,7 +375,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true;
   });
-  app.on('will-quit', () => supervisor?.stop());
+  app.on('will-quit', () => {
+    browserFrontend.close();
+    supervisor?.stop();
+  });
   // The tray keeps the app alive with no window.
   app.on('window-all-closed', () => undefined);
   process.on('exit', () => supervisor?.stop());

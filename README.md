@@ -167,6 +167,11 @@ npm run app          # or: npm run app:mock
 shell the main process starts the engine, reads the key and hands the page the port and token through `window.howlness`
 (the preload bridge); there is no build step in development — `npm run app` bundles the shell in milliseconds.
 
+The globe button in the desktop top bar opens the running app in your local browser. It uses the same engine and data,
+and only works while howlness is running. The browser does not have the desktop's native folder picker, notifications,
+or encrypted key storage. If the engine is restarted, open a fresh browser tab from the desktop app. The launch link
+grants access to the local engine, so do not share it.
+
 The mock provider (`--fake`, or `HOWLNESS_FAKE_MODEL=1`) speaks the OpenAI streaming protocol locally. Send a message
 containing `[tool]` to trigger a shell tool call (and the approval card), `[ask]` to trigger an `ask_user` question, or
 `[notes]` to read the scope's My Notes.
