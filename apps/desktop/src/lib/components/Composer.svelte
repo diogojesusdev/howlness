@@ -218,6 +218,10 @@ function stored(name: string) {
   }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
   .hl-composer-actions-spacer { flex: 1; }
+  /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
+  .hl-composer-actions > :global(.icon-btn), .hl-composer-actions > :global(.ws-btn-icon), .hl-composer-actions :global(.ws-secrets > button) {
+    box-sizing: border-box; height: 34px; min-height: 34px; min-width: 34px;
+  }
   .hl-composer-actions :global(.ws-secrets-pop) { left: 0; right: auto; }
   .ws-composer.drag { border-color: var(--primary); }
   .ws-composer.is-disabled { opacity: .4; filter: grayscale(.4); cursor: not-allowed; }
