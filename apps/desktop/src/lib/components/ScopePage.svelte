@@ -51,11 +51,12 @@ const overview = $derived.by(() => {
 /** Only the id: the store replaces the scope object on every state push, which must not restart the polling. */
 const scopeKey = $derived(scope?.id ?? null);
 
-async function loadGit() {
+async function loadGit(force = false) {
   const id = untrack(() => scopeKey);
   if (!id) return;
   try {
-    const data = await api.get<{ repos: ScopeGitRepo[] }>(`/api/scopes/${id}/git`);
+    if (force) api.invalidateReads(`/api/scopes/${id}/git`);
+    const data = await api.cachedGet<{ repos: ScopeGitRepo[] }>(`/api/scopes/${id}/git`, 10_000);
     if (id === untrack(() => scopeKey)) git = data.repos;
   } catch {
     // A failed poll keeps what is shown; only a first read that fails shows an empty list.
@@ -65,6 +66,7 @@ async function loadGit() {
 
 $effect(() => {
   const id = scopeKey;
+  git = null;
   if (!id || store.tab !== 'workspace') return;
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
@@ -309,7 +311,7 @@ $effect(() => {
       {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
       </div>
     {:else if tab === 'source'}
-      <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={loadGit} onOpenSession={openSession} />
+      <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={() => loadGit(true)} onOpenSession={openSession} />
     {:else if tab === 'retro' && scope?.openspec}
       <OpenSpecRetro scopeId={scope.id} />
     {:else if tab === 'notes'}

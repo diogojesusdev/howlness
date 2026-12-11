@@ -285,7 +285,10 @@ class Store {
       // Every open after the first is a reconnect (a self-update, a tray
       // restart): adopt whatever engine is answering now. loadState resets the
       // event cursor when its bootId changed.
-      if (this.#opens > 1) void this.refreshState();
+      if (this.#opens > 1) {
+        api.invalidateReads();
+        void this.refreshState();
+      }
     };
     socket.onmessage = (message) => {
       try {
@@ -308,6 +311,7 @@ class Store {
   apply(event: EngineEvent): void {
     if (event.seq > this.lastSeq) this.lastSeq = event.seq;
     if (event.type === 'hello') return;
+    if (event.type === 'openspec.changed') api.invalidateReads(`/api/scopes/${encodeURIComponent(event.scopeId)}/`);
     for (const listener of this.#eventListeners) {
       try {
         listener(event);
@@ -700,7 +704,7 @@ class Store {
       ?? null;
     if (pick) await this.selectSession(pick.id);
     else this.resetChat();
-    await this.loadGit(id).catch(() => undefined);
+    void this.loadGit(id).catch((error) => this.toast('error', error instanceof Error ? error.message : String(error)));
   }
 
   /**
@@ -747,6 +751,7 @@ class Store {
     this.resetChat();
     void this.loadSessionModels();
     await this.refreshChat();
+    if (this.sessionId !== id) return;
     if (session?.cwd) {
       this.cwd = session.cwd;
       void this.loadAgents(session.cwd);
@@ -1208,7 +1213,7 @@ class Store {
   // ---------- git ----------
 
   async loadGit(scopeId: string): Promise<unknown> {
-    return api.get(`/api/scopes/${scopeId}/git`);
+    return api.cachedGet(`/api/scopes/${scopeId}/git`, 10_000);
   }
 
   async openIn(target: 'folder' | 'vscode', dir?: string, scopeId?: string): Promise<void> {
@@ -1225,17 +1230,17 @@ class Store {
 
   async loadSkills(cwd: string): Promise<void> {
     try {
-      const data = await api.get<{ skills: SkillInfo[] }>(`/api/skills?cwd=${encodeURIComponent(cwd)}`);
-      this.skills = data.skills;
+      const data = await api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?cwd=${encodeURIComponent(cwd)}`);
+      if (this.cwd === cwd) this.skills = data.skills;
     } catch {
-      this.skills = [];
+      if (this.cwd === cwd) this.skills = [];
     }
   }
 
   async loadAgents(cwd: string): Promise<void> {
     try {
-      const data = await api.get<{ agents: Preset[] }>(`/api/agents?cwd=${encodeURIComponent(cwd)}`);
-      this.presets = data.agents;
+      const data = await api.cachedGet<{ agents: Preset[] }>(`/api/agents?cwd=${encodeURIComponent(cwd)}`);
+      if (this.cwd === cwd) this.presets = data.agents;
     } catch {
       // Keep the last known list; the next refresh retries.
     }
@@ -1244,18 +1249,22 @@ class Store {
   async loadMcp(cwd: string): Promise<void> {
     void this.loadMcpPresets();
     try {
-      const data = await api.get<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
-      this.mcp = data.servers;
-      this.mcpErrors = data.errors ?? [];
+      const data = await api.cachedGet<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
+      if (this.cwd === cwd) {
+        this.mcp = data.servers;
+        this.mcpErrors = data.errors ?? [];
+      }
     } catch {
-      this.mcp = [];
-      this.mcpErrors = [];
+      if (this.cwd === cwd) {
+        this.mcp = [];
+        this.mcpErrors = [];
+      }
     }
   }
 
   async loadMcpPresets(): Promise<void> {
     try {
-      this.mcpPresets = (await api.get<{ presets: McpPresetInfo[] }>('/api/mcp-presets')).presets;
+      this.mcpPresets = (await api.cachedGet<{ presets: McpPresetInfo[] }>('/api/mcp-presets')).presets;
     } catch {
       // Keep the last known list; the next refresh retries.
     }
@@ -1277,6 +1286,9 @@ class Store {
   }
 
   async refreshLibrary(): Promise<void> {
+    api.invalidateReads('/api/agents?');
+    api.invalidateReads('/api/skills?');
+    api.invalidateReads('/api/mcp');
     await Promise.all([
       this.loadAgents(this.cwd),
       this.loadSkills(this.cwd),

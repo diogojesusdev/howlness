@@ -34,7 +34,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** One change's detail (files, stage actions, sessions), for any scope. */
 export async function fetchChange(scopeId: string, change: string): Promise<ChangeDetail> {
-  return api.get<ChangeDetail>(`${base(scopeId)}/changes/${encodeURIComponent(change)}`);
+  return api.cachedGet<ChangeDetail>(`${base(scopeId)}/changes/${encodeURIComponent(change)}`);
 }
 
 /** What starting a stage would send (prompt, skill, preset, model), for the start dialog. */
@@ -64,7 +64,7 @@ export async function saveArtifact(scopeId: string, path: string, text: string, 
 
 /** The scope's change list (and specs), for pickers outside the OpenSpec tab. */
 export async function fetchOverview(scopeId: string): Promise<OpenSpecOverview> {
-  return api.get<OpenSpecOverview>(base(scopeId));
+  return api.cachedGet<OpenSpecOverview>(base(scopeId));
 }
 
 /**
@@ -181,7 +181,7 @@ export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummar
 
 /** Which code checks of a change are fresh, out of date or never ran. */
 export async function fetchChecks(scopeId: string, change: string): Promise<ChecksReport> {
-  return api.get<ChecksReport>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`);
+  return api.cachedGet<ChecksReport>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, 8000);
 }
 
 /**
@@ -212,7 +212,7 @@ export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: stri
 
 /** The questions, decisions and corrections of a change. */
 export async function fetchChangeLog(scopeId: string, change: string): Promise<ChangeLog> {
-  return api.get<ChangeLog>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/log`);
+  return api.cachedGet<ChangeLog>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/log`);
 }
 
 /** `openspec archive <change> --json -y`; a 409 says why it cannot run now. */
@@ -222,7 +222,7 @@ export async function quickArchive(scopeId: string, change: string): Promise<Qui
 
 /** The CLI and the store's skill version (local only). */
 export async function fetchVersions(scopeId: string): Promise<OpenSpecVersions> {
-  return api.get<OpenSpecVersions>(`${base(scopeId)}/versions`);
+  return api.cachedGet<OpenSpecVersions>(`${base(scopeId)}/versions`);
 }
 
 /** The CLI's update check and the versions on npm (uses the network). */
@@ -250,7 +250,7 @@ export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringif
 
 /** The change's code repos, its branch, their worktrees and pull requests (Phase 4.1). */
 export async function fetchRepos(scopeId: string, change: string): Promise<ChangeRepos> {
-  return api.get<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`);
+  return api.cachedGet<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, 10_000);
 }
 
 /** Creates the change's missing worktrees on its branch. */
@@ -344,7 +344,7 @@ class OpenSpecClient {
     if (!scopeId) return;
     this.loading = !this.overview;
     try {
-      const overview = await api.get<OpenSpecOverview>(base(scopeId));
+      const overview = await fetchOverview(scopeId);
       if (scopeId !== this.scopeId) return;
       this.overview = overview;
       this.error = null;
@@ -402,6 +402,7 @@ class OpenSpecClient {
   }
 
   async refresh(): Promise<void> {
+    if (this.scopeId) api.invalidateReads(base(this.scopeId));
     this.revision += 1;
     await Promise.all([this.load(), this.view?.kind === 'validate' || this.view?.kind === 'settings' ? Promise.resolve() : this.loadView()]);
   }

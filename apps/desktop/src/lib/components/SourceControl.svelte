@@ -41,7 +41,7 @@ let refreshing = $state(false);
 
 async function loadChange(name: string, id: string, isCurrent: () => boolean) {
   try {
-    const data = await api.get<{ columns: ChangeColumn[] }>(`/api/scopes/${id}/openspec/changes/${encodeURIComponent(name)}/git`);
+    const data = await api.cachedGet<{ columns: ChangeColumn[] }>(`/api/scopes/${id}/openspec/changes/${encodeURIComponent(name)}/git`, POLL_MS);
     if (!isCurrent()) return;
     columns = data.columns;
     error = null;
@@ -84,6 +84,7 @@ const loading = $derived((change ? columns === null && !error : false) || (!useC
 async function refresh() {
   refreshing = true;
   try {
+    api.invalidateReads(`/api/scopes/${scopeId}/openspec/`);
     await onRefresh();
     if (change) await loadChange(change, scopeId, () => true);
   } finally {

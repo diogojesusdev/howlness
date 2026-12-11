@@ -5,8 +5,10 @@ export class ApiClient {
   base = '';
   token = '';
   ready = false;
+  #reads = new Map<string, { promise: Promise<unknown>; expires: number }>();
 
   async init(): Promise<void> {
+    if (this.ready) this.invalidateReads();
     const info = await engineInfo();
     this.base = `http://127.0.0.1:${info.port}`;
     this.token = info.token;
@@ -46,19 +48,58 @@ export class ApiClient {
   }
 
   get<T>(path: string): Promise<T> {
+    this.invalidateReads(path);
     return this.request<T>('GET', path);
   }
 
+  /** Navigation reuses recent reads and shares work already in flight. Each caller owns its result. */
+  cachedGet<T>(path: string, ttlMs = 30_000): Promise<T> {
+    const now = Date.now();
+    for (const [key, entry] of this.#reads) {
+      if (entry.expires <= now) this.#reads.delete(key);
+    }
+    let entry = this.#reads.get(path);
+    if (!entry) {
+      const next = { promise: this.request<unknown>('GET', path), expires: Infinity };
+      next.promise = next.promise.then((data) => {
+        next.expires = Date.now() + ttlMs;
+        return data;
+      }, (error) => {
+        if (this.#reads.get(path) === next) this.#reads.delete(path);
+        throw error;
+      });
+      this.#reads.set(path, next);
+      entry = next;
+    }
+    return entry.promise.then((data) => structuredClone(data) as T);
+  }
+
+  invalidateReads(prefix = ''): void {
+    for (const path of this.#reads.keys()) {
+      if (path.startsWith(prefix)) this.#reads.delete(path);
+    }
+  }
+
+  async #write<T>(method: string, path: string, body?: unknown): Promise<T> {
+    this.invalidateReads();
+    try {
+      return await this.request<T>(method, path, body);
+    } finally {
+      // Reads started during the write may still describe the old tree.
+      this.invalidateReads();
+    }
+  }
+
   post<T>(path: string, body: unknown = {}): Promise<T> {
-    return this.request<T>('POST', path, body);
+    return this.#write<T>('POST', path, body);
   }
 
   put<T>(path: string, body: unknown = {}): Promise<T> {
-    return this.request<T>('PUT', path, body);
+    return this.#write<T>('PUT', path, body);
   }
 
   del<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('DELETE', path, body);
+    return this.#write<T>('DELETE', path, body);
   }
 
   /**

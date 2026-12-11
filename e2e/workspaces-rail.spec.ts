@@ -1,5 +1,16 @@
-import { test } from '@playwright/test';
-import { checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { expect, test } from '@playwright/test';
+import { checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+
+test('workspace headers fold without fetching and reuse recent checks when reopened', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    window.__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await checkWorkspaceSwitching(page);
+  expect(errors).toEqual([]);
+});
 
 test('a narrow Workspaces rail keeps the collapse button visible and as tall as Add', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {

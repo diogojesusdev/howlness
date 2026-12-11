@@ -48,7 +48,7 @@ let busyId = $state<string | null>(null);
 let openingId = $state<string | null>(null);
 /**
  * Which repos and folders show their sessions. Selecting one opens it, and it
- * stays open when another is selected: only its caret folds it. Remembered on
+ * stays open when another is selected. Clicking its header or caret folds it. Remembered on
  * this machine, so a reload keeps the rail as it was.
  */
 const EXPANDED_KEY = 'howlness.rail.expanded';
@@ -382,8 +382,14 @@ async function openScope(id: string) {
   try {
     await store.selectScope(id);
   } finally {
-    busyId = null;
+    if (busyId === id) busyId = null;
   }
+}
+
+function clickScope(scope: Scope) {
+  const wasOpen = isOpen(scope);
+  toggleOpen(scope);
+  if (!wasOpen) void openScope(scope.id);
 }
 
 async function openSession(scopeId: string, session: SessionSummary) {
@@ -777,9 +783,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           draggable={renaming !== scope.id}
           onclick={(event) => {
             const hit = (event.target as HTMLElement).closest('button, input');
-            if (hit && !hit.classList.contains('hz-scope')) return;
-            if (sessions.length + archived.length === 0 && !groupsKeepEmpty) return;
-            toggleOpen(scope);
+            if (hit) return;
+            clickScope(scope);
           }}
           class:drop-before={dropAt?.id === scope.id && dropAt.side === 'before'}
           class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
@@ -816,7 +821,8 @@ async function drop(at: { id: string; side: 'before' | 'after' }) {
           {:else}
             <button type="button" class="hz-scope" class:active={scope.id === store.scopeId}
               title={`${scope.kind === 'repo' ? `${scope.host}/${scope.repo}` : scope.path} (double-click to rename)`}
-              onclick={() => void openScope(scope.id)}
+              aria-expanded={showSessions}
+              onclick={() => clickScope(scope)}
               ondblclick={(event) => { event.preventDefault(); startRename(scope.id, scope.label); }}>
               <span class="hz-scope-icon" aria-hidden="true">
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}

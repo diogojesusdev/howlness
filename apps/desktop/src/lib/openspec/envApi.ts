@@ -13,7 +13,7 @@ import { api } from '../api';
 const changeBase = (scopeId: string, change: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}`;
 
 export async function fetchEnv(scopeId: string, change: string): Promise<LocalEnvStatus> {
-  return api.get<LocalEnvStatus>(`${changeBase(scopeId, change)}/env`);
+  return api.cachedGet<LocalEnvStatus>(`${changeBase(scopeId, change)}/env`, 10_000);
 }
 
 /** Start, stop, link or unlink, as env.json says; the engine refuses anything else. */
@@ -40,7 +40,7 @@ export async function fetchServiceLog(scopeId: string, change: string, service: 
 }
 
 export async function fetchPrComments(scopeId: string, change: string): Promise<ChangePrComments> {
-  return api.get<ChangePrComments>(`${changeBase(scopeId, change)}/pr-comments`);
+  return api.cachedGet<ChangePrComments>(`${changeBase(scopeId, change)}/pr-comments`, 60_000);
 }
 
 /** Starts the read-only `pr-comment-triage` session of one pull request of the change (its open comments, or `ids`). */
