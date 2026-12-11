@@ -88,11 +88,23 @@ describe('review comment prompts', () => {
     expect(userLabel('qxz2fa9', 'Diogo-Jesus')).toBe('Diogo-Jesus');
     expect(userLabel('qxz2fa9', null)).toBe('qxz2fa9');
     expect(userLabel('qxz2fa9', '  ')).toBe('qxz2fa9');
-    expect(userLabel('qxz2fa9', 'Jane Doe (jane@example.com)')).toBe('Jane Doe');
+    expect(userLabel('qxz2fa9', 'Jane Doe (jane@example.com)')).toBe('Doe Jane');
     expect(userLabel('Jane Doe (jane@example.com)', null)).toBe('Jane Doe');
+    expect(userLabel('github-actions', null)).toBe('github-actions');
     expect(userLabel('qxz2fa9', '(jane@example.com)')).toBe('qxz2fa9');
     expect(userLabel('qxz2fa9', 'Jane Doe (she/her)')).toBe('Jane Doe (she/her)');
     expect(userLabel(null)).toBe('someone');
+  });
+
+  it('shows GitHub names as Given Surname without stray commas', () => {
+    expect(userLabel('x', 'Esteves Tiago,')).toBe('Tiago Esteves');
+    expect(userLabel('x', 'Raposo Joao, (joao@example.com)')).toBe('Joao Raposo');
+    expect(userLabel('x', 'Mendanha, Joao')).toBe('Joao Mendanha');
+    expect(userLabel('x', 'stopa alder')).toBe('alder stopa');
+    expect(userLabel('x', 'Maria de Souza')).toBe('Maria de Souza');
+    expect(userLabel('github-actions', null)).toBe('github-actions');
+    expect(['Esteves Tiago,', 'stopa alder', 'github-actions'].map((n) => userLabel(n, n.includes(' ') ? n : null)).join(', '))
+      .toBe('Tiago Esteves, alder stopa, github-actions');
   });
 
   it('lists open comments before handled ones', () => {

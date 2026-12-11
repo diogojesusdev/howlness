@@ -83,13 +83,32 @@ export function shipRequest(repo: ScopeGitRepo, { busy = false }: { busy?: boole
 // ---------- review comments ----------
 
 /**
+ * Many GitHub profiles (corporate ones especially) hold the name as "Surname Given". Set to false to show names as
+ * GitHub gives them, apart from the comma clean-up.
+ */
+export const SWAP_TWO_WORD_NAMES = true;
+
+/**
+ * A person's display name as "Given Surname": drops an email suffix and stray commas ("Esteves Tiago," -> "Esteves Tiago"),
+ * turns "Surname, Given" around, and (see SWAP_TWO_WORD_NAMES) turns a two-word "Surname Given" around. Logins are never reordered.
+ */
+export function displayName(name: string | null | undefined): string {
+  const stripped = (name ?? '').replace(/\s*\(\s*[^()\s@]+@[^()\s@]+\s*\)/g, '').replace(/\s+/g, ' ').trim();
+  const comma = stripped.match(/^([^,]+?)\s*,\s*([^,]+)$/);
+  if (comma) return `${comma[2].trim()} ${comma[1].trim()}`;
+  const clean = stripped.replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s*,\s*/g, ' ');
+  const words = clean.split(' ');
+  return SWAP_TWO_WORD_NAMES && words.length === 2 && !/[()@\d]/.test(clean) ? `${words[1]} ${words[0]}` : clean;
+}
+
+/**
  * How a GitHub user is shown: the person's name when GitHub has one, else the login (which on an enterprise host can
  * be an internal code, so the name is preferred), else `someone` for a deleted account.
  */
 export function userLabel(login: string | null | undefined, name?: string | null): string {
-  const clean = (value: string | null | undefined) =>
+  const strip = (value: string | null | undefined) =>
     value?.replace(/\s*\(\s*[^()\s@]+@[^()\s@]+\s*\)/g, '').trim();
-  return clean(name) || clean(login) || 'someone';
+  return displayName(name) || strip(login) || 'someone';
 }
 
 /** Open first (oldest first), then handled ones. */
