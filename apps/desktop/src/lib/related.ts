@@ -4,7 +4,9 @@ import { launchedState, type LaunchedState } from './orchestration';
 
 /**
  * "Related sessions" under an agent response: the sessions it launched or messaged, the ones it linked with
- * `link_sessions`, and the ones its text mentions (`howlness://session/<id>` or a full session id). Pure, so it is unit-tested.
+ * `link_sessions`, and the ones its text mentions (`howlness:session/<id>` or a full session id). The card belongs to
+ * the turn's last reply, so a density that hides process rows still shows how to reach the session. Pure, so it is
+ * unit-tested.
  */
 
 export type Relation = 'launched' | 'messaged' | 'linked' | 'mentioned';
@@ -25,10 +27,10 @@ const usable = (session: SessionSummary | undefined, self: SessionSummary): sess
   !!session && session.id !== self.id && session.scopeId === self.scopeId && !session.archivedAt && !session.parentId
   && session.kind !== 'temporary';
 
-/** Session ids a message names: `howlness://session/<id>` links, or a known session's full id as a word. */
+/** Session ids a message names: `howlness:session/<id>` links (or the older `howlness://session/<id>`), or a known session's full id as a word. */
 export function mentionedIds(text: string, known: Iterable<string>): string[] {
   const out = new Set<string>();
-  for (const match of text.matchAll(/howlness:\/\/session\/([\w-]+)/g)) out.add(match[1]!);
+  for (const match of text.matchAll(/howlness:(?:\/\/)?session\/([\w-]+)/g)) out.add(match[1]!);
   for (const id of known) {
     if (id.length >= 8 && !out.has(id) && new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(text)) out.add(id);
   }
@@ -37,8 +39,8 @@ export function mentionedIds(text: string, known: Iterable<string>): string[] {
 
 /**
  * For each turn (the stretch after a user message), the sessions to show under its last assistant message:
- * started or messaged by `self` during the turn, plus the ones the replies mention. Ids an explicit `links` item of
- * the turn already shows are left out. Returns assistant item id → refs, best relation first.
+ * started or messaged by `self` during the turn, the ones a `links` item of the turn names, plus the ones the replies
+ * mention. Returns assistant item id → refs, best relation first.
  */
 export function buildRelated(items: TimelineItem[], self: SessionSummary, sessions: SessionSummary[]): Map<string, RelatedRef[]> {
   const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -49,13 +51,13 @@ export function buildRelated(items: TimelineItem[], self: SessionSummary, sessio
     const assistants = turn.filter((item): item is Extract<TimelineItem, { kind: 'assistant' }> => item.kind === 'assistant');
     const last = assistants.at(-1);
     if (!last) return;
-    const explicit = new Set(turn.flatMap((item) => (item.kind === 'links' ? item.sessionIds : [])));
     const refs = new Map<string, Relation>();
     const add = (id: string, relation: Relation) => {
-      if (explicit.has(id) || !usable(byId.get(id), self)) return;
+      if (!usable(byId.get(id), self)) return;
       const current = refs.get(id);
       if (!current || RELATION_RANK[relation] < RELATION_RANK[current]) refs.set(id, relation);
     };
+    for (const item of turn) if (item.kind === 'links') for (const id of item.sessionIds) add(id, 'linked');
     for (const session of sessions) {
       if (session.launchedBy === self.id && time(session.createdAt) >= startAt && time(session.createdAt) < endAt) add(session.id, 'launched');
       if (session.messagedBy === self.id && time(session.messagedAt) >= startAt && time(session.messagedAt) < endAt) add(session.id, 'messaged');
@@ -76,6 +78,27 @@ export function buildRelated(items: TimelineItem[], self: SessionSummary, sessio
   });
   flush(items.length, startAt, Infinity);
   return result;
+}
+
+/**
+ * The `links` items a later assistant reply of the same turn covers: that reply's related card already names their
+ * sessions, so the row itself is not drawn a second time. A `links` item with no reply after it (the turn is still
+ * running, or it stopped before answering) keeps its own row.
+ */
+export function linksUnderReply(items: readonly TimelineItem[]): Set<string> {
+  const covered = new Set<string>();
+  items.forEach((item, index) => {
+    if (item.kind !== 'links') return;
+    for (let next = index + 1; next < items.length; next += 1) {
+      const later = items[next];
+      if (!later || later.kind === 'user') return;
+      if (later.kind === 'assistant') {
+        covered.add(item.id);
+        return;
+      }
+    }
+  });
+  return covered;
 }
 
 export const STATE_LABEL: Record<LaunchedState, string> = {

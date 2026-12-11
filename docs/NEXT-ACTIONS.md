@@ -53,8 +53,10 @@ relates (started / messaged / linked / mentioned), backend and model, branch or 
 last activity and, once idle, the last result. A click opens the session. Sources (`apps/desktop/src/lib/related.ts`):
 
 - the explicit `link_sessions` tool (a `links` timeline item);
-- sessions this session started (`launchedBy`) or messaged (`messagedBy`) during the turn, under the turn's last reply (any session, not only orchestrators);
-- sessions the replies mention (`howlness://session/<id>` or a full session id).
+- sessions this session started (`launchedBy`) or messaged (`messagedBy`) during the turn;
+- sessions the replies mention (`howlness:session/<id>`, the older `howlness://session/<id>`, or a full session id).
 
-An id already in a `links` item of the turn is not shown twice. Archived, temporary and sub-agent sessions are left out.
-The orchestrator's header list (`LaunchedSessions.svelte`) is unchanged.
+The card belongs to the turn's **last reply**: it sits under it at every view density, so quiet still shows how to reach
+a session the answer talks about. A `links` item whose turn has no reply after it (still running, or it stopped before
+answering) keeps its own row; otherwise that row is not drawn twice. Archived, temporary and sub-agent sessions are left
+out. The orchestrator's header list (`LaunchedSessions.svelte`) is unchanged.

@@ -16,7 +16,7 @@ import { groupTimeline, processSummary, type TimelineEntry } from '../processGro
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
-import { buildRelated } from '../related';
+import { buildRelated, linksUnderReply } from '../related';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -142,7 +142,7 @@ function cycleDensity() {
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: reasoning, successful file reads, compactions, next steps and related sessions are hidden, and steps are folded. Click for normal.',
+  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden, and steps are folded. Click for normal.',
   normal: 'Normal: noise is hidden, older steps are folded and the latest turn is open. Click for detailed.',
   detailed: 'Detailed: everything is shown and every step is expanded. Click for quiet.'
 };
@@ -156,9 +156,9 @@ function isQuiet(item: TimelineItem): boolean {
     case 'thinking':
     case 'compaction':
       return true;
-    // Buttons the agent offers are the point of the reply: only the quiet view hides them.
+    // Proposed steps are the point of the reply, but they are also an offer rather than an answer: only the quiet
+    // view hides them. A `links` item is never quiet: it is the card that opens a session the reply talks about.
     case 'next':
-    case 'links':
       return density === 'quiet';
     case 'tool': {
       const pending = item.ok === undefined && !item.resultText;
@@ -187,6 +187,8 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
+/** `links` rows the turn's final reply already covers with its own related card. */
+const coveredLinks = $derived(linksUnderReply(store.timeline));
 let foldOverride = $state<Record<string, boolean>>({});
 $effect(() => {
   void store.sessionId;
@@ -825,7 +827,7 @@ const kindLabel = $derived(session && !lead
             </div>
           {:else if item.kind === 'next'}
             <NextSteps steps={item.steps} />
-          {:else if item.kind === 'links'}
+          {:else if item.kind === 'links' && !coveredLinks.has(item.id)}
             <RelatedSessions refs={item.sessionIds.map((id) => ({ id, relation: 'linked' as const }))} note={item.note ?? 'Related sessions'} />
           {:else if item.kind === 'cancelled'}
             <div class="ws-msg-user">
