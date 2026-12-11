@@ -73,8 +73,8 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 ## Avoid (these patterns trigger heuristics)
 
 - Anything that downloads and executes in one step (`irm | iex`, `curl | sh`), encoded or hidden PowerShell,
-  `Add-Type` compiling C# at run time, hidden `wscript`/`.vbs` launchers. The current `create-shortcut.ps1` /
-  `launch.vbs` use some of these; they are fine for dev checkouts but must not be carried into the launcher.
+  `Add-Type` compiling C# at run time, hidden `wscript`/`.vbs` launchers. The dev `create-shortcut.ps1` still uses
+  `Add-Type` (it is fine for dev checkouts, and its old `launch.vbs` was flagged and removed); neither belongs in the launcher.
   Create the `.lnk` with a plain `WScript.Shell.CreateShortcut` call, or from Node, and nothing else.
 - `postinstall` scripts in `howlness-app` or any dependency (CI check: fail the build if one appears).
 - Writing anywhere outside the user profile, touching `PATH`, the registry or scheduled tasks.

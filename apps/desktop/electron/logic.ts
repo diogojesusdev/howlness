@@ -198,7 +198,7 @@ export interface AppDetailsInput {
   packaged: boolean;
   execPath: string;
   iconPath: string;
-  /** The dev launcher (`%LOCALAPPDATA%\howlness\launch.vbs`) when it exists, null otherwise. */
+  /** The dev launcher script (`scripts/dev-app.ps1` in the checkout) when it exists, null otherwise. */
   devLauncher: string | null;
   systemRoot: string;
   fakeModel: boolean;
@@ -221,10 +221,11 @@ export function appDetails(input: AppDetailsInput): AppDetails {
   const base = { appId: appUserModelId(input.packaged), appIconPath: input.iconPath, appIconIndex: 0 };
   if (input.packaged) return { ...base, relaunchCommand: `"${input.execPath}"`, relaunchDisplayName: 'howlness' };
   if (!input.devLauncher) return base;
-  const wscript = path.win32.join(input.systemRoot, 'System32', 'wscript.exe');
+  // The same command the desktop shortcuts and `npm run app` run (scripts/create-shortcut.ps1), in a visible console.
+  const powershell = path.win32.join(input.systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return {
     ...base,
-    relaunchCommand: `"${wscript}" "${input.devLauncher}"${input.fakeModel ? ' -Fake' : ''}`,
+    relaunchCommand: `"${powershell}" -NoProfile -ExecutionPolicy Bypass -File "${input.devLauncher}"${input.fakeModel ? ' -Fake' : ''}`,
     relaunchDisplayName: input.fakeModel ? 'howlness (dev, mock)' : 'howlness (dev)',
   };
 }

@@ -77,13 +77,12 @@ function iconPath(): string {
 /** Gives a window the howlness taskbar icon and a relaunch command, so it groups with (and can be pinned as) howlness. */
 function setTaskbarDetails(win: BrowserWindow): void {
   if (process.platform !== 'win32') return;
-  const localAppData = process.env.LOCALAPPDATA;
-  const launcher = localAppData ? path.join(localAppData, 'howlness', 'launch.vbs') : null;
+  const launcher = path.resolve(appDir, '..', '..', 'scripts', 'dev-app.ps1');
   win.setAppDetails(appDetails({
     packaged: app.isPackaged,
     execPath: process.execPath,
     iconPath: iconPath(),
-    devLauncher: !app.isPackaged && launcher && fs.existsSync(launcher) ? launcher : null,
+    devLauncher: !app.isPackaged && fs.existsSync(launcher) ? launcher : null,
     systemRoot: process.env.SystemRoot ?? 'C:\\Windows',
     fakeModel: process.env.HOWLNESS_FAKE_MODEL === '1',
   }));

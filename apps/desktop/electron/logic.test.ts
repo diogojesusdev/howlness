@@ -198,7 +198,7 @@ describe('taskbar identity', () => {
     packaged: false,
     execPath: 'C:\\app\\howlness.exe',
     iconPath: 'C:\\repo\\apps\\desktop\\build\\icon.ico',
-    devLauncher: 'C:\\Users\\me\\AppData\\Local\\howlness\\launch.vbs',
+    devLauncher: 'C:\\repo\\scripts\\dev-app.ps1',
     systemRoot: 'C:\\Windows',
     fakeModel: false,
   };
@@ -223,8 +223,10 @@ describe('taskbar identity', () => {
     });
   });
 
-  it('relaunches the dev window through the hidden launcher, mock flag included', () => {
-    expect(appDetails(input).relaunchCommand).toBe('"C:\\Windows\\System32\\wscript.exe" "C:\\Users\\me\\AppData\\Local\\howlness\\launch.vbs"');
+  it('relaunches the dev window through the dev launcher script, mock flag included', () => {
+    expect(appDetails(input).relaunchCommand).toBe(
+      '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "C:\\repo\\scripts\\dev-app.ps1"',
+    );
     const mock = appDetails({ ...input, fakeModel: true });
     expect(mock.relaunchCommand?.endsWith(' -Fake')).toBe(true);
     expect(mock.relaunchDisplayName).toBe('howlness (dev, mock)');
