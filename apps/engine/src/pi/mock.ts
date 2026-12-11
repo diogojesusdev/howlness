@@ -81,6 +81,17 @@ const STATUS_REPLY = [
   'Two things need you: [#21](https://github.com/acme/app/pull/21 "Fix the handler") has failing CI and the web repo has unpushed work.\n',
 ].join('');
 
+/**
+ * `[think]`: reasoning the way a real reasoning model streams it — a thinking block ahead of the answer, which the
+ * engine must keep out of the reply. Headed, so the chat's folded line has a gist to show.
+ */
+const THINK_REPLY = [
+  '**Reading the request**\n\n',
+  'The user asked what this repository does, so the first step is to see how it is laid out.\n\n',
+  '**Planning the answer**\n\n',
+  'The engine owns the session and the UI renders its timeline, so I will start from the entry points.\n',
+].join('');
+
 const SLOW_REPLY = 'This reply is intentionally long so a turn can be stopped mid-stream.\n\n'
   + Array.from({ length: 40 }, (_, index) => `Step ${index + 1}: the engine keeps streaming, and the UI keeps up.`).join('\n\n');
 
@@ -228,6 +239,15 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   };
 
   send({ role: 'assistant', content: '' });
+
+  // [think]: stream reasoning first, as a reasoning model does. It is not part of the answer.
+  if (/\[think\]/i.test(text)) {
+    for (const piece of chunkText(THINK_REPLY, 20)) {
+      if (res.destroyed) return;
+      send({ reasoning_content: piece });
+      await sleep(10);
+    }
+  }
 
   if (scripted) {
     let args: Record<string, unknown> = {};

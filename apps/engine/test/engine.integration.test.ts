@@ -107,6 +107,22 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
   }, 60_000);
 
+  it('keeps the model\'s reasoning in its own item and out of the reply', async () => {
+    const session = await createSession('[think] what does this repository do?');
+    const thinking = await waitForItem(harness, session.id, (item) => item.kind === 'thinking');
+    expect(thinking.text).toContain('Reading the request');
+    const assistant = await waitForAssistant(session.id);
+    expect(assistant.text).toContain('You said:');
+    expect(assistant.text).not.toContain('Reading the request');
+    // The reasoning is written ahead of the reply it led to.
+    const data = await chat(session.id);
+    const kinds = data.items.map((item) => item.kind);
+    expect(kinds.indexOf('thinking')).toBeLessThan(kinds.indexOf('assistant'));
+    // A message that only reasoned is not what the session card reports as its last result.
+    const state = await harness.api<{ sessions: Array<{ id: string; lastResult?: string | null }> }>('GET', '/api/state');
+    expect(state.sessions.find((item) => item.id === session.id)?.lastResult ?? '').not.toContain('Reading the request');
+  }, 60_000);
+
   it('applies, persists and clears a PI context cap, including model switches', async () => {
     const session = await createSession('Use a smaller context.', { contextLimit: 32_000 });
     await waitForAssistant(session.id);

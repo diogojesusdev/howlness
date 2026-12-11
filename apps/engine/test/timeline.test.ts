@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { TimelineStore } from '../src/timeline.js';
+import { textOfContent, thinkingOfContent, TimelineStore } from '../src/timeline.js';
 import { tempDir } from './helpers/tmp.js';
 
 let dir = '';
@@ -50,5 +50,39 @@ describe('TimelineStore', () => {
     const tool = items[1]!;
     expect(tool.kind).toBe('tool');
     if (tool.kind === 'tool') expect(tool.resultText).toBe('finished');
+  });
+});
+
+describe('message content', () => {
+  const content = [
+    { type: 'thinking', thinking: 'The first step is to read the code.' },
+    { type: 'text', text: 'Here is the answer.' },
+    { type: 'toolCall', id: 'c1', name: 'read', arguments: {} },
+  ];
+
+  it('keeps reasoning out of the answer text', () => {
+    expect(textOfContent(content)).toBe('Here is the answer.');
+  });
+
+  it('collects the reasoning on its own', () => {
+    expect(thinkingOfContent(content)).toBe('The first step is to read the code.');
+    expect(thinkingOfContent('a plain tool result')).toBe('');
+  });
+
+  it('joins several blocks of the same kind', () => {
+    const blocks = [
+      { type: 'thinking', thinking: 'First I look.' },
+      { type: 'thinking', thinking: '  ' },
+      { type: 'thinking', thinking: 'Then I answer.' },
+      { type: 'text', text: 'One.' },
+      { type: 'text', text: 'Two.' },
+    ];
+    expect(thinkingOfContent(blocks)).toBe('First I look.\n\nThen I answer.');
+    expect(textOfContent(blocks)).toBe('One.\nTwo.');
+  });
+
+  it('takes a plain string as the answer', () => {
+    expect(textOfContent('just text')).toBe('just text');
+    expect(thinkingOfContent(undefined)).toBe('');
   });
 });

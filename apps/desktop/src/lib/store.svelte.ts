@@ -412,14 +412,20 @@ class Store {
       }
       case 'message.end': {
         if (isSelected) {
+          // The engine keeps the reasoning of this message as a `thinking` item ahead of the reply it led to, so
+          // mirror it here from the deltas we already hold: the chat shows it as one quiet folded line.
+          const thinking = this.streaming.thinking.trim();
           this.streaming = { text: '', thinking: '' };
-          this.appendItem({
-            kind: 'assistant',
-            id: `m_${event.seq}`,
-            at: event.at,
-            text: event.text,
-            model: this.session(event.sessionId)?.model ?? undefined,
-          });
+          if (thinking) this.appendItem({ kind: 'thinking', id: `th_${event.seq}`, at: event.at, text: thinking });
+          if (event.text.trim()) {
+            this.appendItem({
+              kind: 'assistant',
+              id: `m_${event.seq}`,
+              at: event.at,
+              text: event.text,
+              model: this.session(event.sessionId)?.model ?? undefined,
+            });
+          }
         }
         return;
       }

@@ -18,13 +18,16 @@ of body text.
    `thinking` item when the assistant message ends, so both backends share one transcript shape.
 4. `apps/desktop/src/lib/store.svelte.ts` (`message.end`): mirror that item from the reasoning deltas the UI already
    holds, before the answer, so the live view matches the transcript; skip an empty answer item.
-5. `apps/engine/src/pi/mock.ts`: a `[think]` prompt streams reasoning before the answer, so the path is reachable
+5. `apps/desktop/src/lib/components/ChatView.svelte`: reasoning is its own quiet folded line already, so keep it at
+   `normal` density (only `quiet` drops it, streaming reasoning included) and say so in the density help.
+6. `apps/engine/src/pi/mock.ts`: a `[think]` prompt streams reasoning before the answer, so the path is reachable
    without a real model (and in tests).
-6. Tests: unit test for `textOfContent` / `thinkingOfContent`; an integration test that a `[think]` turn persists one
+7. Tests: unit test for `textOfContent` / `thinkingOfContent`; an integration test that a `[think]` turn persists one
    thinking item with the reasoning and an assistant item with the answer only.
 
 ## Done
-- A `[think]` turn in the running app shows the reasoning as collapsed muted lines inside the "Worked" group, and the
-  reply bubble holds only the answer.
+- A `[think]` turn in the running app shows the reasoning as collapsed muted lines inside the "Worked" group — open at
+  `normal`, gone at `quiet` — and the reply bubble holds only the answer.
+- Opening a reasoning line shows its text small and muted; clicking the line collapses it again.
 - The reasoning is still in the transcript after a reload, and no assistant item text contains it.
 - Engine typecheck, engine + desktop unit tests and `npm run check` pass; the screen is checked with the `ui_*` tools.

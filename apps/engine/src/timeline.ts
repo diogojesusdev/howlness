@@ -137,17 +137,24 @@ function dedupe(items: TimelineItem[]): TimelineItem[] {
   return out;
 }
 
+/** The answer a message carries. Reasoning is a `thinking` block, not an answer: it has its own item. */
 export function textOfContent(content: unknown): string {
   if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
+  return partsOfContent(content, 'text', 'text').join('\n');
+}
+
+/** The reasoning a message carries, which reads as its own quiet item rather than as part of the reply. */
+export function thinkingOfContent(content: unknown): string {
+  return partsOfContent(content, 'thinking', 'thinking').join('\n\n');
+}
+
+function partsOfContent(content: unknown, type: 'text' | 'thinking', field: 'text' | 'thinking'): string[] {
+  if (!Array.isArray(content)) return [];
   return content
     .map((block) => {
       if (!block || typeof block !== 'object') return '';
       const value = block as { type?: string; text?: string; thinking?: string };
-      if (value.type === 'text' && typeof value.text === 'string') return value.text;
-      if (value.type === 'thinking' && typeof value.thinking === 'string') return value.thinking;
-      return '';
+      return value.type === type && typeof value[field] === 'string' ? value[field] : '';
     })
-    .filter(Boolean)
-    .join('\n');
+    .filter((part) => part.trim().length > 0);
 }

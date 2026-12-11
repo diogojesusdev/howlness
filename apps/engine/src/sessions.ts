@@ -46,7 +46,7 @@ import { repoStatus } from './git.js';
 import { contextHeader, harnessBlock, harnessSections, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
-import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
+import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
@@ -233,6 +233,8 @@ interface LiveSession {
   settleResolve: (() => void) | null;
   settleReject: ((error: unknown) => void) | null;
   lastText: string;
+  /** The reasoning of the message being streamed (Copilot reports it as chunks, not as a finished message). */
+  thinkingText: string;
   /** Set when the provider failed the turn; the run is reported as an error when PI settles. */
   providerError: string | null;
   lastPrompt: string;
@@ -1167,6 +1169,7 @@ export class SessionHost {
       settleResolve: null,
       settleReject: null,
       lastText: '',
+      thinkingText: '',
       providerError: null,
       lastPrompt: '',
       lastAttachments: [],
@@ -1232,6 +1235,7 @@ export class SessionHost {
       settleResolve: null,
       settleReject: null,
       lastText: '',
+      thinkingText: '',
       providerError: null,
       lastPrompt: '',
       lastAttachments: [],
@@ -2006,6 +2010,7 @@ export class SessionHost {
     live.running = true;
     live.runId = shortId('run');
     live.lastText = '';
+    live.thinkingText = '';
     live.providerError = null;
     record.state = 'running';
     record.updatedAt = nowIso();
@@ -2327,6 +2332,17 @@ export class SessionHost {
     });
   }
 
+  /**
+   * Keeps the agent's reasoning in the transcript as its own item, ahead of the reply it led to. The chat renders it
+   * as one quiet folded line; it is never part of the answer text. The live view mirrors this from the reasoning
+   * deltas it already holds (`message.end` in the UI store), so no event of its own is published here.
+   */
+  #appendThinking(live: LiveSession, text: string): void {
+    const reasoning = text.trim();
+    if (!reasoning) return;
+    this.#timeline.append(live.record.id, { kind: 'thinking', id: timelineItemId('th'), at: nowIso(), text: reasoning });
+  }
+
   // ---------- events ----------
 
   #onEvent(live: LiveSession, event: AgentSessionEvent): void {
@@ -2345,8 +2361,13 @@ export class SessionHost {
       case 'message_end': {
         const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
         if (message.role === 'assistant') {
+          // Reasoning is how the agent got there, not what it says: it becomes its own quiet item (the chat folds it
+          // into the "Worked" group) instead of leading the reply at body size.
+          const thinking = thinkingOfContent(message.content);
           const text = textOfContent(message.content);
-          live.lastText = text;
+          if (thinking) this.#appendThinking(live, thinking);
+          // A message that only reasoned is not a result: the session card keeps the last answer.
+          if (text.trim()) live.lastText = text;
           // A failed request ends the turn with no content; remember why, and report it when the run settles
           // (a later good message, after PI's own retry, clears it).
           const failure = providerFailure(message);
@@ -2505,10 +2526,14 @@ export class SessionHost {
         return;
       }
       case 'thinking': {
+        // Copilot reports reasoning as chunks, so the message that holds it only exists on our side.
+        live.thinkingText += event.text;
         this.#hub.publish({ type: 'thinking.delta', sessionId, runId: live.runId ?? '', text: event.text });
         return;
       }
       case 'assistant.end': {
+        this.#appendThinking(live, live.thinkingText);
+        live.thinkingText = '';
         live.lastText = event.text;
         if (event.text.trim()) {
           this.#timeline.append(sessionId, {
