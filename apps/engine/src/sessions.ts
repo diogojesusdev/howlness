@@ -54,7 +54,7 @@ import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES } f
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
-import { withContextLimit } from './pi/context-window.js';
+import { usableContextLimit, withContextLimit } from './pi/context-window.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
   createCustomTools,
@@ -801,14 +801,22 @@ export class SessionHost {
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
     const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? settingsNow.defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
-    if (input.contextTier != null && input.contextTier !== 'default' && input.contextTier !== 'long_context') {
+    // Nothing picked for the context size: start on the one last used on this backend, like the model and effort.
+    const remembered = settingsNow.lastUsed?.[backend];
+    const contextLimit = input.contextLimit === undefined
+      ? (backend === 'copilot' ? null : usableContextLimit(resolved, remembered?.contextLimit))
+      : input.contextLimit;
+    const contextTier = input.contextTier === undefined
+      ? (backend === 'copilot' ? remembered?.contextTier ?? null : null)
+      : input.contextTier;
+    if (contextTier != null && contextTier !== 'default' && contextTier !== 'long_context') {
       throw fail('Unknown context tier.', 400);
     }
-    if (backend === 'copilot' && input.contextLimit != null) throw fail('Copilot uses context tiers, not token limits.', 400);
-    if (backend !== 'copilot' && input.contextTier != null) throw fail('PI uses token limits, not context tiers.', 400);
+    if (backend === 'copilot' && contextLimit != null) throw fail('Copilot uses context tiers, not token limits.', 400);
+    if (backend !== 'copilot' && contextTier != null) throw fail('PI uses token limits, not context tiers.', 400);
     let cappedModel: unknown = model;
     try {
-      cappedModel = withContextLimit(model, input.contextLimit);
+      cappedModel = withContextLimit(model, contextLimit);
     } catch (error) {
       throw fail(messageOf(error), 400);
     }
@@ -830,8 +838,8 @@ export class SessionHost {
       presetId: preset.id,
       model: modelId,
       thinking,
-      contextLimit: input.contextLimit ?? null,
-      contextTier: input.contextTier ?? null,
+      contextLimit: contextLimit ?? null,
+      contextTier: contextTier ?? null,
       mode: parseSessionMode(input.mode) ?? DEFAULT_SESSION_MODE,
       skills: input.skills ?? preset.skills ?? [],
       parentId: input.parentId ?? null,
@@ -981,14 +989,20 @@ export class SessionHost {
     return this.summary(record);
   }
 
-  /** Keep the model and effort of a user-driven session as the choice new sessions and dialogs start on. */
+  /** Keep the model, effort and context of a user-driven session as the choice new sessions and dialogs start on. */
   #remember(record: SessionRecord): void {
     const backend: BackendId = record.backend === 'copilot' ? 'copilot' : 'openrouter';
     const model = record.model || null;
     const thinking = record.thinking || null;
+    const contextLimit = record.contextLimit ?? null;
+    const contextTier = record.contextTier ?? null;
     const last = this.#settings.get().lastUsed?.[backend];
-    if (!model || (last?.model === model && last?.thinking === thinking)) return;
-    this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking } } });
+    if (!model) return;
+    if (last?.model === model
+      && last?.thinking === thinking
+      && (last?.contextLimit ?? null) === contextLimit
+      && (last?.contextTier ?? null) === contextTier) return;
+    this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking, contextLimit, contextTier } } });
   }
 
   async #fallbackModel(): Promise<unknown> {
@@ -2738,7 +2752,7 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
-    if (patch.model || patch.thinking) this.#remember(record);
+    if (patch.model || patch.thinking || patch.contextLimit !== undefined || patch.contextTier !== undefined) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);

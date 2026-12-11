@@ -1915,6 +1915,10 @@ export interface LastUsedChoice {
   /** `provider/id`, as in the model picker. */
   model: string | null;
   thinking: string | null;
+  /** PI only: the token cap the user last chose, or null for the model's maximum. */
+  contextLimit?: number | null;
+  /** Copilot only: the context tier the user last chose. */
+  contextTier?: ContextTier | null;
 }
 
 export interface Settings {

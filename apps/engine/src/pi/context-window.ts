@@ -15,3 +15,14 @@ export function withContextLimit(model: unknown, limit: number | null | undefine
       : {}),
   };
 }
+
+/**
+ * A remembered token cap, kept only when the model can still take it: after switching to a model with a smaller
+ * window an old cap would be refused, and the session has to fall back to that model's maximum instead.
+ */
+export function usableContextLimit(model: unknown, limit: number | null | undefined): number | null {
+  if (limit == null || !Number.isSafeInteger(limit) || limit <= 0) return null;
+  if (!model || typeof model !== 'object' || !('contextWindow' in model)
+    || typeof model.contextWindow !== 'number' || model.contextWindow <= 0) return null;
+  return limit <= model.contextWindow ? limit : null;
+}

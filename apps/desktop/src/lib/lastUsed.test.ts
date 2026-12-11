@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveModel, resolveThinking } from './lastUsed';
+import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 
 const catalog = [
   { provider: 'openrouter', id: 'anthropic/claude-sonnet-5.5' },
@@ -48,5 +48,31 @@ describe('resolveThinking', () => {
     expect(resolveThinking({ settings: s, backend: 'openrouter' })).toBe('low');
     expect(resolveThinking({ settings: s, backend: 'copilot' })).toBe('medium');
     expect(resolveThinking({ backend: 'copilot' })).toBe('high');
+  });
+});
+
+describe('resolveContext', () => {
+  const remembered = { lastUsed: { openrouter: { model: 'openrouter/openai/gpt-5', thinking: 'low', contextLimit: 64_000 } } };
+
+  it('keeps a continuing session on its own context size', () => {
+    expect(resolveContext({ session: { contextLimit: 32_000, contextTier: null }, settings: remembered, backend: 'openrouter', contextWindow: 200_000 }))
+      .toEqual({ contextLimit: 32_000, contextTier: null });
+  });
+  it('starts on the token cap last used on this backend', () => {
+    expect(resolveContext({ settings: remembered, backend: 'openrouter', contextWindow: 200_000 }).contextLimit).toBe(64_000);
+  });
+  it('drops a remembered cap the model cannot take', () => {
+    expect(resolveContext({ settings: remembered, backend: 'openrouter', contextWindow: 32_000 }).contextLimit).toBeNull();
+  });
+  it('keeps the cap while the window is unknown', () => {
+    expect(resolveContext({ settings: remembered, backend: 'openrouter' }).contextLimit).toBe(64_000);
+  });
+  it('falls back to the model maximum on first run', () => {
+    expect(resolveContext({ backend: 'openrouter', contextWindow: 200_000 })).toEqual({ contextLimit: null, contextTier: null });
+  });
+  it('uses the Copilot tier of its own backend, never a token cap', () => {
+    const both = { lastUsed: { ...remembered.lastUsed, copilot: { model: 'copilot/gpt-5', thinking: null, contextLimit: null, contextTier: 'long_context' as const } } };
+    expect(resolveContext({ settings: both, backend: 'copilot' })).toEqual({ contextLimit: null, contextTier: 'long_context' });
+    expect(resolveContext({ settings: remembered, backend: 'copilot' })).toEqual({ contextLimit: null, contextTier: null });
   });
 });

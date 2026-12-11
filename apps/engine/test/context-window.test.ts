@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { withContextLimit } from '../src/pi/context-window.js';
+import { usableContextLimit, withContextLimit } from '../src/pi/context-window.js';
 import { CopilotSession } from '../src/copilot/session.js';
 import type { AcpClient } from '../src/copilot/acp.js';
-import type { CopilotConfigOption } from '../src/copilot/types.js';
+import type { CopilotConfigOption, CopilotEvent } from '../src/copilot/types.js';
 
 describe('PI context window', () => {
   const model = { provider: 'mock', id: 'coder', contextWindow: 128_000, maxTokens: 64_000 };
@@ -19,10 +19,19 @@ describe('PI context window', () => {
     }
     expect(() => withContextLimit({}, 32_000)).toThrow(/does not advertise/);
   });
+
+  it('keeps a remembered cap only while the model can take it', () => {
+    expect(usableContextLimit(model, 32_000)).toBe(32_000);
+    expect(usableContextLimit(model, 128_000)).toBe(128_000);
+    expect(usableContextLimit(model, 200_000)).toBeNull();
+    expect(usableContextLimit(model, null)).toBeNull();
+    expect(usableContextLimit(model, 0)).toBeNull();
+    expect(usableContextLimit({}, 32_000)).toBeNull();
+  });
 });
 
 describe('Copilot context tier', () => {
-  async function open(options: { resume?: boolean; reject?: boolean; unsupported?: boolean; contextTier?: 'long_context' } = {}) {
+  async function open(options: { resume?: boolean; reject?: boolean; unsupported?: boolean; contextTier?: 'long_context'; events?: CopilotEvent[] } = {}) {
     let tier = 'default';
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const config = (): CopilotConfigOption[] => options.unsupported ? [] : [{
@@ -42,7 +51,7 @@ describe('Copilot context tier', () => {
     const session = await CopilotSession.open({
       client, cwd: 'test', sessionId: options.resume ? 'test' : null, mcpServers: [],
       contextTier: options.contextTier,
-      onEvent: () => undefined, onPermission: async () => 'deny', onQuestion: async () => ({ action: 'decline' }),
+      onEvent: (event: CopilotEvent) => { options.events?.push(event); }, onPermission: async () => 'deny', onQuestion: async () => ({ action: 'decline' }),
     });
     return { session, calls };
   }
@@ -73,7 +82,10 @@ describe('Copilot context tier', () => {
     expect(unsupported.calls).toHaveLength(1);
   });
 
-  it('rejects an unsupported initial tier rather than starting on another tier', async () => {
-    await expect(open({ contextTier: 'long_context', unsupported: true })).rejects.toThrow(/does not support/);
+  it('starts on the default tier, with a warning, when the CLI refuses the remembered one', async () => {
+    const events: CopilotEvent[] = [];
+    const { session } = await open({ contextTier: 'long_context', unsupported: true, events });
+    expect(session.contextSelection().contextTier).toBeNull();
+    expect(events).toContainEqual({ type: 'notice', level: 'warn', text: expect.stringContaining('kept its default context size') });
   });
 });

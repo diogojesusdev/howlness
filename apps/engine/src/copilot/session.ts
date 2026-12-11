@@ -399,10 +399,18 @@ export class CopilotSession {
   async #applyInitialPreferences(): Promise<void> {
     try {
       await this.#applyPreferences(this.#options.model ?? null, this.#options.effort ?? null);
-      if (this.#options.contextTier) await this.setContextTier(this.#options.contextTier);
     } catch (error) {
       await this.close();
       throw error;
+    }
+    // A remembered context size the CLI refuses (the model or CLI version does not offer it) must not keep the
+    // session from starting: the session keeps the default and says so.
+    if (this.#options.contextTier) {
+      try {
+        await this.setContextTier(this.#options.contextTier);
+      } catch (error) {
+        this.#emit({ type: 'notice', level: 'warn', text: `Copilot kept its default context size: ${messageOf(error)}` });
+      }
     }
   }
 

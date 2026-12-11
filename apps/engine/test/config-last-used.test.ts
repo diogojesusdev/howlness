@@ -26,4 +26,13 @@ describe('settings lastUsed', () => {
     expect(store.get().lastUsed?.copilot?.model).toBe('copilot/x');
     expect(new SettingsStore().get().lastUsed?.openrouter?.thinking).toBe('low');
   });
+
+  it('keeps the context size with the model, and it survives a restart', () => {
+    const store = new SettingsStore();
+    store.save({ lastUsed: { openrouter: { model: 'openrouter/a/b', thinking: 'low', contextLimit: 64_000 } } });
+    store.save({ lastUsed: { copilot: { model: 'copilot/x', thinking: 'high', contextLimit: null, contextTier: 'long_context' } } });
+    const reloaded = new SettingsStore().get().lastUsed;
+    expect(reloaded?.openrouter?.contextLimit).toBe(64_000);
+    expect(reloaded?.copilot?.contextTier).toBe('long_context');
+  });
 });

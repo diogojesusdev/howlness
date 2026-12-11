@@ -1,4 +1,4 @@
-import type { BackendId, Settings } from '@howlness/protocol';
+import type { BackendId, ContextTier, Settings } from '@howlness/protocol';
 import { preferredModel } from './format';
 
 type Catalog = ReadonlyArray<{ provider: string; id: string }>;
@@ -47,4 +47,31 @@ export function resolveThinking(input: {
   backend: BackendId;
 }): string {
   return input.explicit || input.session || input.settings?.lastUsed?.[input.backend]?.thinking || input.settings?.defaultThinking || 'high';
+}
+
+/** What a context picker shows: a PI token cap, or the Copilot tier. One of them is null, per backend. */
+export interface ContextChoice {
+  contextLimit: number | null;
+  contextTier: ContextTier | null;
+}
+
+/**
+ * The context size a picker starts on: a continuing session keeps its own, else the size last used on this backend
+ * (PI: the token cap, Copilot: the tier), else the model's maximum / the default tier. A remembered token cap is
+ * dropped when the model's window is smaller, because the engine would refuse it.
+ */
+export function resolveContext(input: {
+  session?: ContextChoice | null;
+  settings?: Pick<Settings, 'lastUsed'> | null;
+  backend: BackendId;
+  /** The window of the model the picker shows, when it is known. */
+  contextWindow?: number | null;
+}): ContextChoice {
+  if (input.session) return { contextLimit: input.session.contextLimit ?? null, contextTier: input.session.contextTier ?? null };
+  const last = input.settings?.lastUsed?.[input.backend];
+  if (input.backend === 'copilot') return { contextLimit: null, contextTier: last?.contextTier ?? null };
+  const limit = last?.contextLimit ?? null;
+  const window = input.contextWindow;
+  const fits = typeof limit === 'number' && limit > 0 && (typeof window !== 'number' || window <= 0 || limit <= window);
+  return { contextLimit: fits ? limit : null, contextTier: null };
 }

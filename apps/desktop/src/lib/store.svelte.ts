@@ -47,7 +47,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
-import { resolveModel, resolveThinking } from './lastUsed';
+import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
 import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
@@ -241,9 +241,19 @@ class Store {
     if (state.models.length === 0) void this.loadModels();
   }
 
-  /** A draft opened before the catalog arrived has no model yet: give it the preferred one. */
+  /**
+   * A draft opened before the catalog arrived has no model yet: give it the preferred model and the context size
+   * that goes with it (a remembered token cap only fits while the model's window is large enough).
+   */
   fillDraftModel(): void {
-    if (this.draft && !this.picks.model) this.picks = { ...this.picks, model: resolveModel({ settings: this.app?.settings, backend: this.backend, catalog: this.models }) };
+    if (!this.draft || this.picks.model) return;
+    const model = resolveModel({ settings: this.app?.settings, backend: this.backend, catalog: this.models });
+    const contextWindow = this.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow ?? null;
+    this.picks = {
+      ...this.picks,
+      model,
+      ...resolveContext({ settings: this.app?.settings, backend: this.backend, contextWindow }),
+    };
   }
 
   async loadModels(): Promise<void> {
@@ -842,14 +852,15 @@ class Store {
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
+    // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
+    // The Settings choice if there is one, else the model, effort and context size last used on this backend.
+    const model = resolveModel({ settings, backend: this.backend, catalog: this.models });
+    const contextWindow = this.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow ?? null;
     this.picks = {
       presetId: settings?.defaultPresetId ?? 'default',
-      // The stored default is an OpenRouter ref, so Copilot sessions skip it; with none set, Sonnet 5.5.
-      // The Settings choice if there is one, else the model and effort last used on this backend.
-      model: resolveModel({ settings, backend: this.backend, catalog: this.models }),
+      model,
       thinking: resolveThinking({ settings, backend: this.backend }),
-      contextLimit: null,
-      contextTier: null,
+      ...resolveContext({ settings, backend: this.backend, contextWindow }),
       mode: 'normal',
       skills: [],
       approvals: null,

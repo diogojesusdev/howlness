@@ -77,7 +77,7 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
         ...request, kind: 'review', approvals: 'all',
         presetId: configuration?.presetId ?? request.presetId,
         backend: configuration?.backend, model: configuration?.model, thinking: configuration?.thinking,
-        contextTier: configuration?.contextTier === 'long_context' ? 'long_context' : undefined,
+        contextTier: configuration?.contextTier,
       });
       return created.record.id;
     },

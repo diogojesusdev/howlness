@@ -1,5 +1,5 @@
 <script lang="ts">
-import { resolveModel, resolveThinking } from '../lastUsed';
+import { resolveContext, resolveModel, resolveThinking } from '../lastUsed';
 import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Field from '../ui/Field.svelte';
@@ -654,12 +654,14 @@ function openReviewSetup() {
     const settings = store.app?.settings;
     reviewThinking = resolveThinking({ settings, backend: store.backend });
     reviewModel = resolveModel({ settings, backend: store.backend, catalog: store.models }) ?? '';
+    reviewContext = resolveContext({ settings, backend: store.backend }).contextTier ?? 'default';
   }
   setupDialog.showModal();
 }
 
 function startConfiguredReview() {
-  const context: Partial<ReviewConfiguration> = store.backend === 'copilot' && reviewContext === 'long_context'
+  // Sent explicitly so a remembered "Long" cannot turn a chosen "Default" back on inside the engine.
+  const context: Partial<ReviewConfiguration> = store.backend === 'copilot' && reviewContext
     ? { contextTier: reviewContext }
     : {};
   void start(reviewKind, {
