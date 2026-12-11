@@ -96,7 +96,7 @@ describe('OpenSpec extras (engine)', () => {
     await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'The focused change (recommended)' });
 
     // The change's orchestrator settles another question and records a fix.
-    const { session: orchestrator } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/orchestrator`, {});
+    const { session: orchestrator } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/change-master`, {});
     await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, {
       text: call('record_decision', { question: 'Which theme is the default?', decision: 'Follow the OS setting', reason: 'Most users expect it' }),
     });

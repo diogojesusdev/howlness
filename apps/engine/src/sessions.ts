@@ -74,6 +74,9 @@ import {
   CoordinationLimits,
   CoordinatorReports,
   lastAssistantText,
+  LeadLocks,
+  LEAD_KEPT,
+  leadRole,
   messageRefusal,
   oneLine,
   renameRefusal,
@@ -350,6 +353,8 @@ export class SessionHost {
   #sentBySession = new Set<string>();
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
   #waits = new WaitGraph();
+  /** Lead sessions being created, so two callers never make two of the same lead. */
+  #leads = new LeadLocks();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -397,7 +402,7 @@ export class SessionHost {
       }
       // Sessions that predate the emoji still get one, so every row has a face.
       if (!record.emoji) {
-        record.emoji = defaultEmoji(record.kind, record.presetId);
+        record.emoji = defaultEmoji(record.kind, record.presetId, leadRole(record) === 'change master');
         changed = true;
       }
       this.#records.set(record.id, record);
@@ -792,7 +797,7 @@ export class SessionHost {
       title: cleanTitle(input.title).slice(0, 120) || 'Session',
       kind,
       state: 'idle',
-      emoji: defaultEmoji(kind, preset.id),
+      emoji: defaultEmoji(kind, preset.id, leadRole({ kind, openspec: input.openspec }) === 'change master'),
       cwd,
       backend,
       copilotSessionId: null,
@@ -852,6 +857,30 @@ export class SessionHost {
       if (!input.wait) settled.catch((error) => this.#failRun(live, error));
     }
     return { record, summary: this.summary(record), settled };
+  }
+
+  /** The workspace's orchestrator that is not archived (the oldest, if an old workspace has several), or null. */
+  orchestratorOf(scopeId: string): SessionSummary | null {
+    const found = this.records()
+      .filter((record) => record.scopeId === scopeId && !record.archivedAt && leadRole(record) === 'orchestrator')
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+    return found ? this.summary(found) : null;
+  }
+
+  /**
+   * The workspace's orchestrator: the existing one, or a new idle session on the
+   * `orchestrator` preset. The app creates it when the user or another lead first
+   * needs it, so a workspace never has two.
+   */
+  ensureOrchestrator(
+    scope: Scope,
+    choices: Pick<Parameters<SessionHost['create']>[0], 'model' | 'thinking' | 'mode' | 'approvals' | 'contextLimit' | 'contextTier'> = {},
+  ): Promise<{ session: SessionSummary; created: boolean }> {
+    return this.#leads.ensure(
+      `orchestrator:${scope.id}`,
+      () => this.orchestratorOf(scope.id),
+      async () => (await this.create({ scope, title: 'Orchestrator', kind: 'orchestrator', presetId: 'orchestrator', ...choices })).summary,
+    );
   }
 
   /** The Copilot app sessions that already have a howlness copy. */
@@ -2593,9 +2622,16 @@ export class SessionHost {
     return this.summary(record);
   }
 
-  async archive(sessionId: string, archived: boolean): Promise<void> {
+  /**
+   * Archives or restores a session. The orchestrator and the change masters are
+   * always kept: only the app itself (`system`: a change master follows its
+   * change) may archive one.
+   */
+  async archive(sessionId: string, archived: boolean, options: { system?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (archived && !options.system && leadRole(record)) throw fail(LEAD_KEPT, 409);
+    if (!archived === !record.archivedAt) return;
     record.archivedAt = archived ? nowIso() : null;
     record.updatedAt = nowIso();
     this.#save();
@@ -2612,11 +2648,12 @@ export class SessionHost {
     this.#publishSummary(record);
   }
 
-  async remove(sessionId: string): Promise<void> {
+  async remove(sessionId: string, options: { system?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) return;
+    if (!options.system && leadRole(record)) throw fail(LEAD_KEPT, 409);
     for (const child of this.records().filter((item) => item.parentId === sessionId)) {
-      await this.remove(child.id);
+      await this.remove(child.id, { system: true });
     }
     this.#notifyRemoved(record);
     const live = this.#live.get(sessionId);
@@ -2786,6 +2823,31 @@ export class SessionHost {
       return live;
     };
     const scope = () => this.#scopes.get(record.scopeId);
+    // The orchestrator hears every session it messages, a change master included. A change master
+    // handing work to the orchestrator does not wait for it: that could be a loop.
+    const sendTo = async (sessionId: string, text: string, notifyMe: boolean): Promise<void> => {
+      const refused = messageRefusal(record, this.#coordinated(sessionId));
+      if (refused) throw new Error(refused);
+      const target = this.#records.get(sessionId)!;
+      const subscribe = (notifyMe || record.kind === 'orchestrator')
+        && !(leadRole(record) === 'change master' && leadRole(target) === 'orchestrator');
+      if (subscribe) this.#reports.asked(sessionId, record.id);
+      this.#sentBySession.add(sessionId);
+      try {
+        await this.message(sessionId, text, [], {
+          from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+          sender: this.#senderOf(record),
+        });
+      } catch (error) {
+        if (subscribe) this.#reports.unask(sessionId, record.id);
+        this.#sentBySession.delete(sessionId);
+        throw error;
+      }
+      target.messagedBy = record.id;
+      target.messagedAt = nowIso();
+      this.#save();
+      this.#publishSummary(target);
+    };
     return {
       ...this.#contributedTools(record),
       askUser: (input, signal) => {
@@ -2880,28 +2942,14 @@ export class SessionHost {
           if (notifyMe && record.kind !== 'orchestrator') this.#reports.asked(created.record.id, record.id);
           return created.record.id;
         },
-        messageSession: async ({ sessionId, text, notifyMe }) => {
-          const refused = messageRefusal(record, this.#coordinated(sessionId));
-          if (refused) throw new Error(refused);
-          const target = this.#records.get(sessionId)!;
-          const subscribe = notifyMe === true || record.kind === 'orchestrator';
-          if (subscribe) this.#reports.asked(sessionId, record.id);
-          this.#sentBySession.add(sessionId);
-          try {
-            await this.message(sessionId, text, [], {
-              from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
-              sender: this.#senderOf(record),
-            });
-          } catch (error) {
-            if (subscribe) this.#reports.unask(sessionId, record.id);
-            this.#sentBySession.delete(sessionId);
-            throw error;
+        messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
+        orchestratorId: leadRole(record) === 'change master'
+          ? async () => {
+            const target = scope();
+            if (!target) throw new Error('the scope of this session is gone');
+            return (await this.ensureOrchestrator(target)).session.id;
           }
-          target.messagedBy = record.id;
-          target.messagedAt = nowIso();
-          this.#save();
-          this.#publishSummary(target);
-        },
+          : undefined,
         renameSession: async ({ sessionId, title }) => {
           const refused = renameRefusal(record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
@@ -2925,7 +2973,7 @@ export class SessionHost {
         release: (action, count) => this.#limits.release(record.id, action, count),
         sessionRoster: (input) => this.records()
           .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
-            && (input?.allScopes || (item.scopeId === record.scopeId && item.kind !== 'orchestrator')))
+            && (input?.allScopes || item.scopeId === record.scopeId))
           .map((item) => {
             const coordinated = this.#coordinated(item.id);
             const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : item.state;

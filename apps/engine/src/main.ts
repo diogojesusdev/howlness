@@ -394,14 +394,15 @@ async function main(): Promise<void> {
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
+      if (input.kind === 'orchestrator') throw new HttpError(400, 'the orchestrator is opened with POST /api/scopes/:id/orchestrator: a workspace has exactly one');
       if (input.cwd && !fs.existsSync(input.cwd)) throw new HttpError(400, 'that folder does not exist');
       const created = await sessions.create({
         scope,
         ...(input.cwd ? { cwd: input.cwd } : {}),
         title: input.title || input.prompt.slice(0, 80),
-        kind: input.kind === 'orchestrator' ? 'orchestrator' : input.kind === 'temporary' ? 'temporary' : 'work',
+        kind: input.kind === 'temporary' ? 'temporary' : 'work',
         prompt: input.prompt,
-        presetId: input.kind === 'orchestrator' ? 'orchestrator' : input.presetId,
+        presetId: input.presetId,
         model: input.model,
         thinking: input.thinking,
         contextLimit: input.contextLimit,
@@ -415,6 +416,19 @@ async function main(): Promise<void> {
         worktree: input.worktree === true,
       });
       return created.summary;
+    })
+    // The workspace's one orchestrator, created idle on first use; the first message goes through the usual message route.
+    .post('/api/scopes/:id/orchestrator', async ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = body ? jsonBody<{
+        model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
+        contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
+      }>(body) : {};
+      return sessions.ensureOrchestrator(scope, {
+        model: input.model, thinking: input.thinking, mode: input.mode, approvals: input.approvals ?? null,
+        contextLimit: input.contextLimit, contextTier: input.contextTier,
+      });
     })
     .get('/api/scopes/:id/run', async ({ params }) => {
       const scope = scopes.get(params.id);
@@ -591,6 +605,12 @@ async function main(): Promise<void> {
     })
     .delete('/api/sessions/:id', async ({ params }) => {
       await sessions.remove(params.id);
+      return { ok: true };
+    })
+    // "Clear… > Forget": the one way a lead (an orchestrator or a change master) is removed. Its row stays in the rail
+    // and the next message opens a fresh session for it.
+    .post('/api/sessions/:id/forget', async ({ params }) => {
+      await sessions.remove(params.id, { system: true });
       return { ok: true };
     })
 

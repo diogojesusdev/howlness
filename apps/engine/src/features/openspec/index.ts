@@ -14,7 +14,8 @@ import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
-import { envGuidance, openspecGuidance, openspecStoreNote, orchestratorInstruction } from './prompt.js';
+import { envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
+import { leadRole } from '../../coordination.js';
 import { registerRepoRoutes } from './repo-routes.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
@@ -31,7 +32,7 @@ const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
 >;
 
 /**
@@ -73,7 +74,14 @@ export function registerOpenSpec(
     prFor: deps.prFor,
   });
   const removedCosts = new RemovedCosts();
-  const runner = new StageRunner({ sessions: deps.sessions, state, settings: deps.settings, repos, removedCosts });
+  const runner = new StageRunner({
+    sessions: deps.sessions,
+    archive: (id, archived) => { deps.sessions.archive(id, archived, { system: true }); },
+    state,
+    settings: deps.settings,
+    repos,
+    removedCosts,
+  });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
     const files = await changeDetail(root, readSchema(root), change);
@@ -114,14 +122,15 @@ export function registerOpenSpec(
     if (change) publish(removed.scopeId, change);
   });
 
-  // A change's orchestrator gets its instruction; tagged sessions hear about
-  // their change; other sessions in a root get one line.
+  // The change master and the orchestrator each get their instruction; other tagged sessions
+  // hear about their change; other sessions in a root get one line.
   const dropContributor = deps.sessions.addPromptContributor(({ record, scope }) => {
     const info = scope?.openspec;
     if (!info) return null;
-    if (record.openspec && record.openspec.stage === null && record.kind === 'orchestrator') {
-      return orchestratorInstruction(info, record.openspec.change, { tools: record.backend !== 'copilot' });
-    }
+    const role = leadRole(record);
+    const tools = record.backend !== 'copilot';
+    if (role === 'change master') return changeMasterInstruction(info, record.openspec!.change, { tools });
+    if (role === 'orchestrator') return orchestratorInstruction(info, { tools });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);
@@ -137,6 +146,7 @@ export function registerOpenSpec(
         scope: () => deps.scopes.get(record.scopeId),
         sessionId: record.id,
         change: record.openspec?.change ?? null,
+        lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
         changeLog,
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),

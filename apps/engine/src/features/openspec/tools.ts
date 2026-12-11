@@ -2,7 +2,7 @@ import type { ChangeLog, Question, Scope, SessionSummary } from '@howlness/proto
 import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
-import type { ReportContribution } from '../../coordination.js';
+import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
@@ -69,6 +69,8 @@ export function openspecBridge(deps: {
   sessionId: string;
   /** Its tag: the default change of both tools. */
   change: string | null;
+  /** The role of the session the tools belong to: the orchestrator may reach the change masters. */
+  lead?: LeadRole | null;
   /** Every stage the folder can run, custom ones included (default: the built-ins). */
   stages?: () => StageDef[];
   /** The questions, decisions and corrections of a change, for the digest. */
@@ -147,7 +149,7 @@ export function openspecBridge(deps: {
         let session: SessionSummary;
         try {
           session = await deps.runner.start(scope, root, schema, change, stage.name, {
-            notes: notes ? `Notes from the orchestrator:\n${notes}` : undefined,
+            notes: notes ? `Notes from the change master:\n${notes}` : undefined,
             title: name,
             launchedBy: deps.sessionId,
             coordinated: true,
@@ -175,14 +177,32 @@ export function openspecBridge(deps: {
       try {
         const { scope, root, schema } = where();
         const change = await deps.runner.createChange(scope, root, { description, id: input.id, prefix: key ? key.toLowerCase() : undefined });
-        const { session } = await deps.runner.orchestrator(scope, root, schema, change);
+        const { session } = await deps.runner.changeMaster(scope, root, schema, change);
         deps.log?.notify(change);
-        return `Created change "${change}" and its orchestrator (session ${session.id}). It is in the workspace's Change picker. `
-          + 'No stage has started: ask the user whether to start Propose now, and call openspec_run_stage only if they agree.';
+        return `Created change "${change}" and its change master (session ${session.id}). It is in the workspace's Change picker. `
+          + 'No stage has started: hand the work to the change master with message_change_master, and let it ask the user whether to start Propose.';
       } catch (error) {
         return `Not created: ${error instanceof Error ? error.message : String(error)}`;
       }
     },
+
+    ...(deps.lead === 'orchestrator'
+      ? {
+        async changeMasterId(change: string) {
+          const { scope, root, schema } = where();
+          const wanted = change.trim();
+          if (!wanted) throw new Error('say which change');
+          let name: string;
+          try {
+            name = (await deps.runner.detail(scope, root, schema, wanted)).name;
+          } catch (error) {
+            if ((error as { status?: number }).status === 404) throw new Error(await unknownChange(root, wanted));
+            throw error;
+          }
+          return (await deps.runner.changeMaster(scope, root, schema, name)).session.id;
+        },
+      }
+      : {}),
 
     ...(deps.log ? logTools(deps.log, { where, change: deps.change, sessionId: deps.sessionId, unknownChange }) : {}),
   };
@@ -254,7 +274,7 @@ export function reportContribution(child: SessionSummary, digest: string): Repor
   const tag = child.openspec;
   if (!tag) return null;
   return {
-    label: tag.stage ? `The ${tag.stage} session` : 'The session',
+    label: tag.stage ? `The ${tag.stage} session` : 'The change master',
     context: `of change ${tag.change}`,
     extra: digest,
   };

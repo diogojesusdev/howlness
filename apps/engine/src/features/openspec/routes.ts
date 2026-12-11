@@ -96,6 +96,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const schema = readSchema(root);
       const [lists, specs, cli] = await Promise.all([listChanges(root, schema), listSpecs(root), cliInfo(deps.cli)]);
       const info = deps.detector.info(scope)!;
+      deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)));
       return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, ...lists, specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
@@ -134,9 +135,9 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const session = await deps.runner.start(scope, root, readSchema(root), params.change, params.stage!, stageInput(body));
       return { session };
     })
-    .post(`${BASE}/changes/:change/orchestrator`, async ({ params, body }) => {
+    .post(`${BASE}/changes/:change/change-master`, async ({ params, body }) => {
       const { scope, root } = rootOf(params.id!);
-      const opened = await deps.runner.orchestrator(scope, root, readSchema(root), params.change, { prompt: objectBody(body).prompt });
+      const opened = await deps.runner.changeMaster(scope, root, readSchema(root), params.change, { prompt: objectBody(body).prompt });
       if (opened.created) deps.notify(params.id!, opened.session.openspec?.change ?? null);
       return opened;
     })

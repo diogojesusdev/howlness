@@ -173,10 +173,46 @@ export function messageRefusal(by: { id: string; scopeId: string }, target: Coor
   return null;
 }
 
+/** The two lead sessions: one orchestrator per workspace, one change master per OpenSpec change. */
+export type LeadRole = 'orchestrator' | 'change master';
+
+export const LEAD_KEPT = 'The orchestrator and the change masters are always kept: they can be cleared, never deleted or archived';
+
+/** What a session leads, or null for an ordinary session. A change master carries the tag of its change and no stage. */
+export function leadRole(session: { kind: SessionKind; openspec?: { change: string; stage: string | null } | null }): LeadRole | null {
+  if (session.kind !== 'orchestrator') return null;
+  if (!session.openspec) return 'orchestrator';
+  return session.openspec.stage ? null : 'change master';
+}
+
+/**
+ * Makes sure a lead exists once. Callers that ask at the same time share one
+ * creation, so two first messages never make two orchestrators.
+ */
+export class LeadLocks {
+  #pending = new Map<string, Promise<SessionSummary>>();
+
+  /** `find` and the registering of `make` run in one step, so nothing slips in between. */
+  async ensure(key: string, find: () => SessionSummary | null, make: () => Promise<SessionSummary>): Promise<{ session: SessionSummary; created: boolean }> {
+    const pending = this.#pending.get(key);
+    if (pending) return { session: await pending, created: false };
+    const existing = find();
+    if (existing) return { session: existing, created: false };
+    const creating = make();
+    this.#pending.set(key, creating);
+    try {
+      return { session: await creating, created: true };
+    } finally {
+      this.#pending.delete(key);
+    }
+  }
+}
+
 /** Why `by` may not archive `target` (MAI: never one that is running or waits for the user). */
 export function archiveRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
   if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
   if (target.id === by.id) return 'that is this session';
+  if (target.kind === 'orchestrator') return 'it is the orchestrator or a change master, which are always kept';
   if (target.archivedAt) return 'it is already archived';
   if (target.waitingOn) return 'it waits for the user\'s answer';
   if (target.running) return 'it is working right now';

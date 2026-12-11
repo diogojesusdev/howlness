@@ -47,6 +47,9 @@ const INTERNAL_TOOLS = new Set([
   'task',
   'start_session',
   'message_session',
+  // A lead handing work to another lead: the orchestrator to a change master, and a change master to the orchestrator.
+  'message_change_master',
+  'message_orchestrator',
   'rename_session',
   'archive_sessions',
   'list_sessions',
@@ -184,7 +187,7 @@ export interface ReadOnlyScope {
 /** Tools that change files; Copilot reports deletes and moves as their own kinds. */
 const MUTATING_PATH_TOOLS = new Set([...WRITE_PATH_TOOLS, 'delete', 'move']);
 /** Orchestration tools that would start work outside the read-only gate. */
-const SPAWNING_TOOLS = new Set(['start_session', 'message_session', 'rename_session', 'archive_sessions']);
+const SPAWNING_TOOLS = new Set(['start_session', 'message_session', 'message_change_master', 'message_orchestrator', 'rename_session', 'archive_sessions']);
 const READ_VERBS = /^(get|list|search|read|fetch|view|query|describe|find|show|lookup|download)(?:[_-]|$)/i;
 
 const GIT_WRITE = /\bgit(?:\s+(?:-[cC]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+(push|commit|add|rm|mv|reset|rebase|merge|cherry-pick|revert|stash|checkout|switch|restore|clean|apply|am|tag|pull|init|clone|config|update-ref|gc|prune|notes|submodule|worktree\s+(?:add|remove|move|prune)|branch\s+(?:-[dDmMcC]|--delete|--move|--copy|--force))\b/i;

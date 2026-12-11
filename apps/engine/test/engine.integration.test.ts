@@ -22,8 +22,22 @@ process.env.HOWLNESS_COPILOT_VERSION = '1.0.115';
 let harness: Harness;
 let scopeId = '';
 
-async function createSession(prompt: string, extra: Record<string, unknown> = {}): Promise<{ id: string; branch?: string | null; worktree?: string | null }> {
-  return harness.api('POST', `/api/scopes/${scopeId}/sessions`, { prompt, title: prompt.slice(0, 40), ...extra });
+async function createSession(prompt: string, extra: Record<string, unknown> = {}, scope = scopeId): Promise<{ id: string; branch?: string | null; worktree?: string | null }> {
+  return harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt, title: prompt.slice(0, 40), ...extra });
+}
+
+/** A workspace of its own: a workspace has one orchestrator, so tests that drive one each need a workspace. */
+async function createScope(name: string): Promise<string> {
+  const dir = path.join(harness.workspace, name);
+  fs.mkdirSync(dir, { recursive: true });
+  return (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: dir })).id;
+}
+
+/** Opens the workspace's orchestrator and gives it its first message. */
+async function createOrchestrator(prompt: string, scope: string): Promise<{ id: string }> {
+  const { session } = await harness.api<{ session: { id: string } }>('POST', `/api/scopes/${scope}/orchestrator`, {});
+  await harness.api('POST', `/api/sessions/${session.id}/message`, { text: prompt });
+  return session;
 }
 
 async function chat(id: string): Promise<{
@@ -522,13 +536,40 @@ describe('engine and chat flows (mock provider)', () => {
   }, 90_000);
 
   it('lets an orchestrator start a session in its scope', async () => {
-    const orchestrator = await createSession('[orch] start the work', { kind: 'orchestrator', title: 'Orchestrator' });
+    const orchestrator = await createOrchestrator('[orch] start the work', await createScope('orchestrator-starts'));
     const child = await harness.waitFor(async () => {
       const state = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null }> }>('GET', '/api/state');
       return state.sessions.find((item) => item.launchedBy === orchestrator.id) ?? null;
     }, 45_000);
     expect(child.launchedBy).toBe(orchestrator.id);
   }, 90_000);
+
+  it('keeps one orchestrator per workspace that cannot be archived or deleted, only forgotten', async () => {
+    const scope = await createScope('orchestrator-kept');
+    const sessionsOf = async () => (await harness.api<{ sessions: Array<{ id: string; scopeId: string; kind: string }> }>('GET', '/api/state')).sessions
+      .filter((item) => item.scopeId === scope && item.kind === 'orchestrator');
+    expect(await sessionsOf()).toEqual([]);
+
+    const [first, second] = await Promise.all([
+      harness.api<{ session: { id: string; title: string; kind: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {}),
+      harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {}),
+    ]);
+    expect(first.session).toMatchObject({ title: 'Orchestrator', kind: 'orchestrator' });
+    expect(second.session.id).toBe(first.session.id);
+    expect([first.created, second.created].sort()).toEqual([false, true]);
+    expect(await sessionsOf()).toHaveLength(1);
+
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'Another one', kind: 'orchestrator' })).rejects.toThrow(/exactly one/);
+    await expect(harness.api('POST', `/api/sessions/${first.session.id}/archive`, { archived: true })).rejects.toThrow(/always kept/);
+    await expect(harness.api('DELETE', `/api/sessions/${first.session.id}`)).rejects.toThrow(/always kept/);
+    expect(await sessionsOf()).toHaveLength(1);
+
+    await harness.api('POST', `/api/sessions/${first.session.id}/forget`, {});
+    expect(await sessionsOf()).toEqual([]);
+    const reopened = await harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {});
+    expect(reopened.created).toBe(true);
+    expect(reopened.session.id).not.toBe(first.session.id);
+  }, 60_000);
 
   it('lets an ordinary session start a session of its own', async () => {
     const parent = await createSession('[orch] delegate the follow-up work');
@@ -596,20 +637,21 @@ describe('engine and chat flows (mock provider)', () => {
     const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
     // One session waits for the user's answer, one is idle.
-    const waiting = await createSession('[ask] pick one', { title: 'Needs an answer' });
+    const team = await createScope('orchestrator-limits');
+    const waiting = await createSession('[ask] pick one', { title: 'Needs an answer' }, team);
     await harness.waitFor(async () => ((await sessions()).find((item) => item.id === waiting.id)?.hasQuestions ? true : null), 45_000);
-    const idle = await createSession('Look around', { title: 'Idle helper' });
+    const idle = await createSession('Look around', { title: 'Idle helper' }, team);
     await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
     await harness.waitFor(async () => ((await sessions()).find((item) => item.id === idle.id)?.lastResult ? true : null), 30_000);
 
-    const orchestrator = await createSession([
+    const orchestrator = await createOrchestrator([
       'Coordinate.',
       call('message_session', { session_id: waiting.id, text: 'Use the focused change.' }),
       call('message_session', { session_id: idle.id, text: 'Summarise the folder please [slow]' }),
       call('message_session', { session_id: idle.id, text: 'And one more thing' }),
       call('start_session', { prompt: 'Write the release notes', title: 'Release notes' }),
       call('start_session', { prompt: 'Write the changelog', title: 'Changelog' }),
-    ].join(' '), { kind: 'orchestrator', title: 'Coordinator' });
+    ].join(' '), team);
 
     const coordinationTools = (items: TimelineLike[]) => items
       .filter((item) => item.kind === 'tool' && (item.name === 'message_session' || item.name === 'start_session') && item.resultText !== undefined);

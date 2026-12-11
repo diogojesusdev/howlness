@@ -20,7 +20,11 @@ const KIND_EMOJI: Record<SessionKind, string> = {
   review: '🔍',
 };
 
-export function defaultEmoji(kind: SessionKind, presetId?: string | null): string {
+/** The change master's own face, next to the orchestrator's compass. */
+const CHANGE_MASTER_EMOJI = '🎯';
+
+export function defaultEmoji(kind: SessionKind, presetId?: string | null, changeMaster = false): string {
+  if (changeMaster && kind === 'orchestrator') return CHANGE_MASTER_EMOJI;
   // Orchestrators, reviews and run sessions say more about their kind than about the preset they happen to use.
   if (kind !== 'work') return KIND_EMOJI[kind] ?? '💬';
   return PRESET_EMOJI[String(presetId ?? '')] ?? KIND_EMOJI.work;

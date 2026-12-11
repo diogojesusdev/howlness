@@ -45,7 +45,9 @@ export function sessionState(session: SessionSummary): string {
 }
 
 export function sessionLine(session: SessionSummary, self: string | null): string {
-  const role = session.kind === 'orchestrator' && !session.openspec?.stage ? 'orchestrator' : session.openspec?.stage ?? 'no stage';
+  const role = session.kind === 'orchestrator' && !session.openspec ? 'orchestrator'
+    : session.kind === 'orchestrator' && !session.openspec?.stage ? 'change master'
+    : session.openspec?.stage ?? 'no stage';
   const bits = [
     role,
     `"${oneLine(session.title, 60)}"`,

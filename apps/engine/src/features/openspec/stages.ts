@@ -598,7 +598,7 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
   reviewGate: string | null;
 } {
   const live = sessions.filter((session) => !session.archivedAt);
-  // A change's orchestrator thinks about the change; it does not work on a step.
+  // A change's change master thinks about the change; it does not work on a step.
   const items = live
     .filter((session) => !(session.kind === 'orchestrator' && !session.openspec?.stage))
     .map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));

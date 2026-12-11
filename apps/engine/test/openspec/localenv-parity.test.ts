@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changeDigest } from '../../src/features/openspec/digest.js';
 import { cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/features/openspec/localenv.js';
-import { envGuidance, openspecGuidance, orchestratorInstruction } from '../../src/features/openspec/prompt.js';
+import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { clusterLinkStep, linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -180,10 +180,10 @@ describe('check scripts of cluster links', () => {
 describe('what agents are told about the environment', () => {
   const info = { root: '/store', storeId: null, schema: 'spec-driven', activeChanges: 1, cli: null };
 
-  it('gives a tagged session the environment snapshot and the Local env next step, the orchestrator the next-step hint', () => {
+  it('gives a tagged session the environment snapshot and the Local env next step, the change master the next-step hint', () => {
     expect(envGuidance('Local environment (a snapshot):\n- api · running')).toMatch(/- api · running\nUse this when the user asks how to run, test or call something locally/);
     expect(openspecGuidance(info, { change: 'add-x', stage: 'Apply' })).toMatch(/offer it as a next step[\s\S]*before you suggest committing, pushing or opening a pull request/);
-    expect(orchestratorInstruction(info, 'add-x')).toMatch(/point out the "Local env" stage/);
+    expect(changeMasterInstruction(info, 'add-x')).toMatch(/point out the "Local env" stage/);
   });
 
   it('puts the environment into the change digest, cut short', () => {

@@ -4,6 +4,8 @@ import {
   archiveRefusal,
   childReport,
   configureRefusal,
+  LeadLocks,
+  leadRole,
   MAX_TURN_CONFIGURES,
   MAX_TURN_WAITS,
   READ_TOTAL_MAX,
@@ -110,8 +112,46 @@ describe('who may be messaged, renamed or archived', () => {
     expect(archiveRefusal(me, target({ running: true }))).toBe('it is working right now');
     expect(archiveRefusal(me, target({ waitingOn: 'q' }))).toBe('it waits for the user\'s answer');
     expect(archiveRefusal(me, target({ id: 'o' }))).toBe('that is this session');
+    expect(archiveRefusal(me, target({ kind: 'orchestrator' }))).toBe('it is the orchestrator or a change master, which are always kept');
     expect(renameRefusal(me, target({ running: true }))).toBeNull();
     expect(renameRefusal(me, target({ scopeId: 'other' }))).toMatch(/no session/);
+  });
+});
+
+describe('the leads: one orchestrator per workspace, one change master per change', () => {
+  it('tells them apart by the OpenSpec tag', () => {
+    expect(leadRole({ kind: 'orchestrator' })).toBe('orchestrator');
+    expect(leadRole({ kind: 'orchestrator', openspec: null })).toBe('orchestrator');
+    expect(leadRole({ kind: 'orchestrator', openspec: { change: 'c', stage: null } })).toBe('change master');
+    expect(leadRole({ kind: 'orchestrator', openspec: { change: 'c', stage: 'Apply' } })).toBeNull();
+    expect(leadRole({ kind: 'work', openspec: { change: 'c', stage: null } })).toBeNull();
+  });
+
+  it('shares one creation between callers that ask at the same time, and reuses what exists', async () => {
+    const locks = new LeadLocks();
+    const found: SessionSummary[] = [];
+    let made = 0;
+    const make = async () => {
+      made += 1;
+      await Promise.resolve();
+      const created = summary({ id: `lead${made}`, kind: 'orchestrator' });
+      found.push(created);
+      return created;
+    };
+    const find = () => found[0] ?? null;
+    const [a, b] = await Promise.all([locks.ensure('k', find, make), locks.ensure('k', find, make)]);
+    expect(made).toBe(1);
+    expect(a.session.id).toBe(b.session.id);
+    expect([a.created, b.created]).toEqual([true, false]);
+    expect(await locks.ensure('k', find, make)).toEqual({ session: found[0], created: false });
+    expect(made).toBe(1);
+  });
+
+  it('frees the key when a creation fails, so the next caller can try again', async () => {
+    const locks = new LeadLocks();
+    await expect(locks.ensure('k', () => null, async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    const ok = await locks.ensure('k', () => null, async () => summary({ id: 'lead' }));
+    expect(ok).toMatchObject({ created: true, session: { id: 'lead' } });
   });
 });
 

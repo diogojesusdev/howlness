@@ -274,5 +274,45 @@ describe('session tools', () => {
       expect(await run()).toBe(`Not started: ${COORDINATION_LIMIT}`);
       expect(openspec.runStage).toHaveBeenCalledTimes(7);
     });
+
+    it('lets the orchestrator hand a change to its change master, and a change master hand work to the orchestrator', async () => {
+      const limits = new CoordinationLimits();
+      limits.begin('me', true);
+      const claim = (action: Parameters<NonNullable<SessionBridge['claim']>>[0], count?: number) => limits.claim('me', action, { count, oneStartPerTurn: true });
+      const release = (action: Parameters<NonNullable<SessionBridge['release']>>[0], count?: number) => limits.release('me', action, count);
+      const master = makeBridge({ coordinator: true, claim, release });
+      const openspec = { change: null, stages: ['Apply'], status: async () => '', runStage: async () => '', changeMasterId: vi.fn(async (change: string) => `cm-${change}`) };
+      const lead = createCustomTools({ ...makeHost(master), openspec });
+      expect(lead.map((entry) => entry.name)).toContain('message_change_master');
+      expect(lead.map((entry) => entry.name)).not.toContain('message_orchestrator');
+      const sent = outputOf(await findTool(lead, 'message_change_master').execute('c1', { change: 'harden-auth', text: 'Fix N1' }));
+      expect(sent).toMatch(/^Message sent to the change master of harden-auth\. When it finishes you get its last message/);
+      expect(master.messageSession).toHaveBeenCalledWith({ sessionId: 'cm-harden-auth', text: 'Fix N1', notifyMe: true });
+      expect(outputOf(await findTool(lead, 'message_change_master').execute('c2', { change: '', text: 'x' }))).toMatch(/^Not sent: say which change/);
+      expect(outputOf(await findTool(lead, 'message_change_master').execute('c3', { change: 'a', text: ' ' }))).toMatch(/^Not sent: write the whole request/);
+
+      const orchestratorBridge = makeBridge({ orchestratorId: vi.fn(async () => 'orch1') });
+      const change = createCustomTools(makeHost(orchestratorBridge));
+      expect(change.map((entry) => entry.name)).toContain('message_orchestrator');
+      expect(change.map((entry) => entry.name)).not.toContain('message_change_master');
+      expect(outputOf(await findTool(change, 'message_orchestrator').execute('c4', { text: 'Start a new change' }))).toMatch(/^Message sent to the orchestrator\./);
+      expect(orchestratorBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true });
+    });
+
+    it('returns a refused hand-off as text and gives its message back', async () => {
+      const limits = new CoordinationLimits();
+      limits.begin('me', true);
+      const bridge = makeBridge({
+        coordinator: true,
+        claim: (action, count) => limits.claim('me', action, { count }),
+        release: (action, count) => limits.release('me', action, count),
+        orchestratorId: async () => 'orch1',
+        messageSession: vi.fn(async () => { throw new Error('that session is working right now. Wait for its result'); }),
+      });
+      const tools = createCustomTools(makeHost(bridge));
+      for (let index = 0; index < 5; index += 1) {
+        expect(outputOf(await findTool(tools, 'message_orchestrator').execute(`c${index}`, { text: 'x' }))).toBe('Not sent: that session is working right now. Wait for its result.');
+      }
+    });
   });
 });

@@ -54,6 +54,8 @@ const CUSTOM_TOOLS = new Set([
   'publish_artifact',
   'start_session',
   'message_session',
+  'message_change_master',
+  'message_orchestrator',
   'rename_session',
   'archive_sessions',
   'list_sessions',

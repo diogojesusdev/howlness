@@ -9,9 +9,9 @@ import { copyFixture } from './openspec/fixtures.js';
 
 /**
  * Phase 3 on a booted engine with the mock model: the openspec_* tools reach
- * PI sessions through the tool-host contributor, a change's orchestrator
+ * PI sessions through the tool-host contributor, a change's change master
  * starts stages with openspec_run_stage (the mock scripts the call), a closed
- * gate comes back as the tool result, the orchestrator hears when its child
+ * gate comes back as the tool result, the change master hears when its child
  * finishes, and a commit after a finished Code review makes it stale.
  */
 let harness: Harness;
@@ -93,11 +93,11 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(plainTools).not.toContain('openspec_status');
   }, 60_000);
 
-  it('opens one orchestrator per change, which starts a stage it is launched with and hears when it finishes', async () => {
-    const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/orchestrator`, {});
+  it('opens one change master per change, which starts a stage it is launched with and hears when it finishes', async () => {
+    const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/change-master`, {});
     expect(opened.created).toBe(true);
-    expect(opened.session).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', title: 'Orchestrator · harden-auth', openspec: { change: 'harden-auth', stage: null } });
-    const again = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/orchestrator`, {});
+    expect(opened.session).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', title: 'Change master · harden-auth', openspec: { change: 'harden-auth', stage: null } });
+    const again = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/change-master`, {});
     expect(again).toMatchObject({ created: false, session: { id: opened.session.id } });
     const orchestrator = opened.session.id;
 
@@ -110,7 +110,7 @@ describe('OpenSpec orchestration (engine)', () => {
     const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Code review') ?? null);
     expect(child).toMatchObject({ title: 'Code review: first pass', launchedBy: orchestrator, presetId: 'code-reviewer' });
     const prompt = await waitForItem(harness, child.id, (item) => item.kind === 'user');
-    expect(prompt.text).toMatch(/Notes from the orchestrator:\nFocus on the reset flow\.$/);
+    expect(prompt.text).toMatch(/Notes from the change master:\nFocus on the reset flow\.$/);
 
     // The child finishes its turn: the orchestrator gets its last message and the change's state.
     const report = await waitForItem(harness, orchestrator, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
@@ -120,7 +120,7 @@ describe('OpenSpec orchestration (engine)', () => {
   }, 120_000);
 
   it('returns the gate text as the tool result when Apply cannot start', async () => {
-    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/orchestrator`, {});
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/change-master`, {});
     await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('openspec_run_stage', { stage: 'Apply', name: 'Apply it' }) });
     const result = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
     expect(result.resultText).toBe('Not started: Apply cannot start yet: the review verdict is REVISE: fix the findings and run Review again.');
@@ -131,6 +131,28 @@ describe('OpenSpec orchestration (engine)', () => {
     const status = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'openspec_status' && item.resultText !== undefined);
     expect(status.resultText).toContain('review.md: REVISE, changes applied: n/a (does not pass yet: the review verdict is REVISE');
   }, 90_000);
+
+  it('lets the workspace orchestrator hand a change to its change master and hear when it finishes', async () => {
+    const { session: orchestrator } = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `/api/scopes/${storeScope.id}/orchestrator`, {});
+    expect(orchestrator).toMatchObject({ kind: 'orchestrator', title: 'Orchestrator' });
+    expect(orchestrator.openspec ?? null).toBeNull();
+    // The change master of the gated change is opened first, and has to be idle before it can be messaged.
+    const { session: opened } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/change-master`, {});
+    await harness.waitFor(async () => ((await sessionsOf('gated-change')).find((item) => item.id === opened.id)?.state === 'idle' ? true : null), 60_000);
+
+    await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, {
+      text: call('message_change_master', { change: 'gated-change', text: 'Say where the change stands.' }),
+    });
+    const sent = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'tool' && item.name === 'message_change_master' && item.resultText !== undefined);
+    expect(sent.resultText).toMatch(/^Message sent to the change master of gated-change\./);
+
+    const master = (await sessionsOf('gated-change')).find((item) => item.kind === 'orchestrator')!;
+    expect(master).toMatchObject({ title: 'Change master · gated-change', messagedBy: orchestrator.id });
+    const received = await waitForItem(harness, master.id, (item) => item.kind === 'user' && item.from === 'orchestrator');
+    expect(received.sender).toMatchObject({ sessionId: orchestrator.id });
+    expect(received.text).toBe('Say where the change stands.');
+    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes(master.id), 60_000);
+  }, 120_000);
 
   it('reports a finished Code review as fresh, then stale once the code is committed again', async () => {
     const fresh = await harness.waitFor(async () => {

@@ -14,6 +14,7 @@ import type {
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
+import { LeadLocks, leadRole } from '../../coordination.js';
 import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
@@ -60,6 +61,8 @@ export type StageSessionHost = Pick<SessionHost, 'create' | 'summaries'>;
 
 export interface RunnerDeps {
   sessions: StageSessionHost;
+  /** Archives (or brings back) a session without the lead protection: a change master follows its change. */
+  archive?: (sessionId: string, archived: boolean) => void;
   state: OpenSpecState;
   settings: Pick<SettingsStore, 'get'>;
   /** Skills visible in a folder (default: the engine's `listSkills`). */
@@ -133,6 +136,7 @@ export class StageRunner {
   #deps: RunnerDeps;
   /** Sequential check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
   #checkQueue = new Map<string, QueuedChecks>();
+  #leads = new LeadLocks();
 
   constructor(deps: RunnerDeps) {
     this.#deps = deps;
@@ -332,33 +336,63 @@ export class StageRunner {
     return created.summary;
   }
 
-  // ---------- the change's orchestrator ----------
+  // ---------- the change master ----------
 
-  /** The change's orchestrator that is not archived, newest first. */
-  orchestratorOf(scopeId: string, change: string): SessionSummary | null {
-    return this.changeSessions(scopeId, change).find((session) => session.kind === 'orchestrator' && !session.openspec?.stage && !session.archivedAt) ?? null;
+  /** The change's master sessions, archived or not, oldest first. */
+  #changeMasters(scopeId: string, change: string): SessionSummary[] {
+    return this.changeSessions(scopeId, change)
+      .filter((session) => leadRole(session) === 'change master')
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
+
+  /** The change master of a change that is not archived, or null. */
+  changeMasterOf(scopeId: string, change: string): SessionSummary | null {
+    return this.#changeMasters(scopeId, change).find((session) => !session.archivedAt) ?? null;
   }
 
   /**
-   * Opens the change's orchestrator: the existing one, or a new session on the
-   * `orchestrator` preset tagged `{ change, stage: null }` (idle unless a
-   * prompt is given). Its instruction comes from the prompt contributor.
+   * Opens the change's change master: the existing one (brought back when it was archived with
+   * the change and the change is active again), or a new idle session on the `orchestrator`
+   * preset tagged `{ change, stage: null }`, or with a prompt to start on. Its instruction comes
+   * from the prompt contributor. One per change, so two callers at once get the same session.
    */
-  async orchestrator(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
+  async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
     const files = await changeDetail(root, schema, id);
-    const existing = this.orchestratorOf(scope.id, files.name);
-    if (existing) return { session: existing, created: false };
-    if (files.archived) throw fail('The change is archived.', 409);
     const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
-    const created = await this.#deps.sessions.create({
-      scope,
-      title: `Orchestrator · ${files.name}`,
-      kind: 'orchestrator',
-      presetId: ORCHESTRATOR_PRESET,
-      prompt,
-      openspec: { change: files.name, stage: null },
-    });
-    return { session: created.summary, created: true };
+    return this.#leads.ensure(
+      `change-master:${scope.id}:${files.name}`,
+      () => {
+        if (files.archived) throw fail('The change is archived.', 409);
+        const masters = this.#changeMasters(scope.id, files.name);
+        const found = masters.find((session) => !session.archivedAt) ?? masters[0] ?? null;
+        if (found?.archivedAt) {
+          this.#deps.archive?.(found.id, false);
+          return this.#changeMasters(scope.id, files.name)[0] ?? found;
+        }
+        return found;
+      },
+      async () => (await this.#deps.sessions.create({
+        scope,
+        title: `Change master · ${files.name}`,
+        kind: 'orchestrator',
+        presetId: ORCHESTRATOR_PRESET,
+        prompt,
+        openspec: { change: files.name, stage: null },
+      })).summary,
+    );
+  }
+
+  /**
+   * Keeps every change master with its change: one whose change is gone or archived is
+   * archived with it (its history stays), and one whose change is active is brought back.
+   */
+  reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>): void {
+    if (!this.#deps.archive) return;
+    for (const session of this.#deps.sessions.summaries(scopeId)) {
+      if (leadRole(session) !== 'change master') continue;
+      const wanted = !active.has(session.openspec!.change);
+      if (wanted !== Boolean(session.archivedAt)) this.#deps.archive(session.id, wanted);
+    }
   }
 
   // ---------- code checks ----------

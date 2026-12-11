@@ -76,6 +76,11 @@ export interface SessionBridge {
   }): Promise<string>;
   /** `notifyMe`: the target's next turn end arrives as this session's next message. */
   messageSession(input: { sessionId: string; text: string; notifyMe?: boolean }): Promise<void>;
+  /**
+   * Set only for a change master: the id of the workspace's orchestrator (created on
+   * the first need), where it hands work that is outside its change.
+   */
+  orchestratorId?(): Promise<string>;
   /** What another session (any scope) holds: a summary, its transcript, plan, artifacts or its scope's notes. */
   readSession?(input: { sessionId: string; part: SessionPart; limit?: number; before?: number }): Promise<string> | string;
   /** The text of one artifact of another session (or the list, without an id). */
@@ -160,8 +165,13 @@ export interface OpenSpecBridge {
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
   runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
-  /** Creates a new change (and its orchestrator); the text is the tool result, a refusal included. */
+  /** Creates a new change (and its change master); the text is the tool result, a refusal included. */
   newChange?(input: { description: string; jiraKey?: string; id?: string }): Promise<string>;
+  /**
+   * Set only for the workspace orchestrator: the id of a change's change master (created
+   * on the first need). Throws with the reason when the change does not exist or is archived.
+   */
+  changeMasterId?(change: string): Promise<string>;
   /** Records the settled decision of a question (or a decision of its own) in the change's log. */
   recordDecision?(input: { change?: string; question?: string; decision: string; reason?: string }): Promise<string>;
   /** Records a fix made after the first implementation, for the change's retro (args as the tool got them). */
@@ -568,14 +578,14 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'openspec_new_change',
         label: 'Create an OpenSpec change',
         description:
-          'Create a new OpenSpec change in this folder: its folder under openspec/changes/ and its own orchestrator session, '
+          'Create a new OpenSpec change in this folder: its folder under openspec/changes/ and its own change master session, '
           + 'which the user then finds in the Change picker of the workspace. It does not start any stage. '
           + 'If the user gave a Jira key (like SPRINT-123456) and a Jira tool is available, look the issue up first and pass '
           + 'the key as `jiraKey` and a short title as `description`. Without a key, or when the lookup fails, just use the '
           + "user's words as `description`; never block on Jira. The id is `<jiraKey>-<slug of description>` unless you pass `id`.",
-        promptSnippet: 'openspec_new_change: create a new OpenSpec change (folder and orchestrator), without starting a stage.',
+        promptSnippet: 'openspec_new_change: create a new OpenSpec change (folder and change master), without starting a stage.',
         promptGuidelines: [
-          'Create a change only when the user asks for a new one. Afterwards offer to start Propose, and call openspec_run_stage only if they agree.',
+          'Create a change only when the user asks for a new one. Afterwards hand the work to its change master with message_change_master, and let it offer Propose.',
         ],
         parameters: schema({
           description: { type: 'string', description: 'What the change is about, in one or two sentences (the Jira title when there is a key).' },
@@ -721,6 +731,19 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     const bridge = host.sessions;
     const coordinator = bridge.coordinator === true;
     const failure = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
+    // The two leads reach each other by role, so neither needs the other's session id.
+    const handOff = async (resolve: () => Promise<string>, body: string, reply: string) => {
+      if (!body) return text('Not sent: write the whole request in `text`, then call the tool again.');
+      const refused = bridge.claim?.('message') ?? null;
+      if (refused) return text(`Not sent: ${refused}`);
+      try {
+        await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true });
+        return text(reply);
+      } catch (error) {
+        bridge.release?.('message');
+        return text(`Not sent: ${failure(error)}.`);
+      }
+    };
     tools.push(
       {
         name: 'start_session',
@@ -823,6 +846,55 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           }
         },
       },
+      ...(host.openspec?.changeMasterId && coordinator
+        ? [{
+          name: 'message_change_master',
+          label: 'Message a change master',
+          description:
+            'Hand work on one OpenSpec change to that change\'s change master (created on the first need), which handles everything '
+            + 'inside its change. Name the change; the call returns immediately. Never for a change master that is working or waits for '
+            + 'the user\'s answer (the tool refuses and says why). The change master does not see your conversation: write the whole request. '
+            + 'Then end your turn: when it finishes, its last message arrives as the next message. '
+            + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+          promptSnippet: 'message_change_master: hand work on one change to its change master (the reply comes back).',
+          parameters: schema({
+            change: { type: 'string', description: 'The name of the change (openspec_status with change "*" lists them).' },
+            text: { type: 'string', description: 'The whole request, as the user would write it.' },
+          }, ['change', 'text']),
+          async execute(_callId: string, params: any) {
+            const change = String(params.change ?? '').trim();
+            if (!change) return text('Not sent: say which change with `change`, then call message_change_master again.');
+            return handOff(
+              () => host.openspec!.changeMasterId!(change),
+              String(params.text ?? '').trim(),
+              `Message sent to the change master of ${change}. When it finishes you get its last message as a new message. Send any other `
+              + 'message this turn needs, then end your turn without calling other tools.',
+            );
+          },
+        }]
+        : []),
+      ...(bridge.orchestratorId
+        ? [{
+          name: 'message_orchestrator',
+          label: 'Message the orchestrator',
+          description:
+            'Hand work that is outside your change to the workspace\'s orchestrator (created on the first need): another change, a new '
+            + 'change, or work across the workspace. The call returns immediately and you do not wait for an answer. Never for an '
+            + 'orchestrator that is working or waits for the user\'s answer (the tool refuses and says why). The orchestrator does not '
+            + 'see your conversation: write the whole request, and name your change.',
+          promptSnippet: 'message_orchestrator: hand work outside your change to the workspace orchestrator.',
+          parameters: schema({
+            text: { type: 'string', description: 'The whole request, as the user would write it.' },
+          }, ['text']),
+          async execute(_callId: string, params: any) {
+            return handOff(
+              () => bridge.orchestratorId!(),
+              String(params.text ?? '').trim(),
+              'Message sent to the orchestrator. It works on its own and does not report back to you: finish your own part and end your turn.',
+            );
+          },
+        }]
+        : []),
       {
         name: 'rename_session',
         label: 'Rename a session',

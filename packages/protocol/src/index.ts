@@ -244,7 +244,7 @@ export interface ChangeFiles extends ChangeSummary {
   deltas: DeltaFile[];
 }
 
-/** The tag of a session started for an OpenSpec change (`stage` is null for a change's orchestrator). */
+/** The tag of a session started for an OpenSpec change (`stage` is null for a change's change master). */
 export interface OpenSpecSessionTag {
   change: string;
   stage: string | null;
