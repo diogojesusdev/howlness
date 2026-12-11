@@ -53,6 +53,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
+import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { ChatCache } from './chatCache';
 import { messageDraft } from './drafts.svelte';
@@ -792,11 +793,8 @@ class Store {
     this.loading = false;
     this.scopeView = 'sessions';
     const sessions = this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'temporary' && !session.parentId);
-    const remembered = localStorage.getItem(`howlness.session.${id}`);
-    const pick = sessions.find((session) => session.id === remembered)
-      ?? sessions.filter((session) => !leadRole(session)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
-      ?? this.orchestrator
-      ?? null;
+    // Only the session the user last had open comes back; never the newest one (see `sessionToRestore`).
+    const pick = sessionToRestore(sessions, localStorage.getItem(`howlness.session.${id}`));
     if (pick) await this.selectSession(pick.id);
     else this.resetChat();
     void this.loadGit(id).catch((error) => this.toast('error', error instanceof Error ? error.message : String(error)));
