@@ -44,3 +44,4 @@
 .os-pr-flag.err { color: var(--error); }
 .os-pr-flag.warn { color: var(--warn); }
 .os-prs-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.os-env-head:not(:has(*)) { display: none; }

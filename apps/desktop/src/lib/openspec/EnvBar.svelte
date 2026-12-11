@@ -51,8 +51,8 @@ function startPair() {
 
 {#if status}
   <section class="os-env" aria-label="Environment">
+    <div class="ws-row-label os-code-label">Env{#if featureWorking} <Spinner size={9} />{/if}</div>
     <div class="os-env-head">
-      <span class="os-step-label">Env{#if featureWorking} <Spinner size={9} />{/if}</span>
       {#if status.runbook && mode !== 'feature'}
         <button type="button" class="ws-btn-tiny" title="How to start, stop and link the services (RUNBOOK.md)" onclick={() => env.openRunbook()}>
           <Icon name="file-text" size={11} />Runbook

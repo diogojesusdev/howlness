@@ -160,8 +160,8 @@ async function run() {
 
 {#if report && report.checks.length > 0}
   {@const sequential = report.sequential}
-  <div class="ws-row ws-checks-row" role="group" aria-label="Checks of the code">
-    <span class="ws-row-label">Checks</span>
+  <div class="os-group ws-checks-row" role="group" aria-label="Checks of the code">
+    <div class="ws-row-label os-code-label">Checks</div>
     <div class="ws-checks-body">
       <div class="ws-checks-list">
         {#each report.checks as check, index (check.name)}
