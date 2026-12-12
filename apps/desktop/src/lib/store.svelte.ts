@@ -55,6 +55,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
+import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { ChatCache } from './chatCache';
@@ -138,6 +139,8 @@ class Store {
   deletedArtifacts = $state<DeletedArtifact[]>([]);
   /** The scope `repoArtifacts` belongs to (null until loaded). */
   artifactsScope = $state<string | null>(null);
+  /** Which sessions the user has read, per repo or folder; see `sessionsSeen`. */
+  sessionsSeen = $state<Record<string, SessionsSeen>>({});
   /** An artifact a link asked for: the Artifacts views select it, then clear this. */
   pendingArtifact = $state<{ id: string; panel: boolean } | null>(null);
   /** The loaded chat payload: it says what this session's backend can do. */
@@ -701,6 +704,34 @@ class Store {
   session(id: string | null): SessionSummary | null {
     if (!id || !this.app) return null;
     return this.app.sessions.find((item) => item.id === id) ?? null;
+  }
+
+  /** What the user has read of a repo's sessions; read from storage until the user reads or marks one. */
+  seenSessions(scopeId: string): SessionsSeen {
+    return this.sessionsSeen[scopeId] ?? readSeen(scopeId);
+  }
+
+  /** The session is in front of the user: its last finished turn counts as read. */
+  markSessionSeen(session: SessionSummary): void {
+    const current = this.seenSessions(session.scopeId);
+    const next = markSeen(current, session, this.#scopeSessions(session.scopeId));
+    if (!sameSeen(current, next)) this.#saveSeen(session.scopeId, next);
+  }
+
+  /** "Mark as unread": the finished turn shows the unread mark until the session is opened again. */
+  markSessionUnread(session: SessionSummary): void {
+    const current = this.seenSessions(session.scopeId);
+    const next = isUnread(session, current) ? current : markUnread(current, session, this.#scopeSessions(session.scopeId));
+    if (!sameSeen(current, next)) this.#saveSeen(session.scopeId, next);
+  }
+
+  #scopeSessions(scopeId: string): SessionSummary[] {
+    return (this.app?.sessions ?? []).filter((session) => session.scopeId === scopeId);
+  }
+
+  #saveSeen(scopeId: string, seen: SessionsSeen): void {
+    this.sessionsSeen[scopeId] = seen;
+    writeSeen(scopeId, seen);
   }
 
   scope(id: string | null): Scope | null {

@@ -8,6 +8,7 @@ import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
+import { isUnread } from '../sessionsSeen';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
@@ -469,6 +470,15 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
   }
 }
 
+/** Whether the session finished a turn the user has not looked at since. */
+const sessionUnread = (session: SessionSummary) => isUnread(session, store.seenSessions(session.scopeId));
+
+function toggleSessionUnread(session: SessionSummary) {
+  menu = null;
+  if (sessionUnread(session)) store.markSessionSeen(session);
+  else store.markSessionUnread(session);
+}
+
 function startRename(id: string, label: string) {
   menu = null;
   renaming = id;
@@ -610,6 +620,18 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   }}
   onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } }} />
 
+{#snippet unreadMenuItem(session: SessionSummary)}
+  {#if sessionUnread(session)}
+    <MenuItem onclick={() => toggleSessionUnread(session)}>
+      <Icon name="check" size={14} />Mark as read
+    </MenuItem>
+  {:else}
+    <MenuItem onclick={() => toggleSessionUnread(session)}>
+      <Icon name="circle-dot" size={14} />Mark as unread
+    </MenuItem>
+  {/if}
+{/snippet}
+
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
@@ -627,6 +649,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <MenuItem onclick={() => copySessionId(session)}>
             <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
+          {@render unreadMenuItem(session)}
         {:else}
           <MenuItem onclick={() => openSession(session.scopeId, session)}>
             <Icon name="message-square" size={14} />Open
@@ -634,6 +657,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <MenuItem onclick={() => copySessionId(session)}>
             <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
+          {@render unreadMenuItem(session)}
           {#if rename !== null}
             <MenuItem onclick={() => startSessionRename(session, rename)}>
               <Icon name="pencil" size={14} />Rename…
@@ -701,7 +725,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {:else if archived}
             <Icon name="archive" size={11} />
           {:else if mark}
-            <StateMark state={mark} title={mark === 'needs' ? waitingText(session) : undefined} />
+            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -750,7 +774,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">

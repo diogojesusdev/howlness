@@ -1,0 +1,70 @@
+import type { SessionSummary } from '@howlness/protocol';
+
+/**
+ * Which sessions, and which finished turn of each, the user has read, per repo or folder, so the rail can say that a
+ * session finished while nobody was looking. Kept in localStorage: a restart must not make every session look unread
+ * again. Only the app decides it: the engine and the protocol know nothing about it.
+ */
+export type SessionsSeen = Record<string, string>;
+
+const PREFIX = 'howlness.sessionsSeen.';
+
+export function readSeen(scopeId: string): SessionsSeen {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PREFIX + scopeId) ?? '{}') as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const seen: SessionsSeen = {};
+    for (const [id, at] of Object.entries(parsed)) {
+      if (typeof at === 'string' && at) seen[id] = at;
+    }
+    return seen;
+  } catch {
+    return {};
+  }
+}
+
+export function writeSeen(scopeId: string, seen: SessionsSeen): void {
+  try {
+    localStorage.setItem(PREFIX + scopeId, JSON.stringify(seen));
+  } catch {
+    // storage can be unavailable: the mark just comes back next time
+  }
+}
+
+/** When the last turn of `session` finished, in ms: 0 for one that never did (a draft, or one still running). */
+const finishedAt = (session: SessionSummary): number =>
+  Date.parse(session.lastTurnEndedAt ?? '') || Date.parse(session.updatedAt) || 0;
+
+/**
+ * True when the session finished a turn after the user last looked at it. A session that runs, waits for an answer,
+ * failed or never finished is not unread: its own mark already says more than a "new" dot would.
+ */
+export function isUnread(session: SessionSummary, seen: SessionsSeen): boolean {
+  if (session.state !== 'idle' || !session.lastTurnEndedAt) return false;
+  return finishedAt(session) > (Date.parse(seen[session.id] ?? '') || 0);
+}
+
+/** The seen map after the user read the session's last turn, without the sessions that no longer exist. */
+export function markSeen(seen: SessionsSeen, session: SessionSummary, existing: SessionSummary[]): SessionsSeen {
+  const next = alive(seen, existing);
+  next[session.id] = session.lastTurnEndedAt ?? session.updatedAt;
+  return next;
+}
+
+/** The seen map after the user marked a session unread again, without the sessions that no longer exist. */
+export function markUnread(seen: SessionsSeen, session: SessionSummary, existing: SessionSummary[]): SessionsSeen {
+  const next = alive(seen, existing);
+  delete next[session.id];
+  return next;
+}
+
+/** The same ids and times in both maps, so a caller can skip a write that would change nothing. */
+export const sameSeen = (a: SessionsSeen, b: SessionsSeen): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([id, at]) => b[id] === at);
+
+function alive(seen: SessionsSeen, existing: SessionSummary[]): SessionsSeen {
+  const ids = new Set(existing.map((item) => item.id));
+  const next: SessionsSeen = {};
+  for (const [id, at] of Object.entries(seen)) if (ids.has(id)) next[id] = at;
+  return next;
+}

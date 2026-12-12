@@ -4,6 +4,7 @@ import Card from '../ui/Card.svelte';
 import { readSize, writeSize } from '../layout';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import { store } from '../store.svelte';
+import { untrack } from 'svelte';
 import Icon from './Icon.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import ScopePage from './ScopePage.svelte';
@@ -18,6 +19,22 @@ function setCollapsed(next: boolean) {
   collapsed = next;
   writeSize('railCollapsed', next ? 1 : 0);
 }
+
+/** The open session, and when its last turn ended (null until it is loaded and has finished one). */
+const openSessionId = $derived(store.sessionId);
+const openTurnEnd = $derived(store.session(store.sessionId)?.lastTurnEndedAt ?? null);
+
+// The conversation on screen has been read: opening a finished session marks its turn read, and a turn that ends
+// while it is open is read as it happens. One effect here keeps every rail and card mark in step; it only runs when
+// the session or its last turn changes, so marking the open session unread by hand stays that way.
+$effect(() => {
+  const id = openSessionId;
+  if (!id || !openTurnEnd) return;
+  untrack(() => {
+    const session = store.session(id);
+    if (session) store.markSessionSeen(session);
+  });
+});
 </script>
 
 <div class="hl-view">
