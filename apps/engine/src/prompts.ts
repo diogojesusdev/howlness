@@ -3,8 +3,10 @@
 export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
   + 'context in the tool call, then wait for the result. When this session was started by another session, a decision about how to '
   + 'carry out that work goes to it instead, with ask: "parent" (it can answer; if it cannot, the user is asked). '
-  + 'Never end a turn by saying you are blocked or need clarification. '
-  + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
+  + 'Never end a turn by saying you are blocked or need clarification.';
+
+export const NEXT_STEPS_GUIDANCE = 'Use suggest_next_steps before your final reply when a sensible next step exists: the user gets '
+  + 'buttons for it instead of having to type the request.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
@@ -108,6 +110,12 @@ export interface HarnessOptions {
   rename?: boolean;
   ui?: boolean;
   notes?: boolean;
+  /** The session has ask_user (PI only; defaults to true there: Copilot asks with its own tool). */
+  ask?: boolean;
+  /** The session has set_goal / todo_write (default: PI yes, Copilot no). */
+  plan?: boolean;
+  /** The session has suggest_next_steps (default: PI yes, Copilot no). */
+  nextSteps?: boolean;
   /** The session can publish artifacts (PI's tool, or the howlness MCP server of a Copilot session). */
   artifacts?: boolean;
   /** Extra instructions contributed by features (OpenSpec and the like). */
@@ -115,22 +123,24 @@ export interface HarnessOptions {
 }
 
 /**
- * The ordered instruction sections for a session. The Copilot CLI has its own tools, so the
- * guidance that names howlness-only tools (ask_user, set_goal, ui_*, My Notes) is PI-only.
+ * The ordered instruction sections for a session. Guidance that names a tool is only given when the
+ * session has that tool: a preset with a tool list, or a Copilot session (which reaches howlness's
+ * tools over its MCP endpoint, and asks with the CLI's own question tool), says which it has.
  */
 export function harnessSections(options: HarnessOptions): string[] {
   const pi = options.backend === 'pi';
   return [
     WORKING_PRINCIPLES,
     options.presetPrompt?.trim() ?? '',
-    pi && options.emoji ? EMOJI_GUIDANCE : '',
+    options.emoji ? EMOJI_GUIDANCE : '',
     options.rename ? NAME_GUIDANCE : '',
-    pi ? ASK_GUIDANCE : '',
+    pi && (options.ask ?? true) ? ASK_GUIDANCE : '',
+    options.nextSteps ?? pi ? NEXT_STEPS_GUIDANCE : '',
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
-    pi ? PLAN_GUIDANCE : '',
+    options.plan ?? pi ? PLAN_GUIDANCE : '',
     pi && options.ui ? UI_GUIDANCE : '',
-    pi && options.notes ? NOTES_GUIDANCE : '',
+    options.notes ? NOTES_GUIDANCE : '',
     options.artifacts ? ARTIFACT_GUIDANCE : '',
     ...(options.contributed ?? []),
   ].filter(Boolean);

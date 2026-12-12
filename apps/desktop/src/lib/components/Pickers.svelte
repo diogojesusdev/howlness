@@ -91,17 +91,16 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
 }
 
 /**
- * The tool-approval mode of this session. "Allow all" is the default because this is
- * a single-user desktop app whose agent is meant to get on with the work; the two
- * stricter modes are there when the session is about to touch something delicate.
+ * The tool-approval mode of this session. A session without its own mode follows the
+ * global one from Settings, so the picker shows that one rather than guessing.
  * Read-only review sessions and the My Notes guard stay enforced either way.
  */
 const approvalModes = [
-  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns and read-only folders still apply.' },
+  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns, secret paths and read-only folders still apply.' },
   { mode: 'safe' as const, label: 'Allow reads', icon: 'shield-check' as const, hint: 'File reads and searches run freely; writes and shell commands ask first.' },
   { mode: 'ask' as const, label: 'Always ask', icon: 'message-circle-question' as const, hint: 'Every tool call asks before it runs.' },
 ];
-const approvals = $derived(store.picks.approvals ?? 'all');
+const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
 const approvalsLabel = $derived(approvalModes.find((item) => item.mode === approvals) ?? approvalModes[0]);
 
 async function chooseModel(item: ModelInfo) {
@@ -272,7 +271,7 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker hl-picker-end">
-    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} title={`Tool permissions: ${approvalsLabel.hint}`} onclick={() => toggle('approvals')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} title={`Tool permissions: ${approvalsLabel.hint}${store.picks.approvals ? '' : ' (the global setting from Settings)'}`} onclick={() => toggle('approvals')}>
       {#if saving === 'approvals'}<Spinner size={11} />{:else}<Icon name={approvalsLabel.icon} size={13} />{/if}
       <span class="hl-picker-label">perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />

@@ -10,13 +10,13 @@ describe('harnessSections', () => {
     }
   });
 
-  it('keeps howlness-only tool guidance away from Copilot', () => {
+  it('keeps PI-only tool guidance away from Copilot', () => {
     const pi = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
     const copilot = harnessSections({ backend: 'copilot', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
-    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji']) {
+    for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji', 'suggest_next_steps']) {
       expect(pi).toContain(tool);
-      expect(copilot).not.toContain(tool);
     }
+    for (const tool of ['ask_user', 'ui_open', 'set_goal', 'suggest_next_steps']) expect(copilot).not.toContain(tool);
     expect(copilot).toContain('mai-code');
   });
 
@@ -36,6 +36,17 @@ describe('harnessSections', () => {
       expect(text).toContain('not a mai- block');
       expect(text).toContain('zoom and pan');
     }
+  });
+
+  it('gives Copilot the guidance of the howlness tools its MCP endpoint serves', () => {
+    const copilot = harnessSections({ backend: 'copilot', emoji: true, notes: true, plan: true, nextSteps: true }).join('\n');
+    for (const tool of ['set_goal', 'todo_write', 'suggest_next_steps', 'read_my_notes', 'set_session_emoji']) expect(copilot).toContain(tool);
+    expect(copilot).not.toContain('ask_user tool');
+  });
+
+  it('never names a tool the preset does not have', () => {
+    const text = harnessSections({ backend: 'pi', ask: false, plan: false, nextSteps: false }).join('\n');
+    for (const tool of ['ask_user', 'set_goal', 'todo_write', 'suggest_next_steps']) expect(text).not.toContain(tool);
   });
 
   it('tells both backends to prefer artifacts for visual and report deliverables when they can publish', () => {

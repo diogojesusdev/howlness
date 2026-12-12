@@ -11,6 +11,7 @@ import {
   mapModels,
   mapToolName,
   permissionPreview,
+  planTodos,
   toolArgs,
   toolTitle,
   usageFromPrompt,
@@ -345,7 +346,12 @@ export class CopilotSession {
         return;
       }
       case 'plan':
-      case 'plan_update':
+      case 'plan_update': {
+        if (replaying) return;
+        const todos = planTodos(value);
+        if (todos) this.#emit({ type: 'plan', todos });
+        return;
+      }
       case 'plan_removed':
       case 'current_mode_update':
       case 'compaction_summary_chunk':

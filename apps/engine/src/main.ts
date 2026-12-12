@@ -112,7 +112,8 @@ async function main(): Promise<void> {
   sessions.addPromptContributor(({ record, scope }) => {
     if (!scope) return null;
     const store = memory.store(scope.id);
-    return memoryInstruction(store.list(), { tools: record.backend !== 'copilot', max: store.max });
+    // Copilot sessions reach memory_* over the engine's MCP endpoint too (COPILOT_MCP_TOOLS).
+    return memoryInstruction(store.list(), { tools: true, max: store.max });
   });
   sessions.addToolHostContributor(({ record, scope }) => {
     if (!scope) return null;

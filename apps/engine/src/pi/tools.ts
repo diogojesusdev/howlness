@@ -407,7 +407,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           effort: optional(params.effort),
           background: params.background === true,
         }, signal);
-        if (!result.ok) return text(`The sub-agent failed: ${result.text}`);
+        if (!result.ok) return text(result.childId ? result.text : `The sub-agent failed: ${result.text}`);
         if (params.background === true) {
           return text(`Sub-agent ${result.childId} started in the background. Carry on; its result arrives as your next message `
             + '(or call wait_for_session with its id when you need it in this turn).');
@@ -1197,7 +1197,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       label: 'Configure a session',
       description:
         'Change another session\'s model, reasoning effort, mode (autopilot / normal / grill), tool-approval mode or skills, in any '
-        + 'repo or folder. A running session keeps its model until its turn ends. Use the exact values list_sessions prints; anything '
+        + 'repo or folder. Approvals can only be made stricter (all → safe → ask); only the user can loosen them. A running session keeps its model until its turn ends. Use the exact values list_sessions prints; anything '
         + `else is refused and the result says what is valid. The backend (PI or Copilot) is fixed once a session exists. At most ${MAX_TURN_CONFIGURES} per turn. `
         + 'Only when the user asked, or for sessions you started or messaged.',
       promptSnippet: 'configure_session: change another session\'s model, effort, mode, approvals or skills.',

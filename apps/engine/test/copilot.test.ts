@@ -6,6 +6,7 @@ import {
   mapElicitation,
   mapModels,
   mapToolName,
+  planTodos,
   resolvedSelection,
   thinkingFromEffort,
   usageFromPrompt,
@@ -137,5 +138,25 @@ describe('Copilot ACP wire mapping', () => {
   it('declines an elicitation it cannot render', () => {
     expect(mapElicitation({ sessionId: 's', mode: 'url', url: 'https://example.com' })).toBeNull();
     expect(mapElicitation({ sessionId: 's', mode: 'form', requestedSchema: {} })).not.toBeNull();
+  });
+});
+
+describe('planTodos', () => {
+  it('turns an ACP plan update into todo items', () => {
+    expect(planTodos({
+      sessionUpdate: 'plan',
+      entries: [
+        { content: 'Read the code', priority: 'high', status: 'completed' },
+        { content: 'Fix it', priority: 'medium', status: 'in_progress' },
+        { content: ' Test it ', status: 'weird' },
+        { content: '' },
+        null,
+      ],
+    })).toEqual([
+      { content: 'Read the code', status: 'completed' },
+      { content: 'Fix it', status: 'in_progress' },
+      { content: 'Test it', status: 'pending' },
+    ]);
+    expect(planTodos({ sessionUpdate: 'plan' })).toBeNull();
   });
 });

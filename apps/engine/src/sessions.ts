@@ -100,7 +100,7 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
-import { APPROVAL_MODES, notesWriteDenial, policyFor, readOnlyDenial, type ReadOnlyScope } from './policy.js';
+import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import type { CopilotHost } from './copilot/host.js';
@@ -136,6 +136,8 @@ export interface SessionRecord {
   copilotSessionId?: string | null;
   /** The preset prompt was already injected into the first Copilot turn. */
   copilotGreeted?: boolean;
+  /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
+  copilotRecap?: boolean;
   /** The Copilot desktop app session this one was copied from; the original is never touched. */
   importedFrom?: string | null;
   branch?: string | null;
@@ -245,22 +247,25 @@ interface LiveSession {
   steering: string[];
   /** Set while a send-now aborts the turn, so the queue does not drain into it. */
   holdQueue: boolean;
+  /** Stop arrived while the turn was still being prepared (`starting`): do not send it. */
+  cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
 /** A long session can read a skill many times; the panel only needs recent history. */
 const MAX_SKILL_USES = 200;
 
-/** The session and OpenSpec tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
+/** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
   'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
+  // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
+  'set_goal', 'todo_write', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
 ]);
 
 const cleanTitle = (text: string): string => String(text ?? '')
@@ -380,6 +385,8 @@ export class SessionHost {
   #waits = new WaitGraph();
   /** Lead sessions being created, so two callers never make two of the same lead. */
   #leads = new LeadLocks();
+  /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
+  #spawning = new Map<string, number>();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -1050,7 +1057,9 @@ export class SessionHost {
     model = withContextLimit(model, record.contextLimit);
     const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
-    const permissionPolicy = this.#policyFor(record);
+    // Read the policy on every tool call, not once here: the session's own mode, the global mode, the deny
+    // list and "Always allow" can all change while the session stays open.
+    const permissionPolicy = () => this.#policyFor(record);
     const sessionAllowed = new Set<string>();
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
@@ -1060,6 +1069,10 @@ export class SessionHost {
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !preset.tools?.length || preset.tools.includes('rename_session');
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
+    // Guidance that names a tool is only given when the preset has the tool.
+    const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
+    const planAllowed = !preset.tools?.length || preset.tools.includes('set_goal') || preset.tools.includes('todo_write');
+    const nextStepsAllowed = !preset.tools?.length || preset.tools.includes('suggest_next_steps');
     const sessionSettings = SettingsManager.inMemory(record.contextLimit == null ? {} : {
       compaction: { reserveTokens: Math.min(16_384, Math.floor(record.contextLimit / 4)) },
     });
@@ -1080,6 +1093,9 @@ export class SessionHost {
         presetPrompt: preset.systemPromptAppend,
         emoji: emojiAllowed,
         rename: renameAllowed,
+        ask: askAllowed,
+        plan: planAllowed,
+        nextSteps: nextStepsAllowed,
         ui: uiTools.length > 0,
         notes: notesAllowed,
         artifacts: artifactsAllowed,
@@ -1088,8 +1104,8 @@ export class SessionHost {
       extensionFactories: [
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
-          policy: permissionPolicy,
-          classify: (toolName, input) => classify(toolName, input, permissionPolicy, sessionAllowed),
+          policy: permissionPolicy(),
+          classify: (toolName, input) => classify(toolName, input, permissionPolicy(), sessionAllowed),
           request: (request) => this.#requestApproval(liveRef.current, request),
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
@@ -1173,6 +1189,10 @@ export class SessionHost {
     void preset;
     const meta = this.#meta(record);
     const liveRef: { current: LiveSession | null } = { current: null };
+    // Events of the opening itself (a resume that failed, a model the CLI kept) arrive before the live
+    // session exists: hold them and play them once it does, so their notices reach the user.
+    const early: CopilotEvent[] = [];
+    const previousId = record.copilotSessionId ?? null;
     const session = await this.#copilot.reopenSession({
       cwd: record.cwd,
       sessionId: record.copilotSessionId ?? null,
@@ -1183,6 +1203,7 @@ export class SessionHost {
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
+        else early.push(event);
       },
       onPermission: (request) => this.#copilotApproval(liveRef.current, request),
       onQuestion: (request) => this.#copilotQuestion(liveRef.current, request),
@@ -1214,7 +1235,14 @@ export class SessionHost {
       starting: false,
     };
     liveRef.current = live;
+    if (previousId && session.id !== previousId) {
+      // The CLI could not resume the conversation and started an empty one: it has neither the harness
+      // instructions nor anything said so far. Send both with the next prompt (see #prepareAndPrompt).
+      record.copilotGreeted = false;
+      record.copilotRecap = true;
+    }
     record.copilotSessionId = session.id;
+    for (const event of early.splice(0)) this.#onCopilotEvent(live, event);
     Object.assign(record, session.contextSelection());
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
@@ -1261,6 +1289,8 @@ export class SessionHost {
       note?: string;
       /** The session that wrote it (message_session), or the one an app report is about. */
       sender?: MessageSender;
+      /** A retry of the last message: the thread already shows it, so no second bubble. */
+      retry?: boolean;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -1285,7 +1315,7 @@ export class SessionHost {
       // Send now: stop the running turn, then send this message as the next one.
       await this.abort(sessionId);
     }
-    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note, options.sender);
+    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note, options.sender, options.retry === true);
     started.settled.catch((error) => this.#failRun(live, error));
     return { queued: false };
   }
@@ -1644,8 +1674,13 @@ export class SessionHost {
     const lastUser = [...this.#timeline.list(sessionId)].reverse().find((item) => item.kind === 'user');
     const text = lastUser && lastUser.kind === 'user' ? lastUser.text : this.#live.get(sessionId)?.lastPrompt;
     if (!text) throw fail('there is nothing to retry yet', 409);
-    await this.message(sessionId, text, [], {
+    // The same message again, with what was attached and quoted to it; the thread already shows it once.
+    await this.message(sessionId, text, lastUser?.kind === 'user' ? lastUser.attachments ?? [] : [], {
+      quotes: lastUser?.kind === 'user' ? lastUser.quotes : undefined,
+      from: lastUser?.kind === 'user' ? lastUser.from : undefined,
+      sender: lastUser?.kind === 'user' ? lastUser.sender : undefined,
       note: 'The previous attempt failed or was interrupted. Continue the same task from where it stopped, check what is already done, and do not repeat completed steps.',
+      retry: true,
     });
   }
 
@@ -1677,12 +1712,15 @@ export class SessionHost {
     quotes?: string[],
     note?: string,
     sender?: MessageSender,
+    retry = false,
   ): Promise<{ settled: Promise<void> }> {
     live.starting = true;
+    live.cancelStart = false;
     try {
-      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender);
+      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry);
     } finally {
       live.starting = false;
+      live.cancelStart = false;
     }
   }
 
@@ -1694,8 +1732,12 @@ export class SessionHost {
     quotes?: string[],
     note?: string,
     sender?: MessageSender,
+    retry = false,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
+    // PI can still be finishing the last turn (its settle hooks, an automatic compaction) when the engine
+    // already counts it as over: prompting then fails with "Agent is already processing". Wait for it.
+    if (live.session) await live.session.waitForIdle().catch(() => undefined);
     // A model deferred from a previous turn takes effect now, before the prompt composes,
     // so the turn it was picked during finished on its own model.
     await this.#applyPendingModel(live);
@@ -1708,13 +1750,26 @@ export class SessionHost {
     }
     if (record.backend === 'copilot' && !record.copilotGreeted) {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
+      // The engine's MCP endpoint serves howlness's own tools (see copilotMcpTools); without it the CLI has none of them.
+      const mcp = this.#engineUrl() !== null;
       const sections = harnessSections({
         backend: 'copilot',
         presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
-        artifacts: this.#engineUrl() !== null,
-        rename: this.#engineUrl() !== null,
+        artifacts: mcp,
+        rename: mcp,
+        emoji: mcp,
+        notes: mcp,
+        plan: mcp,
+        nextSteps: mcp,
         contributed: this.#contributedPrompt(record),
       });
+      if (record.copilotRecap) {
+        const recap = transcriptText(this.#timeline.list(record.id), { limit: 40 });
+        prompt = `<previous_conversation>\nThe app could not resume your earlier conversation with the user, so you start without it. `
+          + `This is the end of that chat as the user sees it${mcp ? ` (read_session with session_id ${record.id} and part=transcript reads earlier items)` : ''}:\n`
+          + `${recap}\n</previous_conversation>\n\n${prompt}`;
+        record.copilotRecap = false;
+      }
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
       if (process.env.HOWLNESS_DEBUG) console.error(`[session] harness instructions (copilot)\n${sections.join('\n\n')}`);
       record.copilotGreeted = true;
@@ -1724,7 +1779,7 @@ export class SessionHost {
     live.lastPrompt = text;
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
-    this.#appendUser(live, text, attachments, from, quotes, sender);
+    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender);
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const bySession = this.#sentBySession.delete(record.id);
     const byUser = !bySession && (!from || from === 'resend');
@@ -1733,6 +1788,21 @@ export class SessionHost {
     if (record.kind === 'orchestrator') {
       const digest = await this.#digest(record);
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
+    }
+    if (live.cancelStart) {
+      // Stop was pressed while this turn was still being prepared: it never reaches the model.
+      this.#timeline.append(record.id, {
+        kind: 'cancelled',
+        id: timelineItemId('cx'),
+        at: nowIso(),
+        text,
+        runId: '',
+        attachments: attachments.length ? attachments : undefined,
+        quotes: quotes?.length ? quotes : undefined,
+      });
+      this.#hub.publish({ type: 'message.cancelled', sessionId: record.id, runId: '', text });
+      this.#publishSummary(record);
+      return { settled: Promise.resolve() };
     }
     const settled = new Promise<void>((resolve, reject) => {
       live.settleResolve = resolve;
@@ -1856,6 +1926,7 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) return;
     const live = this.#live.get(sessionId);
+    if (live?.starting && !live.running) live.cancelStart = true;
     if (!live) {
       // No turn of this process can be waiting: settle what the stored metadata still says is pending.
       this.#settleWaiting(record, this.#meta(record), nowIso());
@@ -2311,6 +2382,11 @@ export class SessionHost {
         this.#copilotUsage(live, event.usage);
         return;
       }
+      case 'plan': {
+        // The CLI keeps its own plan; show it in the same panel as a PI session's todo_write.
+        this.writeTodos(record.id, event.todos);
+        return;
+      }
       case 'compaction': {
         record.copilotGreeted = false;
         live.lastContext = undefined;
@@ -2406,6 +2482,8 @@ export class SessionHost {
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
       ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '')
+      // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
+      ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd), toolName)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
         request.toolCall.name ?? '',
@@ -2482,7 +2560,8 @@ export class SessionHost {
       return {
         steering: false,
         questions: this.#copilot.cachedStatus()?.questions ?? false,
-        plan: false,
+        // The CLI's own plan updates and set_goal/todo_write over the engine's MCP endpoint fill the panel.
+        plan: true,
         artifacts: true,
         subagents: false,
         skills: true,
@@ -2736,18 +2815,13 @@ export class SessionHost {
       createdAt: nowIso(),
       decision: null,
     };
+    // No timeout, like ask_user: a card left while the user is away waits for them (the session shows
+    // "needs you" and notifies) instead of being denied in their name, which told the agent to give up.
+    // The ways out are the user's answer or stopping the turn.
     return new Promise<ApprovalDecision>((resolve) => {
-      const timer = setTimeout(() => {
-        live.approvals.delete(approval.id);
-        approval.decision = 'deny';
-        this.#saveMeta(live.record, live.meta);
-        this.#hub.publish({ type: 'approval.resolved', sessionId: live.record.id, approvalId: approval.id, decision: 'deny' });
-        resolve('deny');
-      }, APPROVAL_TIMEOUT_MS);
       live.approvals.set(approval.id, {
         approval,
         resolve: (decision) => {
-          clearTimeout(timer);
           live.approvals.delete(approval.id);
           resolve(decision);
         },
@@ -3014,8 +3088,10 @@ export class SessionHost {
     if (depth > MAX_SUBAGENT_DEPTH) {
       return { childId: '', ok: false, text: 'Sub-agents cannot start more sub-agents this deep. Do the work here instead.' };
     }
+    // Parallel task calls check this at the same moment: count the children still being created too.
+    const spawning = this.#spawning.get(parent.record.id) ?? 0;
     const running = this.records().filter((record) => record.parentId === parent.record.id && this.#live.get(record.id)?.running).length;
-    if (running >= MAX_SUBAGENTS_PER_SESSION) {
+    if (running + spawning >= MAX_SUBAGENTS_PER_SESSION) {
       return { childId: '', ok: false, text: `Too many sub-agents are running (${MAX_SUBAGENTS_PER_SESSION}). Wait for one to finish.` };
     }
     const scope = this.#scopes.get(parent.record.scopeId);
@@ -3029,6 +3105,7 @@ export class SessionHost {
     } catch (error) {
       return { childId: '', ok: false, text: messageOf(error) };
     }
+    this.#spawning.set(parent.record.id, spawning + 1);
     const child = await this.create({
       scope,
       title: `${name} · ${request.task.slice(0, 40)}`,
@@ -3048,6 +3125,10 @@ export class SessionHost {
       thinking: choices.thinking ?? parent.record.thinking ?? null,
       from: 'session',
       sender: this.#senderOf(parent.record),
+    }).finally(() => {
+      const left = (this.#spawning.get(parent.record.id) ?? 1) - 1;
+      if (left > 0) this.#spawning.set(parent.record.id, left);
+      else this.#spawning.delete(parent.record.id);
     });
     parent.meta.subagents.push({
       childId: child.record.id,
@@ -3094,8 +3175,14 @@ export class SessionHost {
 
   #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string): SubagentResult {
     const childLive = this.#live.get(childRecord.id);
-    const text = childLive?.lastText ?? '';
-    const ok = childRecord.state !== 'error';
+    // Only a turn that ended on its own is a result: a stopped or failed one is reported as such,
+    // and its last message (an intermediate one) is labelled, not passed off as the answer.
+    const ok = childRecord.state === 'idle';
+    const last = childLive?.lastText ?? '';
+    const text = ok ? last
+      : childRecord.state === 'interrupted'
+        ? `The sub-agent was stopped before it finished.${last ? ` Its last message was:\n${last}` : ''}`
+        : `The sub-agent failed.${last ? ` Its last message was:\n${last}` : ''}`;
     // The parent is no longer blocked inside a task call: it can answer questions again.
     childRecord.parentWaits = null;
     this.#save();
@@ -3349,6 +3436,10 @@ export class SessionHost {
           const target = this.#records.get(sessionId)!;
           const choices = this.validChoices({ model, effort, mode }, target.backend ?? 'openrouter');
           if (approvals && !APPROVAL_MODES.has(approvals as ApprovalMode)) throw new Error(`unknown approval mode "${approvals}"; approvals: ask, safe, all`);
+          if (approvals && loosensApprovals(this.#policyFor(target).mode, approvals as ApprovalMode)) {
+            throw new Error(`only the user can let a session run more tools without asking: it runs with approvals ${this.#policyFor(target).mode}, `
+              + `and an agent may only make that stricter (${approvals} is looser). Ask the user to change it in that session's perm picker`);
+          }
           if (skills) {
             const known = listSkills(target.cwd).map((skill) => skill.name);
             const unknown = skills.filter((name) => !known.includes(name));

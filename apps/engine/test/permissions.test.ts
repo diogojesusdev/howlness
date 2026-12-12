@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor, readOnlyDenial } from '../src/pi/permissions.js';
 import { DEFAULT_POLICY } from '../src/config.js';
+import { loosensApprovals, presetToolDenial } from '../src/policy.js';
 
 const policy = { ...DEFAULT_POLICY, mode: 'safe' as const };
 
@@ -177,5 +178,39 @@ describe('per-session approval mode', () => {
     expect(session.alwaysAllow).toEqual(['edit']);
     expect(classify('bash', { command: 'rm -rf /' }, session, new Set())).toBe('deny');
     expect(classify('bash', { command: 'npm test' }, session, new Set(['bash']))).toBe('allow');
+  });
+});
+describe('standing allowances never lift the deny list', () => {
+  it('keeps deny patterns and secret paths in force after "allow for session" or "always allow"', () => {
+    const always = { ...DEFAULT_POLICY, mode: 'safe' as const, alwaysAllow: ['bash', 'read'] };
+    expect(classify('bash', { command: 'git push --force origin main' }, always, new Set())).toBe('deny');
+    expect(classify('bash', { command: 'git push --force origin main' }, policy, new Set(['bash']))).toBe('deny');
+    expect(classify('read', { path: '/home/me/.ssh/id_rsa' }, always, new Set())).toBe('deny');
+    expect(classify('read', { path: '/home/me/.ssh/id_rsa' }, policy, new Set(['read']))).toBe('deny');
+    expect(classify('bash', { command: 'npm test' }, always, new Set())).toBe('allow');
+  });
+});
+
+describe('loosensApprovals', () => {
+  it('lets an agent make a session stricter, never looser', () => {
+    expect(loosensApprovals('safe', 'all')).toBe(true);
+    expect(loosensApprovals('ask', 'safe')).toBe(true);
+    expect(loosensApprovals('all', 'safe')).toBe(false);
+    expect(loosensApprovals('safe', 'ask')).toBe(false);
+    expect(loosensApprovals('safe', 'safe')).toBe(false);
+  });
+});
+
+describe('presetToolDenial (Copilot sessions)', () => {
+  it('refuses the tools a preset leaves out', () => {
+    const explorer = { name: 'Explorer', tools: ['read', 'grep'], excludeTools: [] };
+    expect(presetToolDenial(explorer, 'edit')).toMatch(/does not change files/);
+    expect(presetToolDenial(explorer, 'bash')).toMatch(/does not run commands/);
+    expect(presetToolDenial(explorer, 'read')).toBeNull();
+    const reviewer = { name: 'Code reviewer', excludeTools: ['edit', 'write'] };
+    expect(presetToolDenial(reviewer, 'edit')).toMatch(/does not change files/);
+    expect(presetToolDenial(reviewer, 'delete')).toMatch(/does not change files/);
+    expect(presetToolDenial(reviewer, 'bash')).toBeNull();
+    expect(presetToolDenial({ name: 'Default' }, 'edit')).toBeNull();
   });
 });

@@ -34,6 +34,18 @@ export function policyFor(policy: ApprovalPolicy, approvals: ApprovalMode | null
   return approvals ? { ...policy, mode: approvals } : policy;
 }
 
+/** How much each mode lets run without asking: ask < safe < all. */
+const MODE_RANK: Record<ApprovalMode, number> = { ask: 0, safe: 1, all: 2 };
+
+/**
+ * Whether moving a session from `current` to `next` lets more tools run without asking. Only the user
+ * may do that: an agent (configure_session) can make a session stricter, never looser, or a prompt
+ * injection could switch a session to "allow all" and then message it.
+ */
+export function loosensApprovals(current: ApprovalMode, next: ApprovalMode): boolean {
+  return MODE_RANK[next] > MODE_RANK[current];
+}
+
 const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
 const SHELL = new Set(['bash', 'powershell']);
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
@@ -131,8 +143,8 @@ export function classify(
   policy: ApprovalPolicy,
   sessionAllowed: Set<string>,
 ): PermissionDecision {
-  if (sessionAllowed.has(toolName) || policy.alwaysAllow.includes(toolName)) return 'allow';
-
+  // Deny patterns and secret paths come first: a tool the user allowed for the session or for good
+  // ("allow bash") must not also allow the commands and files the user said are never allowed.
   const command = typeof input.command === 'string' ? input.command : '';
   for (const pattern of policy.denyPatterns) {
     if (command && matchesPattern(command, pattern)) return 'deny';
@@ -143,6 +155,8 @@ export function classify(
   if (PATH_TOOLS.has(toolName) && typeof input.path === 'string' && isSensitivePath(String(input.path))) {
     return policy.mode === 'ask' ? 'ask' : 'deny';
   }
+
+  if (sessionAllowed.has(toolName) || policy.alwaysAllow.includes(toolName)) return 'allow';
 
   if (toolName.startsWith('howlness_')) return 'allow';
   if (INTERNAL_TOOLS.has(toolName)) return 'allow';
@@ -337,5 +351,21 @@ export function notesWriteDenial(
     && value.replace(/\\/g, '/').toLowerCase().includes(needle);
   if (SHELL.has(toolName) && mentions(input.command)) return NOTES_DENIAL;
   if (WRITE_PATH_TOOLS.has(toolName) && mentions(input.path)) return NOTES_DENIAL;
+  return null;
+}
+
+/**
+ * Why a Copilot session may not run a tool its preset leaves out: a preset with a tool list (Explorer) or
+ * excluded tools (Code reviewer) promises not to change files or run commands, and the CLI has every tool.
+ */
+export function presetToolDenial(preset: { name: string; tools?: string[]; excludeTools?: string[] }, toolName: string): string | null {
+  const changes = toolName === 'edit' || toolName === 'delete' || toolName === 'move';
+  const shell = toolName === 'bash';
+  if (!changes && !shell) return null;
+  const listed = preset.tools?.length ? preset.tools : null;
+  const excluded = preset.excludeTools ?? [];
+  const has = (name: string) => (!listed || listed.includes(name)) && !excluded.includes(name);
+  if (changes && !has('edit') && !has('write')) return `The ${preset.name} agent does not change files, so this tool was refused.`;
+  if (shell && !has('bash')) return `The ${preset.name} agent does not run commands, so this tool was refused.`;
   return null;
 }

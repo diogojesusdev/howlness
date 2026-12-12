@@ -98,6 +98,15 @@ let queueBusy = $state<string | null>(null);
 const session = $derived(store.activeSession);
 const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
+/**
+ * A turn the engine lost (a restart or crash mid-turn) leaves the session interrupted with nothing in the
+ * thread to act on: a turn the user stopped has its cancelled message, a failed one its error with Retry.
+ */
+const resumable = $derived.by(() => {
+  if (session?.state !== 'interrupted') return false;
+  const last = store.timeline.at(-1);
+  return !!last && last.kind !== 'cancelled' && last.kind !== 'error';
+});
 const streaming = $derived(store.streaming);
 
 // "Clear visually" (MAI's Clear): the chat hides everything up to the moment of the click and the session's history
@@ -913,6 +922,14 @@ const kindLabel = $derived(session && !lead
           <div class="ws-working hl-live" role="status" aria-live="off">
             <Spinner size={10} /> <span class="hl-live-label">{live.label}…</span>
             {#if liveSeconds !== null}<span class="ws-faint">{liveSeconds}s</span>{/if}
+          </div>
+        {:else if resumable}
+          <div class="banner small hl-error-banner">
+            <span>The app stopped while this session was working, so its last turn did not finish.</span>
+            <Button size="sm" class={` ${retrying ? 'is-busy' : ''}`} disabled={retrying} title="Continue the same task from where it stopped" onclick={retry}>
+              {#if retrying}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}
+              Resume
+            </Button>
           </div>
         {/if}
       </div>

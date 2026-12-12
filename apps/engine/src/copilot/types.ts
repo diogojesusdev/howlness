@@ -70,7 +70,21 @@ export type CopilotEvent =
   | { type: 'usage'; usage: CopilotUsage }
   | { type: 'context'; used: number; size: number }
   | { type: 'compaction' }
+  /** The CLI's own plan (ACP `plan` update): its whole list of entries, each time it changes. */
+  | { type: 'plan'; todos: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string };
+
+/** ACP `plan` entries (`{ content, priority, status }`) as todo items; null when the update carries no list. */
+export function planTodos(update: Record<string, unknown>): Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> | null {
+  if (!Array.isArray(update.entries)) return null;
+  return update.entries
+    .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+    .map((entry): { content: string; status: 'pending' | 'in_progress' | 'completed' } => ({
+      content: typeof entry.content === 'string' ? entry.content.trim() : '',
+      status: entry.status === 'in_progress' || entry.status === 'completed' ? entry.status : 'pending',
+    }))
+    .filter((entry) => entry.content);
+}
 
 export const FALLBACK_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 

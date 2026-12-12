@@ -90,6 +90,8 @@ export const BUILTIN_PRESETS: Preset[] = [
     description: 'Reviews a change for correctness, risks and missing tests. Never edits the code.',
     builtin: true,
     color: '#e0af68',
+    // "Never edits the code" is enforced, not only asked for: it may still run tests with bash.
+    excludeTools: ['edit', 'write'],
     systemPromptAppend:
       'You are a senior code reviewer. Review the change you are given against the local code: correctness first, then '
       + 'risks (data loss, security, concurrency), then missing tests, then maintainability. Read the real files; do not '
