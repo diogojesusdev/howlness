@@ -422,8 +422,10 @@ export class SessionHost {
       if (record.state === 'needs') {
         record.state = 'interrupted';
         changed = true;
-        settleDead.push(record);
       }
+      // Whatever state the index says, no turn of this process is waiting yet: a card still open in the
+      // stored metadata (a crash, an older build, a turn that ended without settling) can never be answered.
+      settleDead.push(record);
       // Sessions that had skills before the history existed start with what they were given.
       if (!record.skillUses && record.skills?.length) {
         record.skillUses = record.skills.map((name) => ({ at: record.createdAt, name, how: 'picked' as const }));
@@ -436,7 +438,12 @@ export class SessionHost {
       }
       this.#records.set(record.id, record);
     }
-    for (const record of settleDead) this.#settleWaiting(record, this.#meta(record), nowIso());
+    for (const record of settleDead) {
+      const meta = this.#meta(record);
+      if (meta.questions.some((item) => !item.answeredAt && !item.dismissedAt) || meta.approvals.some((item) => !item.decision)) {
+        this.#settleWaiting(record, meta, nowIso());
+      }
+    }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
   }
@@ -1772,6 +1779,12 @@ export class SessionHost {
     live.running = false;
     const runId = live.runId ?? '';
     live.runId = null;
+    // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
+    if (live.questions.size || live.approvals.size) {
+      live.questions.clear();
+      live.approvals.clear();
+    }
+    this.#settleWaiting(live.record, live.meta, nowIso());
     live.record.state = aborted ? 'interrupted' : 'idle';
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;
@@ -1798,6 +1811,9 @@ export class SessionHost {
     const runId = live.runId ?? '';
     live.running = false;
     live.runId = null;
+    live.questions.clear();
+    live.approvals.clear();
+    this.#settleWaiting(live.record, live.meta, nowIso());
     live.record.state = 'error';
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;

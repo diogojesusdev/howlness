@@ -108,7 +108,9 @@ $effect(() => {
   clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
 });
 /** An agent question waits for an answer: the main prompt box is not the place to reply. */
-const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt && !item.dismissedAt));
+// It only locks the box while the question's card is in the thread: a lock with no card to answer is a dead end.
+const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt && !item.dismissedAt
+  && store.timeline.some((entry) => entry.kind === 'question' && entry.question.id === item.id)));
 
 /**
  * View density, one reading preference with three steps (the segmented control in the metrics footer):
