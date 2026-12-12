@@ -18,6 +18,7 @@ import { CopilotHost } from './copilot/host.js';
 import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
+import { TerminalManager } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
@@ -130,6 +131,10 @@ async function main(): Promise<void> {
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
   const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'app://howlness']);
+  // The Terminal tab's shells: they live here, so they outlive the tab and a reload of the window.
+  const terminals = new TerminalManager();
+  scopes.use({ removed: (id) => terminals.closeScope(id) });
+  server.socket('/terminals/', (id, ws) => terminals.attach(id, ws));
   const startedAt = Date.now();
 
   /** The memory of one scope, for the routes below. */
@@ -484,6 +489,32 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       return readTextFile(scope.path, url.searchParams.get('path') ?? '');
     })
+    // The Terminal tab: interactive shells in the scope folder. Output and keystrokes go over /terminals/:id.
+    .get('/api/terminals/profiles', () => terminals.profiles())
+    .get('/api/scopes/:id/terminals', ({ params }) => {
+      if (!scopes.get(params.id)) throw new HttpError(404, 'scope not found');
+      return terminals.list(params.id);
+    })
+    .post('/api/scopes/:id/terminals', async ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const input = (body ?? {}) as { profile?: unknown; cols?: unknown; rows?: unknown };
+      return terminals.create(scope.id, scope.path, {
+        profile: typeof input.profile === 'string' ? input.profile : undefined,
+        cols: typeof input.cols === 'number' ? input.cols : undefined,
+        rows: typeof input.rows === 'number' ? input.rows : undefined,
+      });
+    })
+    .put('/api/terminals/:id', ({ params, body }) => {
+      const input = jsonBody<{ title?: unknown }>(body);
+      if (typeof input.title !== 'string') throw new HttpError(400, 'title must be a string');
+      return terminals.rename(params.id, input.title);
+    })
+    .post('/api/terminals/:id/restart', ({ params }) => terminals.restart(params.id))
+    .delete('/api/terminals/:id', ({ params }) => {
+      terminals.close(params.id);
+      return { ok: true };
+    })
     // The Artifacts tab's terminal: run one command in the scope folder and stream
     // its output back as plain text. Aborting the request kills the process tree.
     .post('/api/scopes/:id/exec', async ({ params, body, res }) => {
@@ -795,6 +826,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
+    terminals.dispose();
     await sessions.dispose();
     await copilot.dispose();
     await models.close();

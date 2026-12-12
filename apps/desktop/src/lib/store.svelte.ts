@@ -59,7 +59,7 @@ import { ChatCache } from './chatCache';
 import { messageDraft } from './drafts.svelte';
 
 /** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'repoArtifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;

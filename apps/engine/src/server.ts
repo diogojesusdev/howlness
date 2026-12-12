@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 import { EventHub } from './ws.js';
 
 export type Handler = (ctx: RequestContext) => Promise<unknown> | unknown;
@@ -44,6 +44,8 @@ export class ApiServer {
   #wss: WebSocketServer;
   #token: string;
   #allowedOrigins: Set<string>;
+  /** Other WebSocket endpoints by path prefix (`/terminals/` → the rest of the path), all behind the app token. */
+  #sockets = new Map<string, (rest: string, ws: WebSocket) => void>();
   hub: EventHub;
   port = 0;
 
@@ -55,9 +57,15 @@ export class ApiServer {
     this.#wss = new WebSocketServer({ noServer: true });
     this.#server.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      if (url.pathname !== '/events' || !this.#authorized(req, url)) {
+      const extra = [...this.#sockets].find(([prefix]) => url.pathname.startsWith(prefix) && url.pathname.length > prefix.length);
+      if ((url.pathname !== '/events' && !extra) || !this.#authorized(req, url)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
+        return;
+      }
+      if (extra) {
+        const [prefix, handler] = extra;
+        this.#wss.handleUpgrade(req, socket, head, (ws) => handler(decodeURIComponent(url.pathname.slice(prefix.length)), ws));
         return;
       }
       this.#wss.handleUpgrade(req, socket, head, (ws) => {
@@ -68,6 +76,12 @@ export class ApiServer {
         }
       });
     });
+  }
+
+  /** A WebSocket endpoint under `prefix` (ending in `/`); the handler gets the rest of the path. */
+  socket(prefix: string, handler: (rest: string, ws: WebSocket) => void): this {
+    this.#sockets.set(prefix, handler);
+    return this;
   }
 
   get(path: string, handler: Handler): this {

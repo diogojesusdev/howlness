@@ -5,7 +5,7 @@ import path from 'node:path';
  * (scripts/package-engine.mjs) and the dev launcher (scripts/dev-electron.mjs).
  * Dependencies stay external: they are resolved from node_modules next to the bundle.
  */
-export const ENGINE_EXTERNALS = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml', 'esbuild'];
+export const ENGINE_EXTERNALS = ['@earendil-works/*', 'ws', 'mammoth', 'xlsx', 'jszip', 'pdfjs-dist', 'playwright-core', 'yaml', 'esbuild', 'node-pty'];
 
 export function engineBuildOptions(root, outfile) {
   return {

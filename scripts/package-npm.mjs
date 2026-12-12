@@ -38,7 +38,9 @@ const desktop = path.join(root, 'apps', 'desktop');
  * --ignore-scripts, and the smoke test checks the engine still boots without them.
  */
 // protobufjs (a dependency of PI): its postinstall only prints a version-scheme warning to stderr.
-export const REVIEWED_INSTALL_SCRIPTS = ['protobufjs'];
+// node-pty (the Terminal tab): `install` only checks for or compiles the native module and `postinstall` tidies a
+// source build; the package ships prebuilt binaries for Windows and macOS, which load without either.
+export const REVIEWED_INSTALL_SCRIPTS = ['protobufjs', 'node-pty'];
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 

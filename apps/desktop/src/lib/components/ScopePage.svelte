@@ -27,6 +27,8 @@ import SessionArtifacts from './SessionArtifacts.svelte';
 import RunControl from './RunControl.svelte';
 import SourceControl from './SourceControl.svelte';
 import Spinner from './Spinner.svelte';
+import TerminalPanel from './TerminalPanel.svelte';
+import { terminals } from '../terminals.svelte';
 
 let git = $state<ScopeGitRepo[] | null>(null);
 let openError = $state<string | null>(null);
@@ -193,6 +195,12 @@ $effect(() => {
   if (qaSession !== undefined && key !== qaSession) progressView.qa = null;
   qaSession = key;
 });
+// The Terminal tab's count: its shells keep running when the tab is closed, so the badge says they are there.
+const terminalCount = $derived(scope ? terminals.list(scope.id).length : 0);
+$effect(() => {
+  const id = scope?.id;
+  if (id) untrack(() => void terminals.load(id).catch(() => undefined));
+});
 // A tab only OpenSpec folders have falls back to Sessions elsewhere.
 $effect(() => {
   if (tab === 'retro' && scope && !scope.openspec) store.scopeView = 'sessions';
@@ -293,6 +301,10 @@ $effect(() => {
     <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Files
     </Tab>
+    <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
+      <Icon name="terminal" size={14} />Terminal
+      {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
+    </Tab>
     <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
       <Icon name="artifact" size={14} />Artifacts
       {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
@@ -346,6 +358,8 @@ $effect(() => {
       <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={() => loadGit(true)} onOpenSession={openSession} />
     {:else if tab === 'retro' && scope?.openspec}
       <OpenSpecRetro scopeId={scope.id} />
+    {:else if tab === 'terminal'}
+      <TerminalPanel scopeId={scope?.id ?? ''} />
     {:else if tab === 'repoArtifacts'}
       <RepoArtifacts scopeId={scope?.id ?? ''} />
     {:else if tab === 'notes'}

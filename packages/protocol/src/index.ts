@@ -843,6 +843,44 @@ export interface AgentMemoryState {
   priorities: MemoryPriority[];
 }
 
+/** A shell the Terminal tab can start (`GET /api/terminals/profiles`); the first is the default. */
+export interface TerminalProfile {
+  id: string;
+  label: string;
+}
+
+/** One interactive terminal of a scope's Terminal tab. It lives in the engine, so it outlives the tab. */
+export interface TerminalInfo {
+  id: string;
+  scopeId: string;
+  title: string;
+  profile: string;
+  cwd: string;
+  pid: number | null;
+  createdAt: string;
+  /** Set once the shell has exited; the terminal stays listed (and restartable) until it is closed. */
+  exitCode: number | null;
+}
+
+/** `GET /api/terminals/profiles`. `available` is false where the native PTY module could not load. */
+export interface TerminalProfiles {
+  available: boolean;
+  error: string | null;
+  profiles: TerminalProfile[];
+}
+
+/** Engine → page over a terminal's WebSocket (`/terminals/:id`). */
+export type TerminalServerMessage =
+  | { type: 'output'; data: string }
+  | { type: 'exit'; code: number }
+  /** The terminal restarted: clear the screen before the new shell's output. */
+  | { type: 'reset' };
+
+/** Page → engine over a terminal's WebSocket. */
+export type TerminalClientMessage =
+  | { type: 'input'; data: string }
+  | { type: 'resize'; cols: number; rows: number };
+
 /**
  * A stage that ships with howlness but runs only where the user turned it on
  * (`OpenSpecScopeSettings.shippedStages`), such as SonarQube, which needs Docker.
