@@ -120,16 +120,18 @@ function add(argv) {
   git(['-c', 'core.longpaths=true', 'worktree', 'add', '-b', branch, destination, base]);
   console.log(`worktree: ${toPosix(path.relative(root, destination))} on ${branch} (from ${base})`);
 
+  // The pinned Node toolchain is needed with or without --install: the tests refuse to run without it.
+  if (!fs.existsSync(NODE_BIN)) {
+    console.log('worktree: warning: .tools/node/node.exe not found; set HOWLNESS_NODE to a Node 22.19+ binary');
+  } else {
+    linkPath(path.join(root, '.tools'), path.join(destination, '.tools'));
+  }
+
   if (install) {
     console.log('worktree: npm install (full isolation)');
     const result = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['install'], { cwd: destination, stdio: 'inherit', shell: isWindows });
     if (result.status !== 0) fail('npm install failed; the worktree is still registered');
   } else {
-    if (!fs.existsSync(NODE_BIN)) {
-      console.log('worktree: warning: .tools/node/node.exe not found; set HOWLNESS_NODE to a Node 22.19+ binary');
-    } else {
-      linkPath(path.join(root, '.tools'), path.join(destination, '.tools'));
-    }
     let linked = 0;
     for (const relative of LINKED_DEPS) {
       if (linkPath(path.join(root, relative), path.join(destination, relative))) linked += 1;
