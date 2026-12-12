@@ -115,10 +115,9 @@ body { overflow: hidden; }
 .hl-thinking { border: 1px dashed var(--border); padding: 6px 10px; color: var(--muted); font-size: 12.5px; }
 .hl-thinking summary { cursor: pointer; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
 
-/* tool calls: one stack, borders shared, so a run of tools costs one gap instead of two */
+/* tool calls: a plain stack of rows, no outline or fill */
 .hl-tools { display: grid; gap: 0; margin: 0; min-width: 0; }
-.hl-tool { border: 1px solid var(--border); background: #201c19; min-width: 0; }
-.hl-tool + .hl-tool { border-top: 0; }
+.hl-tool { min-width: 0; }
 .hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); list-style: none; min-width: 0; }
 .hl-tool > summary::-webkit-details-marker { display: none; }
 .hl-tool[open] > summary { border-bottom: 1px solid var(--border); }
