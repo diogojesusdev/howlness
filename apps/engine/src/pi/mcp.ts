@@ -1,14 +1,6 @@
 import path from 'node:path';
 import type { McpTestResult } from '@howlness/protocol';
-import {
-  createCodemodeExtension,
-  createMcpExtension,
-  createToolSearchExtension,
-  type ExtensionFactory,
-  type LoadedMcpConfig,
-  type McpServerEntry,
-} from '@earendil-works/pi-coding-agent';
-import { McpClient, StdioTransport, StreamableHttpTransport } from '@earendil-works/pi-mcp';
+import type { ExtensionFactory, LoadedMcpConfig, McpServerEntry } from '@earendil-works/pi-coding-agent';
 import { expandMcpEnv, getMcpServer, sessionMcpConfig } from '../mcp.js';
 import { paths, VERSION } from '../paths.js';
 
@@ -17,7 +9,9 @@ import { paths, VERSION } from '../paths.js';
  * do not, so every session that should see MCP tools gets these factories.
  * `requested` names the on-request servers this session asked for (see `sessionMcpConfig`).
  */
-export function mcpExtensionFactories(cwd: string, requested: string[] = []): ExtensionFactory[] {
+export async function mcpExtensionFactories(cwd: string, requested: string[] = []): Promise<ExtensionFactory[]> {
+  // Loaded here, not at the top of the file: the Copilot-only install does not have these packages.
+  const { createCodemodeExtension, createMcpExtension, createToolSearchExtension } = await import('@earendil-works/pi-coding-agent');
   return [
     createCodemodeExtension(),
     createToolSearchExtension(),
@@ -59,13 +53,20 @@ export async function probeMcpServer(cwd: string, name: string): Promise<McpTest
     return { ok: false, tools: [], error: 'Enable this server for the folder before testing it.' };
   }
   const config = server.config;
+  let pi: typeof import('@earendil-works/pi-mcp');
+  try {
+    pi = await import('@earendil-works/pi-mcp');
+  } catch {
+    return { ok: false, tools: [], error: 'Testing a server needs the PI tooling, which the Copilot-only install does not include.' };
+  }
+  const { McpClient, StdioTransport, StreamableHttpTransport } = pi;
   const client = new McpClient({
     name: 'howlness',
     version: VERSION,
     requestTimeoutMs: 15_000,
     connectTimeoutMs: 12_000,
   });
-  let stdio: StdioTransport | null = null;
+  let stdio: InstanceType<typeof StdioTransport> | null = null;
   try {
     if (server.transport === 'stdio') {
       const declared = config.cwd ? expanded(config.cwd)! : '';

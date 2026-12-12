@@ -20,6 +20,7 @@ import {
   isSafeExternalUrl,
   nextZoomLevel,
   npmRelaunchCommand,
+  parseEdition,
   originOf,
   zoomActionForKey,
   type NodeStatus,
@@ -47,6 +48,16 @@ const layout = detectLayout({
 });
 // Installer and npm run the bundled engine and behave like a release; only dev has sources, tsx and devtools.
 const released = layout !== 'dev';
+// The Copilot-only payload says so in its package.json; the engine (a child process) reads it from the environment.
+if (layout === 'npm') {
+  let manifest: string | null = null;
+  try {
+    manifest = fs.readFileSync(path.join(appDir, 'package.json'), 'utf8');
+  } catch {
+    // an unreadable manifest means the full edition
+  }
+  if (parseEdition(manifest) === 'copilot') process.env.HOWLNESS_EDITION = 'copilot';
+}
 const checkBootRequested = process.argv.includes(CHECK_BOOT_FLAG);
 const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
 const hiddenE2e = !released && process.env.HOWLNESS_E2E_HIDDEN === '1';

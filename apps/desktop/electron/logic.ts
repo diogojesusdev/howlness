@@ -154,6 +154,16 @@ export function detectLayout(input: LayoutInput): Layout {
   return input.hasBundledEngine ? 'npm' : 'dev';
 }
 
+/** `howlness.edition` of a payload's package.json: `copilot` for the Copilot-only install, null for the full one. */
+export function parseEdition(packageJson: string | null): 'copilot' | null {
+  try {
+    const parsed = JSON.parse(packageJson ?? '') as { howlness?: { edition?: unknown } };
+    return parsed.howlness?.edition === 'copilot' ? 'copilot' : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The command a taskbar pin made from the window runs in the npm layout: the launcher, which applies updates first. */
 export function npmRelaunchCommand(node: string | null | undefined, launcher: string | null | undefined): string | null {
   if (!node || !launcher) return null;

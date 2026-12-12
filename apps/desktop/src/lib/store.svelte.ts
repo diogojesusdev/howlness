@@ -703,6 +703,11 @@ class Store {
     return this.session(this.sessionId);
   }
 
+  /** The Copilot-only install: there is no OpenRouter (PI) backend to choose, configure or hand a session to. */
+  get copilotOnly(): boolean {
+    return this.app?.edition === 'copilot';
+  }
+
   /** The backend new sessions use. Older engine states only carry it in settings. */
   get backend(): BackendId {
     return this.app?.backend ?? this.app?.settings.backend ?? 'openrouter';

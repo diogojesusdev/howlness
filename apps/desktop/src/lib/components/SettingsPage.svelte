@@ -190,8 +190,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
   <Card as="section" aria-label="Agent backend" icon="bot" title="Agent backend">
     {#snippet actions()}
-<Chip variant="count">{backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
+<Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
 {/snippet}
+    {#if !store.copilotOnly}
     <div class="hl-row" role="radiogroup" aria-label="Agent backend">
       {#each backendOptions as option (option.id)}
         <Button class={` ${backend === option.id ? 'on' : ''} ${saving === 'backend' ? 'is-busy' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note} onclick={() => void chooseBackend(option.id)}>
@@ -201,6 +202,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       {/each}
     </div>
     <small class="ws-faint">{backendOptions.find((option) => option.id === backend)?.note} New sessions use this backend; existing sessions keep the one they started on.</small>
+    {:else}
+      <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter (PI), run <code>npx howlness --full</code>.</small>
+    {/if}
 
     {#if backend === 'copilot'}
       <div class="copilot-status">
@@ -249,6 +253,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
+  {#if !store.copilotOnly}
   <Card as="section" aria-label="OpenRouter" icon="key-round" title="OpenRouter">
     {#snippet actions()}
 <Chip variant="count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</Chip>
@@ -265,6 +270,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
     </div>
   </Card>
+  {/if}
 
   <Card as="section" aria-label="Defaults" icon="sliders" title="Defaults for new sessions">
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
@@ -348,8 +354,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     <div class="hl-chips">
       <Chip><Icon name="activity" size={11} />engine {store.app?.version}</Chip>
       <Chip><Icon name="cpu" size={11} />node {store.app?.node}</Chip>
-      <Chip><Icon name="blocks" size={11} />PI SDK 1.8.0</Chip>
-      {#if store.app?.openrouter}<Chip tone="ok"><Icon name="check" size={11} />OpenRouter ready</Chip>{:else}<Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>{/if}
+      {#if store.copilotOnly}
+        <Chip><Icon name="terminal" size={11} />Copilot-only install</Chip>
+      {:else}
+        <Chip><Icon name="blocks" size={11} />PI SDK 1.8.0</Chip>
+        {#if store.app?.openrouter}<Chip tone="ok"><Icon name="check" size={11} />OpenRouter ready</Chip>{:else}<Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>{/if}
+      {/if}
       <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</Chip>
     </div>
     <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>

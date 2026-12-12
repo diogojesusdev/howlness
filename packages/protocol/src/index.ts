@@ -1960,6 +1960,8 @@ export interface AppState {
   version: string;
   node: string;
   dataDir: string;
+  /** `copilot`: the Copilot-only install, which has no OpenRouter (PI) backend at all. Absent on older engines (= `full`). */
+  edition?: 'full' | 'copilot';
   openrouter: boolean;
   /** Non-secret fingerprint of the OpenRouter key in use (prefix and last 4), never the key itself. */
   openrouterKeyHint?: string | null;

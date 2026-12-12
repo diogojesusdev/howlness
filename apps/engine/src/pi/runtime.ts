@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ModelInfo } from '@howlness/protocol';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { openRouterKey } from '../config.js';
+import { COPILOT_ONLY, PI_UNAVAILABLE } from '../edition.js';
 import { paths } from '../paths.js';
 import { ensureDir, readJson, writeJson } from '../store.js';
 import { startMockProvider, type MockProvider } from './mock.js';
@@ -48,6 +49,12 @@ export class ModelHost {
   }
 
   async #start(): Promise<void> {
+    if (COPILOT_ONLY) {
+      // The PI packages are not installed: never try to load them.
+      this.error = PI_UNAVAILABLE;
+      this.#models = [];
+      return;
+    }
     try {
       await this.#warmUp();
     } catch (error) {

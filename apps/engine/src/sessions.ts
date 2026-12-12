@@ -39,6 +39,7 @@ import type {
 } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
+import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
@@ -796,6 +797,7 @@ export class SessionHost {
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
+    if (backend === 'openrouter' && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     if (backend === 'copilot') {
       if (!(await this.#copilot.ready())) {
         const status = this.#copilot.cachedStatus();
@@ -1061,6 +1063,8 @@ export class SessionHost {
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
     if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
+    // A session written by the full install cannot be reopened here: say why instead of failing to load PI.
+    if (COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     model = withContextLimit(model, record.contextLimit);
     const { DefaultResourceLoader, SessionManager, SettingsManager, createAgentSession } = await loadPiSdk();
     const agentDir = path.join(paths.root(), 'pi-agent');
@@ -1121,7 +1125,7 @@ export class SessionHost {
             ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
             : null,
         }),
-        ...mcpExtensionFactories(record.cwd, record.mcp ?? []),
+        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [])),
       ],
     });
     await loader.reload();
@@ -1341,6 +1345,7 @@ export class SessionHost {
    * can write it, assembled from the transcript and plan. The old session is left as it was, with a link to the new one.
    */
   async handoff(sessionId: string, input: { backend?: string | null; model?: string | null }): Promise<HandoffResult> {
+    if (COPILOT_ONLY && parseBackend(String(input.backend ?? '')) === 'openrouter') throw fail(PI_UNAVAILABLE, 409);
     const old = this.#records.get(sessionId);
     if (!old) throw fail('session not found', 404);
     if (old.parentId) throw fail('A sub-agent cannot be continued on its own: continue the session that started it.', 409);
@@ -3525,6 +3530,7 @@ export class SessionHost {
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
           if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), copilot`);
+          if (wantedBackend === 'openrouter' && COPILOT_ONLY) throw new Error(PI_UNAVAILABLE);
           const choices = this.validChoices({ model, effort, mode }, wantedBackend);
           const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd).some((skill) => skill.name === name));
           if (unknownSkills.length) {
@@ -3664,7 +3670,7 @@ export class SessionHost {
   }
 
   #catalog(record: SessionRecord): SessionCatalog {
-    const backends: string[] = ['openrouter'];
+    const backends: string[] = COPILOT_ONLY ? [] : ['openrouter'];
     if (this.#copilot.cachedModels().length) backends.push('copilot');
     return {
       presets: listAgents(record.cwd)

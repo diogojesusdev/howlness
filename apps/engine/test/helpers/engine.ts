@@ -20,6 +20,8 @@ export interface HarnessOptions {
   /** Reuse a stopped engine's folders to test what a restart sees. */
   dataDir?: string;
   workspace?: string;
+  /** Extra environment for the engine process (it overrides the harness defaults, e.g. HOWLNESS_FAKE_MODEL). */
+  env?: Record<string, string>;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -48,6 +50,7 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
       HOWLNESS_PORT: String(port),
       HOWLNESS_TOKEN: TOKEN,
       HOWLNESS_DATA_DIR: dataDir,
+      ...options.env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

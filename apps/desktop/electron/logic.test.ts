@@ -8,6 +8,7 @@ import {
   appUserModelId,
   detectLayout,
   npmRelaunchCommand,
+  parseEdition,
   parseLayout,
   originOf,
   atLeast,
@@ -250,6 +251,16 @@ describe('taskbar identity', () => {
       appIconPath: input.iconPath,
       appIconIndex: 0,
     });
+  });
+});
+
+describe('edition', () => {
+  it('reads the Copilot-only edition from the payload, and treats anything else as the full one', () => {
+    expect(parseEdition('{"howlness":{"edition":"copilot","electron":"45.7.0"}}')).toBe('copilot');
+    expect(parseEdition('{"howlness":{"electron":"45.7.0"}}')).toBeNull();
+    expect(parseEdition('{"howlness":{"edition":"full"}}')).toBeNull();
+    expect(parseEdition('not json')).toBeNull();
+    expect(parseEdition(null)).toBeNull();
   });
 });
 

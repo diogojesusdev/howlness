@@ -13,6 +13,7 @@ import { TimelineStore } from './timeline.js';
 import { SessionHost } from './sessions.js';
 import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
+import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
 import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
@@ -153,7 +154,8 @@ async function main(): Promise<void> {
     version: VERSION,
     node: process.version,
     dataDir: paths.root(),
-    openrouter: !!openRouterKey(),
+    edition: EDITION,
+    openrouter: !COPILOT_ONLY && !!openRouterKey(),
     openrouterKeyHint: keyHint(openRouterKey()),
     mock: FAKE_MODEL,
     bootId: BOOT_ID,
@@ -172,7 +174,7 @@ async function main(): Promise<void> {
     .get('/api/state', () => state())
     .get('/api/models', async ({ url }) => {
       // An open session keeps the backend it started on, so its picker may need the other catalog.
-      const wanted = url.searchParams.get('backend') || settings.get().backend;
+      const wanted = COPILOT_ONLY ? 'copilot' : url.searchParams.get('backend') || settings.get().backend;
       return { models: wanted === 'copilot' ? await copilot.listModels() : await models.list() };
     })
     .get('/api/copilot/status', async () => copilot.status(true))
@@ -344,7 +346,7 @@ async function main(): Promise<void> {
     .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
-      if (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
+      if (!COPILOT_ONLY && typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
         // Kept in the process only: the desktop shell reads the OS keychain at launch.
         process.env.OPENROUTER_API_KEY = patch.openrouterKey.trim();
         void models.refreshCache();
@@ -821,6 +823,8 @@ async function main(): Promise<void> {
   // The delay lets the UI's first state/chat requests through before the SDK's
   // synchronous module evaluation blocks the event loop for a few seconds.
   const bootModels = async () => {
+    // The Copilot-only install does not have the PI packages: there is no model runtime to start.
+    if (COPILOT_ONLY) return;
     await models.init();
     stage('models');
     // Catalog refresh (OpenRouter pricing/models) never blocks startup.

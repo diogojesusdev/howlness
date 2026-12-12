@@ -34,12 +34,12 @@ $effect(() => {
     const current = session.backend ?? 'openrouter';
     // Start on the other backend when it is ready: that is the usual reason to hand a session over.
     const other: BackendId = current === 'copilot' ? 'openrouter' : 'copilot';
-    backend = loaded[other].length ? other : current;
+    backend = !store.copilotOnly && loaded[other].length ? other : current;
     model = handoffDefaultModel(loaded[backend], backend, session, store.app?.settings.lastUsed?.[backend]?.model ?? null);
   });
 });
 
-const backendOptions = $derived((['openrouter', 'copilot'] as BackendId[]).map((id) => ({
+const backendOptions = $derived(((store.copilotOnly ? ['copilot'] : ['openrouter', 'copilot']) as BackendId[]).map((id) => ({
   value: id,
   label: LABELS[id],
   hint: catalogs && !catalogs[id].length ? 'not ready' : (session.backend ?? 'openrouter') === id ? 'current' : undefined,

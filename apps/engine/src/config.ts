@@ -1,4 +1,5 @@
 import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
+import { COPILOT_ONLY } from './edition.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
 
@@ -43,7 +44,7 @@ export class SettingsStore {
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     if (this.#settings.defaultPresetId === 'harness') this.#settings.defaultPresetId = null;
     this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
-    this.#settings.backend = this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
   }
 
   get(): Settings {
@@ -58,7 +59,8 @@ export class SettingsStore {
       copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
       lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
     };
-    if (this.#settings.backend !== 'copilot') this.#settings.backend = 'openrouter';
+    // The Copilot-only install has no other backend to choose.
+    this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
   }
