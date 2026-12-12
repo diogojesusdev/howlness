@@ -383,10 +383,40 @@ const promptMarks = $derived(visibleTimeline
   .map((item) => ({ id: item.id, label: promptLabel(item.text) })));
 
 function promptLabel(text: string): string {
-  const line = text.split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+  const line = firstLine(text);
   if (!line) return '(empty prompt)';
   return line.length > 90 ? `${line.slice(0, 90)}…` : line;
 }
+
+/** The first non-empty line of a message, without its indentation. */
+function firstLine(text: string): string {
+  return text.split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+}
+
+/** What this session was first asked, for the header's line when the agent set no goal. */
+const firstPrompt = $derived.by(() => {
+  const item = store.timeline.find((entry): entry is Extract<TimelineItem, { kind: 'user' }> => entry.kind === 'user');
+  return item ? item.text.trim() : '';
+});
+
+/**
+ * The header's one answer to "why this session and what is it doing": the goal the agent wrote down, or the prompt it
+ * was started with, with the plan's state. Always rendered, empty or not, so switching sessions never moves the thread.
+ */
+const headline = $derived.by(() => {
+  const goal = store.plan.goal;
+  const todos = store.plan.todos;
+  const asked = firstLine(firstPrompt);
+  const text = goal
+    ? `Goal: ${goal.objective}`
+    : asked ? `Asked: ${asked.length > 120 ? `${asked.slice(0, 120)}…` : asked}` : '';
+  return {
+    text,
+    status: goal && goal.status !== 'active' ? goal.status : '',
+    steps: todos.length > 0 ? `${todos.filter((todo) => todo.status === 'completed').length}/${todos.length} steps` : '',
+    title: goal ? `${goal.objective}${goal.doneWhen ? ` — DoD: ${goal.doneWhen}` : ''}` : firstPrompt,
+  };
+});
 
 let markOffsets = $state<number[]>([]);
 let scrollTop = $state(0);
@@ -1055,6 +1085,21 @@ const kindLabel = $derived(session && !lead
           </span>
         </div>
       </div>
+      <div class="hl-headline" title={headline.title || undefined}>
+        {#if headline.text}<span class="hl-headline-text">{headline.text}</span>{/if}
+        {#if headline.status}
+          {#if headline.text}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
+          <span class="hl-headline-status {headline.status}">{headline.status}</span>
+        {/if}
+        {#if headline.steps}
+          {#if headline.text || headline.status}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
+          <span class="hl-headline-steps">{headline.steps}</span>
+        {/if}
+        {#if live}
+          {#if headline.text || headline.status || headline.steps}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
+          <span class="hl-headline-live"><Spinner size={10} /><span class="hl-headline-live-text">{live.label}</span></span>
+        {/if}
+      </div>
       <div class="ws-chips">
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
         {#if session.branch}<Chip><Icon name="git-branch" size={12} />{session.branch}</Chip>{/if}
@@ -1489,6 +1534,19 @@ const kindLabel = $derived(session && !lead
   }
   .ws-messages-wrap > :global(.hl-jump-latest:hover) { background: #38301a; }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The header's one line of why and what now: the same height on every session, so the thread never moves under it. */
+  .hl-headline {
+    display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 16px;
+    font: 11.5px var(--mono); line-height: 16px; color: var(--muted);
+  }
+  .hl-headline-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-headline-sep { flex: none; color: var(--faint); }
+  .hl-headline-status { flex: none; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  .hl-headline-status.done { color: var(--ok); }
+  .hl-headline-status.blocked { color: var(--error); }
+  .hl-headline-steps { flex: none; color: var(--faint); }
+  .hl-headline-live { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; color: var(--accent); }
+  .hl-headline-live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }

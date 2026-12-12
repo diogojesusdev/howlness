@@ -457,11 +457,12 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         label: 'Set the goal',
         description:
           'Set or redefine the end state this session is working towards, so the user can see it and you do not drift from it. '
-          + 'Call it when an objective spans more than a couple of steps, and again when the goal changes. An empty objective '
-          + 'clears it. This is not the task list: use todo_write for the steps.',
-        promptSnippet: 'set_goal: keep the end state visible, and update it when it changes.',
+          + 'Call it on your first turn whenever the work will take more than a couple of steps — a delegation, a change across '
+          + 'files, anything with a plan — because a session without a goal looks idle to the user. Call it again when the goal '
+          + 'changes. An empty objective clears it. This is not the task list: use todo_write for the steps.',
+        promptSnippet: 'set_goal: give the session its goal on the first turn of any non-trivial work, and update it when it changes.',
         promptGuidelines: [
-          'Set the goal early for multi-step work: a short title of the outcome, about 8 words (under 70 characters), not the method; put detail in done_when.',
+          'Set the goal on the first turn for multi-step work — a delegation, a multi-file change, anything with a plan: a session without a goal looks idle to the user. A short title of the outcome, about 8 words (under 70 characters), not the method; put detail in done_when.',
           'Set status "done" when it is met and "blocked" when something outside your control stops it.',
         ],
         parameters: schema({
