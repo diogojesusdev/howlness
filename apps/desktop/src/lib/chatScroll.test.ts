@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM_SLACK, followAfterScroll, isHistoryPress, mayStick } from './chatScroll';
+import { BOTTOM_SLACK, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
 
 describe('followAfterScroll', () => {
   it('stops following as soon as the reader scrolls up', () => {
@@ -19,6 +19,10 @@ describe('followAfterScroll', () => {
     expect(followAfterScroll(true, { top: 1000, lastTop: 900, distance: 0 })).toBe(true);
   });
 
+  it('keeps following when a finished turn folding away drags the view down to the new bottom', () => {
+    expect(followAfterScroll(true, { top: 700, lastTop: 1400, distance: 0 })).toBe(true);
+  });
+
   it('does not treat a one-pixel rounding wobble as scrolling up', () => {
     expect(followAfterScroll(true, { top: 999.5, lastTop: 1000, distance: 0.5 })).toBe(true);
   });
@@ -29,6 +33,26 @@ describe('mayStick', () => {
     expect(mayStick(true, false)).toBe(true);
     expect(mayStick(true, true)).toBe(false);
     expect(mayStick(false, false)).toBe(false);
+  });
+});
+
+describe('followFor and withFollow', () => {
+  it('follows a session nothing is recorded for, and the new-session thread', () => {
+    expect(followFor({}, 's1')).toBe(true);
+    expect(followFor({ s1: false }, 's2')).toBe(true);
+    expect(followFor({ s1: false }, null)).toBe(true);
+  });
+
+  it('reads a session back the way the reader left it, without touching the others', () => {
+    const flags = withFollow({}, 's1', false);
+    expect(followFor(flags, 's1')).toBe(false);
+    expect(followFor(flags, 's2')).toBe(true);
+  });
+
+  it('keeps the same map when nothing changes, so writing it cannot loop', () => {
+    const flags = { s1: false };
+    expect(withFollow(flags, 's1', false)).toBe(flags);
+    expect(withFollow(flags, 's1', true)).not.toBe(flags);
   });
 });
 

@@ -7,13 +7,14 @@ import Menu from '../ui/Menu.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import { tick, type Snippet } from 'svelte';
+import { tick, untrack, type Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { followAfterScroll, isHistoryPress, mayStick } from '../chatScroll';
+import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
@@ -213,7 +214,9 @@ $effect(() => {
   void store.sessionId;
   foldOverride = {};
   resetChatFolds();
-  follow = true;
+  // Follow is per session: a thread comes back the way the reader left it, and a new one follows. Untracked, so
+  // remembering a flag does not re-run this and reset every fold.
+  follow = untrack(() => followsSession(store.sessionId));
 });
 
 function isFolded(entry: ProcessEntry): boolean {
@@ -289,6 +292,18 @@ $effect(() => {
   }
 });
 
+$effect(() => {
+  // The thread's own output is not the only thing that moves the bottom: the live strip and the queue appear and go
+  // above the composer, and a resize does the same. Pin again whenever the visible height changes, while following.
+  const box = scroller;
+  if (!box) return;
+  const observer = new ResizeObserver(() => {
+    if (follow && mayStick(follow, selectingInThread())) box.scrollTop = box.scrollHeight;
+  });
+  observer.observe(box);
+  return () => observer.disconnect();
+});
+
 /** Text is selected inside the thread: moving the view would drop the selection the reader is working on. */
 function selectingInThread(): boolean {
   const selection = window.getSelection();
@@ -298,7 +313,14 @@ function selectingInThread(): boolean {
 
 /** The reader took over (scroll up, click, select, expand): stop following until they return to the bottom. */
 function pauseFollow() {
-  follow = false;
+  setFollow(false);
+}
+
+/** Changes whether this thread follows, and remembers it for when the reader comes back to the session. */
+function setFollow(next: boolean) {
+  if (follow === next) return;
+  follow = next;
+  rememberFollow(store.sessionId, next);
 }
 
 $effect(() => {
@@ -322,7 +344,7 @@ let lastTop = 0;
 function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-  follow = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance });
+  setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
   lastTop = scroller.scrollTop;
   scrollTop = scroller.scrollTop;
 }
@@ -330,7 +352,7 @@ function onScroll() {
 /** Back to the newest output, and follow it again from there. */
 function jumpToLatest() {
   if (!scroller) return;
-  follow = true;
+  setFollow(true);
   scroller.scrollTop = scroller.scrollHeight;
 }
 
@@ -372,10 +394,12 @@ $effect(() => {
 });
 
 $effect(() => () => {
-  // a different session starts its own thread: forget where the old prompts were
+  // a different session starts its own thread: forget where the old prompts were, and do not read the switch's own
+  // scroll event (down the new thread from wherever it landed) as the reader scrolling back up
   void store.sessionId;
   markOffsets = [];
   scrollTop = 0;
+  lastTop = 0;
 });
 
 /** The prompt the top of the chat is at, or the last one above it. */
@@ -393,7 +417,7 @@ function jumpToPrompt(id: string) {
   const node = scroller?.querySelector<HTMLElement>(`[data-prompt-id="${CSS.escape(id)}"]`);
   if (!scroller || !node) return;
   const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-  follow = false;
+  setFollow(false);
   scroller.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' });
 }
 
@@ -421,6 +445,10 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
     store.toast('error', error instanceof Error ? error.message : String(error));
     throw error;
   }
+  // Sending is a request for what happens next: come back to the newest output and follow it again, even when the
+  // reader had scrolled up into the history. The queue row and the new prompt are in the DOM by then.
+  await tick();
+  jumpToLatest();
 }
 
 function focusComposer() {
