@@ -114,8 +114,8 @@ const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt 
 
 /**
  * View density, one reading preference with three steps (the segmented control in the metrics footer):
- * - quiet: drops the noise (reasoning, successful read-only lookups, context compaction, the optional "next steps"
- *   rows);
+ * - quiet: drops the noise (reasoning, the agent's running commentary before its final reply, successful read-only
+ *   lookups, context compaction, the optional "next steps" rows), leaving each turn's final reply and its tool calls;
  * - normal: drops that noise, except the proposed next steps;
  * - verbose: nothing dropped.
  * Density only hides noise. A step group never folds on its own: it stays open until the reader clicks its header, at
@@ -148,7 +148,7 @@ function setDensity(next: Density) {
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: reasoning, successful file reads, compactions and next steps are hidden.',
+  quiet: 'Quiet: only each final reply and its tool calls show; reasoning, interim notes, file reads, compactions and next steps are hidden.',
   normal: 'Normal: reasoning, successful file reads and compactions are hidden.',
   verbose: 'Verbose: nothing is hidden.'
 };
@@ -175,6 +175,19 @@ function isQuiet(item: TimelineItem): boolean {
   }
 }
 
+/** Quiet view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
+function dropInterimNotes(items: TimelineItem[]): TimelineItem[] {
+  if (density !== 'quiet') return items;
+  const keep = new Set<string>();
+  let last: string | null = null;
+  for (const item of items) {
+    if (item.kind === 'user') { if (last) keep.add(last); last = null; }
+    else if (item.kind === 'assistant') last = item.id;
+  }
+  if (last) keep.add(last);
+  return items.filter((item) => item.kind !== 'assistant' || keep.has(item.id));
+}
+
 const folded = $derived.by(() => {
   const cutoff = clearedAt;
   const timeline = cutoff
@@ -182,7 +195,7 @@ const folded = $derived.by(() => {
       || (item.kind === 'question' && !item.question.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : store.timeline;
-  return foldCancelled(timeline.filter((item) => !isQuiet(item)));
+  return foldCancelled(dropInterimNotes(timeline.filter((item) => !isQuiet(item))));
 });
 const visibleTimeline = $derived(folded.items);
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
