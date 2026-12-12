@@ -86,5 +86,6 @@ describe('concurrent message starts', () => {
     expect(prompts).toHaveLength(2);
     expect(prompts.join('\n')).toContain('Report A.');
     expect(prompts.join('\n')).toContain('Report B.');
-  });
+    // The first import of sessions.ts (PI types, every engine module) alone can take over 10 s on a busy machine.
+  }, 60_000);
 });
