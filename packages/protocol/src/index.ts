@@ -1190,6 +1190,8 @@ export interface SessionSummary {
   /** For review sessions. */
   reviewId?: string | null;
   hasQuestions?: boolean;
+  /** When the open question was asked of another session (a launched session's parent), which one answers it. */
+  questionFor?: MessageSender | null;
   temporary?: boolean;
   subagentsRunning?: number;
   /** Messages queued for this session while it works. */
@@ -1618,6 +1620,14 @@ export interface Question {
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;
+  /**
+   * The session that was asked instead of the user: a session launched by another
+   * session asks the one that started it (ask_user with ask="parent"). Absent means
+   * the user, who can answer it either way.
+   */
+  askedOf?: MessageSender | null;
+  /** Who answered it, when that was a session rather than the user. */
+  answeredBy?: MessageSender | null;
   /** Set when the turn was stopped before an answer: the question no longer waits. */
   dismissedAt?: string | null;
   /** Files (images included) the user attached to the answer. */
@@ -1861,7 +1871,7 @@ export type EngineEvent =
   | { type: 'context'; sessionId: string; seq: number; at: string; used: number; size: number | null; }
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
   | { type: 'question.asked'; sessionId: string; seq: number; at: string; question: Question; }
-  | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; }
+  | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; answeredBy?: MessageSender | null; }
   /** The user stopped the turn before answering: the question is settled and waits for nothing. */
   | { type: 'question.dismissed'; sessionId: string; seq: number; at: string; questionId: string; }
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }

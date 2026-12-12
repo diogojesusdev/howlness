@@ -131,9 +131,20 @@ async function dismiss() {
   }}>
   <div class="hl-ask-tag">
     <Icon name={answered ? 'circle-check' : dismissed ? 'circle-x' : 'message-circle-question'} size={13} />
-    {#if answered}Answered{:else if dismissed}Dismissed{:else}Question for you{/if}
+    {#if answered}
+      Answered{question.answeredBy ? ` by ${question.answeredBy.title}` : ''}
+    {:else if dismissed}
+      Dismissed
+    {:else if question.askedOf}
+      Asked of {question.askedOf.title}
+    {:else}
+      Question for you
+    {/if}
     {#if question.ref}<span class="ws-faint">· {question.ref}</span>{/if}
   </div>
+  {#if question.askedOf && !settled}
+    <div class="hl-ask-context">It asked <strong>{question.askedOf.title}</strong>, which can answer it; you can answer it here too.</div>
+  {/if}
   {#if question.context}
     <div class="hl-ask-context"><Markdown text={question.context} /></div>
   {/if}
@@ -143,7 +154,7 @@ async function dismiss() {
   <div class="hl-ask-q"><Markdown text={content.ask} /></div>
 
   {#if answered}
-    <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>Answer:</strong> {question.answer || 'Attachments only'}</div>
+    <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>{question.answeredBy ? `${question.answeredBy.title} answered:` : 'Answer:'}</strong> {question.answer || 'Attachments only'}</div>
     {#if question.answerAttachments?.length}
       <div class="hl-chips">
         <AttachmentChips files={question.answerAttachments} />

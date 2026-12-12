@@ -1,7 +1,9 @@
 /** Harness instructions shared by every backend. */
 
 export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
-  + 'context in the tool call, then wait for the result. Never end a turn by saying you are blocked or need clarification. '
+  + 'context in the tool call, then wait for the result. When this session was started by another session, a decision about how to '
+  + 'carry out that work goes to it instead, with ask: "parent" (it can answer; if it cannot, the user is asked). '
+  + 'Never end a turn by saying you are blocked or need clarification. '
   + 'Use suggest_next_steps before your final reply when a sensible next step exists.';
 
 export const RICH_GUIDANCE = [

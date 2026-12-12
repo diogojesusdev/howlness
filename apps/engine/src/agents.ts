@@ -65,6 +65,7 @@ const CUSTOM_TOOLS = new Set([
   'wait_for_session',
   'watch_session',
   'configure_session',
+  'answer_question',
   'openspec_status',
   'openspec_run_stage',
   'record_decision',

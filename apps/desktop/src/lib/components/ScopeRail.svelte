@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark } from '../orchestration';
+import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { api } from '../api';
@@ -681,7 +681,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {:else if archived}
             <Icon name="archive" size={11} />
           {:else if mark}
-            <StateMark state={mark} />
+            <StateMark state={mark} title={mark === 'needs' ? waitingText(session) : undefined} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -729,7 +729,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">

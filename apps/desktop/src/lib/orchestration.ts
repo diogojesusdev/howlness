@@ -93,10 +93,19 @@ export function waitingFor(orchestrator: SessionSummary, sessions: SessionSummar
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/**
+ * What a session marked `needs` waits for: the user, or the session its question went to
+ * (ask_user with ask="parent").
+ */
+export function waitingText(session: SessionSummary): string {
+  const asked = session.questionFor;
+  return asked ? `Waiting for ${asked.title}` : 'Waiting for your answer';
+}
+
 /** The line under a launched session's name (MAI's `subtitleOf`). */
 export function launchedLine(session: SessionSummary): { text: string; tone: '' | 'amber' | 'green' | 'red' } {
   switch (launchedState(session)) {
-    case 'needs': return { text: 'Waiting for your answer', tone: 'amber' };
+    case 'needs': return { text: waitingText(session), tone: 'amber' };
     case 'running': return { text: 'Working…', tone: 'green' };
     case 'error': return { text: session.state === 'interrupted' ? 'Stopped' : 'Failed · see the session', tone: 'red' };
     default: return session.lastResult

@@ -138,6 +138,10 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const hasToolResult = lastMessage?.role === 'tool';
   const toolResults = messages.filter((message) => message.role === 'tool').length;
   const wantsAsk = /\[ask\]|ask me/i.test(text);
+  // [ask-parent]: ask the session that started this one instead of the user.
+  const wantsAskParent = /\[ask-parent\]/i.test(text) && !hasToolResult;
+  // A launched session's question to the session that started it: the parent answers it, as a real one would.
+  const askedById = /\(`([\w.-]+)`\) asks you to decide/.exec(text)?.[1] ?? '';
   const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
   const wantsPlan = /\[plan\]/i.test(text);
   const wantsNotes = /\[notes\]/i.test(text) && !hasToolResult;
@@ -302,7 +306,14 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     return;
   }
 
-  if (!hasToolResult && (wantsAsk || wantsTool || wantsSub || wantsOrch)) {
+  if (!hasToolResult && askedById) {
+    sendToolCall(send, 'answer_question', { session_id: askedById, answer: 'Use the focused approach (the mock parent decided)' });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (!hasToolResult && (wantsAsk || wantsAskParent || wantsTool || wantsSub || wantsOrch)) {
     const call = wantsSub
       ? {
         name: 'task',
@@ -313,7 +324,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
           name: 'start_session',
           args: { prompt: 'Child session work', title: 'Child from orchestrator' },
         }
-        : wantsAsk
+        : wantsAskParent
           ? {
             name: 'ask_user',
             args: {
@@ -321,12 +332,23 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
               context: 'This is what the mock provider asks to exercise the question card.',
               choices: ['The focused change (recommended)', 'The broader refactor'],
               allow_freeform: true,
+              ask: 'parent',
             },
           }
-          : {
-            name: 'bash',
-            args: { command: 'echo hello from the mock provider' },
-          };
+          : wantsAsk
+            ? {
+              name: 'ask_user',
+              args: {
+                question: 'Which approach should I take for the change?',
+                context: 'This is what the mock provider asks to exercise the question card.',
+                choices: ['The focused change (recommended)', 'The broader refactor'],
+                allow_freeform: true,
+              },
+            }
+            : {
+              name: 'bash',
+              args: { command: 'echo hello from the mock provider' },
+            };
     send({
       tool_calls: [{
         index: 0,

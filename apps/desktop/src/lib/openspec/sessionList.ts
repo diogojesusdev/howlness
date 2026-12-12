@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtUsd } from '../format';
-import { launchedState, stateMark, waitingFor } from '../orchestration';
+import { launchedState, stateMark, waitingFor, waitingText } from '../orchestration';
 import type { RailRowInfo } from '../railGroups';
 import { isJobStage, ordinal, stageClass, stageIcon } from './stageStyle';
 
@@ -55,7 +55,7 @@ export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNul
   const driving = session.kind === 'orchestrator' && state !== 'needs' ? waitingFor(session, all) : [];
   if (driving.length > 0) return { text: `Orchestrating… ${driving.map((item) => item.openspec?.stage ?? item.title).join(', ')}`, tone: 'green' };
   switch (state) {
-    case 'needs': return { text: 'Waiting for your answer', tone: 'amber' };
+    case 'needs': return { text: waitingText(session), tone: 'amber' };
     case 'running': return { text: 'Working…', tone: 'green' };
     case 'error': return { text: session.state === 'interrupted' ? 'Stopped' : 'Failed · see the session', tone: 'red' };
     default:

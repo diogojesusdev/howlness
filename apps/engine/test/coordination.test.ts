@@ -10,6 +10,8 @@ import {
   MAX_TURN_WAITS,
   READ_TOTAL_MAX,
   senderNote,
+  sessionAnswer,
+  parentQuestion,
   sessionIdOf,
   TOO_MANY_CONFIGURES,
   TOO_MANY_WAITS,
@@ -111,11 +113,37 @@ describe('who may be messaged, renamed or archived', () => {
     expect(archiveRefusal(me, target())).toBeNull();
     expect(archiveRefusal(me, target({ running: true }))).toBe('it is working right now');
     expect(archiveRefusal(me, target({ waitingOn: 'q' }))).toBe('it waits for the user\'s answer');
+    expect(archiveRefusal(me, target({ waitingOn: 'q', waitingOnSession: { id: 'p1', title: 'Launcher' } }))).toBe('it waits for another session\'s answer');
     expect(archiveRefusal(me, target({ id: 'o' }))).toBe('that is this session');
     expect(archiveRefusal(me, target({ kind: 'orchestrator' }))).toBe('it is the orchestrator or a change master, which are always kept');
     expect(renameRefusal(me, target({ running: true }))).toBeNull();
     expect(renameRefusal(me, target({ id: 'o' }))).toBeNull();
     expect(renameRefusal(me, target({ scopeId: 'other' }))).toMatch(/no session/);
+  });
+
+  it('names the session a question was asked of, not the user', () => {
+    expect(messageRefusal(me, target({ waitingOn: 'Which branch?', waitingOnSession: { id: 'p1', title: 'Launcher' } })))
+      .toBe('that session waits for "Launcher" (p1) to answer "Which branch?". It asked that session instead of the user, so only that session answers it');
+  });
+});
+
+describe('a launched session asks the session that started it', () => {
+  it('tells the parent who asks, what the question is and how to answer it', () => {
+    const text = parentQuestion({
+      child: { id: 'child-1234', title: 'Child' },
+      question: { ref: 'Q-abc123', question: 'Which branch should I work on?', context: 'Two branches touch this file.', choices: ['main', 'feature'] },
+    });
+    expect(text.startsWith('howlness: The session "Child" (`child-1234`) asks you to decide')).toBe(true);
+    expect(text).toContain('Question Q-abc123: Which branch should I work on?');
+    expect(text).toContain('Two branches touch this file.');
+    expect(text).toContain('Choices: "main" / "feature"');
+    expect(text).toContain('Answer it with answer_question (session_id "child-1234")');
+    expect(text).toContain('If the decision really belongs to the user');
+  });
+
+  it('reads as that session\'s answer in the asking session\'s tool result', () => {
+    expect(sessionAnswer({ id: 'p1', title: 'Launcher' }, 'Use main'))
+      .toBe('The session "Launcher" (`p1`), which started this session, answered: Use main');
   });
 });
 

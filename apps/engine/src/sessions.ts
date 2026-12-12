@@ -79,8 +79,10 @@ import {
   leadRole,
   messageRefusal,
   oneLine,
+  parentQuestion,
   renameRefusal,
   senderNote,
+  sessionAnswer,
   transcriptText,
   WaitGraph,
   type CoordinatedSession,
@@ -158,6 +160,11 @@ export interface SessionRecord {
   skillUses?: SkillUse[];
   parentId?: string | null;
   launchedBy?: string | null;
+  /**
+   * Set while a foreground sub-agent blocks the session that started it inside its
+   * task call: that session cannot answer a question until the child finishes.
+   */
+  parentWaits?: boolean | null;
   /** The session that last sent this one a message with message_session, and when. */
   messagedBy?: string | null;
   messagedAt?: string | null;
@@ -253,7 +260,7 @@ const MAX_SKILL_USES = 200;
 const COPILOT_MCP_TOOLS = new Set([
   'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
-  'configure_session', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
+  'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
 ]);
 
 const cleanTitle = (text: string): string => String(text ?? '')
@@ -429,6 +436,11 @@ export class SessionHost {
       // Sessions that had skills before the history existed start with what they were given.
       if (!record.skillUses && record.skills?.length) {
         record.skillUses = record.skills.map((name) => ({ at: record.createdAt, name, how: 'picked' as const }));
+        changed = true;
+      }
+      // No task call of this process waits inside a parent anymore, so a resumed child may ask it again.
+      if (record.parentWaits) {
+        record.parentWaits = null;
         changed = true;
       }
       // Sessions that predate the emoji still get one, so every row has a face.
@@ -613,6 +625,9 @@ export class SessionHost {
     const meta = live?.meta ?? this.#meta(record);
     const pendingQuestions = meta.questions.filter((question) => !question.answeredAt && !question.dismissedAt).length;
     const pendingApprovals = meta.approvals.filter((approval) => !approval.decision).length;
+    // A question the user is not asked: it went to the session that started this one, which answers it.
+    const openQuestion = meta.questions.find((question) => !question.answeredAt && !question.dismissedAt);
+    const questionFor = pendingApprovals === 0 ? (openQuestion?.askedOf ?? null) : null;
     const subagentsRunning = this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
     const progress = planProgress(meta.plan);
     return {
@@ -654,6 +669,7 @@ export class SessionHost {
       ...(record.requestAt ? { requestAt: record.requestAt } : {}),
       ...(record.mcp?.length ? { mcp: record.mcp } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
+      ...(questionFor ? { questionFor } : {}),
       temporary: record.temporary === true,
       subagentsRunning,
       queued: meta.queue.length,
@@ -748,6 +764,8 @@ export class SessionHost {
     sender?: MessageSender;
     parentId?: string | null;
     launchedBy?: string | null;
+    /** A foreground sub-agent: its parent waits for it inside the task call, so it cannot answer a question. */
+    parentWaits?: boolean;
     reviewId?: string | null;
     openspec?: OpenSpecSessionTag | null;
     /** Makes the session read-only by policy: it may write only in these folders. */
@@ -859,6 +877,7 @@ export class SessionHost {
       skills: input.skills ?? preset.skills ?? [],
       parentId: input.parentId ?? null,
       launchedBy: input.launchedBy ?? null,
+      ...(input.parentWaits === true ? { parentWaits: true } : {}),
       reviewId: input.reviewId ?? null,
       ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
       writableDirs: input.writableDirs ?? null,
@@ -2548,9 +2567,12 @@ export class SessionHost {
 
   async askUser(
     live: LiveSession,
-    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean },
+    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean; ask?: 'user' | 'parent' },
     options: { rawAnswer?: boolean } = {},
   ): Promise<AskUserReply> {
+    // A launched session may ask the session that started it instead of the user
+    // (ask_user with ask="parent"); when that session cannot answer, the user is asked.
+    const parent = input.ask === 'parent' && options.rawAnswer !== true ? this.#askerOf(live.record) : null;
     const question: Question = {
       id: shortId('q'),
       sessionId: live.record.id,
@@ -2562,9 +2584,10 @@ export class SessionHost {
       createdAt: nowIso(),
       answeredAt: null,
       answer: null,
+      askedOf: parent ? this.#senderOf(parent) : null,
     };
     // No timeout: the turn waits as long as it takes. The tool result is the answer,
-    // so the only ways out are the user's answer or stopping the turn (abort).
+    // so the only ways out are the answer (the user's or the session asked) or stopping the turn (abort).
     return new Promise<AskUserReply>((resolve) => {
       live.questions.set(question.id, {
         question,
@@ -2582,7 +2605,49 @@ export class SessionHost {
       this.#save();
       this.#publishSummary(live.record);
       this.#hub.publish({ type: 'question.asked', sessionId: live.record.id, question });
+      if (parent) this.#askParent(live, question, parent);
     });
+  }
+
+  /**
+   * The session that started `record` (its sub-agent parent, or the session that
+   * launched it) and can answer its questions now, or null when only the user can:
+   * an archived or removed one, one that a foreground task call is blocked on, and
+   * one that is itself waiting for an answer decide nothing yet.
+   */
+  #askerOf(record: SessionRecord): SessionRecord | null {
+    const parentId = record.parentId ?? record.launchedBy;
+    if (!parentId || parentId === record.id || record.parentWaits) return null;
+    const parent = this.#records.get(parentId);
+    if (!parent || parent.archivedAt) return null;
+    if (!parent.cwd || !fs.existsSync(parent.cwd)) return null;
+    if (this.#coordinated(parent.id)?.waitingOn) return null;
+    return parent;
+  }
+
+  /** Hand a question to the session it was asked of; a failure leaves the user as the one to answer it. */
+  #askParent(child: LiveSession, question: Question, parent: SessionRecord): void {
+    const text = parentQuestion({
+      child: child.record,
+      question: {
+        ref: question.ref,
+        question: question.question,
+        context: question.context,
+        choices: question.choices.map((choice) => choice.label),
+      },
+    });
+    void this.message(parent.id, text, [], { from: 'app', sender: this.#senderOf(child.record) }).catch((error: unknown) => {
+      console.error(`[session] could not ask session ${parent.id}: ${messageOf(error)}`);
+      this.#retargetQuestion(child, question);
+    });
+  }
+
+  /** The ask failed: the question is the user's again, as the card they are shown says. */
+  #retargetQuestion(child: LiveSession, question: Question): void {
+    question.askedOf = null;
+    this.#saveMeta(child.record, child.meta);
+    this.#updateItem(child.record.id, `q_${question.id}`, (item) => (item.kind === 'question' ? { ...item, question } : item));
+    this.#hub.publish({ type: 'question.asked', sessionId: child.record.id, question });
   }
 
   async answer(sessionId: string, questionId: string, answer: string, attachments: AttachmentRef[] = []): Promise<void> {
@@ -2593,16 +2658,57 @@ export class SessionHost {
     const text = answer.trim();
     if (!text && attachments.length === 0) throw fail('the answer is empty', 400);
     const reply = pending.raw ? { text, images: [] } : await this.#answerReply(text, attachments);
-    pending.question.answer = text;
+    this.#settleQuestion(live, pending, text, reply, null, attachments);
+  }
+
+  /**
+   * A session answering a question one it launched asked it (ask_user with
+   * ask="parent"). The answer is that session's tool result; the answerer hears
+   * what it answered, and the user can no longer be needed for that question.
+   */
+  async answerQuestion(answeringId: string, input: { sessionId: string; answer: string }): Promise<string> {
+    const asking = this.#records.get(input.sessionId);
+    const answering = this.#records.get(answeringId);
+    if (!asking) throw fail('there is no session with this id', 404);
+    if (!answering) throw fail('this session is gone', 409);
+    const live = this.#live.get(asking.id);
+    const pending = live
+      ? [...live.questions.values()].find((item) => item.question.askedOf?.sessionId === answeringId)
+      : undefined;
+    if (!live || !pending) throw fail(`"${oneLine(asking.title, 80)}" is not waiting for an answer from this session`, 409);
+    const text = input.answer.trim();
+    if (!text) throw fail('the answer is empty', 400);
+    this.#settleQuestion(live, pending, text, { text: sessionAnswer(answering, text), images: [] }, this.#senderOf(answering));
+    return `Answered "${oneLine(asking.title, 80)}" (${asking.id}): ${oneLine(text, 200)}. It carries on with that answer as its tool result.`;
+  }
+
+  /** Marks a waiting question answered and hands its reply to the tool call that is waiting. */
+  #settleQuestion(
+    live: LiveSession,
+    pending: { question: Question; resolve: (reply: AskUserReply) => void },
+    answer: string,
+    reply: AskUserReply,
+    answeredBy: MessageSender | null,
+    attachments: AttachmentRef[] = [],
+  ): void {
+    pending.question.answer = answer;
     pending.question.answeredAt = nowIso();
+    if (answeredBy) pending.question.answeredBy = answeredBy;
     if (attachments.length) pending.question.answerAttachments = attachments;
-    live.meta.questions = live.meta.questions.map((question) => (question.id === questionId ? pending.question : question));
+    live.meta.questions = live.meta.questions.map((question) => (question.id === pending.question.id ? pending.question : question));
     this.#saveMeta(live.record, live.meta);
-    this.#timeline.replace(sessionId, { kind: 'question', id: `q_${questionId}`, at: pending.question.createdAt, question: pending.question });
+    this.#timeline.replace(live.record.id, { kind: 'question', id: `q_${pending.question.id}`, at: pending.question.createdAt, question: pending.question });
     live.record.state = 'running';
     this.#save();
     this.#publishSummary(live.record);
-    this.#hub.publish({ type: 'question.answered', sessionId, questionId, answer: text, attachments: attachments.length ? attachments : undefined });
+    this.#hub.publish({
+      type: 'question.answered',
+      sessionId: live.record.id,
+      questionId: pending.question.id,
+      answer,
+      ...(attachments.length ? { attachments } : {}),
+      ...(answeredBy ? { answeredBy } : {}),
+    });
     pending.resolve(reply);
   }
 
@@ -2931,6 +3037,8 @@ export class SessionHost {
       presetId,
       skills: undefined,
       parentId: parent.record.id,
+      // A foreground task call blocks this session's parent until the child settles: only the user can answer it.
+      parentWaits: request.background !== true,
       depth,
       wait: true,
       prompt: request.task,
@@ -2988,6 +3096,9 @@ export class SessionHost {
     const childLive = this.#live.get(childRecord.id);
     const text = childLive?.lastText ?? '';
     const ok = childRecord.state !== 'error';
+    // The parent is no longer blocked inside a task call: it can answer questions again.
+    childRecord.parentWaits = null;
+    this.#save();
     const subagent = parent.meta.subagents.find((item) => item.childId === childRecord.id);
     if (subagent) {
       subagent.state = ok ? 'done' : 'error';
@@ -3078,6 +3189,12 @@ export class SessionHost {
     };
     return {
       ...this.#contributedTools(record),
+      askParent: (() => {
+        const parentId = record.parentId ?? record.launchedBy;
+        const parent = parentId && parentId !== record.id ? this.#records.get(parentId) : null;
+        return parent ? { id: parent.id, title: parent.title } : null;
+      })(),
+      answerQuestion: (input: { sessionId: string; answer: string }) => this.answerQuestion(record.id, input),
       askUser: (input, signal) => {
         const live = getLive();
         return new Promise<AskUserReply>((resolve) => {
@@ -3206,7 +3323,9 @@ export class SessionHost {
             && (input?.allScopes || item.scopeId === record.scopeId))
           .map((item) => {
             const coordinated = this.#coordinated(item.id);
-            const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : item.state;
+            const state = coordinated?.waitingOn
+              ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
+              : coordinated?.running ? 'running' : item.state;
             const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
             return { id: item.id, title: item.title, state, branch: item.branch, model: item.model ?? null, scope: other };
           }),
@@ -3340,7 +3459,7 @@ export class SessionHost {
       default: {
         const coordinated = this.#coordinated(sessionId);
         const state = coordinated?.waitingOn
-          ? `waiting for the user (${oneLine(coordinated.waitingOn, 200)})`
+          ? `waiting for ${this.#waitingFor(coordinated)} (${oneLine(coordinated.waitingOn, 200)})`
           : coordinated?.running ? 'running' : record.state;
         const last = lastAssistantText(this.#timeline.list(sessionId));
         const lines = [
@@ -3430,7 +3549,7 @@ export class SessionHost {
     const report = (outcome: string) => {
       const items = this.#timeline.list(target.id);
       const coordinated = this.#coordinated(target.id);
-      const state = coordinated?.waitingOn ? 'waiting for the user' : coordinated?.running ? 'running' : target.state;
+      const state = coordinated?.waitingOn ? `waiting for ${this.#waitingFor(coordinated)}` : coordinated?.running ? 'running' : target.state;
       const last = lastAssistantText(items.slice(since)) || lastAssistantText(items);
       const text = last ? (last.length > 2500 ? `${last.slice(0, 2500)}…` : last) : '(no message yet)';
       return `Session "${target.title}" (${target.id}) ${outcome} after ${Math.round((Date.now() - startedAt) / 1000)} s. State: ${state}.\n`
@@ -3458,8 +3577,12 @@ export class SessionHost {
         };
         const check = () => {
           if (target.archivedAt) return finish(report('was archived'));
-          const waitingOn = this.#coordinated(target.id)?.waitingOn;
-          if (waitingOn) return finish(report(`stopped to wait for the user (${oneLine(waitingOn, 200)}); only the user can answer it`));
+          const coordinated = this.#coordinated(target.id);
+          const waitingOn = coordinated?.waitingOn;
+          if (waitingOn) {
+            return finish(report(`stopped to wait for an answer from ${this.#waitingFor(coordinated)} (${oneLine(waitingOn, 200)}); only `
+              + `${coordinated?.waitingOnSession ? 'that session' : 'the user'} can answer it`));
+          }
           if (input.until === 'turn_end' && turnEnded) {
             return finish(report(turnEnded === 'done' ? 'ended its turn' : turnEnded === 'aborted' ? 'was stopped' : 'failed its turn'));
           }
@@ -3483,6 +3606,12 @@ export class SessionHost {
     }
   }
 
+  /** How the app names who a session that stopped is waiting for: the user, or the session it asked. */
+  #waitingFor(coordinated: CoordinatedSession | null): string {
+    const asked = coordinated?.waitingOnSession;
+    return asked ? `the session "${oneLine(asked.title, 80)}" (${asked.id})` : 'the user';
+  }
+
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
   #coordinated(id: string): CoordinatedSession | null {
     const record = this.#records.get(id);
@@ -3497,6 +3626,7 @@ export class SessionHost {
       archivedAt: record.archivedAt ?? null,
       running: this.#live.get(id)?.running ?? false,
       waitingOn: question?.question ?? (approval ? `approval of ${approval.title ?? 'a tool call'}` : null),
+      waitingOnSession: question?.askedOf ? { id: question.askedOf.sessionId, title: question.askedOf.title } : null,
     };
   }
 

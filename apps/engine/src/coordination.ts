@@ -154,11 +154,13 @@ export interface CoordinatedSession {
   running: boolean;
   /** The question or approval the session waits on, or null. */
   waitingOn: string | null;
+  /** The session a question was asked of instead of the user (ask_user with ask="parent"), or null. */
+  waitingOnSession?: { id: string; title: string } | null;
 }
 
 /**
  * Why `by` may not message `target` now, or null when it may (MAI's rules:
- * never a session that waits for the user's answer or is working). Any session
+ * never a session that waits for an answer or is working). Any session
  * may message any other, in any repo or folder: the session link the app
  * copies works everywhere, and the per-request cap bounds what it can set off.
  */
@@ -167,7 +169,11 @@ export function messageRefusal(by: { id: string; scopeId: string }, target: Coor
   if (target.id === by.id) return 'that is this session; just answer here';
   if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
   if (target.waitingOn) {
-    return `that session waits for the user's answer to "${oneLine(target.waitingOn, 200)}". Only the user answers it: tell them to answer it in that session`;
+    const asked = target.waitingOnSession;
+    if (!asked) {
+      return `that session waits for the user's answer to "${oneLine(target.waitingOn, 200)}". Only the user answers it: tell them to answer it in that session`;
+    }
+    return `that session waits for "${oneLine(asked.title, 80)}" (${asked.id}) to answer "${oneLine(target.waitingOn, 200)}". It asked that session instead of the user, so only that session answers it`;
   }
   if (target.running) return 'that session is working right now. Wait for its result before you send it a message, or tell the user';
   return null;
@@ -214,7 +220,7 @@ export function archiveRefusal(by: { id: string; scopeId: string }, target: Coor
   if (target.id === by.id) return 'that is this session';
   if (target.kind === 'orchestrator') return 'it is the orchestrator or a change master, which are always kept';
   if (target.archivedAt) return 'it is already archived';
-  if (target.waitingOn) return 'it waits for the user\'s answer';
+  if (target.waitingOn) return target.waitingOnSession ? 'it waits for another session\'s answer' : 'it waits for the user\'s answer';
   if (target.running) return 'it is working right now';
   return null;
 }
@@ -336,6 +342,31 @@ export function childReport(input: {
     `Its last message:\n${last.split('\n').map((line) => `> ${line}`).join('\n')}`,
     input.extra ?? '',
   ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * What a session hears when one it launched asks it a question (ask_user with
+ * ask="parent") instead of the user: the asking session is paused until it
+ * answers, and its answer is that session's tool result.
+ */
+export function parentQuestion(input: {
+  child: { id: string; title: string };
+  question: { ref: string; question: string; context?: string; choices: string[] };
+}): string {
+  const { child, question } = input;
+  return [
+    `${APP_MESSAGE_PREFIX} The session "${oneLine(child.title, 80)}" (\`${child.id}\`) asks you to decide, and it is paused until you answer.`,
+    `Question ${question.ref}: ${question.question}`,
+    question.context ? `Context:\n${question.context}` : '',
+    question.choices.length ? `Choices: ${question.choices.map((choice) => `"${oneLine(choice, 120)}"`).join(' / ')}` : '',
+    `Answer it with answer_question (session_id "${child.id}"): what you answer is what that session reads as its tool result. `
+    + 'If the decision really belongs to the user, do not invent one for them: say in your reply what they have to decide, and tell them to answer it in that session.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/** The tool result a launched session gets when the session that started it answers its question. */
+export function sessionAnswer(by: { id: string; title: string }, answer: string): string {
+  return `The session "${oneLine(by.title, 80)}" (\`${by.id}\`), which started this session, answered: ${answer}`;
 }
 
 export interface ReporterDeps {

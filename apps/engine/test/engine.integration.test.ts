@@ -43,7 +43,16 @@ async function createOrchestrator(prompt: string, scope: string): Promise<{ id: 
 async function chat(id: string): Promise<{
   items: TimelineLike[];
   metrics: { costUsd: number; contextTokens: number };
-  questions: Array<{ id: string; question: string; answeredAt?: string | null; dismissedAt?: string | null; answer?: string; answerAttachments?: Array<{ name: string; kind: string }> }>;
+  questions: Array<{
+    id: string;
+    question: string;
+    answeredAt?: string | null;
+    dismissedAt?: string | null;
+    answer?: string;
+    askedOf?: { sessionId: string; title: string } | null;
+    answeredBy?: { sessionId: string; title: string } | null;
+    answerAttachments?: Array<{ name: string; kind: string }>;
+  }>;
   queue: Array<{ id: string; text: string }>;
   plan: {
     goal: { objective: string; status: string; doneWhen?: string | null } | null;
@@ -703,6 +712,50 @@ describe('engine and chat flows (mock provider)', () => {
     expect(report.sender).toMatchObject({ sessionId: helper.id, title: 'Helper' });
     expect(report.text).toMatch(/^howlness: The session "Helper"/);
   }, 150_000);
+
+  it('asks the session that started it when a launched session needs a decision', async () => {
+    const parent = await createSession(`[call start_session ${JSON.stringify({ prompt: '[ask-parent] Pick the approach for the child work', title: 'Asking child' })}]`, { title: 'Launcher' });
+    const child = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.launchedBy === parent.id) ?? null;
+    }, 45_000);
+
+    // The question is the parent's: it hears one from the child, answers it with answer_question, and the child reads that as its tool result.
+    const answered = await harness.waitFor(async () => {
+      const data = await chat(child.id);
+      return data.questions.find((item) => item.answeredAt) ?? null;
+    }, 90_000);
+    expect(answered.askedOf).toMatchObject({ sessionId: parent.id, title: 'Launcher' });
+    expect(answered.answeredBy).toMatchObject({ sessionId: parent.id, title: 'Launcher' });
+    expect(answered.answer).toBe('Use the focused approach (the mock parent decided)');
+
+    const tool = await waitForItem(harness, child.id, (item) => item.kind === 'tool' && item.name === 'ask_user' && item.resultText !== undefined);
+    expect(tool.resultText).toContain(`The session "Launcher" (\`${parent.id}\`), which started this session, answered: Use the focused approach`);
+    const asked = (await chat(parent.id)).items.find((item) => item.kind === 'user' && item.from === 'app');
+    expect(asked?.sender).toMatchObject({ sessionId: child.id });
+    expect(asked?.text).toContain('asks you to decide');
+    const answeredTool = await waitForItem(harness, parent.id, (item) => item.kind === 'tool' && item.name === 'answer_question' && item.resultText !== undefined);
+    expect(answeredTool.resultText).toMatch(/^Answered "Asking child"/);
+  }, 180_000);
+
+  it('asks the user when a foreground sub-agent\'s parent is blocked waiting for it', async () => {
+    const parent = await createSession(`Delegate. [call task ${JSON.stringify({ task: '[ask-parent] Pick one', name: 'Scout', preset: 'developer' })}]`, { title: 'Parent' });
+    const child = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; parentId?: string | null }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.parentId === parent.id) ?? null;
+    }, 45_000);
+    const question = await harness.waitFor(async () => {
+      const data = await chat(child.id);
+      return data.questions.find((item) => !item.answeredAt && !item.dismissedAt) ?? null;
+    }, 45_000);
+    // Its parent waits inside the task call, so only the user can answer it.
+    expect(question.askedOf ?? null).toBeNull();
+    await harness.api('POST', `/api/sessions/${child.id}/answer`, { questionId: question.id, answer: 'The user decided' });
+    const tool = await waitForItem(harness, child.id, (item) => item.kind === 'tool' && item.name === 'ask_user' && item.resultText !== undefined);
+    expect(tool.resultText).toMatch(/^The user answered: The user decided/);
+    const finished = await waitForItem(harness, parent.id, (item) => item.kind === 'tool' && item.name === 'task' && item.resultText !== undefined, 90_000);
+    expect(finished.resultText).toBeTruthy();
+  }, 180_000);
 
   it('runs a sub-agent in the background on the model the task names, and reports it back', async () => {
     const parent = await createSession(`Delegate. [call task ${JSON.stringify({ task: 'Explore the folder', name: 'Scout', model: 'mock/mock-alt', effort: 'low', background: true })}]`, { title: 'Parent' });

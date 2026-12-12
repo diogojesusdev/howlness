@@ -47,6 +47,46 @@ describe('session tools', () => {
     expect(findTool(createCustomTools(makeHost()), 'ask_user').executionMode).toBe('sequential');
   });
 
+  describe('who a question goes to', () => {
+    it('names the session that started this one and passes ask=parent through', async () => {
+      const asked: Array<Record<string, unknown>> = [];
+      const host: ToolHost = {
+        ...makeHost(),
+        askParent: { id: 'p1', title: 'Launcher' },
+        askUser: async (input) => {
+          asked.push(input as unknown as Record<string, unknown>);
+          return { text: 'The session "Launcher" answered: main', images: [] };
+        },
+      };
+      const tools = createCustomTools(host);
+      const ask = findTool(tools, 'ask_user');
+      expect(ask.description).toContain('started by "Launcher" (p1)');
+      expect(ask.parameters.properties.ask.enum).toEqual(['user', 'parent']);
+      const reply = outputOf(await ask.execute('c', { question: 'Which branch?', choices: ['main'], ask: 'parent' }));
+      expect(reply).toBe('The session "Launcher" answered: main');
+      expect(asked[0]).toMatchObject({ question: 'Which branch?', ask: 'parent', choices: ['main'] });
+      // Without a parent the ask still works: the user is the one who answers.
+      expect(createCustomTools(makeHost()).find((tool) => tool.name === 'ask_user')?.description).not.toContain('ask: "parent"');
+      expect(host.answerQuestion).toBeUndefined();
+      expect(createCustomTools(makeHost()).some((tool) => tool.name === 'answer_question')).toBe(false);
+    });
+
+    it('answers a launched session\'s question with answer_question', async () => {
+      const calls: Array<{ sessionId: string; answer: string }> = [];
+      const host: ToolHost = {
+        ...makeHost(),
+        answerQuestion: async (input) => {
+          calls.push(input);
+          return `Answered it: ${input.answer}`;
+        },
+      };
+      const answer = findTool(createCustomTools(host), 'answer_question');
+      expect(outputOf(await answer.execute('c', { session_id: 'howlness://session/child-1', answer: 'Use main' }))).toBe('Answered it: Use main');
+      expect(calls).toEqual([{ sessionId: 'child-1', answer: 'Use main' }]);
+      expect(outputOf(await answer.execute('c', { answer: 'Use main' }))).toMatch(/^Not answered: give the session_id/);
+    });
+  });
+
   describe('suggest_next_steps', () => {
     it('shows validated actions and tells the model what it dropped', async () => {
       const shown: unknown[][] = [];

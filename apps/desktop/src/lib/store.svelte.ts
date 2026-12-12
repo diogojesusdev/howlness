@@ -490,7 +490,8 @@ class Store {
           session.hasQuestions = true;
         }
         this.applyTray();
-        this.#notify(event.sessionId, notifyTitle('question', session), event.question.question.slice(0, 200));
+        // A question asked of another session is that session's to answer: the user is not summoned for it.
+        if (!event.question.askedOf) this.#notify(event.sessionId, notifyTitle('question', session), event.question.question.slice(0, 200));
         return;
       }
       case 'question.answered': {
@@ -499,6 +500,7 @@ class Store {
           question.answer = event.answer;
           question.answerAttachments = event.attachments;
           question.answeredAt = event.at;
+          if (event.answeredBy) question.answeredBy = event.answeredBy;
         }
         this.questions = this.questions.filter((q) => q.id !== event.questionId);
         const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === event.questionId);
@@ -506,6 +508,7 @@ class Store {
           item.question.answer = event.answer;
           item.question.answerAttachments = event.attachments;
           item.question.answeredAt = event.at;
+          if (event.answeredBy) item.question.answeredBy = event.answeredBy;
         }
         return;
       }
@@ -750,7 +753,8 @@ class Store {
   }
 
   get waitingCount(): number {
-    return (this.app?.sessions ?? []).filter((session) => session.state === 'needs').length;
+    // A question asked of another session (a launched session's parent) is answered there, not by the user.
+    return (this.app?.sessions ?? []).filter((session) => session.state === 'needs' && !session.questionFor).length;
   }
 
   get runningCount(): number {

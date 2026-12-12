@@ -201,7 +201,17 @@ export interface AskUserReply {
 }
 
 export interface ToolHost extends ToolHostExtensions {
-  askUser(input: { question: string; context?: string; choices: string[]; allowFreeform: boolean }, signal?: AbortSignal): Promise<AskUserReply>;
+  askUser(
+    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean; ask?: 'user' | 'parent' },
+    signal?: AbortSignal,
+  ): Promise<AskUserReply>;
+  /**
+   * The session that started this one (a sub-agent's parent, or the session that launched
+   * it), when one may ask it instead of the user (ask_user with ask="parent").
+   */
+  askParent?: { id: string; title: string } | null;
+  /** Answers a question a session this one started asked it; the text is this tool's result. */
+  answerQuestion?(input: { sessionId: string; answer: string }): Promise<string> | string;
   suggestNextSteps(steps: NextStep[]): void;
   /** Whether a session of this scope exists (checks `open_session` / `send_message` proposals). */
   sessionExists?(id: string): boolean;
@@ -238,10 +248,16 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       description:
         'Ask the user for a decision you cannot safely make alone (scope, ambiguity, a risky or irreversible step). '
         + 'The answer arrives as the tool result. Ask one focused question per call, put the recommended choice first, and never '
-        + 'write the question as a chat message instead of calling this tool.',
-      promptSnippet: 'ask_user: ask the user a decision (the answer comes back as the tool result).',
+        + 'write the question as a chat message instead of calling this tool.'
+        + (host.askParent
+          ? ` This session was started by "${oneLine(host.askParent.title, 60)}" (${host.askParent.id}): pass ask: "parent" for a decision about how to carry out that work (which file, branch, preset or approach), and "user" (the default) for what only the user can decide (the product, a risk, their own preference). The user can answer either; when that session cannot answer now, the question goes to the user.`
+          : ''),
+      promptSnippet: host.askParent
+        ? 'ask_user: ask the user a decision, or the session that started this one with ask: "parent" (the answer comes back as the tool result).'
+        : 'ask_user: ask the user a decision (the answer comes back as the tool result).',
       promptGuidelines: [
         'Use ask_user instead of guessing when a decision belongs to the user, or before a risky/irreversible step.',
+        ...(host.askParent ? ['A decision about how to do the work you were given goes to the session that started it (ask: "parent"), not to the user.'] : []),
         'Never end your turn saying you are blocked: call ask_user.',
       ],
       parameters: schema({
@@ -249,6 +265,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
         choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
         allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
+        ask: {
+          type: 'string',
+          enum: ['user', 'parent'],
+          description: 'Who answers: the user (default), or "parent" — the session that started this one — for a decision about how to carry out that work.',
+        },
       }, ['question']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
         const reply = await host.askUser({
@@ -256,6 +277,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           context: typeof params.context === 'string' ? params.context : undefined,
           choices: Array.isArray(params.choices) ? params.choices.map(String) : [],
           allowFreeform: params.allow_freeform !== false,
+          ask: params.ask === 'parent' ? 'parent' : 'user',
         }, signal);
         return {
           content: [
@@ -266,6 +288,35 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         };
       },
     },
+    ...(host.answerQuestion
+      ? [{
+        name: 'answer_question',
+        label: 'Answer a session\'s question',
+        executionMode: 'sequential' as const,
+        description:
+          'Answer a question a session that this session started asked it (it used ask_user with ask: "parent") instead of the user. '
+          + 'The answer is that session\'s tool result and it carries on from there. Answer only what its work makes yours to decide; '
+          + 'when the decision is really the user\'s, say what they have to decide and leave it to them.',
+        promptSnippet: 'answer_question: answer a question from a session this one started (its tool result).',
+        promptGuidelines: [
+          'A session you started may ask you instead of the user: answer_question settles it, and the user never has to.',
+        ],
+        parameters: schema({
+          session_id: { type: 'string', description: 'The id of the session that asked, or its link (howlness://session/<id>).' },
+          answer: { type: 'string', description: 'The decision, in one or two sentences.' },
+        }, ['session_id', 'answer']),
+        async execute(_callId: string, params: any) {
+          const sessionId = sessionIdOf(params.session_id);
+          const answer = String(params.answer ?? '').trim();
+          if (!sessionId || !answer) return text('Not answered: give the session_id and the answer, then call answer_question again.');
+          try {
+            return text(await host.answerQuestion!({ sessionId, answer }));
+          } catch (error) {
+            return text(`Not answered: ${error instanceof Error ? error.message : String(error)}.`);
+          }
+        },
+      }]
+      : []),
     {
       name: 'suggest_next_steps',
       label: 'Suggest next steps',
@@ -328,7 +379,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         'Delegate a self-contained piece of work to a sub-agent that runs in its own session with its own context. '
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
         + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
-        + 'The sub-agent cannot ask the user; give it everything it needs and expect a written result. '
+        + 'A sub-agent that needs a decision asks you with ask_user when it runs in the background; one that runs inside this turn asks the user instead, so give it everything it needs and expect a written result. '
         + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
         + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
       promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result (parallel when called several times in one message).',

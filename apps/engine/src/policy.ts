@@ -59,6 +59,8 @@ const INTERNAL_TOOLS = new Set([
   'wait_for_session',
   'watch_session',
   'configure_session',
+  // Answering a launched session's question: only howlness's own record of the session changes.
+  'answer_question',
   // The visible plan: it only writes the session's own goal and todo list.
   'set_goal',
   'todo_write',
