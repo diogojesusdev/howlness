@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { groupTimeline, isGroupFolded, processSummary, toggleGroupFold } from './processGroups';
+import { groupTimeline, isGroupFolded, processHeader, processSummary, splitTurn, toggleGroupFold } from './processGroups';
 
 let counter = 0;
 const id = () => `i${(counter += 1)}`;
@@ -14,12 +14,53 @@ const error = (): TimelineItem => ({ kind: 'error', id: id(), at, text: 'boom' }
 const shape = (entries: ReturnType<typeof groupTimeline>) => entries.map((entry) => (entry.kind === 'item' ? entry.item.kind : `process:${entry.items.length}`));
 const groups = (entries: ReturnType<typeof groupTimeline>) => entries.flatMap((entry) => (entry.kind === 'process' ? [entry] : []));
 
+describe('splitTurn', () => {
+  const ids = (items: TimelineItem[]) => items.map((item) => item.kind);
+
+  it('treats the only text of a turn without tools as the answer', () => {
+    const { process, answer } = splitTurn([user(), say('hello')]);
+    expect(ids(process)).toEqual(['user']);
+    expect(ids(answer)).toEqual(['assistant']);
+  });
+
+  it('puts text after the last tool call in the answer and everything before it in the process', () => {
+    const { process, answer } = splitTurn([user(), think(), tool(), say('final')]);
+    expect(ids(process)).toEqual(['user', 'thinking', 'tool']);
+    expect(ids(answer)).toEqual(['assistant']);
+  });
+
+  it('keeps narration between tools in the process', () => {
+    const { process, answer } = splitTurn([user(), say('plan'), tool(), say('next'), tool(), say('done')]);
+    expect(ids(process)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool']);
+    expect(ids(answer)).toEqual(['assistant']);
+  });
+
+  it('has no answer when the turn stopped on a tool call', () => {
+    const { process, answer } = splitTurn([user(), tool(), say('about to run'), tool()]);
+    expect(process).toHaveLength(4);
+    expect(answer).toEqual([]);
+  });
+
+  it('has no answer while the turn runs, even when text follows the latest tool', () => {
+    const { process, answer } = splitTurn([user(), tool(), say('now checking')], true);
+    expect(process).toHaveLength(3);
+    expect(answer).toEqual([]);
+  });
+});
+
 describe('groupTimeline', () => {
-  it('folds the work before the final answer and keeps the answer visible', () => {
+  it('folds the work before the final answer and labels the answer that follows work', () => {
     const entries = groupTimeline([user(), think(), tool(), say('plan'), tool(), say('final')]);
     expect(shape(entries)).toEqual(['user', 'process:4', 'assistant']);
     const group = entries[1];
     expect(group.kind === 'process' && group.notes).toBe(1);
+    const answer = entries[2];
+    expect(answer.kind === 'item' && answer.answer).toEqual({ label: true });
+  });
+
+  it('does not label the answer of a turn that ran no tools', () => {
+    const entries = groupTimeline([user(), say('hi')]);
+    expect(entries[1].kind === 'item' && entries[1].answer).toEqual({ label: false });
   });
 
   it('never folds a question, an error or the final answer, and does not reorder around them', () => {
@@ -27,12 +68,27 @@ describe('groupTimeline', () => {
     expect(shape(entries)).toEqual(['user', 'process:1', 'error', 'process:2', 'assistant']);
   });
 
-  it('folds all work of a turn that has no answer yet', () => {
+  it('folds all work of a turn that has no answer yet or stopped on a tool', () => {
     expect(shape(groupTimeline([user(), think(), tool()]))).toEqual(['user', 'process:2']);
+    expect(shape(groupTimeline([user(), say('x'), tool()]))).toEqual(['user', 'process:2']);
   });
 
-  it('leaves tool calls that come after the final answer where they are', () => {
-    expect(shape(groupTimeline([user(), say(), tool()]))).toEqual(['user', 'assistant', 'tool']);
+  it('keeps the latest turn entirely in its live process group while it runs', () => {
+    const entries = groupTimeline([user(), tool(), say('first'), user(), tool(), say('now')], true);
+    expect(shape(entries)).toEqual(['user', 'process:1', 'assistant', 'user', 'process:2']);
+    const [older, newest] = groups(entries);
+    expect(older.live).toBe(false);
+    expect(newest.live).toBe(true);
+  });
+
+  it('measures a group from its first step to the answer', () => {
+    const t = (ms: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0) + ms).toISOString();
+    const entries = groupTimeline([
+      user(), { ...tool(), at: t(1000) }, { ...say('done'), at: t(135_000) },
+    ]);
+    const [group] = groups(entries);
+    expect(group.ms).toBe(134_000);
+    expect(processHeader(group)).toBe('Worked for 2m 14s · 1 step');
   });
 
   it('handles items before the first prompt and an empty timeline', () => {
@@ -42,7 +98,7 @@ describe('groupTimeline', () => {
 });
 
 describe('step group folding', () => {
-  it('starts every group open, the one from an older turn too, at every view density', () => {
+  it('starts every group open unless the caller passes a fallback', () => {
     // Density is not an input: quiet and normal hide noise rows, they never fold a step group.
     const [older, newest] = groups(groupTimeline([user(), tool(), say(), user(), tool(), say()]));
     expect(isGroupFolded(older.id, {})).toBe(false);
@@ -60,7 +116,7 @@ describe('step group folding', () => {
 
 describe('processSummary', () => {
   it('counts what is inside', () => {
-    const [, group] = groupTimeline([user(), tool(), tool(), think(), say('a'), say('b')]);
+    const [, group] = groupTimeline([user(), tool(), say('a'), tool(), think(), say('b')]);
     expect(group.kind === 'process' && processSummary(group)).toBe('2 tool calls · 1 thought · 1 note');
   });
 });

@@ -12,7 +12,7 @@ import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@how
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
-import { groupTimeline, isGroupFolded, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
+import { groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { followAfterScroll, isHistoryPress, mayStick } from '../chatScroll';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
@@ -192,9 +192,10 @@ const visibleTimeline = $derived(folded.items);
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
 // The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
-// or opens it; only the focus mode starts them folded.
+// or opens it; a group starts open while its turn runs and folded once the turn is over.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
-const entries = $derived(groupTimeline(visibleTimeline));
+// A turn waiting for an answer or an approval is still in progress, so it counts as running here.
+const entries = $derived(groupTimeline(visibleTimeline, running || session?.state === 'needs'));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));
@@ -207,11 +208,11 @@ $effect(() => {
 });
 
 function isFolded(entry: ProcessEntry): boolean {
-  return isGroupFolded(entry.id, foldOverride, density === 'focus');
+  return isGroupFolded(entry.id, foldOverride, !entry.live);
 }
 
 function toggleFold(entry: ProcessEntry) {
-  foldOverride = toggleGroupFold(entry.id, foldOverride, density === 'focus');
+  foldOverride = toggleGroupFold(entry.id, foldOverride, !entry.live);
 }
 
 /** How many rows the density filter is holding back, said in the chosen step's tooltip. */
@@ -1042,15 +1043,20 @@ const kindLabel = $derived(session && !lead
         {/snippet}
 
         {#each entries as entry (entry.kind === 'item' ? entry.item.id : `process:${entry.id}`)}
-          {#if entry.kind === 'item'}
+          {#if entry.kind === 'item' && entry.answer}
+            <div class="hl-answer" data-answer>
+              {#if entry.answer.label}<div class="hl-answer-label">Answer</div>{/if}
+              {@render timelineItem(entry.item)}
+            </div>
+          {:else if entry.kind === 'item'}
             {@render timelineItem(entry.item)}
           {:else}
             {@const folded = isFolded(entry)}
-            <div class="hl-process" class:folded>
+            <div class="hl-process" class:folded class:live={entry.live}>
               <button type="button" class="hl-process-head" aria-expanded={!folded} onclick={() => toggleFold(entry)}>
                 <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
-                <span class="hl-process-label">Worked</span>
-                <span class="hl-process-sum">{processSummary(entry)}</span>
+                {#if entry.live}<Spinner size={10} />{/if}
+                <span class="hl-process-label" title={processSummary(entry)}>{processHeader(entry)}</span>
                 {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
               </button>
               {#if !folded}
@@ -1281,16 +1287,19 @@ const kindLabel = $derived(session && !lead
   :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
   :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
-  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }
-  .hl-process-head:hover { border-color: var(--border-strong); color: var(--text); }
-  .hl-process-label { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
+  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }
+  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
+  .hl-process-head:hover { color: var(--muted); }
+  .hl-process-label { white-space: nowrap; }
   .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
+  .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
+  .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+  .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
   .hl-live { display: flex; align-items: center; gap: 7px; font: 11.5px var(--mono); }
   .hl-live-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-reads-body { display: grid; gap: 4px; padding: 4px 0 2px 14px; }
-  .hl-process-sum { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
+  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
+  .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);

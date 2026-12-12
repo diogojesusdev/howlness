@@ -1,9 +1,19 @@
 import type { TimelineItem } from '@howlness/protocol';
+import { fmtDuration } from './format';
 
-/** One row of the chat: a plain timeline item, or a run of the agent's intermediate work that can be folded away. */
+/**
+ * One row of the chat: a plain timeline item, or a run of the agent's working steps that folds away. `answer` marks an
+ * item of the turn's final answer; `label` is set on the first one when work precedes it, so the reader sees a divider.
+ */
 export type TimelineEntry =
-  | { kind: 'item'; item: TimelineItem }
-  | { kind: 'process'; id: string; items: TimelineItem[]; tools: number; thoughts: number; notes: number };
+  | { kind: 'item'; item: TimelineItem; answer?: { label: boolean } }
+  | {
+    kind: 'process'; id: string; items: TimelineItem[]; tools: number; thoughts: number; notes: number;
+    /** Wall time of the run in ms, from its first step to the step after it (the answer) or the end of its last tool. */
+    ms: number;
+    /** The turn is still running, so this group is open and its header says "Working". */
+    live: boolean;
+  };
 
 /** Which step groups the reader folded, by group id. Only their clicks write here. */
 export type FoldOverrides = Readonly<Record<string, boolean>>;
@@ -11,26 +21,55 @@ export type FoldOverrides = Readonly<Record<string, boolean>>;
 const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant';
 
 /**
- * Folds the agent's intermediate work between two prompts into process groups. A turn runs from one user prompt to the
- * next; its last assistant message is the final output and stays out of every group, as does anything that needs the
- * reader (a question, an approval) or says what happened (sub-agents, errors, next steps). Thinking, tool calls and
- * earlier assistant messages before the final output form a group per uninterrupted run, so nothing is reordered.
- * Whether a group shows its steps is not part of this: it is the reader's fold state alone (see `isGroupFolded`).
+ * Splits one turn (a prompt and everything the agent did for it) into its working steps and its final answer. The
+ * answer is the assistant text after the turn's last tool call, or the only text when no tool ran; everything before it
+ * is process, narration between tools included. A running turn has no answer yet (its latest text may still be followed
+ * by a tool), and neither has a turn that stopped on a tool call.
  */
-export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
+export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
+  if (running) return { process: [...items], answer: [] };
+  let lastTool = -1;
+  items.forEach((item, index) => { if (item.kind === 'tool') lastTool = index; });
+  const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
+  if (first === -1) return { process: [...items], answer: [] };
+  return { process: items.slice(0, first), answer: items.slice(first) };
+}
+
+const toMs = (at: string) => { const ms = Date.parse(at); return Number.isFinite(ms) ? ms : null; };
+
+/** How long a run of steps took: its first step to whatever came next, or to the end of its last tool call. */
+function runMs(run: readonly TimelineItem[], next: TimelineItem | undefined): number {
+  const start = toMs(run[0].at);
+  const last = run[run.length - 1];
+  const tail = last.kind === 'tool' && last.durationMs ? last.durationMs : 0;
+  const end = next ? toMs(next.at) : (toMs(last.at) ?? 0) + tail;
+  return start === null || end === null ? 0 : Math.max(0, end - start);
+}
+
+/**
+ * Groups each turn into process groups and a final answer. A turn runs from one user prompt to the next; `splitTurn`
+ * says where its work ends. Work forms a group per uninterrupted run, so nothing is reordered, and anything that needs
+ * the reader (a question, an approval) or says what happened (sub-agents, errors, next steps) stays a plain row.
+ * `running` is true while the newest turn is still going; that turn's groups are `live`. Whether a group shows its
+ * steps is the reader's fold state alone (see `isGroupFolded`).
+ */
+export function groupTimeline(items: readonly TimelineItem[], running = false): TimelineEntry[] {
   const starts: number[] = [0];
   items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
 
   const entries: TimelineEntry[] = [];
   starts.forEach((start, turn) => {
-    const end = turn + 1 < starts.length ? starts[turn + 1] : items.length;
+    const last = turn + 1 === starts.length;
+    const end = last ? items.length : starts[turn + 1];
     const turnItems = items.slice(start, end);
-    let finalAt = -1;
-    turnItems.forEach((item, index) => { if (item.kind === 'assistant') finalAt = index; });
-    const foldUntil = finalAt === -1 ? turnItems.length : finalAt;
+    const live = running && last;
+    const { process, answer } = splitTurn(turnItems, live);
+    const answerIds = new Set(answer.map((item) => item.id));
+    let answerShown = false;
+    const hasWork = process.some(isProcess);
 
     let run: TimelineItem[] = [];
-    const flush = () => {
+    const flush = (next?: TimelineItem) => {
       if (run.length === 0) return;
       entries.push({
         kind: 'process',
@@ -39,16 +78,21 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
         tools: run.filter((item) => item.kind === 'tool').length,
         thoughts: run.filter((item) => item.kind === 'thinking').length,
         notes: run.filter((item) => item.kind === 'assistant').length,
+        ms: runMs(run, next),
+        live,
       });
       run = [];
     };
     turnItems.forEach((item, index) => {
-      if (index < foldUntil && isProcess(item)) {
+      if (!answerIds.has(item.id) && isProcess(item)) {
         run.push(item);
         return;
       }
-      flush();
-      entries.push({ kind: 'item', item });
+      flush(item);
+      if (answerIds.has(item.id) && item.kind === 'assistant') {
+        entries.push({ kind: 'item', item, answer: { label: !answerShown && hasWork } });
+        answerShown = true;
+      } else entries.push({ kind: 'item', item });
     });
     flush();
   });
@@ -56,8 +100,8 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
 }
 
 /**
- * Whether a group is folded. The reader's click always wins; without one the group follows `fallback`, which is true
- * only in the focus mode (a chosen reading style, so scrolling back is one line per turn) and false everywhere else.
+ * Whether a group is folded. The reader's click always wins; without one the group follows `fallback`: folded once its
+ * turn has finished, open while it runs.
  */
 export function isGroupFolded(id: string, overrides: FoldOverrides, fallback = false): boolean {
   return overrides[id] ?? fallback;
@@ -85,7 +129,15 @@ export function toolMix(entry: Extract<TimelineEntry, { kind: 'process' }>): str
   return [...counts].sort((a, b) => b[1] - a[1]).map(([verb, count]) => `${verb} ${count}`).join(' · ');
 }
 
-/** "3 tool calls · 2 thoughts · 1 note": what is inside a folded group. */
+/** "Worked for 2m 14s · 12 steps" once the turn is over, "Working · 12 steps" while it runs. */
+export function processHeader(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
+  const steps = entry.tools === 0 ? '' : `${entry.tools} step${entry.tools === 1 ? '' : 's'}`;
+  const time = entry.live ? '' : fmtDuration(entry.ms);
+  const head = entry.live ? 'Working' : time ? `Worked for ${time}` : 'Worked';
+  return [head, steps].filter(Boolean).join(' · ');
+}
+
+/** "3 tool calls · 2 thoughts · 1 note": what is inside a group. */
 export function processSummary(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   const parts: string[] = [];
