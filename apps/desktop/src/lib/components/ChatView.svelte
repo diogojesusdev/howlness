@@ -662,10 +662,6 @@ const kindLabel = $derived(session && !lead
         {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
-                </Menu>
-              {/if}
-            </span>
-          {/if}
           <IconButton icon={copied ? 'check' : 'link-2'} label={copied ? 'Link copied' : 'Copy a link to this session'} onclick={copyLink} />
           <span class="ws-head-menu">
             <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
@@ -716,6 +712,10 @@ const kindLabel = $derived(session && !lead
                     </div>
                   {/each}
                 {/if}
+              </Menu>
+            {/if}
+          </span>
+        {/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
         {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
       </div>
