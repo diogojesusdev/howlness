@@ -214,6 +214,12 @@ function stopSelecting() {
   selected = [];
 }
 
+/** The checkbox that shows on a row's hover: multi-select, already holding that session. */
+function startSelectingWith(scopeId: string, id: string) {
+  startSelecting(scopeId);
+  selected = [id];
+}
+
 function toggleSelected(id: string) {
   selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
 }
@@ -717,6 +723,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           if (event.key === 'Escape') cancelSessionRename(session.title || 'Untitled session');
         }} />
     {:else}
+      {#if !archived && session.kind !== 'review'}
+        <button type="button" class="hz-sess-pick" aria-label={`Select ${session.title || 'Untitled session'}`}
+          title="Select this session" draggable="false"
+          onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
+          <span class="hz-sess-check"></span>
+        </button>
+      {/if}
       <button type="button" class="hz-sess-open" title={hoverTitle(session, session.title)}
         onclick={() => void openSession(scopeId, session)}>
         <span class="hz-sess-mark">
@@ -1279,6 +1292,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
   .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: #201c19; }
+  /* The hover checkbox sits exactly where the selection checkbox appears, over the status mark, so the title never
+     moves when it shows; it stays tabbable while transparent and is revealed by hover or keyboard focus. */
+  .hz-sess-pick { position: absolute; left: 5px; top: 4px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
+  .hz-sess-pick > .hz-sess-check { margin-top: 0; }
+  .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
+  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark { visibility: hidden; }
   .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
   .hz-sess.checked { background: rgba(217, 164, 65, 0.1); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
