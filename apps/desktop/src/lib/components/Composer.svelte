@@ -214,8 +214,9 @@ function stored(name: string) {
   }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
   .hl-composer-actions-spacer { flex: 1; }
-  /* Stop and Queue/Send share one footprint so the pair does not jump around */
-  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; width: 116px; min-height: 36px; padding-inline: 10px; justify-content: center; }
+  /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
+     normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. */
+  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; width: max-content; min-width: 92px; min-height: 34px; padding-inline: 14px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 34px;
