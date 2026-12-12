@@ -72,7 +72,7 @@ let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
 let chosen = $state(loadSubtab('mcp'));
 const subtabs = $derived([
-  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Presets', count: store.mcpPresets.length }] : []),
+  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Howlness', count: store.mcpPresets.length }] : []),
   ...groups.map((g) => ({ id: g.origin as string, label: g.label, count: g.items.length })),
 ]);
 const activeId = $derived(subtabs.find((t) => t.id === chosen)?.id ?? subtabs[0]?.id ?? '');
@@ -486,7 +486,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
   {#if store.mcpPresets.length && activeId === 'presets'}
     <div class="mcp-group">
-      <div class="mcp-group-head"><span class="mcp-group-name">Presets</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
+      <div class="mcp-group-head"><span class="mcp-group-name">Howlness</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
       <div class="mcp-items">
         {#each store.mcpPresets as preset (preset.id)}
           <div class="mcp-item mcp-preset">
