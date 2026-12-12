@@ -88,7 +88,7 @@ describe('what may leave the window', () => {
     expect(isAppUrl('data:text/html,hi', origins)).toBe(false);
   });
 
-  it('carries the app's page policy', () => {
+  it('carries the page policy', () => {
     expect(APP_CSP).toContain("default-src 'self'");
     expect(APP_CSP).toContain('connect-src');
     expect(APP_CSP).toContain('ws://127.0.0.1:*');
