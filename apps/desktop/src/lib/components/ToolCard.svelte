@@ -5,6 +5,7 @@ import { fmtDuration } from '../format';
 import { api } from '../api';
 import { toolSessions } from '../related';
 import { toolFolds } from '../foldState.svelte';
+import { toolArgText, toolDisplayName } from '../toolText';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
@@ -35,27 +36,10 @@ const kindIcon = $derived.by((): IconName => {
   return 'wrench';
 });
 
-const argText = $derived.by(() => {
-  if (item.args === undefined || item.args === null) return '';
-  if (typeof item.args === 'string') return item.args;
-  try {
-    const value = item.args as Record<string, unknown>;
-    if (typeof value.command === 'string') return value.command;
-    if (typeof value.path === 'string') return value.path;
-    if (typeof value.query === 'string') return value.query;
-    if (typeof value.expression === 'string') return value.expression;
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(item.args);
-  }
-});
+const argText = $derived(toolArgText(item.args));
 
 const summaryTitle = $derived(argText.split('\n')[0]?.slice(0, 160) ?? '');
-const displayName = $derived.by(() => {
-  if (!item.name.startsWith('mcp__')) return item.name;
-  const [, server, ...tool] = item.name.split('__');
-  return `${server ?? 'mcp'} · ${tool.join('__')}`;
-});
+const displayName = $derived(toolDisplayName(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));

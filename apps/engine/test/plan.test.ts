@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos } from '../src/plan.js';
+import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, SHORT_TITLE_MAX } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -129,5 +129,19 @@ describe('progress and the model-facing summary', () => {
     expect(text).toContain('- [x] Read the code');
     expect(text).toContain('- [>] Make the change');
     expect(text).toContain('- [ ] Verify');
+  });
+});
+
+describe('a session name from the goal', () => {
+  it('keeps a short goal as it is', () => {
+    expect(shortTitle('Ship the queue')).toBe('Ship the queue');
+  });
+
+  it('drops filler and cuts a long goal at a word boundary', () => {
+    const name = shortTitle('Please make sure that the session name follows the goal of the visible plan whenever it changes');
+    expect(name.length).toBeLessThanOrEqual(SHORT_TITLE_MAX);
+    expect(name.startsWith('Session name follows')).toBe(true);
+    expect(name.endsWith('…')).toBe(true);
+    expect(name).not.toMatch(/\s…$/);
   });
 });

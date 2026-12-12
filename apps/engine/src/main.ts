@@ -733,7 +733,7 @@ async function main(): Promise<void> {
     })
     .post('/api/sessions/:id/config', async ({ params, body }) => sessions.configure(params.id, jsonBody(body)))
     .post('/api/sessions/:id/rename', async ({ params, body }) => {
-      await sessions.rename(params.id, jsonBody<{ title: string }>(body).title);
+      await sessions.rename(params.id, jsonBody<{ title: string }>(body).title, { byUser: true });
       return { ok: true };
     })
     .post('/api/sessions/:id/archive', async ({ params, body }) => {

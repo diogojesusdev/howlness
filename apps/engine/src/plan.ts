@@ -114,6 +114,28 @@ export function setTodos(previous: TodoItem[], input: unknown): TodoItem[] {
   return todos;
 }
 
+export const SHORT_TITLE_MAX = 40;
+
+const FILLER = /^(?:please|kindly|let'?s|we need to|i want to|i need to|make sure(?: that)?|ensure(?: that)?|the|a|an)\s+/i;
+
+/**
+ * A session name from a goal: the goal itself when it is short, otherwise the same words without the filler a
+ * title does not need, cut at a word boundary so it reads whole.
+ */
+export function shortTitle(text: string, max = SHORT_TITLE_MAX): string {
+  let value = clip(text, 500).replace(/[.:;,\s]+$/, '');
+  if (value.length <= max) return value;
+  for (let previous = ''; previous !== value;) {
+    previous = value;
+    value = value.replace(FILLER, '');
+  }
+  value = value.charAt(0).toUpperCase() + value.slice(1);
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:\-–—(]+$/, '')}…`;
+}
+
 export function planProgress(plan: SessionPlan): { done: number; total: number } {
   const total = plan.todos.length;
   const done = plan.todos.filter((item) => item.status === 'completed').length;

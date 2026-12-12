@@ -132,7 +132,7 @@ export const READ_ARTIFACT_MAX = 100_000;
 
 /** The goal and todo list the user watches while the session works. */
 export interface PlanBridge {
-  setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string }): { plan: SessionPlan; text: string };
+  setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string }): { plan: SessionPlan; text: string };
   writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
 }
 
@@ -462,6 +462,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           done_when: { type: 'string', description: 'How the user can tell it is done (optional).' },
           status: { type: 'string', enum: ['active', 'done', 'blocked'], description: 'Defaults to active; redefining keeps the current status unless given.' },
           note: { type: 'string', description: 'A short remark, e.g. what blocks it.' },
+          title: { type: 'string', description: 'Optional: the session name, at most 40 characters (the objective shortened). The session is renamed to it unless the user named it themselves.' },
         }, ['objective']),
         async execute(_callId: string, params: any) {
           const status = params.status === 'done' || params.status === 'blocked' || params.status === 'active' ? params.status : undefined;
@@ -470,6 +471,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             doneWhen: typeof params.done_when === 'string' ? params.done_when : undefined,
             status,
             note: typeof params.note === 'string' ? params.note : undefined,
+            title: typeof params.title === 'string' ? params.title : undefined,
           });
           return text(result.text);
         },

@@ -100,7 +100,7 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
-import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos } from './plan.js';
+import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -128,6 +128,8 @@ export interface SessionRecord {
   id: string;
   scopeId: string;
   title: string;
+  /** The user typed this name: the goal of the plan no longer renames the session. */
+  titleEdited?: boolean;
   kind: SessionKind;
   state: SessionState;
   /** The one emoji the user sees before the session's name. */
@@ -439,8 +441,10 @@ export class SessionHost {
     const list = readJson<SessionRecord[]>(paths.sessionIndex(), []);
     let changed = false;
     const settleDead: SessionRecord[] = [];
+    const wasLive = new Set<string>();
     for (const record of list) {
       if (!record?.id) continue;
+      if (record.state === 'running' || record.state === 'needs') wasLive.add(record.id);
       if (record.state === 'running') {
         record.state = 'interrupted';
         changed = true;
@@ -477,6 +481,8 @@ export class SessionHost {
       if (meta.questions.some((item) => !item.answeredAt && !item.dismissedAt) || meta.approvals.some((item) => !item.decision)) {
         this.#settleWaiting(record, meta, nowIso());
       }
+      // Tool calls a dead turn left open would count up forever: close them at the moment of the restart.
+      if (wasLive.has(record.id)) this.#settleTools(record.id, nowIso());
     }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
@@ -1699,12 +1705,20 @@ export class SessionHost {
   /** Sets or redefines the goal; an empty objective clears it. */
   setGoal(
     sessionId: string,
-    input: { objective?: string; doneWhen?: string; status?: GoalStatus; note?: string },
+    input: { objective?: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string },
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
     const goal = applyGoal(meta.plan.goal, input);
     meta.plan = { ...meta.plan, goal };
     this.#saveMeta(record, meta);
+    // The session is named after what it is doing, unless the user chose its name themselves.
+    const name = goal ? shortTitle(input.title?.trim() || goal.objective) : '';
+    if (name && !record.titleEdited && record.title !== name) {
+      record.title = name;
+      record.updatedAt = nowIso();
+      this.#save();
+      this.#publishSummary(record);
+    }
     this.#publishPlan(record, meta.plan);
     return { plan: meta.plan, text: goal ? 'Goal set.' : 'Goal cleared.' };
   }
@@ -2240,7 +2254,24 @@ export class SessionHost {
       this.#timeline.replace(record.id, { kind: 'approval', id: `a_${approval.id}`, at: approval.createdAt, approval });
       this.#hub.publish({ type: 'approval.resolved', sessionId: record.id, approvalId: approval.id, decision: 'deny' });
     }
+    this.#settleTools(record.id, at);
     this.#saveMeta(record, meta);
+  }
+
+  /**
+   * Closes the tool calls a turn that is over left without a result (stopped, failed, killed with the engine):
+   * without it the card keeps its spinner and a timer that counts for ever. The duration is frozen at the moment
+   * the turn ended.
+   */
+  #settleTools(sessionId: string, at: string): void {
+    const endedAt = Date.parse(at);
+    for (const item of this.#timeline.list(sessionId)) {
+      if (item.kind !== 'tool' || item.ok !== undefined || item.resultText) continue;
+      const durationMs = Math.max(0, (Number.isFinite(endedAt) ? endedAt : Date.now()) - Date.parse(item.at)) || 0;
+      const resultText = 'Stopped before it finished.';
+      this.#timeline.replace(sessionId, { ...item, ok: false, resultText, durationMs });
+      this.#hub.publish({ type: 'tool.end', sessionId, runId: '', callId: item.callId, ok: false, resultText, durationMs });
+    }
   }
 
   /**
@@ -3265,10 +3296,11 @@ export class SessionHost {
 
   // ---------- lifecycle ----------
 
-  async rename(sessionId: string, title: string): Promise<void> {
+  async rename(sessionId: string, title: string, options: { byUser?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     record.title = title.trim().slice(0, 120) || record.title;
+    if (options.byUser) record.titleEdited = true;
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);

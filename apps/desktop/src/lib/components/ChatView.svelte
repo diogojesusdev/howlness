@@ -7,7 +7,7 @@ import Menu from '../ui/Menu.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import type { Snippet } from 'svelte';
+import { tick, type Snippet } from 'svelte';
 import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
@@ -41,10 +41,14 @@ import Thinking from './Thinking.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
 import { appendQuote, foldCancelled } from '../messageActions';
+import FindBar from './FindBar.svelte';
+import { findMatches, stepIndex } from '../sessionFind';
+import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../findDom';
 
 let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]> } = $props();
 
 let scroller = $state<HTMLDivElement | undefined>();
+let chatRoot = $state<HTMLDivElement | undefined>();
 let follow = $state(true);
 let menu = $state(false);
 /** The "Clear…" dialog of the session menu. */
@@ -637,6 +641,110 @@ async function saveRename() {
   renaming = false;
 }
 
+// ---------- find in session ----------
+
+let findOpen = $state(false);
+let findQuery = $state('');
+let findIndex = $state(-1);
+let findInput = $state<HTMLInputElement | null | undefined>();
+/** The whole transcript counts, not only what is mounted: folded and quiet items hold hits too. */
+const findHits = $derived.by(() => {
+  if (!findOpen) return [];
+  const cutoff = clearedAt;
+  return findMatches(cutoff ? store.timeline.filter((item) => item.at > cutoff) : store.timeline, findQuery);
+});
+
+/** Makes the item holding hit `index` readable: leaves the density that hides it, unfolds its group, opens its card. */
+async function revealHit(index: number) {
+  const hit = findHits[index];
+  if (!hit) return;
+  if (!visibleTimeline.some((item) => item.id === hit.itemId)) density = 'full';
+  await tick();
+  const group = entries.find((entry): entry is ProcessEntry => entry.kind === 'process' && entry.items.some((item) => item.id === hit.itemId));
+  if (group && isFolded(group)) toggleFold(group);
+  openedMsgs = { ...openedMsgs, [hit.itemId]: true };
+  await tick();
+  const found = scroller ? scanRanges(scroller, findQuery).get(hit.itemId) : undefined;
+  const target = found?.[Math.min(hit.nth, found.length - 1)];
+  if (target) openAncestors(target.startContainer);
+  await tick();
+}
+
+/** Paints every hit that is mounted and the current one in a stronger colour; returns the current range. */
+function paintFind(): Range | null {
+  if (!findOpen || !scroller || !findQuery.trim()) {
+    clearHighlights();
+    return null;
+  }
+  const found = scanRanges(scroller, findQuery);
+  const hit = findHits[findIndex];
+  const list = hit ? found.get(hit.itemId) : undefined;
+  const current = hit && list ? list[Math.min(hit.nth, list.length - 1)] ?? null : null;
+  paintHighlights([...found.values()].flat(), current);
+  return current;
+}
+
+async function goToHit(index: number) {
+  findIndex = index;
+  if (index < 0) { paintFind(); return; }
+  await revealHit(index);
+  const current = paintFind();
+  const anchor = current?.startContainer.parentElement;
+  if (anchor) {
+    pauseFollow();
+    anchor.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
+}
+
+function stepFind(step: 1 | -1) {
+  void goToHit(stepIndex(findIndex, step, findHits.length));
+}
+
+function openFind() {
+  if (draft || !session) return;
+  findOpen = true;
+  void tick().then(() => { findInput?.focus(); findInput?.select(); });
+}
+
+function closeFind() {
+  findOpen = false;
+  findIndex = -1;
+  clearHighlights();
+}
+
+// A new query starts at its first hit; a fresh session starts without a search.
+$effect(() => {
+  void findQuery;
+  if (findOpen) void goToHit(findHits.length ? 0 : -1);
+});
+$effect(() => {
+  void store.sessionId;
+  closeFind();
+});
+// The thread moves (a reply streams in, a card unfolds): keep the paint on what is mounted, without scrolling.
+$effect(() => {
+  void store.timeline.length;
+  void liveText.length;
+  void density;
+  void foldOverride;
+  if (!findOpen) return;
+  tick().then(() => requestAnimationFrame(paintFind));
+});
+$effect(() => () => clearHighlights());
+
+/** Where the last pointer press landed: Ctrl+F with nothing focused belongs to the session the reader just clicked in. */
+let lastPressInChat = false;
+function onFindKey(event: KeyboardEvent) {
+  const isFind = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
+  if (!isFind || draft || !session || !chatRoot || chatRoot.offsetParent === null) return;
+  const target = event.target as HTMLElement | null;
+  const inChat = !!target && chatRoot.contains(target);
+  const nothingFocused = !target || target === document.body || target === document.documentElement;
+  if (!inChat && !(nothingFocused && lastPressInChat)) return;
+  event.preventDefault();
+  openFind();
+}
+
 const metrics = $derived(store.metrics);
 // What the spend figure means: the loaded payload says it, and a draft on the
 // Copilot backend has no payload yet but will not be billed in USD either.
@@ -662,14 +770,26 @@ const kindLabel = $derived(session && !lead
 </script>
 
 <svelte:window
+  onpointerdown={(event) => { lastPressInChat = !!chatRoot && chatRoot.contains(event.target as Node | null); }}
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = false;
     if (skillsOpen && target && !target.closest('.hl-skills-wrap')) skillsOpen = false;
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') { menu = false; skillsOpen = false; } }} />
+  onkeydown={(event) => {
+    onFindKey(event);
+    if (event.key === 'Escape') {
+      menu = false;
+      skillsOpen = false;
+      if (findOpen && chatRoot?.contains(event.target as Node | null)) closeFind();
+    }
+    if (event.key === 'F3' && findOpen && !(event.target as HTMLElement | null)?.closest('.hl-find')) {
+      event.preventDefault();
+      stepFind(event.shiftKey ? -1 : 1);
+    }
+  }} />
 
-<div class="ws-chat">
+<div class="ws-chat" bind:this={chatRoot}>
   <div class="ws-chat-head" class:hl-head-lead={!!lead && !draft} class:master={lead === 'change master'}>
     {#if draft}
       <div class="hz-id">
@@ -701,6 +821,7 @@ const kindLabel = $derived(session && !lead
         {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
+          <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <IconButton icon={copied ? 'check' : 'link-2'} label={copied ? 'Link copied' : 'Copy a link to this session'} onclick={copyLink} />
           <span class="ws-head-menu">
             <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
@@ -811,6 +932,7 @@ const kindLabel = $derived(session && !lead
           <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <Button size="sm" onclick={showCleared}>Show them</Button></div>
         {/if}
         {#snippet timelineItem(item: TimelineItem)}
+          <div class="hl-find-item" data-find-id={item.id}>
           {#if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" data-prompt-id={item.from ? undefined : item.id}>
@@ -916,6 +1038,7 @@ const kindLabel = $derived(session && !lead
               </Button>
             </div>
           {/if}
+          </div>
         {/snippet}
 
         {#each entries as entry (entry.kind === 'item' ? entry.item.id : `process:${entry.id}`)}
@@ -942,7 +1065,7 @@ const kindLabel = $derived(session && !lead
                           <span class="hl-tool-title">{readsPreview(row.tools)}</span>
                           <span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
                         </summary>
-                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<ToolCard item={tool} />{/each}</div>
+                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<div class="hl-find-item" data-find-id={tool.id}><ToolCard item={tool} /></div>{/each}</div>
                       </details>
                     {/if}
                   {/each}
@@ -979,6 +1102,9 @@ const kindLabel = $derived(session && !lead
       </div>
     {/if}
     </div>
+    {#if findOpen}
+      <FindBar bind:query={findQuery} bind:el={findInput} index={findIndex} total={findHits.length} onstep={stepFind} onclose={closeFind} />
+    {/if}
     {#if promptMarks.length > 1}
       <PromptRail marks={promptMarks} active={activeMark} onJump={jumpToPrompt} />
     {/if}
@@ -1121,6 +1247,7 @@ const kindLabel = $derived(session && !lead
   .hl-skills-load-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-skills-load-time { flex: none; color: var(--faint); font: 11.5px var(--mono); }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .hl-find-item { display: contents; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .ws-messages-wrap > :global(.hl-jump-latest) {
     position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
