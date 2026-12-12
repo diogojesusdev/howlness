@@ -85,8 +85,10 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 
 - Every push to `main` (which is what `scripts/worktree.mjs land` does) and every pull request runs `npm run verify`
   on `windows-latest`. Docs-only changes are skipped.
-- Only a push to `main` whose `verify` job is green reaches `publish`. The Playwright e2e suite runs alongside as
-  an informational job and does not gate the release (one e2e test is currently flaky).
+- Only a push to `main` whose `verify` job is green reaches `publish`. The Playwright e2e suite runs alongside in its
+  own workflow (`e2e.yml`), is informational and does not gate the release (one e2e test is currently flaky). It is
+  kept out of `release.yml` because that workflow runs one at a time: a release run would otherwise wait out the
+  previous run's e2e job.
 - `publish` builds `howlness-app` with `scripts/package-npm.mjs` (milestone 1; until it exists the job notices and skips; `package-app.mjs` is the separate NSIS installer build), smoke-tests it (install, no install scripts, engine boots), runs `npm publish`, then pushes a `vX.Y.Z` tag.
 - Version = `major.minor` from the root `package.json` + the workflow run number as patch, so every green merge is a
   new, increasing version and no commit is needed to bump it. Bump `minor` by hand for a larger release.

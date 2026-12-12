@@ -1,0 +1,41 @@
+# Real Chrome, real engine. Informational: it does not gate the release (one test is known to be flaky).
+# It lives apart from release.yml so a slow run never holds that workflow's concurrency group: a release run waits for
+# the previous release run, and before this split that meant waiting out the previous run's e2e (up to 20 minutes).
+name: e2e
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+# Only the newest commit's result matters, so a newer push replaces a running e2e.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (informational)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-artifacts
+          path: .e2e-runs/**/artifacts
+          retention-days: 7
