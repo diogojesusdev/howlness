@@ -91,13 +91,16 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 - Version = `major.minor` from the root `package.json` + the workflow run number as patch, so every green merge is a
   new, increasing version and no commit is needed to bump it. Bump `minor` by hand for a larger release.
   Renaming the workflow file resets the run number: bump `minor` if you do.
-- Setup once: create a **granular npm token** (publish rights on `howlness-app` only) as the repository secret
-  `NPM_TOKEN`, and create the `npm-publish` environment (optionally with required reviewers for a manual gate).
-  npm trusted publishing (OIDC) can replace the token later; npm provenance needs a public repository.
+- Setup once, with **no stored token** (npm trusted publishing, OIDC). After the first manual publish of each package,
+  on npmjs.com open `howlness-app` and `howlness-app-copilot` → Settings → Trusted Publisher → GitHub Actions, and enter
+  owner `diogojesusdev`, repository `howlness`, workflow `release.yml`, environment `npm-publish`. In GitHub, create the
+  `npm-publish` environment (optionally with required reviewers for a manual gate) and set the repository variable
+  `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables). The job needs `id-token: write` and
+  npm 11.5.1+, which the workflow installs. A stolen CI run cannot leak a long-lived token because none exists.
 - The launcher (`howlness`) changes rarely and is published by hand for now.
 - Ship `npm-shrinkwrap.json` in `howlness-app` so users install exactly the dependency tree we tested.
 - Channels: `latest` (default) and `next` (dist-tag; opt in through `state.json` or an env var).
-- Updating is trust in the npm account: a stolen token ships code to every user. Keep the token in CI only.
+- Updating is trust in the npm account and in the `release.yml` workflow on `main`: whoever can change either ships code to every user. CI holds no npm token (trusted publishing).
 
 ## Editions: `--copilot-only`
 
@@ -137,7 +140,7 @@ and background updates stay on it.
   `REVIEWED_INSTALL_SCRIPTS` (`protobufjs`: its postinstall only prints a warning). The launcher never runs scripts.
 - **Boot failures:** a start that exits non-zero within 20 s is retried once; the second failure rolls back to
   `previous` and sets `heldBack`. A failed boot check in the background does the same without ever activating it.
-- **CI:** `release.yml` publishes only when the `NPM_TOKEN` secret exists; without it the job builds and smoke-tests.
+- **CI:** `release.yml` publishes only when the repository variable `NPM_PUBLISH` is `true`; otherwise the job builds and smoke-tests.
 
 **Not verified yet:** a run on a clean Windows profile against the real registry (Electron's download through a
 proxy, Defender/SmartScreen behaviour), `electron <app> --check-boot` on a machine where Chromium can start (the

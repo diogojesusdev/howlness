@@ -270,7 +270,7 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
   `npm publish -w howlness`; a payload that needs a newer launcher sets `minLauncher` (`scripts/lib/npm-payload.mjs`).
   `howlness-app-copilot` (the `--copilot-only` edition, no PI packages) is published alongside it, so keep PI imports in the
   engine lazy (`import('@earendil-works/…')` inside functions, never at the top of a module) or that edition will not boot.
-  Nothing publishes until the `NPM_TOKEN` secret exists. Design: `docs/DISTRIBUTION.md`.
+  Nothing publishes until the `NPM_PUBLISH` repository variable is `true` and the trusted publisher is configured on npm. Design: `docs/DISTRIBUTION.md`.
 - **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` on every push to `main`
   (docs-only pushes excepted) and on pull requests, and publishes when `main` is green. Locally, `land` is still the
   gate before `main` moves.

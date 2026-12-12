@@ -63,9 +63,11 @@ jobs:
     environment: npm-publish # add required reviewers on this environment if you want a manual gate
     permissions:
       contents: write # push the vX.Y.Z tag
+      id-token: write # npm trusted publishing (OIDC): no stored npm token
     env:
-      # Until the NPM_TOKEN secret exists this job builds and smoke-tests the package but does not publish, so main stays green.
-      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+      # Until the repository variable NPM_PUBLISH is 'true' this job builds and smoke-tests the packages but does not
+      # publish, so main stays green. Set it once the trusted publisher is configured on npmjs.com (docs/DISTRIBUTION.md).
+      PUBLISH: ${{ vars.NPM_PUBLISH }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -74,10 +76,13 @@ jobs:
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - name: No NPM_TOKEN secret yet
-        if: env.HAS_NPM_TOKEN != 'true'
+      # Trusted publishing needs npm 11.5.1 or newer; Node 22 ships npm 10.
+      - name: Update npm
+        run: npm install -g npm@^11.5.1
+      - name: Publishing is off
+        if: env.PUBLISH != 'true'
         shell: bash
-        run: echo "::notice::NPM_TOKEN is not set, so this run only builds and smoke-tests howlness-app (docs/DISTRIBUTION.md, Publishing)"
+        run: echo "::notice::The NPM_PUBLISH variable is not 'true', so this run only builds and smoke-tests the packages (docs/DISTRIBUTION.md, Publishing)"
 
       - name: Compute version (major.minor from package.json, patch = run number)
         id: version
@@ -103,19 +108,15 @@ jobs:
         run: node scripts/package-npm.mjs --smoke dist/npm-copilot
 
       - name: Publish
-        if: env.HAS_NPM_TOKEN == 'true'
+        if: env.PUBLISH == 'true'
         run: npm publish ./dist/npm --access public --tag latest
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish the Copilot-only package
-        if: env.HAS_NPM_TOKEN == 'true'
+        if: env.PUBLISH == 'true'
         run: npm publish ./dist/npm-copilot --access public --tag latest
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Tag the release
-        if: env.HAS_NPM_TOKEN == 'true'
+        if: env.PUBLISH == 'true'
         shell: bash
         run: |
           git tag "v${{ steps.version.outputs.version }}"
