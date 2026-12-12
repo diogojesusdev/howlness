@@ -201,6 +201,8 @@ class Store {
   #toastId = 0;
   #booted = false;
   #bootId: string | null = null;
+  /** Prompts on screen before the engine confirmed them: clientId → the row the page drew for it. */
+  #pending = new Map<string, 'history' | 'queue'>();
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
   /** An empty state was confirmed: another `/api/state` without workspaces is no longer a raced read. */
@@ -712,7 +714,15 @@ class Store {
       }
       case 'queue': {
         if (isSelected) {
-          this.queueItems = event.items ?? [];
+          const items = event.items ?? [];
+          const confirmed = new Set(items.map((item) => item.clientId).filter((value): value is string => !!value));
+          for (const clientId of confirmed) {
+            // A prompt this page put in the thread was queued by the engine after all: the turn had just started.
+            this.#settlePending(clientId);
+          }
+          // A queue event built before another optimistic send reached it must not swallow that send's row.
+          const sending = this.queueItems.filter((item) => !!item.clientId && this.#pending.get(item.clientId) === 'queue' && !confirmed.has(item.clientId));
+          this.queueItems = [...items, ...sending];
           this.steering = event.steering ?? [];
         }
         return;
@@ -758,6 +768,8 @@ class Store {
       }
       case 'message.user': {
         if (isSelected) {
+          // The engine's row takes the place of the one this page drew while the send was in flight.
+          if (event.clientId) this.#settlePending(event.clientId);
           this.appendItem({
             kind: 'user',
             id: `u_${event.seq}`,
@@ -766,6 +778,7 @@ class Store {
             quotes: event.quotes,
             from: isOrigin(event.from) ? event.from : undefined,
             sender: event.sender ?? undefined,
+            clientId: event.clientId ?? undefined,
           });
         }
         const session = this.session(event.sessionId);
@@ -1286,11 +1299,51 @@ class Store {
     if (!id) throw new Error('No session selected.');
     const session = this.session(id);
     if (!session) throw new Error('The selected session is no longer available.');
-    // While the agent works the engine queues the message (see queueItems); when
-    // it is idle this starts the next turn straight away.
-    const sent = await this.expandQuotes(quotes);
-    const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent });
-    if (!result?.queued) session.state = 'running';
+    // The prompt is on screen now, not when the engine answers: in the thread when it starts the turn, in the queue
+    // when a turn is running (the engine queues it). The engine echoes `clientId` on the row it writes and that row
+    // takes the place of this one.
+    const clientId = clientMessageId();
+    const rowId = optimisticId(clientId);
+    const queued = session.state === 'running';
+    const at = new Date().toISOString();
+    this.#pending.set(clientId, queued ? 'queue' : 'history');
+    if (queued) {
+      this.queueItems = [...this.queueItems, {
+        id: rowId,
+        clientId,
+        text,
+        createdAt: at,
+        attachments: attachments.length ? attachments : undefined,
+        quotes: quotes.length ? quotes : undefined,
+      }];
+    } else {
+      this.appendItem({
+        kind: 'user',
+        id: rowId,
+        at,
+        text,
+        attachments: attachments.length ? attachments : undefined,
+        quotes: quotes.length ? quotes : undefined,
+        clientId,
+      });
+    }
+    try {
+      const sent = await this.expandQuotes(quotes);
+      const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId });
+      if (!result?.queued) session.state = 'running';
+    } catch (error) {
+      // Nothing was sent: take the row back, and the composer gives the reader exactly their prompt again.
+      this.#settlePending(clientId);
+      throw error;
+    }
+  }
+
+  /** Drops the row drawn for a prompt that stopped being pending: the engine confirmed it, or the send failed. */
+  #settlePending(clientId: string): void {
+    this.#pending.delete(clientId);
+    const rowId = optimisticId(clientId);
+    if (this.timeline.some((item) => item.id === rowId)) this.timeline = this.timeline.filter((item) => item.id !== rowId);
+    if (this.queueItems.some((item) => item.id === rowId)) this.queueItems = this.queueItems.filter((item) => item.id !== rowId);
   }
 
   // ---------- message queue ----------
@@ -1945,6 +1998,16 @@ class Store {
 export const store = sharedInstance('store', () => new Store());
 
 const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'review', 'resend']);
+/** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
+function clientMessageId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The id of the row a pending prompt draws: the `opt_` prefix keeps it apart from every id the engine generates. */
+function optimisticId(clientId: string): string {
+  return `opt_${clientId}`;
+}
+
 /** `message.user` carries the origin as a plain string; only the known ones reach the transcript. */
 function isOrigin(value: unknown): value is MessageOrigin {
   return typeof value === 'string' && ORIGINS.has(value);

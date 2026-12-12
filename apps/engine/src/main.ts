@@ -685,10 +685,13 @@ async function main(): Promise<void> {
         text: string; attachments?: AttachmentRef[]; quotes?: string[];
         /** queue (default while working), now (interrupt the turn), steer (join it) */
         mode?: 'queue' | 'now' | 'steer';
+        /** The page's own id for this prompt, echoed on the queued item or timeline item that replaces its optimistic row. */
+        clientId?: string;
       }>(body);
       const result = await sessions.message(params.id, input.text ?? '', input.attachments ?? [], {
         mode: input.mode,
         quotes: input.quotes ?? [],
+        clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
       });
       return { ok: true, queued: result.queued, item: result.item ?? null };
     })

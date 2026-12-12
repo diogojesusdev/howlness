@@ -88,21 +88,23 @@ async function upload(list: FileList | File[] | null): Promise<void> {
 async function submit() {
   const current = draft;
   const value = current.text.trim();
-  const originalText = current.text;
-  const attachments = [...current.attachments];
-  const quotes = [...current.quotes];
-  if (!value && attachments.length === 0) return;
+  const sent = { text: current.text, attachments: [...current.attachments], quotes: [...current.quotes] };
+  if (!value && sent.attachments.length === 0) return;
   if (sending || leak || current.uploading) return;
   sending = true;
+  // The prompt is on screen with the send, not when the engine answers: it goes into the thread, or into the queue
+  // while a turn runs (see `store.sendMessage`), so the box empties now. While the agent works the queue panel above
+  // offers send-now (interrupt), edit, reorder and remove.
+  current.clear();
   try {
-    // While the agent works the engine queues the message; the queue panel above
-    // offers send-now (interrupt), edit, reorder and remove.
-    await onSend(value, attachments, quotes);
-    if (current.text === originalText) current.text = '';
-    current.attachments = current.attachments.filter((item) => !attachments.some((sent) => sent.id === item.id));
-    current.quotes = current.quotes.filter((item) => !quotes.includes(item));
+    await onSend(value, sent.attachments, sent.quotes);
   } catch {
-    // The sender displays the failure; keep the draft intact.
+    // The sender displays the failure; give the prompt back whole, unless the reader already typed the next one.
+    if (!current.text.trim() && current.attachments.length === 0) {
+      current.text = sent.text;
+      current.attachments = sent.attachments;
+      current.quotes = sent.quotes;
+    }
   } finally {
     sending = false;
   }

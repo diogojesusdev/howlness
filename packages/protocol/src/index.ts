@@ -1774,7 +1774,7 @@ export interface ToolImage {
 }
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; }
+  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }
   | { kind: 'assistant'; id: string; at: string; text: string; model?: string; }
   | { kind: 'thinking'; id: string; at: string; text: string; }
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
@@ -1844,6 +1844,8 @@ export interface QueuedMessage {
   createdAt: string;
   attachments?: AttachmentRef[];
   quotes?: string[];
+  /** The page's id for this prompt, echoed so its optimistic queue row is replaced rather than copied. */
+  clientId?: string;
   /** Set when the message was not typed in the composer (orchestrator, review…). */
   from?: MessageOrigin | null;
   /** The session that sent it, when another session did. */
@@ -1988,7 +1990,7 @@ export type EngineEvent =
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
-  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; }
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }

@@ -147,6 +147,8 @@ export interface TimelineLike {
   id?: string;
   kind: string;
   text?: string;
+  /** The page's own id for a prompt, echoed back for the optimistic row it replaces. */
+  clientId?: string;
   quotes?: string[];
   attachments?: Array<{ name: string }>;
   name?: string;

@@ -1451,6 +1451,8 @@ export class SessionHost {
       sender?: MessageSender;
       /** A retry of the last message: the thread already shows it, so no second bubble. */
       retry?: boolean;
+      /** The page's own id for this prompt: echoed on the queued item or the timeline item that replaces its optimistic row. */
+      clientId?: string;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -1475,11 +1477,11 @@ export class SessionHost {
         this.#appendUser(live, text, attachments, options.from, options.quotes, options.sender);
         return { queued: false };
       }
-      if (mode === 'queue' || mode === 'steer' || !live.running) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender) };
+      if (mode === 'queue' || mode === 'steer' || !live.running) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender, options.clientId) };
       // Send now: stop the running turn, then send this message as the next one.
       await this.abort(sessionId);
     }
-    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note, options.sender, options.retry === true);
+    const started = await this.#startRun(live, text, attachments, options.from, options.quotes, options.note, options.sender, options.retry === true, options.clientId);
     started.settled.catch((error) => this.#failRun(live, error));
     return { queued: false };
   }
@@ -1642,6 +1644,7 @@ export class SessionHost {
     from?: MessageOrigin,
     quotes?: string[],
     sender?: MessageSender,
+    clientId?: string,
   ): QueuedMessage {
     const item: QueuedMessage = {
       id: shortId('qm'),
@@ -1651,6 +1654,7 @@ export class SessionHost {
       quotes: quotes?.length ? quotes : undefined,
       from: from ?? null,
       sender: sender ?? null,
+      clientId,
     };
     live.meta.queue.push(item);
     this.#saveMeta(live.record, live.meta);
@@ -1780,7 +1784,7 @@ export class SessionHost {
     this.#publishQueue(live);
     this.#publishSummary(live.record);
     try {
-      const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes, undefined, next.sender ?? undefined);
+      const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes, undefined, next.sender ?? undefined, false, next.clientId);
       started.settled.catch((error) => this.#failRun(live, error));
     } catch (error) {
       this.#failRun(live, error);
@@ -2108,11 +2112,12 @@ export class SessionHost {
     note?: string,
     sender?: MessageSender,
     retry = false,
+    clientId?: string,
   ): Promise<{ settled: Promise<void> }> {
     live.starting = true;
     live.cancelStart = false;
     try {
-      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry);
+      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry, clientId);
     } finally {
       live.starting = false;
       live.cancelStart = false;
@@ -2128,6 +2133,7 @@ export class SessionHost {
     note?: string,
     sender?: MessageSender,
     retry = false,
+    clientId?: string,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     // PI can still be finishing the last turn (its settle hooks, an automatic compaction) when the engine
@@ -2175,7 +2181,7 @@ export class SessionHost {
     live.lastPrompt = text;
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
-    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender);
+    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const bySession = this.#sentBySession.delete(record.id);
     const byUser = !bySession && (!from || from === 'resend');
@@ -2570,6 +2576,7 @@ export class SessionHost {
     from?: MessageOrigin,
     quotes?: string[],
     sender?: MessageSender,
+    clientId?: string,
   ): void {
     const item: TimelineItem = {
       kind: 'user',
@@ -2580,6 +2587,7 @@ export class SessionHost {
       quotes: quotes?.length ? quotes : undefined,
       from,
       sender,
+      clientId,
     };
     this.#timeline.append(live.record.id, item);
     this.#hub.publish({
@@ -2589,6 +2597,7 @@ export class SessionHost {
       from: from ?? null,
       sender: sender ?? null,
       quotes: quotes?.length ? quotes : undefined,
+      clientId: clientId ?? null,
     });
   }
 

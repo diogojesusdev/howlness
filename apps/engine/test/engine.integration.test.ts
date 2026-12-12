@@ -66,7 +66,7 @@ async function chat(id: string): Promise<{
   return harness.api('GET', `/api/sessions/${id}/chat`);
 }
 
-type QueueResult = { queued: boolean; item?: { id: string; text: string } };
+type QueueResult = { queued: boolean; item?: { id: string; text: string; clientId?: string } };
 
 /** Pick a free port so two worktrees running the suite never collide. */
 function freePort(): Promise<number> {
@@ -444,18 +444,31 @@ describe('engine and chat flows (mock provider)', () => {
     expect((await raw.arrayBuffer()).byteLength).toBeGreaterThan(0);
   }, 60_000);
 
+  it('echoes the page id of a prompt on the timeline item its row replaces', async () => {
+    const session = await createSession('Placeholder for the timeline echo');
+    await waitForAssistant(session.id);
+    await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'prompt with a page id', clientId: 'page:timeline' });
+    const item = await waitForItem(harness, session.id, (entry) => entry.kind === 'user' && entry.text === 'prompt with a page id');
+    expect(item.clientId).toBe('page:timeline');
+    await waitForAssistant(session.id);
+  });
+
   it('queues messages while a turn runs, and edits, reorders, removes and sends them', async () => {
     const session = await createSession('[ask] Queue a follow-up for me');
     await waitForQuestion(session.id);
 
-    const first = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'second message' });
+    const first = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'second message', clientId: 'page:first' });
     expect(first.queued).toBe(true);
     expect(first.item?.text).toBe('second message');
-    const second = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'third message' });
+    expect(first.item?.clientId).toBe('page:first');
+    const second = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'third message', clientId: 'page:second' });
     expect(second.queued).toBe(true);
+    expect(second.item?.clientId).toBe('page:second');
 
     let data = await chat(session.id);
     expect(data.queue.map((item) => item.text)).toEqual(['second message', 'third message']);
+    // Each queued prompt keeps the page's own id, so two quick sends never swap their rows.
+    expect(data.queue.map((item) => item.clientId)).toEqual(['page:first', 'page:second']);
     // A queued message is not in the transcript yet: it has not been sent.
     expect(data.items.some((item) => item.kind === 'user' && item.text === 'second message')).toBe(false);
 
