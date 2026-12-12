@@ -12,6 +12,7 @@ import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import ContactMark from './ContactMark.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
@@ -688,6 +689,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <span class="hz-sess-line">
             {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if session.openspec}
               <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec.change}${session.openspec.stage ? `, stage ${session.openspec.stage}` : ''}`}>{session.openspec.stage ?? 'change'}</span>
             {/if}

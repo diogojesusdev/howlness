@@ -170,6 +170,13 @@ export class MemoryStore {
     return { memory };
   }
 
+  /** The user's "clear all": removes every note and returns how many went. */
+  clear(): number {
+    const count = this.#read().length;
+    if (count) this.#write([]);
+    return count;
+  }
+
   state(): AgentMemoryState {
     return { memories: this.list(), max: this.max, maxText: MAX_MEMORY_TEXT, priorities: MEMORY_PRIORITIES };
   }

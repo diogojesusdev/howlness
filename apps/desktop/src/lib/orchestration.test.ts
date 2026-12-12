@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, contactTitle, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -129,4 +129,15 @@ it('nests the sessions a preset orchestrator started under it', () => {
   const lead = session('lead', { presetId: 'orchestrator' });
   const rows = nestLaunched([lead, session('a'), session('child', { launchedBy: 'lead' })]);
   expect(rows.map((row) => [row.session.id, row.nested])).toEqual([['lead', false], ['child', true], ['a', false]]);
+});
+
+describe('contactTitle (in contact with the lead)', () => {
+  it('is empty without engine contact and names the lead role when there is', () => {
+    const lead = session('o1', { kind: 'orchestrator', title: 'Orchestrator' });
+    expect(contactTitle(session('a', { launchedBy: 'o1' }), [lead])).toBe('');
+    expect(contactTitle(session('a', { launchedBy: 'o1', contact: { with: 'o1', reason: 'waiting' } }), [lead])).toMatch(/orchestrator: it is waiting/);
+    const master = session('m1', { kind: 'orchestrator', openspec: { change: 'c', stage: null } as never });
+    expect(contactTitle(session('b', { launchedBy: 'm1', contact: { with: 'm1', reason: 'question' } }), [master])).toMatch(/change master: a question/);
+    expect(contactTitle(session('c', { contact: { with: 'gone', reason: 'unread' } }), [])).toMatch(/its orchestrator: a message/);
+  });
 });

@@ -29,6 +29,7 @@ import type {
   SessionPlan,
   SessionSkills,
   SessionState,
+  SessionContact,
   SessionSummary,
   SkillInfo,
   SkillUse,
@@ -392,6 +393,8 @@ export class SessionHost {
   #sentBySession = new Set<string>();
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
   #waits = new WaitGraph();
+  /** The `contact` last published per session, so only a change republishes a summary. */
+  #contactSeen = new Map<string, string>();
   /** Lead sessions being created, so two callers never make two of the same lead. */
   #leads = new LeadLocks();
   /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
@@ -423,7 +426,10 @@ export class SessionHost {
       },
     });
     this.#hub.subscribe((event) => {
-      if (event.type === 'run.end') this.#reports.ended(event.sessionId, event.reason, event.error ?? null);
+      if (event.type === 'run.end') {
+        this.#reports.ended(event.sessionId, event.reason, event.error ?? null);
+        this.#refreshContacts();
+      }
     });
   }
 
@@ -687,6 +693,7 @@ export class SessionHost {
       ...(record.mcp?.length ? { mcp: record.mcp } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       ...(questionFor ? { questionFor } : {}),
+      ...this.#contactField(record),
       temporary: record.temporary === true,
       subagentsRunning,
       queued: meta.queue.length,
@@ -694,6 +701,50 @@ export class SessionHost {
       todosDone: progress.done,
       todosTotal: progress.total,
     };
+  }
+
+  /**
+   * Whether `record` is in active communication with the lead (orchestrator or change master) that started or messaged
+   * it, and why: the lead blocks on it (wait_for_session), it has a question open for the lead, it sent the lead a
+   * message the lead has not read yet (still queued), the lead's message to it is still queued, or the lead asked to
+   * hear its next turn (message_session / notify_me) and that has not happened. Null when none of these remain.
+   */
+  #contactOf(record: SessionRecord): SessionContact | null {
+    const leads = [record.launchedBy, record.messagedBy]
+      .filter((id, index, all): id is string => !!id && id !== record.id && all.indexOf(id) === index)
+      .map((id) => this.#records.get(id))
+      .filter((lead): lead is SessionRecord => !!lead && lead.kind === 'orchestrator' && !lead.archivedAt);
+    if (!leads.length || record.archivedAt) return null;
+    const queued = (owner: SessionRecord) => (this.#live.get(owner.id)?.meta ?? this.#meta(owner)).queue;
+    const meta = this.#live.get(record.id)?.meta ?? this.#meta(record);
+    for (const lead of leads) {
+      if (this.#waits.of(lead.id) === record.id) return { with: lead.id, reason: 'waiting' };
+      if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt && question.askedOf?.sessionId === lead.id)) {
+        return { with: lead.id, reason: 'question' };
+      }
+      if (queued(lead).some((item) => item.sender?.sessionId === record.id)) return { with: lead.id, reason: 'unread' };
+      if (meta.queue.some((item) => item.sender?.sessionId === lead.id)) return { with: lead.id, reason: 'unread' };
+      if (this.#reports.isAsked(record.id, lead.id)) return { with: lead.id, reason: 'waiting' };
+    }
+    return null;
+  }
+
+  #contactField(record: SessionRecord): { contact?: SessionContact } {
+    const contact = this.#contactOf(record);
+    return contact ? { contact } : {};
+  }
+
+  /** Republishes the summary of every session whose contact with its lead started or ended since the last look. */
+  #refreshContacts(): void {
+    for (const record of this.#records.values()) {
+      if (!record.launchedBy && !record.messagedBy && !this.#contactSeen.has(record.id)) continue;
+      const contact = this.#contactOf(record);
+      const key = contact ? `${contact.with}:${contact.reason}` : '';
+      if ((this.#contactSeen.get(record.id) ?? '') === key) continue;
+      if (key) this.#contactSeen.set(record.id, key);
+      else this.#contactSeen.delete(record.id);
+      this.#publishSummary(record);
+    }
   }
 
   summaries(scopeId?: string): SessionSummary[] {
@@ -1620,6 +1671,7 @@ export class SessionHost {
 
   #publishQueueFor(record: SessionRecord, meta: SessionMeta, steering: string[]): void {
     this.#hub.publish({ type: 'queue', sessionId: record.id, steering, items: meta.queue });
+    this.#refreshContacts();
   }
 
   /** Sends the next queued message once a turn has ended on its own. */
@@ -3487,6 +3539,7 @@ export class SessionHost {
       target.messagedAt = nowIso();
       this.#save();
       this.#publishSummary(target);
+      this.#refreshContacts();
     };
     return {
       ...this.#contributedTools(record),
@@ -3865,6 +3918,7 @@ export class SessionHost {
     if (target.archivedAt) return report('is archived, so it will not work again');
     const wanted = (input.text ?? '').toLowerCase();
     this.#waits.add(waiter.id, target.id);
+    this.#refreshContacts();
     try {
       return await new Promise<string>((resolve) => {
         let turnEnded: string | null = null;
@@ -3909,6 +3963,7 @@ export class SessionHost {
       });
     } finally {
       this.#waits.remove(waiter.id);
+      this.#refreshContacts();
     }
   }
 

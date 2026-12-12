@@ -1174,6 +1174,12 @@ export interface MessageSender {
   emoji?: string | null;
   kind?: SessionKind;
 }
+export type SessionContactReason = 'waiting' | 'question' | 'unread';
+export interface SessionContact {
+  /** The lead session it is in contact with. */
+  with: string;
+  reason: SessionContactReason;
+}
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
 /** How freely the agent works: autopilot rarely stops, normal is the default, grill questions everything unclear. */
 export type SessionMode = 'autopilot' | 'normal' | 'grill';
@@ -1232,6 +1238,12 @@ export interface SessionSummary {
   hasQuestions?: boolean;
   /** When the open question was asked of another session (a launched session's parent), which one answers it. */
   questionFor?: MessageSender | null;
+  /**
+   * Set while this session is in active communication with the lead (orchestrator / change master) that started or
+   * messaged it: the lead waits on it, a question is open for the lead, or a message between them is still unread.
+   * Absent when none remain.
+   */
+  contact?: SessionContact | null;
   temporary?: boolean;
   subagentsRunning?: number;
   /** Messages queued for this session while it works. */

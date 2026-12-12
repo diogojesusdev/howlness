@@ -165,3 +165,20 @@ export function parentOf(session: SessionSummary, sessions: SessionSummary[]): {
   }
   return null;
 }
+
+/**
+ * What the pulsing contact mark says, or '' when the session is not in active communication with its lead
+ * (the engine's `session.contact`, set while the lead waits on it, a question is open between them, or a
+ * message is still unread).
+ */
+export function contactTitle(session: SessionSummary, sessions: SessionSummary[]): string {
+  const contact = session.contact;
+  if (!contact) return '';
+  const lead = sessions.find((item) => item.id === contact.with);
+  const name = lead ? leadRole(lead) ?? lead.title : 'its orchestrator';
+  switch (contact.reason) {
+    case 'waiting': return `In contact with the ${name}: it is waiting for this session`;
+    case 'question': return `In contact with the ${name}: a question is open between them`;
+    default: return `In contact with the ${name}: a message between them is not read yet`;
+  }
+}

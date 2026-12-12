@@ -1,6 +1,6 @@
 import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, listHosts, prForBranch, prSummary, prView, reviewPrDetails, suggestRepos } from './github.js';
+import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, prForBranch, prSummary, prView, reviewPrDetails, suggestRepos } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -22,7 +22,7 @@ export class GitHubHosts {
 
   constructor(settings: SettingsStore) {
     this.#settings = settings;
-    this.#hosts = settings.get().hosts;
+    this.#hosts = settings.get().hosts.filter(isGitHubHost);
     void this.refresh();
   }
 
@@ -33,7 +33,8 @@ export class GitHubHosts {
       const discovered = await listHosts();
       this.#hosts = [...new Set([...this.#hosts, ...discovered])];
       const settings = this.#settings.get();
-      const merged = [...new Set([...settings.hosts, ...this.#hosts])];
+      // Hosts saved by an older version may be account names; only real host names stay.
+      const merged = [...new Set([...settings.hosts.filter(isGitHubHost), ...this.#hosts])];
       if (merged.join(',') !== settings.hosts.join(',')) this.#settings.save({ hosts: merged });
     } catch {
       // gh not signed in yet
@@ -53,16 +54,21 @@ export class GitHubHosts {
     const key = `${host}\n${query.trim().toLowerCase()}`;
     const cached = this.#repoCache.get(key);
     if (cached && Date.now() - cached.at < this.#repoTtl) return cached.value;
-    const hostList = host ? [host] : [...new Set([...this.#settings.get().hosts, ...this.#hosts])];
+    const hostList = host ? [host] : [...new Set([...this.#settings.get().hosts.filter(isGitHubHost), ...this.#hosts])];
     if (hostList.length === 0) {
       return { repos: [], note: this.#gh ? 'gh is not signed in to any host.' : 'Install the GitHub CLI (gh) to list repos here.' };
     }
     const notes: string[] = [];
     const settled = await Promise.all(hostList.map((name) => suggestRepos({ host: name, query }).catch((error) => {
-      notes.push(`${name}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      notes.push(`${name}: ${ghErrorLine(error)}`);
       return [];
     })));
-    const value: RepoSuggestions = { repos: settled.flat(), note: notes.length ? notes.join('; ') : null };
+    // Round-robin across hosts so a long github.com list never pushes every GitHub Enterprise result off the end.
+    const repos = [];
+    for (let index = 0; settled.some((list) => index < list.length); index += 1) {
+      for (const list of settled) if (index < list.length) repos.push(list[index]!);
+    }
+    const value: RepoSuggestions = { repos, note: notes.length ? notes.join('; ') : null };
     // A failure is not worth remembering: the user may sign in a moment later.
     if (!value.note) this.#repoCache.set(key, { at: Date.now(), value });
     return value;

@@ -10,7 +10,7 @@ import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 import { store } from '../store.svelte';
-import { addMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
+import { addMemory, clearMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
 import '../openspec/openspec.css';
 import '../openspec/parity.css';
 
@@ -37,6 +37,8 @@ let priority = $state<MemoryPriority>('normal');
 let busy = $state(false);
 let editing = $state<string | null>(null);
 let draft = $state('');
+let confirmClear = $state(false);
+let confirmEl = $state<HTMLElement | null>(null);
 /** Only the newest load may write the state: switching scopes quickly must not show the old memory. */
 let loadSeq = 0;
 
@@ -86,6 +88,16 @@ async function act(run: () => Promise<AgentMemoryState>): Promise<boolean> {
   }
 }
 
+async function clearAll(): Promise<void> {
+  await act(() => clearMemory(scopeId));
+  confirmClear = false;
+}
+
+// Cancel has focus when the confirmation opens, so Enter never deletes by accident.
+$effect(() => {
+  if (confirmClear) confirmEl?.querySelector<HTMLElement>('[data-cancel]')?.focus();
+});
+
 async function add(): Promise<void> {
   if (await act(() => addMemory(scopeId, text, priority))) text = '';
 }
@@ -116,6 +128,9 @@ async function saveEdit(note: AgentMemory): Promise<void> {
     <div class="mem-tools">
       {#if memory}
         <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</Chip>
+        {#if memory.memories.length > 0}
+          <Button size="sm" variant="danger" icon="trash" disabled={busy} title="Delete every note of this memory" onclick={() => (confirmClear = true)}>Clear all</Button>
+        {/if}
         {#if memory.memories.length > 1}
           <label class="os-mem-sort small">Sort
             <Select options={Object.entries(SORTS).map(([key, item]) => ({ value: key, label: item.label }))} value={sort} onchange={(next) => { sort = next as typeof sort; }} ariaLabel="Sort memories" />
@@ -171,7 +186,33 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   </div>
 </div>
 
+<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && confirmClear) confirmClear = false; }} />
+
+{#if confirmClear && memory}
+  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) confirmClear = false; }}>
+    <div class="hl-modal mem-confirm" role="alertdialog" aria-modal="true" aria-label="Clear all memory" bind:this={confirmEl}>
+      <header class="hl-modal-head">
+        <span><Icon name="trash" size={14} /> Clear all memory?</span>
+        <IconButton icon="x" label="Cancel" onclick={() => (confirmClear = false)} />
+      </header>
+      <div class="hl-modal-body">
+        <p class="mem-confirm-text">
+          This deletes <strong>{memory.memories.length} {memory.memories.length === 1 ? 'note' : 'notes'}</strong> of
+          <strong>{scope?.label ?? 'this repo or folder'}</strong>. Agents will no longer be shown them. This cannot be undone.
+        </p>
+        <div class="mem-confirm-foot">
+          <Button data-cancel onclick={() => (confirmClear = false)}>Cancel</Button>
+          <Button variant="danger" icon="trash" busy={busy} disabled={busy} onclick={() => void clearAll()}>Delete {memory.memories.length === 1 ? 'the note' : `all ${memory.memories.length} notes`}</Button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
+  .mem-confirm { width: min(440px, 92vw); }
+  .mem-confirm-text { margin: 0; font-size: 12.5px; line-height: 1.5; }
+  .mem-confirm-foot { display: flex; justify-content: flex-end; gap: 8px; }
   .mem-page { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
   .mem-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }

@@ -79,6 +79,15 @@ describe('MemoryStore', () => {
     expect(store.list()).toHaveLength(3);
   });
 
+  it('clears every note at once, whatever the priority', () => {
+    const store = tempStore();
+    store.add({ text: 'one', priority: 'high' });
+    store.add({ text: 'two', priority: 'low' });
+    expect(store.clear()).toBe(2);
+    expect(store.list()).toEqual([]);
+    expect(store.clear()).toBe(0);
+  });
+
   it('updates text and priority; an agent cannot delete above a lower priority, the user can', () => {
     const store = tempStore();
     const a = store.add({ text: 'a', priority: 'high' }).memory;

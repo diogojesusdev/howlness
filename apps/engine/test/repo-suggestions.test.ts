@@ -70,6 +70,17 @@ describe('repo suggestions for the Add form', () => {
     expect(result.note).toMatch(/^broken\.example: gh: HTTP 401/);
   });
 
+  it('drops account names saved as hosts, passes --hostname, and interleaves hosts so none is cut off', async () => {
+    const hosts = new GitHubHosts({ get: () => ({ hosts: ['ghe.example', 'octocat', 'Diogo-Jesus', 'other.example'] }), save: () => ({}) } as never);
+    fs.writeFileSync(log, '');
+    const result = await hosts.repos('PRICE/pri2');
+    expect(calls()).not.toContain('octocat ');
+    expect(calls()).not.toContain('Diogo-Jesus');
+    expect(calls()).toContain('--hostname ghe.example');
+    expect(calls()).toContain('--hostname other.example');
+    expect(result.repos.map((r) => r.host)).toEqual(['ghe.example', 'other.example']);
+  });
+
   it('asks only the host that was typed, and caches a clean answer', async () => {
     const hosts = new GitHubHosts({ get: () => ({ hosts: ['ghe.example', 'other.example'] }), save: () => ({}) } as never);
     fs.writeFileSync(log, '');

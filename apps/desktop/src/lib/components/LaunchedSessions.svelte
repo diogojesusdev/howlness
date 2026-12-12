@@ -4,6 +4,7 @@ import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import { launchedLine, launchedSessions, launchedState, leadRole, stateMark, waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
+import ContactMark from './ContactMark.svelte';
 import Icon from './Icon.svelte';
 import StateMark from './StateMark.svelte';
 
@@ -15,7 +16,7 @@ import StateMark from './StateMark.svelte';
  */
 let { orchestrator }: { orchestrator: SessionSummary } = $props();
 
-let open = $state(true);
+let open = $state(false);
 let showAll = $state(false);
 
 const sessions = $derived(store.app?.sessions ?? []);
@@ -65,7 +66,7 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
                 title={`${session.title}\n${line.text}`} onclick={() => openOne(session)}>
                 <StateMark state={stateMark(session)} />
                 {#if session.emoji}<span class="hl-launched-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-                <span class="hl-launched-title">{session.title || 'Untitled session'}</span>
+                <span class="hl-launched-title"><span class="hl-launched-text">{session.title || 'Untitled session'}</span>{#if session.contact}<ContactMark {session} />{/if}</span>
                 <span class={`hl-launched-sub ${line.tone}`}>{line.text}</span>
                 <span class="hl-launched-time">{fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}</span>
               </button>
@@ -89,7 +90,8 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
   .hl-launched-row:hover { border-color: var(--border-strong); background: rgba(240, 228, 212, 0.03); }
   .hl-launched-row.needs { border-color: rgba(217, 164, 65, 0.4); }
   .hl-launched-emoji { font-size: 12px; }
-  .hl-launched-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .hl-launched-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 220px; }
+  .hl-launched-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-launched-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .hl-launched-sub.amber { color: var(--warn); }
   .hl-launched-sub.green { color: #a4c04a; }

@@ -19,6 +19,8 @@ export const addMemory = (scopeId: string, text: string, priority: MemoryPriorit
 export const updateMemory = (scopeId: string, id: string, patch: { text?: string; priority?: MemoryPriority }) =>
   api.put<AgentMemoryState>(`${scopeBase(scopeId)}/memory/${encodeURIComponent(id)}`, patch);
 
+export const clearMemory = (scopeId: string) => api.del<AgentMemoryState>(`${scopeBase(scopeId)}/memory`);
+
 export const deleteMemory = (scopeId: string, id: string) =>
   api.del<AgentMemoryState>(`${scopeBase(scopeId)}/memory/${encodeURIComponent(id)}`);
 

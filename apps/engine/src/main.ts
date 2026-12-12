@@ -580,6 +580,11 @@ async function main(): Promise<void> {
       memoryOf(params.id!).update(params.memoryId!, { text: raw.text, priority: raw.priority, by: 'user' });
       return changedMemory(params.id!);
     })
+    // The user can delete every note at once (the Memory tab's "Clear all").
+    .delete('/api/scopes/:id/memory', ({ params }): AgentMemoryState => {
+      memoryOf(params.id!).clear();
+      return changedMemory(params.id!);
+    })
     // The user can delete any note, whatever its priority.
     .delete('/api/scopes/:id/memory/:memoryId', ({ params }): AgentMemoryState => {
       memoryOf(params.id!).remove(params.memoryId!, { force: true });

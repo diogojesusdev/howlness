@@ -41,6 +41,19 @@ async function ghJson<T>(args: string[], options: { host?: string; input?: strin
   }
 }
 
+/**
+ * A GitHub host name (`github.com`, `bmw.ghe.com`, `ghe.local:8443`). An account name such as `octocat` has no dot, so an
+ * account that an older version saved as a host is recognised and dropped instead of being queried as one.
+ */
+export const isGitHubHost = (value: string): boolean => /^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+(?::\d{1,5})?$/i.test(value) || /^localhost(?::\d{1,5})?$/i.test(value);
+
+/** One readable line of a gh failure: the first non-empty line, with anything that looks like a token blanked out. */
+export const ghErrorLine = (error: unknown): string => {
+  const text = error instanceof Error ? error.message : String(error);
+  const line = text.split('\n').map((part) => part.trim()).find(Boolean) ?? 'gh failed';
+  return line.replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '***').slice(0, 240);
+};
+
 export async function listHosts(): Promise<string[]> {
   const result = await gh(['auth', 'status']);
   const text = `${result.stdout}\n${result.stderr}`;
@@ -48,7 +61,7 @@ export async function listHosts(): Promise<string[]> {
   for (const match of text.matchAll(/Logged in to (\S+) account/g)) hosts.add(match[1]!);
   // Older gh prints "Logged in to HOST as USER". (A bare `account USER (` is the user, never a host.)
   for (const match of text.matchAll(/Logged in to (\S+) as /g)) hosts.add(match[1]!);
-  return [...hosts];
+  return [...hosts].filter(isGitHubHost);
 }
 
 interface GhRepo {
@@ -56,6 +69,9 @@ interface GhRepo {
   description?: string | null;
   private?: boolean;
 }
+
+/** `gh api` is told its host on the command line as well as through GH_HOST, so a stray GH_HOST in the environment cannot redirect it. */
+const hostnameArgs = (host: string) => (host ? ['--hostname', host] : []);
 
 const toSuggestion = (host: string) => (repo: GhRepo): RepoSuggestion | null =>
   repo.full_name && /^[\w.-]+\/[\w.-]+$/.test(repo.full_name)
@@ -71,7 +87,7 @@ export async function suggestRepos({ host, query, limit = 30 }: { host: string; 
   const text = query.trim().replace(/\.git$/, '');
   const pick = toSuggestion(host);
   if (!text) {
-    const list = await ghJson<GhRepo[]>(['api', '-X', 'GET', 'user/repos', '-f', `per_page=${limit}`, '-f', 'sort=pushed', '-f', 'affiliation=owner,collaborator,organization_member'], { host });
+    const list = await ghJson<GhRepo[]>(['api', '-X', 'GET', 'user/repos', '-f', `per_page=${limit}`, '-f', 'sort=pushed', '-f', 'affiliation=owner,collaborator,organization_member', ...hostnameArgs(host)], { host });
     return list.map(pick).filter((item): item is RepoSuggestion => !!item);
   }
   const slash = text.indexOf('/');
@@ -81,7 +97,7 @@ export async function suggestRepos({ host, query, limit = 30 }: { host: string; 
   const clean = (value: string) => value.replace(/[^\w.-]/g, '');
   const q = [clean(name) ? `${clean(name)} in:name` : '', clean(owner) ? `user:${clean(owner)}` : ''].filter(Boolean).join(' ');
   if (!q) return [];
-  const found = await ghJson<{ items?: GhRepo[] }>(['api', '-X', 'GET', 'search/repositories', '-f', `q=${q}`, '-f', `per_page=${limit}`], { host });
+  const found = await ghJson<{ items?: GhRepo[] }>(['api', '-X', 'GET', 'search/repositories', '-f', `q=${q}`, '-f', `per_page=${limit}`, ...hostnameArgs(host)], { host });
   return (found.items ?? []).map(pick).filter((item): item is RepoSuggestion => !!item);
 }
 
