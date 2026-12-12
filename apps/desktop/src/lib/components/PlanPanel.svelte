@@ -72,7 +72,7 @@ $effect(() => {
 {/if}
 
 <style>
-  .hl-plan { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; }
+  .hl-plan { min-width: 0; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; }
   .hl-plan.open { background: #201c18; }
   .hl-plan-bar {
     display: flex; align-items: center; gap: 8px; width: 100%;
