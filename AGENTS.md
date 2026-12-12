@@ -20,6 +20,12 @@ running at the same time.
    never write into its data folder (`%APPDATA%\com.howlness.app` — sessions, attachments, `.builtin` skills).
    For UI checks use your own worktree's dev server and the `ui_*` headless browser; if something can only be seen
    in the desktop window, ask the user to look.
+7. **Reuse a running session before starting another.** Every worktree adds test and landing load, and a landing
+   runs several suites at once. Before `worktree.mjs add`, list the other coding sessions in your environment (the
+   session list / `ListAgents`) and `worktree.mjs list`. If one is already working in the area the request touches,
+   or has finished and left its worktree idle, send it the change (`SendMessage`) instead of opening a new one.
+   Keep **at most 4 sessions working in worktrees at once**; at the limit, delegate or wait, and do not start a
+   fifth. Remove a worktree when you are done with it (`worktree.mjs remove <slug>`).
 
 ## 1. Start a session
 
