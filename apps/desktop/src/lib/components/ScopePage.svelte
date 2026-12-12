@@ -35,7 +35,30 @@ const sessions = $derived(store.scopeSessions.filter((session) => !session.archi
 const needing = $derived(sessions.filter((session) => session.state === 'needs' && !session.questionFor));
 const agentsWorking = $derived(sessions.reduce((sum, session) => sum + (session.subagentsRunning ?? 0), 0));
 const spent = $derived(store.spend(scope?.id ?? null));
-const cloning = $derived(scope?.kind === 'repo');
+const clone = $derived(scope?.kind === 'repo' ? scope.clone ?? null : null);
+let retrying = $state(false);
+
+async function retryClone() {
+  const id = scope?.id;
+  if (!id) return;
+  retrying = true;
+  try {
+    await api.post(`/api/scopes/${encodeURIComponent(id)}/clone`, {});
+  } catch {
+    // The scope's own clone state reports the failure.
+  } finally {
+    retrying = false;
+  }
+}
+
+// The clone just finished: read the git overview now instead of at the next 10 s poll.
+let lastCloneState: string | null = null;
+$effect(() => {
+  const state = clone?.state ?? null;
+  const was = lastCloneState;
+  lastCloneState = state;
+  if (state === 'ready' && was && was !== 'ready') void loadGit(true);
+});
 
 const overview = $derived.by(() => {
   if (!git) return null;
@@ -238,14 +261,19 @@ $effect(() => {
       {/if}
       <span class="hz-gitsep" aria-hidden="true"></span>
       {#if scope?.kind === 'repo'}
-        {#if overview && overview.totals.repos > 0}
+        {#if clone?.state === 'cloning'}
+          <span class="ws-faint small" title="The repo is being cloned into the app's own copy"><Spinner size={11} /> Cloning…</span>
+        {:else if clone?.state === 'failed'}
+          <span class="small hz-clone-err" title={clone.error}>Clone failed: {clone.error}</span>
+          <Button size="sm" icon="rotate-cw" busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
+        {:else if overview && overview.totals.repos > 0}
           {#if overview.totals.trees > 0}<Chip title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</Chip>{/if}
           {#if overview.totals.dirty > 0}<Chip tone="info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</Chip>{/if}
           {#if overview.totals.toPush > 0}<Chip tone="info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</Chip>{/if}
           {#if overview.totals.noPr > 0}<Chip tone="warn" title="Branches without a pull request"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</Chip>{/if}
           {#if overview.totals.failing > 0}<Chip tone="err" title="Pull requests with failing checks"><Icon name="x" size={12} />{overview.totals.failing} failing</Chip>{/if}
         {:else}
-          <span class="ws-faint small" title="Source control">{cloning ? 'Nothing checked out yet: new sessions run in the app\'s clone.' : 'Not a git repo'}</span>
+          <span class="ws-faint small" title="Source control">Nothing checked out yet: new sessions run in the app's clone.</span>
         {/if}
       {:else if overview?.first}
         {@const item = overview.first}
@@ -369,6 +397,7 @@ $effect(() => {
 </div>
 
 <style>
+  .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */

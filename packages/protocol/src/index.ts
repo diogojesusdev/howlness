@@ -71,6 +71,15 @@ export interface Scope {
    * Computed on every read by the OpenSpec feature; never stored.
    */
   openspec?: OpenSpecInfo | null;
+  /** Repo scopes: whether the app's clone of the repo is there. Computed on every read, never stored. */
+  clone?: ScopeClone;
+}
+
+/** The app's clone of a repo scope: being fetched (or waiting its turn), failed with a readable error, or on disk. */
+export interface ScopeClone {
+  state: 'cloning' | 'failed' | 'ready';
+  /** Why it failed, with any credentials removed. */
+  error?: string;
 }
 
 /** A repository the signed-in `gh` account can see, offered while adding a repo. */
@@ -1955,7 +1964,8 @@ export type EngineEvent =
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
-  | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; };
+  | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
+  | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; };
 
 export interface RunState {
   scopeId: string;

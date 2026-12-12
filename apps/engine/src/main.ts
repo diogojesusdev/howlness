@@ -74,6 +74,7 @@ async function main(): Promise<void> {
     if (event.type === 'run.start') memoryTurns.started(event.sessionId, event.runId);
   });
   scopes.use({ removed: (id) => memory.remove(id) });
+  scopes.use({ cloneChanged: (id, clone) => hub.publish({ type: 'scope.clone', sessionId: '', scopeId: id, clone }) });
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
   const models = new ModelHost();
@@ -395,6 +396,13 @@ async function main(): Promise<void> {
       const scope = scopes.add(input);
       scopes.prepare(scope);
       return scope;
+    })
+    // Retry a clone that failed (or never ran): starts it again in the background and returns the scope.
+    .post('/api/scopes/:id/clone', ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      void scopes.prepare(scope);
+      return scopes.get(params.id);
     })
     .post('/api/scopes/scratch', () => scopes.scratch())
     .post('/api/scopes/order', ({ body }) => scopes.reorder(jsonBody<{ ids: string[] }>(body).ids))
@@ -830,6 +838,8 @@ async function main(): Promise<void> {
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   engineUrl = `http://127.0.0.1:${port}`;
   stage('listen');
+  // Repos whose clone is missing (a failed or interrupted one, a restored backup) are cloned again, two at a time.
+  void scopes.prepareAll();
   // The desktop shell reads this line to learn the port before it shows the window.
   console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
   // Load the PI runtime after the shell can already reach us: a session or a

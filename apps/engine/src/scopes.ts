@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Scope, ScopeKind } from '@howlness/protocol';
+import type { Scope, ScopeClone, ScopeKind } from '@howlness/protocol';
 import { branchExists, cloneRepo, createWorktree, fetchOrigin, isClean, removeWorktree, repoStatus } from './git.js';
 import { exec } from './exec.js';
 import { paths } from './paths.js';
@@ -39,6 +39,23 @@ export interface ScopeHooks {
   decorate?: (scope: Scope) => Scope;
   /** A scope was removed from the list. */
   removed?: (id: string) => void;
+  /** The clone state of a repo scope changed (started, failed, finished). */
+  cloneChanged?: (id: string, clone: ScopeClone) => void;
+}
+
+/** Repo clones that run at once when the app prepares them in the background (startup, a repo just added, Retry). */
+export const MAX_PARALLEL_CLONES = 2;
+
+/** One readable line of a clone failure, without credentials a remote URL or a token might carry. */
+export function cloneErrorText(error: unknown): string {
+  const text = (error instanceof Error ? error.message : String(error))
+    .replace(/(https?:\/\/)[^\s/@]+@/gi, '$1')
+    .replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]+/g, '***')
+    .replace(/^git clone failed:\s*/i, '')
+    .replace(/Cloning into '[^']*'\.{0,3}\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (text || 'git clone failed').slice(0, 300);
 }
 
 export class ScopeStore {
@@ -47,6 +64,10 @@ export class ScopeStore {
   #hooks: ScopeHooks[] = [];
   /** Clones in flight by scope id, so a session started mid-clone waits for it instead of wiping the half-written folder. */
   #cloning = new Map<string, Promise<void>>();
+  /** Where each repo's clone stands (not stored: a restart re-derives it from the disk and `prepareAll`). */
+  #cloneState = new Map<string, ScopeClone>();
+  #queue: Array<() => void> = [];
+  #active = 0;
 
   constructor() {
     const data = readJson<{ scopes?: Scope[]; ordered?: boolean }>(paths.scopes(), {});
@@ -71,7 +92,26 @@ export class ScopeStore {
         console.error('[scopes] decorate failed', error);
       }
     }
+    if (out.kind === 'repo') out = { ...out, clone: this.#cloneOf(out) };
     return out;
+  }
+
+  #cloneOf(scope: Scope): ScopeClone {
+    if (fs.existsSync(path.join(scope.path, '.git')) && !this.#cloning.has(scope.id)) return { state: 'ready' };
+    return this.#cloneState.get(scope.id) ?? { state: 'cloning' };
+  }
+
+  #setClone(scope: Scope, clone: ScopeClone): void {
+    const before = this.#cloneState.get(scope.id);
+    if (before && before.state === clone.state && before.error === clone.error) return;
+    this.#cloneState.set(scope.id, clone);
+    for (const hook of this.#hooks) {
+      try {
+        hook.cloneChanged?.(scope.id, clone);
+      } catch (error) {
+        console.error('[scopes] cloneChanged hook failed', error);
+      }
+    }
   }
 
   #save(): void {
@@ -218,9 +258,18 @@ export class ScopeStore {
     }
     if (!fs.existsSync(path.join(dir, '.git'))) {
       const clone = (async () => {
-        fs.rmSync(dir, { recursive: true, force: true });
-        await cloneRepo({ host: scope.host!, repo: scope.repo!, dir });
-      })().finally(() => this.#cloning.delete(scope.id));
+        this.#setClone(scope, { state: 'cloning' });
+        try {
+          fs.rmSync(dir, { recursive: true, force: true });
+          await cloneRepo({ host: scope.host!, repo: scope.repo!, dir });
+        } catch (error) {
+          this.#cloning.delete(scope.id);
+          this.#setClone(scope, { state: 'failed', error: cloneErrorText(error) });
+          throw error;
+        }
+        this.#cloning.delete(scope.id);
+        this.#setClone(scope, { state: 'ready' });
+      })();
       this.#cloning.set(scope.id, clone);
       await clone;
       return dir;
@@ -241,13 +290,32 @@ export class ScopeStore {
   }
 
   /**
-   * Starts cloning a repo scope in the background, right after it is added, so the
-   * first session does not pay for it. A failure is only logged: the next
-   * `ensureCwd` retries and reports it to whoever needs the checkout.
+   * Clones a repo scope in the background (right after it is added, at engine start, on Retry), so the
+   * first session does not pay for it; at most MAX_PARALLEL_CLONES run at once, the rest wait their turn.
+   * It never rejects: a failure is kept as the scope's `clone` state, and the next `ensureCwd` tries again.
    */
-  prepare(scope: Scope): void {
-    if (scope.kind !== 'repo' || fs.existsSync(path.join(scope.path, '.git'))) return;
-    this.ensureCwd(scope).catch((error) => console.error(`[scopes] clone of ${scope.host}/${scope.repo} failed`, error));
+  prepare(scope: Scope): Promise<void> {
+    if (scope.kind !== 'repo' || fs.existsSync(path.join(scope.path, '.git')) || this.#cloning.has(scope.id)) return Promise.resolve();
+    this.#setClone(scope, { state: 'cloning' });
+    return new Promise<void>((resolve) => {
+      const run = () => {
+        this.#active += 1;
+        this.ensureCwd(scope)
+          .catch((error) => console.error(`[scopes] clone of ${scope.host}/${scope.repo} failed: ${cloneErrorText(error)}`))
+          .finally(() => {
+            this.#active -= 1;
+            this.#queue.shift()?.();
+            resolve();
+          });
+      };
+      if (this.#active < MAX_PARALLEL_CLONES) run();
+      else this.#queue.push(run);
+    });
+  }
+
+  /** At engine start: every repo scope whose clone is missing is cloned again. */
+  prepareAll(): Promise<void[]> {
+    return Promise.all(this.#scopes.map((scope) => this.prepare(scope)));
   }
 
   /** Creates the isolated worktree for a session and returns its path. */

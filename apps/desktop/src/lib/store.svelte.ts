@@ -374,6 +374,13 @@ class Store {
         if (scope) scope.openspec = event.openspec;
         return;
       }
+      case 'scope.clone': {
+        const scope = this.scope(event.scopeId);
+        if (scope) scope.clone = event.clone;
+        // A finished clone changes what the git overview shows: do not wait for the next poll.
+        if (event.clone.state === 'ready') api.invalidateReads(`/api/scopes/${event.scopeId}/git`);
+        return;
+      }
       case 'session.updated': {
         this.upsertSession(event.session);
         this.applyTray();
