@@ -171,6 +171,9 @@ export const MAX_NEXT_STEPS = 4;
 /** Longest hint a step keeps: one plain sentence under its label. */
 export const NEXT_STEP_HINT_MAX = 140;
 
+/** Longest group name a step keeps: the decision it is one option of. */
+export const NEXT_STEP_GROUP_MAX = 40;
+
 export type NextActionResult = { ok: true; action: NextAction } | { ok: false; error: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);

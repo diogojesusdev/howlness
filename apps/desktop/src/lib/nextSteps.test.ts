@@ -1,6 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { NextStepItem } from '@howlness/protocol';
-import { planSelection, planStep, stepPreview, stepScope } from './nextSteps';
+import { nextStepsHint, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from './nextSteps';
+
+describe('toggleStepSelection', () => {
+  const steps: NextStepItem[] = [
+    { label: 'Fast fix', prompt: '', group: 'approach' },
+    { label: 'Full rewrite', prompt: '', group: 'approach' },
+    { label: 'Run the tests', prompt: '' },
+    { label: 'Docs pass', prompt: '', group: 'docs' },
+  ];
+
+  it('picks several steps that have no group', () => {
+    const one = toggleStepSelection(steps, new Set(), 'Run the tests');
+    expect([...one]).toEqual(['Run the tests']);
+    expect([...toggleStepSelection(steps, one, 'Fast fix')]).toEqual(['Run the tests', 'Fast fix']);
+  });
+
+  it('clears the sibling it replaces when a grouped step is picked', () => {
+    const fast = toggleStepSelection(steps, new Set(), 'Fast fix');
+    const full = toggleStepSelection(steps, fast, 'Full rewrite');
+    expect([...full]).toEqual(['Full rewrite']);
+  });
+
+  it('leaves other groups and ungrouped steps selected', () => {
+    const picked = toggleStepSelection(steps, new Set(['Run the tests', 'Fast fix']), 'Docs pass');
+    expect([...picked]).toEqual(['Run the tests', 'Fast fix', 'Docs pass']);
+  });
+
+  it('deselects a step when it is clicked again', () => {
+    expect([...toggleStepSelection(steps, new Set(['Full rewrite']), 'Full rewrite')]).toEqual([]);
+  });
+});
+
+describe('nextStepsHint', () => {
+  it('says pick one when every step is an option of the same group', () => {
+    expect(nextStepsHint([{ label: 'A', prompt: '', group: 'g' }, { label: 'B', prompt: '', group: 'g' }])).toBe('pick one');
+  });
+
+  it('says one per group when only some steps are grouped', () => {
+    expect(nextStepsHint([{ label: 'A', prompt: '', group: 'g' }, { label: 'B', prompt: '' }])).toBe('one per group');
+    expect(nextStepsHint([{ label: 'A', prompt: '', group: 'g' }, { label: 'B', prompt: '', group: 'h' }])).toBe('one per group');
+  });
+
+  it('keeps the old wording when nothing is grouped', () => {
+    expect(nextStepsHint([{ label: 'A', prompt: '' }, { label: 'B', prompt: '' }])).toBe('pick one or more');
+  });
+});
 
 describe('planStep', () => {
   it('resolves a typed action to its effect and icon', () => {

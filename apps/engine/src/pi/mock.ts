@@ -207,6 +207,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const wantsEmoji = /\[emoji\]/i.test(text) && !hasToolResult;
   // [next]: offer next-step buttons, then answer.
   const wantsNext = /\[next\]/i.test(text) && !hasToolResult;
+  // [next-group]: two steps that are alternatives of one decision, plus an ungrouped one.
+  const wantsNextGroup = /\[next-group\]/i.test(text) && !hasToolResult;
   const wantsNextSpec = /\[next-spec\]/i.test(text) && !hasToolResult;
   // [links] <id> …: turn session ids into buttons that open them.
   const linkIds = /\[links\]((?:\s+[\w-]{8,})+)/i.exec(text)?.[1]?.trim().split(/\s+/) ?? [];
@@ -348,6 +350,18 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
         { label: 'Code quality', action: { kind: 'openspec_code_quality', change: 'demo' } },
         { label: 'SonarQube', action: { kind: 'openspec_sonarqube', change: 'demo' } },
         { label: 'Verify first', action: { kind: 'run_check', check: 'verify' } },
+      ],
+    });
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsNextGroup) {
+    sendToolCall(send, 'suggest_next_steps', {
+      steps: [
+        { label: 'Fix it here', hint: 'Patch the checkout that is open now.', group: 'approach', action: { kind: 'send_prompt', prompt: 'Fix it here' } },
+        { label: 'Fix on a branch', hint: 'Start a session in its own worktree.', group: 'approach', action: { kind: 'start_session', prompt: 'Fix it on a branch', worktree: true } },
       ],
     });
     res.write('data: [DONE]\n\n');

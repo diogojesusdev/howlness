@@ -7,7 +7,7 @@
 import Button from '../ui/Button.svelte';
 import type { NextEffect, NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
-import { planSelection, planStep, stepPreview, stepScope } from '../nextSteps';
+import { nextStepsHint, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, startStage } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
@@ -44,10 +44,7 @@ const plans = $derived(steps.map((step) => {
 const picked = $derived(steps.filter((step) => selected.has(step.label)));
 
 function toggle(label: string) {
-  const next = new Set(selected);
-  if (next.has(label)) next.delete(label);
-  else next.add(label);
-  selected = next;
+  selected = toggleStepSelection(steps, selected, label);
 }
 
 function dismiss() {
@@ -142,7 +139,7 @@ async function runSelected() {
 {#if !hidden}
 <div class="hl-next" role="group" aria-label="Proposed next steps">
   <div class="hl-next-head">
-    <span class="hl-next-label">Next steps · pick one or more</span>
+    <span class="hl-next-label">Next steps · {nextStepsHint(steps)}</span>
     <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
   </div>
   <div class="hl-next-list">

@@ -1,5 +1,6 @@
 import {
   MAX_NEXT_STEPS,
+  NEXT_STEP_GROUP_MAX,
   NEXT_STEP_HINT_MAX,
   defaultNextLabel,
   isHttpUrl,
@@ -56,7 +57,8 @@ export function normalizeNextSteps(
     }
     const label = typeof step.label === 'string' && step.label.trim() ? step.label.trim().slice(0, 60) : defaultNextLabel(parsed.action);
     const hint = typeof step.hint === 'string' ? step.hint.trim().slice(0, NEXT_STEP_HINT_MAX) : '';
-    steps.push({ label, ...(hint ? { hint } : {}), prompt: describe(parsed.action), action: parsed.action });
+    const group = typeof step.group === 'string' ? step.group.trim().slice(0, NEXT_STEP_GROUP_MAX) : '';
+    steps.push({ label, ...(hint ? { hint } : {}), ...(group ? { group } : {}), prompt: describe(parsed.action), action: parsed.action });
   });
   return { steps, errors };
 }

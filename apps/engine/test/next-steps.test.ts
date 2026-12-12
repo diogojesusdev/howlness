@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEXT_ACTION_KINDS, NEXT_STEP_HINT_MAX, nextActionJsonSchema, parseNextAction, resolveNextAction } from '@howlness/protocol';
+import { NEXT_ACTION_KINDS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, nextActionJsonSchema, parseNextAction, resolveNextAction } from '@howlness/protocol';
 import { normalizeNextSteps } from '../src/next-steps.js';
 
 describe('next-step action registry', () => {
@@ -79,6 +79,29 @@ describe('normalizeNextSteps', () => {
     expect(steps[1]!.hint).toHaveLength(NEXT_STEP_HINT_MAX);
     expect(steps[2]).not.toHaveProperty('hint');
     expect(steps[3]).not.toHaveProperty('hint');
+  });
+
+  it('keeps a trimmed group, caps it, and leaves an absent or empty one out', () => {
+    const long = `  ${'g'.repeat(NEXT_STEP_GROUP_MAX + 20)}  `;
+    const { steps, errors } = normalizeNextSteps([
+      { label: 'A', group: '  approach  ', prompt: 'p' },
+      { label: 'B', group: long, prompt: 'p' },
+      { label: 'C', group: '   ', prompt: 'p' },
+      { label: 'D', group: 42, prompt: 'p' },
+    ]);
+    expect(errors).toEqual([]);
+    expect(steps[0]!.group).toBe('approach');
+    expect(steps[1]!.group).toHaveLength(NEXT_STEP_GROUP_MAX);
+    expect(steps[2]).not.toHaveProperty('group');
+    expect(steps[3]).not.toHaveProperty('group');
+  });
+
+  it('leaves two steps of the same group both named by it', () => {
+    const { steps } = normalizeNextSteps([
+      { label: 'Fast', group: 'approach', prompt: 'p' },
+      { label: 'Slow', group: 'approach', prompt: 'p' },
+    ]);
+    expect(steps.map((step) => step.group)).toEqual(['approach', 'approach']);
   });
 
   it('leaves a step that has no hint exactly as it was', () => {

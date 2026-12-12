@@ -63,6 +63,30 @@ export function stepPreview(step: NextStepItem, effect: NextEffect | null): stri
   return step.prompt;
 }
 
+/**
+ * The selection after a click on `label`: a click toggles the step, and picking one step clears the other selected
+ * steps of its group, because steps that share a group are options of one decision, never a set.
+ */
+export function toggleStepSelection(steps: NextStepItem[], selected: ReadonlySet<string>, label: string): Set<string> {
+  const next = new Set(selected);
+  if (next.has(label)) {
+    next.delete(label);
+    return next;
+  }
+  next.add(label);
+  const group = steps.find((step) => step.label === label)?.group;
+  if (!group) return next;
+  for (const step of steps) if (step.label !== label && step.group === group) next.delete(step.label);
+  return next;
+}
+
+/** How the card's header says what a click picks: one of one group's options, one per group, or any number. */
+export function nextStepsHint(steps: NextStepItem[]): string {
+  const groups = new Set(steps.map((step) => step.group).filter(Boolean));
+  if (groups.size === 0) return 'pick one or more';
+  return groups.size === 1 && steps.every((step) => !!step.group) ? 'pick one' : 'one per group';
+}
+
 export interface SelectionPlan {
   /** One prompt for this session: the message-style steps in order (a single one is sent as it is), or null. */
   message: string | null;
