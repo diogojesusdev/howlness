@@ -916,7 +916,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .md-diagram.loading .md-code { opacity: .6; }
 .md-diagram-note { color: var(--faint); font-size: 12px; margin-top: -4px; }
 
-/* Rich blocks Copilot writes in a reply (mai-code, mai-tasks, mai-details, mai-diff, mai-tabs): see MarkdownRich.js */
+/* Rich blocks Copilot writes in a reply (howl-code, howl-tasks, howl-details, howl-diff, howl-tabs): see MarkdownRich.js */
 .rich { border: 1px solid var(--border); background: rgba(0, 0, 0, 0.18); margin: 4px 0 12px; font-size: 13px; }
 .rich > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 7px 10px; cursor: pointer; list-style: none; user-select: none; }
 .rich > summary::-webkit-details-marker { display: none; }

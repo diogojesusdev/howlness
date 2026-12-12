@@ -511,7 +511,7 @@ export interface ReportRepo {
   flags: ReportFlag[];
 }
 
-/** GET …/openspec/changes/:change/report: the status of a change in a shape the `mai-status` block draws. */
+/** GET …/openspec/changes/:change/report: the status of a change in a shape the `howl-status` block draws. */
 export interface ChangeReport {
   change: string;
   title: string;

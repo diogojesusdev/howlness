@@ -17,7 +17,7 @@ describe('harnessSections', () => {
       expect(pi).toContain(tool);
     }
     for (const tool of ['ask_user', 'ui_open', 'set_goal', 'suggest_next_steps']) expect(copilot).not.toContain(tool);
-    expect(copilot).toContain('mai-code');
+    expect(copilot).toContain('howl-code');
   });
 
   it('tells both backends to keep replies concise and readable and to use the rich blocks', () => {
@@ -25,7 +25,7 @@ describe('harnessSections', () => {
       const text = harnessSections({ backend }).join('\n');
       expect(text).toContain('human readable');
       expect(text).toContain('concise');
-      expect(text).toContain('mai-tasks for a checklist');
+      expect(text).toContain('howl-tasks for a checklist');
     }
   });
 
@@ -33,7 +33,7 @@ describe('harnessSections', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');
       expect(text).toContain('```mermaid');
-      expect(text).toContain('not a mai- block');
+      expect(text).toContain('not a howl- block');
       expect(text).toContain('zoom and pan');
     }
   });

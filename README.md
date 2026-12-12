@@ -21,7 +21,7 @@ Working first implementation (0.1):
 
 - **Sessions & chat** — streaming markdown (code, tables, Mermaid), thinking, tool cards, stop, steering, follow-ups,
   quote a passage into the next message, cancelled messages you can edit-and-resend or delete, retry after an error,
-  and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Messages sent while the agent works join a visible
+  and the rich `howl-*` blocks (code, tasks, details, diff, tabs). Messages sent while the agent works join a visible
   queue (edit, reorder, remove, or *Steer* it into the running turn without stopping it; Copilot sessions, which cannot
   steer, get *Send now*, which interrupts the turn and sends it next). *Continue on another backend/model…* (session menu) starts a new
   session in the same folder from a hand-off summary of the old one, which is kept and links to it. Fork-ready session files,

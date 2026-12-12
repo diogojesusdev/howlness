@@ -1873,7 +1873,7 @@ export class SessionHost {
     return this.#timeline.removeItem(sessionId, itemId);
   }
 
-  /** A text file of the session's working folder, for the `mai-code` widget. */
+  /** A text file of the session's working folder, for the `howl-code` widget. */
   readSessionFile(sessionId: string, relative: string): { content: string; truncated: boolean; binary: boolean } {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);

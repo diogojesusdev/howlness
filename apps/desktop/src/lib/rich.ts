@@ -25,11 +25,12 @@ export interface TabPane {
   body: string;
 }
 
-const OPEN = /^\s*(`{3,}|~{3,})\s*mai-(code|tasks|details|diff|tabs|refs|status)\s*$/;
+/** `mai-` is the old prefix: sessions saved before the rename still draw. */
+const OPEN = /^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)\s*$/;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
 /**
- * Split assistant markdown into plain-text segments and rich `mai-*` widgets.
+ * Split assistant markdown into plain-text segments and rich `howl-*` widgets.
  * Unclosed fences stay as text, so a streaming message still renders.
  */
 export function parseRich(input: string): Segment[] {
@@ -134,7 +135,7 @@ export function parseTabs(body: string): TabPane[] {
   return tabs.map((tab) => ({ ...tab, body: tab.body.trim() })).filter((tab) => tab.body || tab.title);
 }
 
-/** `path/to/file.ts:10-40` from the `file:` key of a mai-code block. */
+/** `path/to/file.ts:10-40` from the `file:` key of a howl-code block. */
 export function parseFileRange(value: string): { path: string; from: number | null; to: number | null } {
   const match = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(String(value ?? '').trim());
   return {

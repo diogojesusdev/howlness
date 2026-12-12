@@ -392,7 +392,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] rich markdown chips — PR, Jira and OpenSpec task chips with hover cards (`lib/chips.ts`, `RefHover.svelte`); Figma stays a generic link
 - [x] metrics line: context %, tokens, cost, compactions, skills (P1) — context used/window, in/out, cache, USD (Copilot: tokens), compactions, skills used
 - [x] error banner + retry (P1)
-- [x] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
+- [x] rich blocks (`howl-code`, `howl-tasks`, `howl-details`, `howl-diff`, `howl-tabs`) (P1, optional but cheap parity)
 - [x] `mermaid` diagrams, interactive: a drawn block opens in a viewer with wheel zoom, drag pan, fit and copy-source (`DiagramViewer.svelte`, `diagramZoom.ts`); the rich-rendering guidance tells chat agents when to draw one
 
 ### 11.5 Source control
@@ -550,7 +550,7 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Artifacts browser/editor | shipped (scope folder) |
 | PR Reviews (add by link, diff, single/complex + judge, findings, drafts, submit) | shipped, first cut |
 | Cost in USD, ledger per session/scope | shipped |
-| Chat parity: quotes, cancelled messages (edit/delete), retry, rich `mai-*` blocks | shipped |
+| Chat parity: quotes, cancelled messages (edit/delete), retry, rich `howl-*` blocks | shipped |
 | Tests: unit (engine + SPA), one-engine integration flows, Playwright E2E (system Chrome, mock provider) | shipped |
 | Electron shell: window, tray, notifications, engine supervisor, OS-encrypted key (replaced the Tauri shell, 2026-12-09) | shipped |
 | Packaging (`npm run package`: engine bundle, page, shell, NSIS installer) | shipped; the Windows installer itself is unverified (built only as an unpacked Linux app) |

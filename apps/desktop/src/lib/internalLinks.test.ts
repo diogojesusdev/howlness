@@ -34,7 +34,7 @@ describe('parseRefLine', () => {
   });
 
   it('is a block the rich parser recognises', () => {
-    const [segment] = parseRich('```mai-refs\nfile: a.ts\n```');
+    const [segment] = parseRich('```howl-refs\nfile: a.ts\n```');
     expect(segment).toMatchObject({ type: 'block', block: { kind: 'refs', body: 'file: a.ts' } });
   });
 });

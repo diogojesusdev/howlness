@@ -10,18 +10,18 @@ export const NEXT_STEPS_GUIDANCE = 'Use suggest_next_steps before your final rep
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
-  'Rich blocks are fenced code blocks whose info string is mai-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
-  '- mai-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder.',
-  '- mai-diff: a unified diff. Keys: title, file, why.',
-  '- mai-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',
-  '- mai-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
-  '- mai-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
-  '- mai-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
+  'Rich blocks are fenced code blocks whose info string is howl-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
+  '- howl-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder.',
+  '- howl-diff: a unified diff. Keys: title, file, why.',
+  '- howl-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',
+  '- howl-details: a collapsed section for long supporting material. Keys: title, open (true/false).',
+  '- howl-tabs: alternatives side by side. Body: a "=== Tab title" line starts each tab.',
+  '- howl-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional.',
   'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>), [label](howlness:artifact/<artifact id>). Paths are relative to the session folder. Only link to files, sessions, changes and artifacts you know exist.',
-  'Prefer a mai-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
-  '- mai-status: the live status of an OpenSpec change, drawn by the app: per pull request the failing CI, open comments by author and local unpushed work, only what needs attention. Keys: change (a change id; default the session\'s change). No body. Use it in status updates and put your own reading of the specs after it; do not repeat its content.',
-  'A fenced ```mermaid block draws a diagram (flowchart, sequenceDiagram, stateDiagram-v2, erDiagram); it is not a mai- block. Draw one when a flow, a sequence of calls, a lifecycle or a data model is faster to read as a picture than as prose, keep it small (a dozen nodes at most), and leave it out when the picture would only repeat the text. The user can open it, zoom and pan. Keep it portable, since GitHub draws it too: quoted flowchart labels (A["Step"]), no quotes in sequence and state diagrams, no HTML, styling, click directives or %%{init}.',
-  'Pull requests, Jira issues and OpenSpec tasks become chips the user can hover (title, state) and click. Never leave them as bare text: link a PR as [#21](https://host/owner/repo/pull/21 "PR title"), a Jira issue as [SPRINT-1](howlness:jira/SPRINT-1 "issue title"), a task as [10.3](howlness:task/10.3) (or howlness:task/<change id>/10.3). Put the real title in the quotes when you know it. In mai-refs use "pr: owner/repo/21 | label", "jira: SPRINT-1 | label", "task: 10.3 | label".',
+  'Prefer a howl-refs block or a howlness: link over pasting a path the user would have to open by hand. Keep any one reply to a few blocks; do not wrap whole answers in them.',
+  '- howl-status: the live status of an OpenSpec change, drawn by the app: per pull request the failing CI, open comments by author and local unpushed work, only what needs attention. Keys: change (a change id; default the session\'s change). No body. Use it in status updates and put your own reading of the specs after it; do not repeat its content.',
+  'A fenced ```mermaid block draws a diagram (flowchart, sequenceDiagram, stateDiagram-v2, erDiagram); it is not a howl- block. Draw one when a flow, a sequence of calls, a lifecycle or a data model is faster to read as a picture than as prose, keep it small (a dozen nodes at most), and leave it out when the picture would only repeat the text. The user can open it, zoom and pan. Keep it portable, since GitHub draws it too: quoted flowchart labels (A["Step"]), no quotes in sequence and state diagrams, no HTML, styling, click directives or %%{init}.',
+  'Pull requests, Jira issues and OpenSpec tasks become chips the user can hover (title, state) and click. Never leave them as bare text: link a PR as [#21](https://host/owner/repo/pull/21 "PR title"), a Jira issue as [SPRINT-1](howlness:jira/SPRINT-1 "issue title"), a task as [10.3](howlness:task/10.3) (or howlness:task/<change id>/10.3). Put the real title in the quotes when you know it. In howl-refs use "pr: owner/repo/21 | label", "jira: SPRINT-1 | label", "task: 10.3 | label".',
 ].join('\n');
 
 export const EMOJI_GUIDANCE = 'Every session shows an emoji before its name in the list the user works from. On your first turn call '

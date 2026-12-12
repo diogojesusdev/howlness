@@ -15,7 +15,7 @@ import { stateKind } from './stages.js';
  * The status of a change as data: for each code repo only what needs the user's attention (failing CI, comments
  * from other people, work that is not on GitHub yet), plus the change's own tasks, review and sessions. Pure:
  * `gatherReport` (report-gather.ts) reads GitHub and git, this turns the facts into flags. The same report feeds
- * the `mai-status` block and the text `openspec_status` returns, so the agent and the screen never disagree.
+ * the `howl-status` block and the text `openspec_status` returns, so the agent and the screen never disagree.
  */
 
 const FAILED = ['failure', 'timed_out', 'cancelled', 'action_required', 'error'];

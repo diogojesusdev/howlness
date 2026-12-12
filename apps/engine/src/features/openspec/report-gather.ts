@@ -42,7 +42,7 @@ async function uncommittedIn(dir: string, folder: string): Promise<number> {
   return result.code === 0 ? result.stdout.split('\n').filter((line) => line.trim()).length : 0;
 }
 
-/** GET …/openspec/changes/:change/report: the change's status for the `mai-status` block. */
+/** GET …/openspec/changes/:change/report: the change's status for the `howl-status` block. */
 export function registerReportRoute(server: ApiServer, deps: { scopes: ScopeStore; detector: OpenSpecDetector; sources: ReportSources }): void {
   server.get('/api/scopes/:id/openspec/changes/:change/report', async ({ params }): Promise<ChangeReport> => {
     const scope = deps.scopes.get(params.id!);

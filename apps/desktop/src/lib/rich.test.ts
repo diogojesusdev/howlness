@@ -11,32 +11,32 @@ describe('parseRich', () => {
   it('parses every widget kind with meta and body', () => {
     const markdown = [
       'Before',
-      '```mai-code',
+      '```howl-code',
       'title: Handler',
       'lang: ts',
       'why: keeps it flat',
       '---',
       'const a = 1;',
       '```',
-      '```mai-tasks',
+      '```howl-tasks',
       'title: Checklist',
       '---',
       '- [x] 1 Done',
       '- [ ] 2 Todo',
       '```',
-      '```mai-diff',
+      '```howl-diff',
       'file: src/a.ts',
       '---',
       '@@ -1 +1 @@',
       '-old',
       '+new',
       '```',
-      '```mai-details',
+      '```howl-details',
       'title: Notes',
       '---',
       'hidden text',
       '```',
-      '```mai-tabs',
+      '```howl-tabs',
       '=== Before',
       'old',
       '=== After',
@@ -61,20 +61,25 @@ describe('parseRich', () => {
     expect(segments[segments.length - 1]!.type).toBe('text');
   });
 
+  it('still draws the old mai- prefix from sessions saved before the rename', () => {
+    const [segment] = parseRich('```mai-details\ntitle: T\n---\nbody\n```');
+    expect(segment!.type).toBe('block');
+  });
+
   it('leaves an unclosed fence as text (streaming)', () => {
-    const segments = parseRich('```mai-tasks\n- [ ] still streaming');
+    const segments = parseRich('```howl-tasks\n- [ ] still streaming');
     expect(segments).toHaveLength(1);
     expect(segments[0]!.type).toBe('text');
   });
 
   it('supports tilde fences and longer backtick fences', () => {
-    const segments = parseRich('~~~mai-details\ntitle: T\n---\nbody\n~~~');
+    const segments = parseRich('~~~howl-details\ntitle: T\n---\nbody\n~~~');
     expect(segments).toHaveLength(1);
     expect(segments[0]!.type).toBe('block');
   });
 
   it('reads the keys of a status block without a --- line', () => {
-    const [segment] = parseRich('```mai-status\nchange: demo-change\n```');
+    const [segment] = parseRich('```howl-status\nchange: demo-change\n```');
     expect(segment).toMatchObject({ type: 'block', block: { kind: 'status', meta: { change: 'demo-change' }, body: '' } });
   });
 });

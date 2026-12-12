@@ -323,8 +323,8 @@ describe('the change master', () => {
     expect(copilot).toContain('does not get howlness\'s session tools');
     expect(copilot).not.toContain('- openspec_run_stage:');
     expect(copilot).not.toContain('message_orchestrator');
-    expect(text).toContain('mai-status');
-    expect(copilot).toContain('mai-status');
+    expect(text).toContain('howl-status');
+    expect(copilot).toContain('howl-status');
 
     const lead = orchestratorInstruction(info);
     expect(lead).toMatch(/^You are the orchestrator of the planning store "fixture-store"/);

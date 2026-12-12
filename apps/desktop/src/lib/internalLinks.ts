@@ -72,7 +72,7 @@ export function parseInternalHref(href: string): InternalTarget | null {
 }
 
 /**
- * One line of a `mai-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
+ * One line of a `howl-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
  * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`.
  */
 export function parseRefLine(line: string): RefItem | null {

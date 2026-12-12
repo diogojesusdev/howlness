@@ -281,7 +281,7 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-tab.active { background: #2a2413; border-color: var(--border-strong); border-bottom-color: var(--primary); color: var(--accent); }
 .ws-tab-badge { margin-left: 4px; }
 
-/* ---------- rich chat widgets (mai-code, mai-tasks, mai-details, mai-diff, mai-tabs) ---------- */
+/* ---------- rich chat widgets (howl-code, howl-tasks, howl-details, howl-diff, howl-tabs) ---------- */
 .rich-head {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 5px 10px; border-bottom: 1px solid var(--border); background: rgba(0, 0, 0, .22);
