@@ -179,12 +179,12 @@ function stored(name: string) {
       {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
       <span class="hl-composer-actions-spacer"></span>
       {#if busy && onStop}
-        <Button variant="danger" size="md" class={` ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
+        <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
           {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
           {stopping ? 'Stopping…' : 'Stop'}
         </Button>
       {/if}
-      <Button variant="send" class={` ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+      <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
         {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
         {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
       </Button>
@@ -217,6 +217,8 @@ function stored(name: string) {
   }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
   .hl-composer-actions-spacer { flex: 1; }
+  /* Stop and Queue/Send share one footprint so the pair does not jump around */
+  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; width: 116px; min-height: 36px; padding-inline: 10px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 34px;
