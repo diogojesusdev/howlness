@@ -266,8 +266,8 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
 - **Every green merge to `main` publishes `howlness-app` to npm** (`release.yml`: build, smoke test, `npm publish`,
   tag `vX.Y.Z`; version = `major.minor` of the root `package.json` + the run number), and installed copies pick it up
   through the launcher. Treat a landing as a release: what you merge is on users' machines within hours. Bump `minor`
-  by hand for a larger release. The launcher (`packages/launcher`, published as `howlness`) is published by hand with
-  `npm publish -w howlness`; a payload that needs a newer launcher sets `minLauncher` (`scripts/lib/npm-payload.mjs`).
+  by hand for a larger release. The launcher (`packages/launcher`, published as `howlness`) is published by the same
+  `publish` job when the version in its `package.json` is not on npm yet (bump it to release one); a payload that needs a newer launcher sets `minLauncher` (`scripts/lib/npm-payload.mjs`).
   `howlness-app-copilot` (the `--copilot-only` edition, no PI packages) is published alongside it, so keep PI imports in the
   engine lazy (`import('@earendil-works/…')` inside functions, never at the top of a module) or that edition will not boot.
   Nothing publishes until the `NPM_PUBLISH` repository variable is `true` and the trusted publisher is configured on npm. Design: `docs/DISTRIBUTION.md`.

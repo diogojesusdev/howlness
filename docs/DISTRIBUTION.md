@@ -99,7 +99,9 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
   `npm-publish` environment (optionally with required reviewers for a manual gate) and set the repository variable
   `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables). The job needs `id-token: write` and
   npm 11.5.1+, which the workflow installs. A stolen CI run cannot leak a long-lived token because none exists.
-- The launcher (`howlness`) changes rarely and is published by hand for now.
+- The launcher (`howlness`) changes rarely. The same `publish` job publishes it when the `version` in
+  `packages/launcher/package.json` is not on npm yet (it needs its own trusted publisher on npm, same workflow and
+  environment); bump that version by hand to release one.
 - Ship `npm-shrinkwrap.json` in `howlness-app` so users install exactly the dependency tree we tested.
 - Channels: `latest` (default) and `next` (dist-tag; opt in through `state.json` or an env var).
 - Updating is trust in the npm account and in the `release.yml` workflow on `main`: whoever can change either ships code to every user. CI holds no npm token (trusted publishing).

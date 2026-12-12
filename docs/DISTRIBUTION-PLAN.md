@@ -126,7 +126,7 @@ Files: `apps/desktop/electron/{main,ipc,preload}.ts`, `packages/protocol` (bridg
 - First publish by hand under scratch names (e.g. `howlness-app-scratch`, `howlness-scratch`) to prove the
   whole chain on a clean Windows profile. Then publish the real names. Check name availability first (`npm view`).
 - Repository secret `NPM_TOKEN` (granular, publish rights on `howlness-app` only) and the `npm-publish` environment, as in
-  DISTRIBUTION.md. The launcher is published by hand.
+  DISTRIBUTION.md. The launcher is published by the same job when its version is new.
 
 ### WP6. Docs
 
