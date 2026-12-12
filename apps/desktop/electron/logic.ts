@@ -11,7 +11,7 @@ export const APP_SCHEME = 'app';
 export const APP_ORIGIN = 'app://howlness';
 
 /**
- * Same policy the Tauri shell shipped with (tauri.conf.json), now sent as a header by the app:// protocol. `frame-src`
+ * The page policy, sent as a header by the app:// protocol. `frame-src`
  * lets an HTML artifact load from the engine's signed preview URL into its sandboxed iframe.
  */
 export const APP_CSP = "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; "

@@ -73,7 +73,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
-// The engine's data directory keeps the name the Tauri shell used, so existing
+// The engine's data directory keeps the name of the app's original bundle id (com.howlness.app), so existing
 // sessions, logs and attachments carry over. Chromium's own files go in a subfolder.
 // Development only: scripts/dev-electron.mjs --built serves a copy of the page it built outside dist/, exactly as the
 // installed app serves dist/ (app://howlness, with the CSP), instead of a Vite dev server.
