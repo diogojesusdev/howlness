@@ -39,12 +39,14 @@ export function launchedState(session: SessionSummary): LaunchedState {
 }
 
 /** How the rail and its cards mark a session: `needs` is a question mark (it waits for the user), `running` and
- * `failed` are dots, and an idle session gets no mark at all. */
-export type SessionMark = 'needs' | 'running' | 'failed' | '';
+ * `failed` are dots, `done` is a check once its last turn ended, and a session that never ran gets no mark at all. */
+export type SessionMark = 'needs' | 'running' | 'failed' | 'done' | '';
 
 export function stateMark(session: SessionSummary): SessionMark {
   const state = launchedState(session);
-  return state === 'error' ? 'failed' : state === 'idle' ? '' : state;
+  if (state === 'error') return 'failed';
+  if (state !== 'idle') return state;
+  return session.lastTurnEndedAt ? 'done' : '';
 }
 
 const pending = (session: SessionSummary) => {

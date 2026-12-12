@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtUsd } from '../format';
-import { launchedState, waitingFor } from '../orchestration';
+import { launchedState, stateMark, waitingFor } from '../orchestration';
 import type { RailRowInfo } from '../railGroups';
 import { isJobStage, ordinal, stageClass, stageIcon } from './stageStyle';
 
@@ -73,7 +73,7 @@ export function rowInfo(session: SessionSummary, context: { labels: Map<string, 
   return {
     title: context.labels.get(session.id) ?? (session.title || 'Untitled session'),
     tag: stage ? { text: stage, className: stageClass(stage), icon: stageIcon(stage) } : null,
-    dot: state === 'error' ? 'failed' : state === 'idle' && !orchestrating ? '' : state === 'idle' ? 'running' : state,
+    dot: orchestrating ? 'running' : stateMark(session),
     line: cardLine(session, context.all),
     cost: session.costUsd > 0 ? fmtUsd(session.costUsd) : null,
     compact: isJobStage(stage),

@@ -28,7 +28,7 @@ const session = $derived(group ? findChangeMaster(everySession, scope.id, group.
 const runState = $derived(session ? liveState(session) : null);
 const active = $derived(!!session && store.sessionId === session.id && !store.draft);
 const driving = $derived(session ? waitingFor(session, everySession) : []);
-const dot = $derived(runState ?? (driving.length > 0 ? 'running' : ''));
+const dot = $derived(session ? runState ?? (driving.length > 0 ? 'running' : stateMark(session)) : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');

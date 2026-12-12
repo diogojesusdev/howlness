@@ -636,6 +636,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
   {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
+  {@const mark = archived ? '' : stateMark(session)}
   <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
     class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}
@@ -679,8 +680,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <Spinner size={10} />
           {:else if archived}
             <Icon name="archive" size={11} />
-          {:else if stateMark(session)}
-            <StateMark state={stateMark(session)} />
+          {:else if mark}
+            <StateMark state={mark} />
           {/if}
         </span>
         <span class="hz-sess-body">

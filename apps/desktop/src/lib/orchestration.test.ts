@@ -44,7 +44,12 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     expect(stateMark(session('busy', { state: 'running' }))).toBe('running');
     expect(stateMark(session('failed', { state: 'error' }))).toBe('failed');
     expect(stateMark(session('stopped', { state: 'interrupted' }))).toBe('failed');
+  });
+
+  it('gives a finished turn its own check, and a session that never ran nothing', () => {
+    expect(stateMark(session('done', { lastTurnEndedAt: at(6) }))).toBe('done');
     expect(stateMark(session('idle'))).toBe('');
+    expect(stateMark(session('finished-but-asked', { state: 'needs', lastTurnEndedAt: at(6) }))).toBe('needs');
   });
 
   it('nests the sessions a session started under it in the rail', () => {

@@ -39,8 +39,8 @@ export interface RailRowInfo {
   title?: string;
   /** A coloured tag before the name; `className` is a `.ws-stage-tag` colour class. */
   tag?: { text: string; className?: string; icon?: string | null } | null;
-  /** The status dot: needs you, works, failed or none. */
-  dot?: 'needs' | 'running' | 'failed' | '';
+  /** The status mark (`stateMark` in orchestration.ts): needs you, works, failed, finished or none. */
+  dot?: 'needs' | 'running' | 'failed' | 'done' | '';
   /** The line under the name. */
   line?: { text: string; tone: '' | 'amber' | 'green' | 'red' } | null;
   /** The cost chip. */

@@ -94,7 +94,8 @@ describe('ordering and the line under the name', () => {
     const all = [orchestrator, child];
     expect(cardLine(orchestrator, all)).toEqual({ text: 'Orchestrating… Code review', tone: 'green' });
     expect(rowInfo(orchestrator, { labels: new Map(), all }).dot).toBe('running');
-    expect(rowInfo(session('lone', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } }), { labels: new Map(), all: [] }).dot).toBe('');
+    // Alone, it is only as busy as any finished session: a check, not a pulse.
+    expect(rowInfo(session('lone', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } }), { labels: new Map(), all: [] }).dot).toBe('done');
   });
 });
 
@@ -118,11 +119,14 @@ describe('the card of a session', () => {
     expect(rowInfo(session('a'), context()).compact).toBe(false);
   });
 
-  it('maps the live state to the status dot', () => {
+  it('maps the live state to the status mark, and a finished turn to a check', () => {
     const dot = (over: Partial<SessionSummary>) => rowInfo(session('d', over), context()).dot;
     expect(dot({ state: 'needs' })).toBe('needs');
     expect(dot({ state: 'running' })).toBe('running');
     expect(dot({ state: 'error' })).toBe('failed');
-    expect(dot({})).toBe('');
+    expect(dot({ state: 'interrupted' })).toBe('failed');
+    expect(dot({})).toBe('done');
+    // A session that never ran has nothing to finish.
+    expect(dot({ lastTurnEndedAt: null })).toBe('');
   });
 });
