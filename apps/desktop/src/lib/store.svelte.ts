@@ -1133,6 +1133,13 @@ class Store {
     await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
   }
 
+  /** Steers one queued message: it leaves the queue and joins the running turn without stopping it. */
+  async steerQueued(itemId: string): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/steer`, {});
+  }
+
   async editQueued(itemId: string, text: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;

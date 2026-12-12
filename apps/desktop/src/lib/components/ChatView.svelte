@@ -476,11 +476,18 @@ async function saveEdit(item: { id: string }) {
   }
 }
 
-async function sendQueuedNow(item: { id: string }) {
+/**
+ * PI sessions steer a queued message into the running turn; Copilot cannot (ACP has no mid-turn injection), so there
+ * the button keeps the old behaviour: interrupt the turn and send the message as the next one.
+ */
+const canSteer = $derived(store.chat?.capabilities?.steering ?? store.activeSession?.backend !== 'copilot');
+
+async function steerQueued(item: { id: string }) {
   if (queueBusy) return;
   queueBusy = item.id;
   try {
-    await store.sendQueuedNow(item.id);
+    if (canSteer) await store.steerQueued(item.id);
+    else await store.sendQueuedNow(item.id);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -958,7 +965,7 @@ const kindLabel = $derived(session && !lead
       <div class="hl-queue" aria-label="Queued messages">
         <div class="hl-queue-head">
           <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
-          <span class="ws-faint">runs in order when the turn ends · send now jumps the queue</span>
+          <span class="ws-faint">runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
         </div>
         {#each store.queueItems as item, index (item.id)}
           <div class="hl-queue-item">
@@ -977,9 +984,15 @@ const kindLabel = $derived(session && !lead
               <span class="hl-queue-text" title={item.text}>{item.text}</span>
               <span class="hl-queue-actions">
                 {#if item.attachments?.length}<Chip title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</Chip>{/if}
-                <Button size="sm" class="hl-queue-send" title="Send now: jumps the queue and interrupts the running turn" onclick={() => void sendQueuedNow(item)}>
-                  {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
-                </Button>
+                {#if canSteer}
+                  <Button size="sm" class="hl-queue-send" title="Steer: add this message to the running turn without stopping it" onclick={() => void steerQueued(item)}>
+                    {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="steer" size={12} />{/if} Steer
+                  </Button>
+                {:else}
+                  <Button size="sm" class="hl-queue-send" title="Send now: Copilot cannot steer a running turn, so this interrupts it and sends the message as the next one" onclick={() => void steerQueued(item)}>
+                    {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
+                  </Button>
+                {/if}
                 <IconButton icon="pencil" label="Edit this message" onclick={() => startEdit(item)} />
                 <IconButton icon="chevron-up" label="Move up" disabled={index === 0} onclick={() => void moveQueued(item, -1)} />
                 <IconButton icon="chevron-down" label="Move down" disabled={index === store.queueItems.length - 1} onclick={() => void moveQueued(item, 1)} />

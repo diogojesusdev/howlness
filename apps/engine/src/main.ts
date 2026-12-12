@@ -670,6 +670,11 @@ async function main(): Promise<void> {
       await sessions.sendQueuedNow(params.id, params.itemId);
       return { ok: true };
     })
+    // Steer: the queued message joins the running turn without stopping it (PI sessions only).
+    .post('/api/sessions/:id/queue/:itemId/steer', async ({ params }) => {
+      await sessions.steerQueued(params.id, params.itemId);
+      return { ok: true };
+    })
     .put('/api/sessions/:id/queue/:itemId', ({ params, body }) => ({
       queue: sessions.editQueued(params.id, params.itemId, jsonBody<{ text: string }>(body).text),
     }))

@@ -1274,8 +1274,9 @@ export class SessionHost {
 
   /**
    * A message that arrives while the turn is running is queued by default; the
-   * user can edit, reorder, remove or send it now (which interrupts the turn).
-   * `steer` still injects the text into the running turn.
+   * user can edit, reorder, remove or steer it (`steerQueued`: it joins the running
+   * turn), or on Copilot send it now (which interrupts the turn).
+   * `steer` injects the text into the running turn.
    */
   async message(
     sessionId: string,
@@ -1418,6 +1419,43 @@ export class SessionHost {
       });
     } finally {
       if (live) live.holdQueue = false;
+    }
+  }
+
+  /**
+   * Steers one queued message into the running turn: it leaves the queue and joins the turn without stopping it
+   * (PI delivers it after the current tool calls). When no turn is running any more it simply starts the next one.
+   * Copilot sessions cannot steer (ACP has no mid-turn injection): they use `sendQueuedNow`.
+   */
+  async steerQueued(sessionId: string, itemId: string): Promise<void> {
+    const { record, meta, live } = this.#metaOf(sessionId);
+    const item = meta.queue.find((entry) => entry.id === itemId);
+    if (!item) throw fail('that message is not in the queue', 404);
+    if (record.backend === 'copilot') {
+      throw fail('The Copilot CLI backend cannot take steering text mid-turn. Use Send now, which interrupts the turn.', 409);
+    }
+    if (live?.starting && !live.running) throw fail('The turn is still starting: steer it again in a moment.', 409);
+    meta.queue = meta.queue.filter((entry) => entry.id !== itemId);
+    this.#saveMeta(record, meta);
+    this.#publishQueueFor(record, meta, live?.steering ?? []);
+    this.#publishSummary(record);
+    try {
+      await this.message(sessionId, item.text, item.attachments ?? [], {
+        mode: 'steer',
+        from: item.from ?? undefined,
+        quotes: item.quotes,
+        sender: item.sender ?? undefined,
+      });
+    } catch (error) {
+      // Put it back where it was, so a failed steer never loses the user's message.
+      const current = this.#metaOf(sessionId);
+      if (!current.meta.queue.some((entry) => entry.id === item.id)) {
+        current.meta.queue.unshift(item);
+        this.#saveMeta(record, current.meta);
+        this.#publishQueueFor(record, current.meta, current.live?.steering ?? []);
+        this.#publishSummary(record);
+      }
+      throw error;
     }
   }
 

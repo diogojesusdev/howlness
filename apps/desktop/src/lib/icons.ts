@@ -10,6 +10,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowLeft,
+  ArrowRightLeft,
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
@@ -154,6 +155,10 @@ export const ICONS = {
   'folder-open': FolderOpen,
   worktree: FolderGit2,
   'nested-under': CornerDownRight,
+  /** A queued message steered into the running turn. */
+  steer: CornerDownRight,
+  /** A session continued in a new session on another backend or model. */
+  handoff: ArrowRightLeft,
   gauge: Gauge,
   'git-branch': GitBranch,
   'git-commit': GitCommitHorizontal,

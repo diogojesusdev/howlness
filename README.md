@@ -22,7 +22,8 @@ Working first implementation (0.1):
 - **Sessions & chat** — streaming markdown (code, tables, Mermaid), thinking, tool cards, stop, steering, follow-ups,
   quote a passage into the next message, cancelled messages you can edit-and-resend or delete, retry after an error,
   and the rich `mai-*` blocks (code, tasks, details, diff, tabs). Messages sent while the agent works join a visible
-  queue (edit, reorder, remove, or *Send now* to interrupt and jump ahead). Fork-ready session files,
+  queue (edit, reorder, remove, or *Steer* it into the running turn without stopping it; Copilot sessions, which cannot
+  steer, get *Send now*, which interrupts the turn and sends it next). Fork-ready session files,
   rename/archive/delete, resume after restart.
 - **Backends** — OpenRouter (PI, USD) by default, or the GitHub Copilot CLI installed and signed in on the machine.
   Settings probes the CLI (installed, version, account/host, whether it supports structured questions) and switching

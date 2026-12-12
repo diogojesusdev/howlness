@@ -389,6 +389,37 @@ describe('engine and chat flows (mock provider)', () => {
     expect(data.items.some((item) => item.kind === 'cancelled')).toBe(true);
   }, 60_000);
 
+  it('steers a queued message into the running turn without stopping it', async () => {
+    const session = await createSession('[ask] Hold on while I steer you');
+    const question = await waitForQuestion(session.id);
+
+    const queued = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'steered while working' });
+    expect(queued.queued).toBe(true);
+
+    await harness.api('POST', `/api/sessions/${session.id}/queue/${queued.item!.id}/steer`, {});
+    // It left the queue and is in the transcript at once, and the turn was not cancelled.
+    const shown = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'steered while working');
+    expect(shown.text).toBe('steered while working');
+    let data = await chat(session.id) as Awaited<ReturnType<typeof chat>> & { steering?: string[] };
+    expect(data.queue).toHaveLength(0);
+    expect(data.items.some((item) => item.kind === 'cancelled')).toBe(false);
+    expect(data.questions.find((item) => item.id === question.id)?.answeredAt).toBeFalsy();
+
+    // The turn goes on, and the model reads the steered text inside it.
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Carry on' });
+    await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('steered while working')));
+    data = await chat(session.id);
+    expect(data.items.some((item) => item.kind === 'cancelled')).toBe(false);
+
+    // A message that is no longer queued cannot be steered twice.
+    const again = await fetch(`${harness.base}/api/sessions/${session.id}/queue/${queued.item!.id}/steer`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(again.status).toBe(404);
+  }, 60_000);
+
   it('drains the queue in order when a turn ends on its own', async () => {
     const session = await createSession('[ask] Wait for my answer, then continue');
     const question = await waitForQuestion(session.id);
