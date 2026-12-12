@@ -131,9 +131,10 @@ export async function fetchOrigin(dir: string, timeoutMs = 120_000): Promise<boo
 }
 
 /**
- * Install the pre-push guard in a clone. The hook refuses force pushes, default
- * branch pushes, branch deletions and pushing any branch other than the one
- * checked out in that worktree.
+ * Install the pre-push guard in a clone. The hook refuses force pushes, branch
+ * deletions and pushing any branch other than the one checked out in that
+ * worktree. The default branch is not special: a checkout that has it checked
+ * out may push it, which is how landing publishes main.
  */
 export function installPushGuard(cloneDir: string): void {
   const gitDirResult = path.join(cloneDir, '.git');
@@ -143,15 +144,11 @@ export function installPushGuard(cloneDir: string): void {
   const hookPath = path.join(hooks, 'pre-push');
   const hook = [
     '#!/bin/sh',
-    '# howlness push guard: worktree branch only, never default, never forced, never deleted',
-    'protected="main master"',
+    '# howlness push guard: worktree branch only, never forced, never deleted',
     'current=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)',
     'while read local_ref local_sha remote_ref remote_sha; do',
     '  case "$local_sha" in 0000000000000000000000000000000000000000*) echo "howlness: deleting branches is not allowed" >&2; exit 1;; esac',
     '  branch=$(printf "%s" "$remote_ref" | sed "s#^refs/heads/##")',
-    '  for p in $protected; do',
-    '    if [ "$branch" = "$p" ]; then echo "howlness: pushing $branch is not allowed" >&2; exit 1; fi',
-    '  done',
     '  if [ -n "$current" ] && [ "$branch" != "$current" ]; then',
     '    echo "howlness: only $current can be pushed from this worktree, not $branch" >&2; exit 1;',
     '  fi',

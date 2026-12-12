@@ -222,8 +222,9 @@ worker, so `land-status` never shows a `running` entry that nothing is working o
 
 Rules that follow from this:
 
-- **Never `git push` to `main` directly, and never `--force`.** Force-pushing a default branch is what the
-  app's own pre-push guard exists to prevent (`docs/PLAN.md`).
+- **Never `git push` to `main` by hand, and never `--force`.** Only `land` moves `main`, and the app's own
+  pre-push guard refuses force pushes and branch deletions (`docs/PLAN.md`); pushing `main` from a checkout that
+  has it checked out is allowed, which is how `land` publishes it.
 - **A conflict is resolved in the worktree**, then `land` is run again. Do not resolve it by overwriting the
   other side.
 - **If a check fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that

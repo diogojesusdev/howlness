@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseRemoteUrl, remoteRepo, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
+import { installPushGuard, parseRemoteUrl, remoteRepo, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
 import { tempDir } from './helpers/tmp.js';
 
 describe('remote URLs', () => {
@@ -76,5 +76,82 @@ describe('safe worktree removal', () => {
   it('reads the GitHub repository of a folder from its origin', async () => {
     git(clone, 'remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
     expect(await remoteRepo(clone)).toEqual({ host: 'github.com', repo: 'acme/widgets' });
+  });
+});
+
+/**
+ * The pre-push guard still refuses deletes, force pushes and branches other than
+ * the checked-out one, but the default branch is no longer refused: landing
+ * pushes main from the primary checkout that has it checked out.
+ */
+describe('push guard', () => {
+  let root = '';
+  let origin = '';
+  let clone = '';
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+  const commit = (file: string, text: string) => {
+    fs.writeFileSync(path.join(clone, file), text);
+    git(clone, 'add', '-A');
+    git(clone, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', `change ${file}`);
+  };
+  /** The stderr of a push the hook refused, or null when it went through. */
+  const pushError = (...args: string[]): string | null => {
+    try {
+      git(clone, 'push', ...args);
+      return null;
+    } catch (error) {
+      return String((error as { stderr?: string }).stderr ?? '');
+    }
+  };
+
+  beforeAll(() => {
+    root = tempDir('git-guard-');
+    origin = path.join(root, 'origin.git');
+    git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+    clone = path.join(root, 'clone');
+    git(root, 'clone', '-q', origin, clone);
+    git(clone, 'checkout', '-q', '-b', 'main');
+    commit('README.md', '# demo\n');
+    installPushGuard(clone);
+  });
+
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it('writes a hook that no longer refuses the default branch', () => {
+    const hook = fs.readFileSync(path.join(clone, '.git', 'hooks', 'pre-push'), 'utf8');
+    expect(hook).not.toContain('protected=');
+    expect(hook).not.toContain('pushing $branch is not allowed');
+    expect(hook).not.toContain('never default');
+  });
+
+  it('keeps the delete, force and checked-out-branch refusals in the hook', () => {
+    const hook = fs.readFileSync(path.join(clone, '.git', 'hooks', 'pre-push'), 'utf8');
+    expect(hook).toContain('howlness: deleting branches is not allowed');
+    expect(hook).toContain('howlness: force pushes are not allowed');
+    expect(hook).toContain('can be pushed from this worktree');
+  });
+
+  it('lets the checked-out default branch push to origin', () => {
+    expect(pushError('origin', 'main')).toBeNull();
+    expect(git(origin, 'rev-parse', 'main')).toBe(git(clone, 'rev-parse', 'HEAD'));
+  });
+
+  it('still refuses a force push', () => {
+    commit('README.md', '# demo 2\n');
+    expect(pushError('origin', 'main')).toBeNull();
+    git(clone, 'reset', '-q', '--hard', 'HEAD~1');
+    expect(pushError('--force', 'origin', 'main')).toContain('howlness: force pushes are not allowed');
+  });
+
+  it('still refuses deleting a branch', () => {
+    git(clone, 'checkout', '-q', '-b', 'howl/scratch');
+    commit('scratch.txt', 'scratch\n');
+    expect(pushError('origin', 'howl/scratch')).toBeNull();
+    expect(pushError('origin', '--delete', 'howl/scratch')).toContain('howlness: deleting branches is not allowed');
+  });
+
+  it('still refuses a branch other than the checked-out one', () => {
+    // A new remote name, so git's own non-fast-forward check cannot answer before the hook does.
+    expect(pushError('origin', 'main:refs/heads/elsewhere')).toContain('howlness: only howl/scratch can be pushed from this worktree, not elsewhere');
   });
 });

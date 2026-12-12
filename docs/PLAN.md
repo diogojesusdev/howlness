@@ -213,7 +213,7 @@ PI loads project-local extensions from `.pi/extensions` after project trust, and
 - API key never on disk from the engine: Rust reads it from Credential Manager and passes `OPENROUTER_API_KEY` in the child's env. Changing it restarts the engine (sessions reload from disk).
 - Path sandbox on every file endpoint: resolved real path must stay inside the scope's root (clone, worktree, folder) or the app data dir; deny list for `.env`, `.git/config`, key material.
 - Secret redaction on all engine → UI text and on the session timeline written to disk (values from the secret registry). The values themselves live in `<data>/secrets.json`, outside every repo, and are put in the engine's environment so sessions use them as `$NAME`.
-- Push guard: generated `pre-push` hook in app-owned clones — own branch only, never a default branch, never `--force`, never a delete.
+- Push guard: generated `pre-push` hook in app-owned clones — own branch only, never `--force`, never a delete (a default branch is not special, so `land` may push `main`).
 - Prompt-level rules ported from mai-workstation (secrets handling, never push default branch, never commit secrets).
 
 ---

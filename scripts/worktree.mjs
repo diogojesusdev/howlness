@@ -634,8 +634,12 @@ function finishLanding(base, head) {
         push = spawnSync('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', 'push', 'origin', 'main'], { cwd: root, encoding: 'utf8', env: cleanEnv, windowsHide: true });
       }
       if (push.status !== 0) {
-        const why = `${push.stderr ?? ''}`.trim().split('\n').pop() || `exit ${push.status}`;
-        notes.push(`landed locally, but the push to origin failed (${why}); sign in to GitHub in a terminal, then run git push origin main`);
+        const lines = `${push.stderr ?? ''}`.split('\n').map((line) => line.trim()).filter(Boolean);
+        // The last line is git's generic "failed to push some refs"; the reason is a hook's own message or a fatal.
+        const why = lines.find((line) => /^(howlness|remote|fatal|warning):/.test(line)) || lines[0] || `exit ${push.status}`;
+        // Advice about credentials helps only when nothing but git's own rejection explains the failure.
+        const refused = lines.some((line) => /^howlness:/.test(line) || /hook declined|pre-push hook/i.test(line));
+        notes.push(`landed locally, but the push to origin failed (${why})${refused ? '' : '; sign in to GitHub in a terminal, then run git push origin main'}`);
       }
     }
   } catch (error) {
