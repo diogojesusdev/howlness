@@ -24,10 +24,15 @@ function stageLabel(session: Tagged): string | null {
   return session?.kind === 'orchestrator' ? 'Change master' : null;
 }
 
-export function notifyTitle(kind: NotifyKind, session: Tagged): string {
+export function notifyTitle(kind: NotifyKind, session: Tagged, count = 1): string {
   const change = session?.openspec?.change;
   const verb = kind === 'finished' ? 'finished' : 'needs you';
-  if (!change) return session?.kind === 'orchestrator' ? `howlness — Orchestrator ${verb}` : GENERIC[kind];
+  // A batch of questions is one notification, and its title says how many are waiting.
+  const many = kind === 'question' && count > 1 ? `${count} questions` : null;
+  if (!change) {
+    if (session?.kind === 'orchestrator') return `howlness — Orchestrator ${verb}`;
+    return many ? `howlness — ${many} for you` : GENERIC[kind];
+  }
   const who = [change, stageLabel(session)].filter(Boolean).join(' · ');
-  return `howlness — ${who} ${verb}`;
+  return many ? `howlness — ${who} · ${many}` : `howlness — ${who} ${verb}`;
 }

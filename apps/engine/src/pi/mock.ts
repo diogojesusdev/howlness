@@ -190,6 +190,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const hasToolResult = lastMessage?.role === 'tool';
   const toolResults = messages.filter((message) => message.role === 'tool').length;
   const wantsAsk = /\[ask\]|ask me/i.test(text);
+  // [ask-batch]: three questions in one call, answered one by one in the wizard.
+  const wantsAskBatch = /\[ask-batch\]/i.test(text) && !hasToolResult;
   // [ask-parent]: ask the session that started this one instead of the user.
   const wantsAskParent = /\[ask-parent\]/i.test(text) && !hasToolResult;
   // A launched session's question to the session that started it: the parent answers it, as a real one would.
@@ -388,7 +390,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     return;
   }
 
-  if (!hasToolResult && (wantsAsk || wantsAskParent || wantsTool || wantsSub || wantsOrch)) {
+  if (!hasToolResult && (wantsAsk || wantsAskBatch || wantsAskParent || wantsTool || wantsSub || wantsOrch)) {
     const call = wantsSub
       ? {
         name: 'task',
@@ -410,6 +412,24 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
               ask: 'parent',
             },
           }
+          : wantsAskBatch
+            ? {
+              name: 'ask_user',
+              args: {
+                questions: [
+                  {
+                    question: 'Which approach should I take for the change?',
+                    context: 'The mock provider asks three questions together to exercise the batch wizard.',
+                    choices: ['The focused change (recommended)', 'The broader refactor'],
+                  },
+                  {
+                    question: 'When should it ship?',
+                    choices: ['As soon as it is green (recommended)', 'Wait for the next release'],
+                  },
+                  { question: 'What should the change be called?', allow_freeform: true },
+                ],
+              },
+            }
           : wantsAsk
             ? {
               name: 'ask_user',

@@ -65,7 +65,7 @@ describe('session tools', () => {
       expect(ask.parameters.properties.ask.enum).toEqual(['user', 'parent']);
       const reply = outputOf(await ask.execute('c', { question: 'Which branch?', choices: ['main'], ask: 'parent' }));
       expect(reply).toBe('The session "Launcher" answered: main');
-      expect(asked[0]).toMatchObject({ question: 'Which branch?', ask: 'parent', choices: ['main'] });
+      expect(asked[0]).toMatchObject({ ask: 'parent', questions: [{ question: 'Which branch?', choices: ['main'], allowFreeform: true }] });
       // Without a parent the ask still works: the user is the one who answers.
       expect(createCustomTools(makeHost()).find((tool) => tool.name === 'ask_user')?.description).not.toContain('ask: "parent"');
       expect(host.answerQuestion).toBeUndefined();
@@ -85,6 +85,87 @@ describe('session tools', () => {
       expect(outputOf(await answer.execute('c', { session_id: 'howlness://session/child-1', answer: 'Use main' }))).toBe('Answered it: Use main');
       expect(calls).toEqual([{ sessionId: 'child-1', answer: 'Use main' }]);
       expect(outputOf(await answer.execute('c', { answer: 'Use main' }))).toMatch(/^Not answered: give the session_id/);
+    });
+  });
+
+  describe('question batches', () => {
+    it('asks a lone question as a batch of one, exactly as before', async () => {
+      const asked: Array<Record<string, unknown>> = [];
+      const host: ToolHost = {
+        ...makeHost(),
+        askUser: async (input) => {
+          asked.push(input as unknown as Record<string, unknown>);
+          return { text: 'The user answered: the focused change', images: [] };
+        },
+      };
+      const reply = outputOf(await findTool(createCustomTools(host), 'ask_user').execute('c', {
+        question: 'Which approach?',
+        context: 'Two ways to do it.',
+        choices: ['Focused (recommended)', 'Broad'],
+        allow_freeform: false,
+      }));
+      expect(reply).toBe('The user answered: the focused change');
+      expect(asked[0]).toEqual({
+        ask: 'user',
+        questions: [{ question: 'Which approach?', context: 'Two ways to do it.', choices: ['Focused (recommended)', 'Broad'], allowFreeform: false }],
+      });
+    });
+
+    it('asks up to four questions in one call and passes the batch through', async () => {
+      const asked: Array<{ questions: Array<{ question: string; choices: string[] }> }> = [];
+      const host: ToolHost = {
+        ...makeHost(),
+        askUser: async (input) => {
+          asked.push(input);
+          return { text: 'The user answered these 2 questions: …', images: [] };
+        },
+      };
+      const ask = findTool(createCustomTools(host), 'ask_user');
+      expect(ask.description).toContain('up to 4 questions in one batch');
+      expect((ask.parameters.properties.questions as { items: { required: string[] } }).items.required).toEqual(['question']);
+      const reply = outputOf(await ask.execute('c', {
+        questions: [
+          { question: 'Which approach?', choices: ['Focused (recommended)'] },
+          { question: 'When should it ship?' },
+          { question: '   ' },
+        ],
+      }));
+      expect(reply).toBe('The user answered these 2 questions: …');
+      expect(asked[0].questions).toEqual([
+        { question: 'Which approach?', context: undefined, choices: ['Focused (recommended)'], allowFreeform: true },
+        { question: 'When should it ship?', context: undefined, choices: [], allowFreeform: true },
+      ]);
+      // More than four are cut, and the agent hears that they were not asked.
+      const capped = outputOf(await ask.execute('c', {
+        questions: [1, 2, 3, 4, 5].map((index) => ({ question: `Question ${index}` })),
+      }));
+      expect(asked[1].questions).toHaveLength(4);
+      expect(capped).toContain('the rest were not asked');
+    });
+
+    it('answers nothing when the call names no question', async () => {
+      const host: ToolHost = { ...makeHost(), askUser: async () => ({ text: 'should not run', images: [] }) };
+      expect(outputOf(await findTool(createCustomTools(host), 'ask_user').execute('c', { questions: [{ question: '  ' }] })))
+        .toMatch(/^Not asked: give a question/);
+    });
+
+    it('folds a batch to one question when it goes to the parent, and says so', async () => {
+      const asked: Array<{ questions: Array<{ question: string }> }> = [];
+      const host: ToolHost = {
+        ...makeHost(),
+        askParent: { id: 'p1', title: 'Launcher' },
+        askUser: async (input) => {
+          asked.push(input);
+          return { text: 'The session "Launcher" answered: main', images: [] };
+        },
+      };
+      const reply = outputOf(await findTool(createCustomTools(host), 'ask_user').execute('c', {
+        questions: [{ question: 'Which branch?' }, { question: 'Which commit?' }],
+        ask: 'parent',
+      }));
+      expect(asked[0].questions).toHaveLength(1);
+      expect(asked[0].questions[0].question).toBe('Which branch?');
+      expect(reply).toBe('The session "Launcher" answered: main\n\nOnly the first question was asked: ask: "parent" answers one question per call. Ask the others in a later call.');
     });
   });
 

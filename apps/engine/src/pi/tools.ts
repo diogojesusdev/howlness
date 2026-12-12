@@ -215,11 +215,22 @@ export interface AskUserReply {
   images: Array<{ data: string; mimeType: string }>;
 }
 
+/** One question of an ask_user call; a call asks one question or a batch of up to four. */
+export interface AskUserQuestion {
+  question: string;
+  context?: string;
+  choices: string[];
+  allowFreeform: boolean;
+}
+
+/** What ask_user asks: a batch answered one by one, and who answers it. */
+export interface AskUserRequest {
+  questions: AskUserQuestion[];
+  ask?: 'user' | 'parent';
+}
+
 export interface ToolHost extends ToolHostExtensions {
-  askUser(
-    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean; ask?: 'user' | 'parent' },
-    signal?: AbortSignal,
-  ): Promise<AskUserReply>;
+  askUser(input: AskUserRequest, signal?: AbortSignal): Promise<AskUserReply>;
   /**
    * The session that started this one (a sub-agent's parent, or the session that launched
    * it), when one may ask it instead of the user (ask_user with ask="parent").
@@ -248,6 +259,33 @@ export interface ToolHost extends ToolHostExtensions {
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
 
+/** How many questions one ask_user call may put to the user at once. */
+const MAX_ASK_QUESTIONS = 4;
+
+/** One question of a call, from the batch `questions` or from the lone `question` a single call asks. */
+function askQuestion(raw: any): AskUserQuestion | null {
+  const question = typeof raw?.question === 'string' ? raw.question.trim() : '';
+  if (!question) return null;
+  return {
+    question,
+    context: typeof raw.context === 'string' && raw.context.trim() ? raw.context : undefined,
+    choices: Array.isArray(raw.choices) ? raw.choices.map(String) : [],
+    allowFreeform: raw.allow_freeform !== false,
+  };
+}
+
+/** The questions a call asks: `questions` (at most four), or its single `question`, in that order. */
+function askedQuestions(params: any): AskUserQuestion[] {
+  if (Array.isArray(params.questions)) {
+    return params.questions
+      .slice(0, MAX_ASK_QUESTIONS)
+      .map((entry: any) => askQuestion(entry))
+      .filter((entry: AskUserQuestion | null): entry is AskUserQuestion => entry !== null);
+  }
+  const single = askQuestion(params);
+  return single ? [single] : [];
+}
+
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }], details: {} });
 
 /** Our custom tools, built per session so each one closes over that session's services. */
@@ -262,8 +300,9 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       executionMode: 'sequential',
       description:
         'Ask the user for a decision you cannot safely make alone (scope, ambiguity, a risky or irreversible step). '
-        + 'The answer arrives as the tool result. Ask one focused question per call, put the recommended choice first, and never '
-        + 'write the question as a chat message instead of calling this tool.'
+        + 'Ask one focused question per call, or up to 4 questions in one batch when they belong together: the user answers '
+        + 'a batch one by one and submits it, and all the answers arrive together as the tool result. Put the recommended '
+        + 'choice first, and never write the question as a chat message instead of calling this tool.'
         + (host.askParent
           ? ` This session was started by "${oneLine(host.askParent.title, 60)}" (${host.askParent.id}): pass ask: "parent" for a decision about how to carry out that work (which file, branch, preset or approach), and "user" (the default) for what only the user can decide (the product, a risk, their own preference). The user can answer either; when that session cannot answer now, the question goes to the user.`
           : ''),
@@ -272,31 +311,50 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         : 'ask_user: ask the user a decision (the answer comes back as the tool result).',
       promptGuidelines: [
         'Use ask_user instead of guessing when a decision belongs to the user, or before a risky/irreversible step.',
-        ...(host.askParent ? ['A decision about how to do the work you were given goes to the session that started it (ask: "parent"), not to the user.'] : []),
+        'Ask up to 4 questions in one batch when they belong together; the user answers them one by one and submits the batch.',
+        ...(host.askParent ? ['A decision about how to do the work you were given goes to the session that started it (ask: "parent"), not to the user.', 'With ask: "parent" ask exactly one question: a parent answers in one shot through answer_question, so a batch is folded to its first question.'] : []),
         'Never end your turn saying you are blocked: call ask_user.',
       ],
       parameters: schema({
-        question: { type: 'string', description: 'One sentence question.' },
-        context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
-        choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
-        allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
+        questions: {
+          type: 'array',
+          description: 'Up to 4 questions answered one by one in a wizard, when they belong together.',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'One sentence question.' },
+              context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
+              choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
+              allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
+            },
+            required: ['question'],
+          },
+        },
+        question: { type: 'string', description: 'A single question, a batch of one; use questions to ask several together.' },
+        context: { type: 'string', description: 'Context for a single question; each entry of questions takes its own.' },
+        choices: { type: 'array', items: { type: 'string' }, description: 'Choices for a single question; each entry of questions takes its own.' },
+        allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead, for a single question.' },
         ask: {
           type: 'string',
           enum: ['user', 'parent'],
           description: 'Who answers: the user (default), or "parent" — the session that started this one — for a decision about how to carry out that work.',
         },
-      }, ['question']),
+      }),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
-        const reply = await host.askUser({
-          question: String(params.question ?? ''),
-          context: typeof params.context === 'string' ? params.context : undefined,
-          choices: Array.isArray(params.choices) ? params.choices.map(String) : [],
-          allowFreeform: params.allow_freeform !== false,
-          ask: params.ask === 'parent' ? 'parent' : 'user',
-        }, signal);
+        const ask = params.ask === 'parent' ? 'parent' as const : 'user' as const;
+        const requested = askedQuestions(params);
+        if (!requested.length) return text('Not asked: give a question, or 1–4 questions in one batch, then call ask_user again.');
+        // A parent answers in one shot with answer_question: only one question can go to it.
+        const folded = ask === 'parent' && requested.length > 1;
+        const capped = Array.isArray(params.questions) && params.questions.length > MAX_ASK_QUESTIONS;
+        const reply = await host.askUser({ questions: folded ? requested.slice(0, 1) : requested, ask }, signal);
+        const notes = [
+          folded ? `Only the first question was asked: ask: "parent" answers one question per call. Ask the others in a later call.` : '',
+          capped ? `An ask_user call asks at most ${MAX_ASK_QUESTIONS} questions: the rest were not asked.` : '',
+        ].filter(Boolean);
         return {
           content: [
-            { type: 'text' as const, text: reply.text },
+            { type: 'text' as const, text: notes.length ? `${reply.text}\n\n${notes.join('\n')}` : reply.text },
             ...reply.images.map((image) => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })),
           ],
           details: {},

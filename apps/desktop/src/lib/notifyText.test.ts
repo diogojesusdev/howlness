@@ -27,6 +27,15 @@ describe('notifyTitle', () => {
     expect(notifyTitle('approval', null)).toBe('howlness — approval needed');
     expect(notifyTitle('finished', undefined)).toBe('howlness — turn finished');
   });
+
+  it('says how many questions a batch asks, in one notification', () => {
+    expect(notifyTitle('question', session({ id: 'p' }), 3)).toBe('howlness — 3 questions for you');
+    expect(notifyTitle('question', session({ id: 's1', openspec: { change: 'harden-auth', stage: 'Review' } }), 2))
+      .toBe('howlness — harden-auth · Review · 2 questions');
+    // The count only changes a question title; the other kinds are one event each.
+    expect(notifyTitle('approval', session({ id: 'p' }), 3)).toBe('howlness — approval needed');
+    expect(notifyTitle('question', session({ id: 'p' }), 1)).toBe('howlness — question for you');
+  });
 });
 
 describe('needsByChange', () => {

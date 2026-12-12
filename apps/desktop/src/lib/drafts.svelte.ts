@@ -42,6 +42,16 @@ export class InputDraft {
 const messages = new Map<string, InputDraft>();
 const answers = new Map<string, InputDraft>();
 
+/**
+ * Where the user is in a question batch (one ask_user call). It lives here, like the answer
+ * drafts, so opening another session and coming back does not send the wizard back to question 1.
+ */
+export class QuestionWizard {
+  step = $state(0);
+}
+
+const wizards = new Map<string, QuestionWizard>();
+
 export function messageDraft(sessionId: string | null, scopeId: string | null): InputDraft {
   const key = sessionId ? `session:${sessionId}` : `new:${scopeId ?? ''}`;
   let draft = messages.get(key);
@@ -60,4 +70,15 @@ export function answerDraft(sessionId: string, questionId: string): InputDraft {
     answers.set(key, draft);
   }
   return draft;
+}
+
+/** The wizard position of one question batch; `batchKey` is its batchId, or the lone question's id. */
+export function questionWizard(sessionId: string, batchKey: string): QuestionWizard {
+  const key = JSON.stringify([sessionId, batchKey]);
+  let wizard = wizards.get(key);
+  if (!wizard) {
+    wizard = new QuestionWizard();
+    wizards.set(key, wizard);
+  }
+  return wizard;
 }

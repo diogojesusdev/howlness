@@ -29,6 +29,7 @@ import type {
   RepoArtifact,
   RepoArtifactList,
   Question,
+  QuestionAnswer,
   Review,
   ReviewCommentDraft,
   ReviewThread,
@@ -603,7 +604,30 @@ class Store {
         }
         this.applyTray();
         // A question asked of another session is that session's to answer: the user is not summoned for it.
-        if (!event.question.askedOf) this.#notify(event.sessionId, notifyTitle('question', session), event.question.question.slice(0, 200));
+        // A batch announces itself once, with how many questions it holds, not once per question.
+        if (!event.question.askedOf && (event.question.batchIndex ?? 1) === 1) {
+          const count = event.question.batchTotal ?? 1;
+          this.#notify(
+            event.sessionId,
+            notifyTitle('question', session, count),
+            count > 1 ? `${count} questions: ${event.question.question.slice(0, 160)}` : event.question.question.slice(0, 200),
+          );
+        }
+        return;
+      }
+      case 'question.drafted': {
+        for (const question of event.questions) {
+          const pending = this.questions.find((item) => item.id === question.id);
+          if (pending) {
+            pending.draftAnswer = question.draftAnswer ?? null;
+            pending.draftAttachments = question.draftAttachments;
+          }
+          const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === question.id);
+          if (item && item.kind === 'question') {
+            item.question.draftAnswer = question.draftAnswer ?? null;
+            item.question.draftAttachments = question.draftAttachments;
+          }
+        }
         return;
       }
       case 'question.answered': {
@@ -1477,10 +1501,23 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/abort`, {});
   }
 
-  async answer(questionId: string, answer: string, attachments: AttachmentRef[] = []): Promise<void> {
+  /** Records the wizard's answers so far without submitting: the agent is still waiting. */
+  async saveAnswers(answers: QuestionAnswer[]): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/answer`, { questionId, answer, attachments });
-    this.questions = this.questions.filter((q) => q.id !== questionId);
+    await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: false });
+  }
+
+  /** Submits every answer of the call: the engine resolves the ask_user tool call once. */
+  async submitAnswers(answers: QuestionAnswer[]): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: true });
+    const answered = new Set(answers.map((item) => item.questionId));
+    this.questions = this.questions.filter((question) => !answered.has(question.id));
+  }
+
+  /** "Let the agent decide" for every question of the call: it picks and carries on. */
+  async decideQuestions(questions: Question[], text = 'You decide: pick the most sensible option and continue.'): Promise<void> {
+    await this.submitAnswers(questions.map((question) => ({ questionId: question.id, answer: text })));
   }
 
   async decide(approvalId: string, decision: ApprovalDecision): Promise<void> {

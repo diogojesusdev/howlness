@@ -20,6 +20,7 @@ import type {
   Preset,
   QueuedMessage,
   Question,
+  QuestionAnswer,
   Scope,
   SessionKind,
   SessionMetrics,
@@ -66,6 +67,7 @@ import {
   createCustomTools,
   type ArchiveOutcome,
   type AskUserReply,
+  type AskUserRequest,
   type NextStep,
   type SessionCatalog,
   type SessionPart,
@@ -232,6 +234,17 @@ interface SessionMeta {
   artifacts: SessionArtifact[];
 }
 
+/** One question of an ask_user call waiting for the user, and the call it belongs to. */
+interface PendingQuestion {
+  question: Question;
+  /** The whole call: this question alone, or the batch the wizard walks through. */
+  batch: Question[];
+  /** Resolves the tool call once for the whole batch; a second call is a no-op. */
+  resolve: (reply: AskUserReply) => void;
+  /** The caller wants the plain answer (elicitation), not the tool-result wrapper. */
+  raw?: boolean;
+}
+
 interface LiveSession {
   record: SessionRecord;
   /** PI session (OpenRouter sessions). */
@@ -256,12 +269,11 @@ interface LiveSession {
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
   sessionAllowed: Set<string>;
-  questions: Map<string, {
-    question: Question;
-    resolve: (reply: AskUserReply) => void;
-    /** The caller wants the plain answer (elicitation), not the tool-result wrapper. */
-    raw?: boolean;
-  }>;
+  /**
+   * The questions waiting for an answer, by question id. The questions of one ask_user call
+   * (a batch) share `resolve`, so the tool call settles once when the batch is submitted.
+   */
+  questions: Map<string, PendingQuestion>;
   approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
   unsubscribe: () => void;
   meta: SessionMeta;
@@ -3000,9 +3012,7 @@ export class SessionHost {
     const mapping = mapElicitation(request);
     if (!mapping) return { action: 'decline' };
     const reply = await this.askUser(live, {
-      question: mapping.question,
-      choices: mapping.choices,
-      allowFreeform: mapping.allowFreeform,
+      questions: [{ question: mapping.question, choices: mapping.choices, allowFreeform: mapping.allowFreeform }],
     }, { rawAnswer: true });
     if (isDismissedAnswer(reply.text)) return { action: 'cancel' };
     const content = elicitationContent(mapping, reply.text);
@@ -3109,45 +3119,53 @@ export class SessionHost {
 
   async askUser(
     live: LiveSession,
-    input: { question: string; context?: string; choices: string[]; allowFreeform: boolean; ask?: 'user' | 'parent' },
+    input: AskUserRequest,
     options: { rawAnswer?: boolean } = {},
   ): Promise<AskUserReply> {
     // A launched session may ask the session that started it instead of the user
     // (ask_user with ask="parent"); when that session cannot answer, the user is asked.
     const parent = input.ask === 'parent' && options.rawAnswer !== true ? this.#askerOf(live.record) : null;
-    const question: Question = {
+    const asked = input.questions.filter((item) => item.question.trim());
+    if (!asked.length) throw fail('a question needs a question', 400);
+    // A batch (several questions in one call) is answered one by one in a wizard; the tool call
+    // settles once, when the user submits it, so every question of the call carries its identity.
+    const batchId = asked.length > 1 ? shortId('qb') : null;
+    const questions: Question[] = asked.map((item, index) => ({
       id: shortId('q'),
       sessionId: live.record.id,
       ref: `Q-${shortId('r').slice(2, 8)}`,
-      question: input.question,
-      context: input.context,
-      choices: input.choices.map((label) => ({ label })),
-      allowFreeform: input.allowFreeform,
+      question: item.question,
+      context: item.context,
+      choices: item.choices.map((label) => ({ label })),
+      allowFreeform: item.allowFreeform,
       createdAt: nowIso(),
       answeredAt: null,
       answer: null,
       askedOf: parent ? this.#senderOf(parent) : null,
-    };
-    // No timeout: the turn waits as long as it takes. The tool result is the answer,
-    // so the only ways out are the answer (the user's or the session asked) or stopping the turn (abort).
+      ...(batchId ? { batchId, batchIndex: index + 1, batchTotal: asked.length } : {}),
+    }));
+    // No timeout: the turn waits as long as it takes. The tool result is the answers,
+    // so the only ways out are the submit (by the user or the session asked) or stopping the turn (abort).
     return new Promise<AskUserReply>((resolve) => {
-      live.questions.set(question.id, {
-        question,
-        resolve: (reply: AskUserReply) => {
-          live.questions.delete(question.id);
-          resolve(reply);
-        },
-        raw: options.rawAnswer === true,
-      });
-      live.meta.questions.push(question);
+      let settled = false;
+      const settle = (reply: AskUserReply) => {
+        if (settled) return;
+        settled = true;
+        for (const question of questions) live.questions.delete(question.id);
+        resolve(reply);
+      };
+      for (const question of questions) {
+        live.questions.set(question.id, { question, batch: questions, resolve: settle, raw: options.rawAnswer === true });
+        live.meta.questions.push(question);
+        this.#timeline.append(live.record.id, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question });
+        this.#hub.publish({ type: 'question.asked', sessionId: live.record.id, question });
+      }
       this.#saveMeta(live.record, live.meta);
-      this.#timeline.append(live.record.id, { kind: 'question', id: `q_${question.id}`, at: nowIso(), question });
       live.record.state = 'needs';
       live.record.updatedAt = nowIso();
       this.#save();
       this.#publishSummary(live.record);
-      this.#hub.publish({ type: 'question.asked', sessionId: live.record.id, question });
-      if (parent) this.#askParent(live, question, parent);
+      if (parent) this.#askParent(live, questions[0]!, parent);
     });
   }
 
@@ -3199,8 +3217,72 @@ export class SessionHost {
     if (!pending) throw fail('that question is not waiting for an answer', 409);
     const text = answer.trim();
     if (!text && attachments.length === 0) throw fail('the answer is empty', 400);
-    const reply = pending.raw ? { text, images: [] } : await this.#answerReply(text, attachments);
-    this.#settleQuestion(live, pending, text, reply, null, attachments);
+    // The single-answer route answers one question; answering a question of a batch submits that batch,
+    // with the questions it did not answer reported to the agent as left blank.
+    await this.#submitAnswers(live, pending.batch, [{ questionId, answer: text, attachments }]);
+  }
+
+  /**
+   * What the question wizard sends: the answers so far (`submit: false`) as the user moves between
+   * questions, and the whole batch (`submit: true`) on Submit. Drafts are kept on the questions so a
+   * reload still shows what the user typed; only the submit resolves the ask_user call, once, with
+   * one result for the whole batch.
+   */
+  async answerBatch(sessionId: string, answers: QuestionAnswer[], options: { submit: boolean }): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live) throw fail('session is not open', 409);
+    if (!answers.length) throw fail('the answers are empty', 400);
+    const pending = live.questions.get(answers[0]!.questionId);
+    if (!pending) throw fail('that question is not waiting for an answer', 409);
+    if (!options.submit) {
+      this.#recordDrafts(live, pending.batch, answers);
+      return;
+    }
+    await this.#submitAnswers(live, pending.batch, answers);
+  }
+
+  /** Keeps the wizard's answers on its questions (not answered yet), so a reload or another window reads them back. */
+  #recordDrafts(live: LiveSession, batch: Question[], answers: QuestionAnswer[]): void {
+    const given = new Map(answers.map((item) => [item.questionId, item]));
+    for (const question of batch) {
+      const answer = given.get(question.id);
+      if (!answer) continue;
+      question.draftAnswer = answer.answer.trim();
+      if (answer.attachments?.length) question.draftAttachments = answer.attachments;
+      else delete question.draftAttachments;
+      this.#updateQuestion(live, question);
+    }
+    this.#saveMeta(live.record, live.meta);
+    this.#hub.publish({ type: 'question.drafted', sessionId: live.record.id, questions: batch });
+  }
+
+  /**
+   * Marks every question of the call answered with what the user gave (a question missing from
+   * `answers` is left blank for the agent) and hands the tool call its one result.
+   */
+  async #submitAnswers(live: LiveSession, batch: Question[], answers: QuestionAnswer[]): Promise<void> {
+    const pending = live.questions.get(batch[0]!.id);
+    if (!pending) throw fail('that question is not waiting for an answer', 409);
+    const given = new Map(answers.map((item) => [item.questionId, item]));
+    const first = given.get(batch[0]!.id);
+    const text = (first?.answer ?? '').trim();
+    if (batch.length === 1 && !pending.raw && !text && !first?.attachments?.length) throw fail('the answer is empty', 400);
+    // One unanswered question keeps exactly the tool result it always had; a batch gets one summary.
+    const reply = pending.raw
+      ? { text, images: [] as AskUserReply['images'] }
+      : batch.length === 1
+        ? await this.#answerReply(text, first?.attachments ?? [])
+        : await this.#batchReply(batch, given);
+    const at = nowIso();
+    for (const question of batch) {
+      const answer = given.get(question.id);
+      this.#markAnswered(live, question, (answer?.answer ?? '').trim(), null, answer?.attachments ?? [], at);
+    }
+    live.record.state = 'running';
+    live.record.updatedAt = at;
+    this.#save();
+    this.#publishSummary(live.record);
+    pending.resolve(reply);
   }
 
   /**
@@ -3227,31 +3309,51 @@ export class SessionHost {
   /** Marks a waiting question answered and hands its reply to the tool call that is waiting. */
   #settleQuestion(
     live: LiveSession,
-    pending: { question: Question; resolve: (reply: AskUserReply) => void },
+    pending: PendingQuestion,
     answer: string,
     reply: AskUserReply,
     answeredBy: MessageSender | null,
     attachments: AttachmentRef[] = [],
   ): void {
-    pending.question.answer = answer;
-    pending.question.answeredAt = nowIso();
-    if (answeredBy) pending.question.answeredBy = answeredBy;
-    if (attachments.length) pending.question.answerAttachments = attachments;
-    live.meta.questions = live.meta.questions.map((question) => (question.id === pending.question.id ? pending.question : question));
-    this.#saveMeta(live.record, live.meta);
-    this.#timeline.replace(live.record.id, { kind: 'question', id: `q_${pending.question.id}`, at: pending.question.createdAt, question: pending.question });
+    this.#markAnswered(live, pending.question, answer, answeredBy, attachments, nowIso());
     live.record.state = 'running';
     this.#save();
     this.#publishSummary(live.record);
+    pending.resolve(reply);
+  }
+
+  /** Records the answer on a question, draws it in the thread and tells the app, without resolving the call. */
+  #markAnswered(
+    live: LiveSession,
+    question: Question,
+    answer: string,
+    answeredBy: MessageSender | null,
+    attachments: AttachmentRef[],
+    at: string,
+  ): void {
+    question.answer = answer;
+    question.answeredAt = at;
+    if (answeredBy) question.answeredBy = answeredBy;
+    if (attachments.length) question.answerAttachments = attachments;
+    else delete question.answerAttachments;
+    delete question.draftAnswer;
+    delete question.draftAttachments;
+    this.#updateQuestion(live, question);
+    this.#saveMeta(live.record, live.meta);
     this.#hub.publish({
       type: 'question.answered',
       sessionId: live.record.id,
-      questionId: pending.question.id,
+      questionId: question.id,
       answer,
       ...(attachments.length ? { attachments } : {}),
       ...(answeredBy ? { answeredBy } : {}),
     });
-    pending.resolve(reply);
+  }
+
+  /** The same question object, in the session's stored metadata and in the place it is drawn. */
+  #updateQuestion(live: LiveSession, question: Question): void {
+    live.meta.questions = live.meta.questions.map((item) => (item.id === question.id ? question : item));
+    this.#timeline.replace(live.record.id, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question });
   }
 
   /** The tool result the agent gets: the answer, attached file contents and attached images. */
@@ -3260,6 +3362,32 @@ export class SessionHost {
     const files = await this.#attachmentsText(attachments);
     const parts = [answer ? `The user answered: ${answer}` : 'The user answered with attachments and no text.'];
     if (files) parts.push(`<attached_files>\n${files}\n</attached_files>`);
+    return { text: parts.join('\n\n'), images };
+  }
+
+  /**
+   * The tool result of a batch: each question with the answer it got, a note for the ones left
+   * blank, and the files attached to the answers.
+   */
+  async #batchReply(batch: Question[], given: Map<string, QuestionAnswer>): Promise<AskUserReply> {
+    const images: AskUserReply['images'] = [];
+    const files: string[] = [];
+    const rows = batch.map((question, index) => {
+      const answer = given.get(question.id);
+      const text = (answer?.answer ?? '').trim();
+      const attachments = answer?.attachments ?? [];
+      const said = text || (attachments.length ? 'attachments only' : '(left blank)');
+      const names = attachments.map((item) => item.name).join(', ');
+      return `${index + 1}. ${question.question}\n   → ${said}${names ? ` (${names})` : ''}`;
+    });
+    for (const question of batch) {
+      const attachments = given.get(question.id)?.attachments ?? [];
+      images.push(...(await this.#imagesOf(attachments)));
+      const text = await this.#attachmentsText(attachments);
+      if (text) files.push(text);
+    }
+    const parts = [`The user answered these ${batch.length} questions:`, rows.join('\n')];
+    if (files.length) parts.push(`<attached_files>\n${files.join('\n\n')}\n</attached_files>`);
     return { text: parts.join('\n\n'), images };
   }
 

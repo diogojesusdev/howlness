@@ -52,6 +52,10 @@ async function chat(id: string): Promise<{
     askedOf?: { sessionId: string; title: string } | null;
     answeredBy?: { sessionId: string; title: string } | null;
     answerAttachments?: Array<{ name: string; kind: string }>;
+    batchId?: string | null;
+    batchIndex?: number | null;
+    batchTotal?: number | null;
+    draftAnswer?: string | null;
   }>;
   queue: Array<{ id: string; text: string }>;
   plan: {
@@ -229,6 +233,77 @@ describe('engine and chat flows (mock provider)', () => {
     });
     expect(answered.answer).toBe('The focused change');
   }, 60_000);
+
+  it('asks a batch of questions and hands the agent one result when it is submitted', async () => {
+    const session = await createSession('[ask-batch] Plan the change');
+    const batch = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      const pending = data.questions.filter((item) => !item.answeredAt && !item.dismissedAt);
+      return pending.length === 3 ? pending : null;
+    });
+    expect(batch.map((item) => item.batchIndex)).toEqual([1, 2, 3]);
+    expect(batch.map((item) => item.batchTotal)).toEqual([3, 3, 3]);
+    expect(new Set(batch.map((item) => item.batchId)).size).toBe(1);
+
+    // The wizard records answers as it moves: the call still waits, and what was typed can change.
+    await harness.api('POST', `/api/sessions/${session.id}/questions/answers`, {
+      answers: [
+        { questionId: batch[0]!.id, answer: 'The focused change' },
+        { questionId: batch[1]!.id, answer: 'Next release' },
+      ],
+      submit: false,
+    });
+    const drafted = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.questions.find((item) => item.draftAnswer === 'The focused change') ?? null;
+    });
+    expect(drafted.answeredAt).toBeFalsy();
+    expect((await chat(session.id)).items.some((item) => item.kind === 'tool' && item.name === 'ask_user' && item.resultText !== undefined)).toBe(false);
+
+    // Change the first answer, leave the third blank, then submit: one tool result for the whole batch.
+    await harness.api('POST', `/api/sessions/${session.id}/questions/answers`, {
+      answers: [
+        { questionId: batch[0]!.id, answer: 'The broad refactor' },
+        { questionId: batch[1]!.id, answer: 'Next release' },
+      ],
+      submit: true,
+    });
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'ask_user' && item.resultText !== undefined);
+    expect(tool.resultText).toContain('The user answered these 3 questions:');
+    expect(tool.resultText).toContain('1. Which approach should I take for the change?');
+    expect(tool.resultText).toContain('→ The broad refactor');
+    expect(tool.resultText).not.toContain('The focused change');
+    expect(tool.resultText).toContain('2. When should it ship?');
+    expect(tool.resultText).toContain('→ Next release');
+    expect(tool.resultText).toContain('3. What should the change be called?');
+    expect(tool.resultText).toContain('→ (left blank)');
+
+    // Every question of the batch settled at once, and the turn carries on after the tool result.
+    const settled = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.questions.every((item) => item.answeredAt) ? data.questions : null;
+    });
+    expect(settled.map((item) => item.answer)).toEqual(['The broad refactor', 'Next release', '']);
+    expect(settled.every((item) => !item.draftAnswer)).toBe(true);
+    await waitForAssistant(session.id);
+  }, 90_000);
+
+  it('dismisses a whole batch when the turn is stopped', async () => {
+    const session = await createSession('[ask-batch] Which three?');
+    await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.questions.filter((item) => !item.answeredAt && !item.dismissedAt).length === 3 ? true : null;
+    });
+    await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
+    const dismissed = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.questions.length === 3 && data.questions.every((item) => item.dismissedAt) ? data.questions : null;
+    });
+    expect(dismissed.every((item) => !item.answeredAt)).toBe(true);
+    const state = (await harness.api<{ sessions: Array<{ id: string; state: string; hasQuestions?: boolean }> }>('GET', '/api/state'))
+      .sessions.find((item) => item.id === session.id);
+    expect(state).toMatchObject({ hasQuestions: false });
+  }, 90_000);
 
   it('holds the turn on a question and dismisses it when the turn is stopped', async () => {
     const session = await createSession('[ask] Which approach should I take?');

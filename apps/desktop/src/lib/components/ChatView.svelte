@@ -8,7 +8,7 @@ import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
+import type { Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
@@ -189,16 +189,49 @@ const folded = $derived.by(() => {
 });
 const visibleTimeline = $derived(folded.items);
 /**
- * The question the agent is waiting on. It is drawn just below the live strip, where the reader is looking, instead of
- * deep in the thread; its place in the thread keeps the answered or dismissed record once it is settled.
+ * The questions the agent is waiting on, as one call: a batch is drawn below the live strip as a wizard,
+ * where the reader is looking, instead of one card per question deep in the thread. A lone question is
+ * the same list of one, so the single-question card is unchanged.
  */
-const pendingQuestion = $derived.by(() => {
+const pendingAsk = $derived.by(() => {
   for (let index = visibleTimeline.length - 1; index >= 0; index -= 1) {
     const item = visibleTimeline[index];
-    if (item.kind === 'question' && !item.question.answeredAt && !item.question.dismissedAt) return item;
+    if (item.kind !== 'question' || item.question.answeredAt || item.question.dismissedAt) continue;
+    const key = item.question.batchId ?? item.id;
+    return visibleTimeline
+      .filter((other): other is Extract<TimelineItem, { kind: 'question' }> => other.kind === 'question' && (other.question.batchId ?? other.id) === key)
+      .map((other) => other.question)
+      .sort((left, right) => (left.batchIndex ?? 1) - (right.batchIndex ?? 1));
   }
   return null;
 });
+const pendingAskIds = $derived(new Set((pendingAsk ?? []).map((question) => question.id)));
+/**
+ * The thread draws one card per ask_user call: `askFor` gives an item's questions (its whole batch),
+ * and `askSkip` holds the later items of a batch, which that same card already shows.
+ */
+const askCards = $derived.by(() => {
+  const askFor = new Map<string, Question[]>();
+  const askSkip = new Set<string>();
+  const groups = new Map<string, { firstId: string; questions: Question[] }>();
+  for (const item of visibleTimeline) {
+    if (item.kind !== 'question') continue;
+    const key = item.question.batchId ?? item.id;
+    const group = groups.get(key);
+    if (group) {
+      group.questions.push(item.question);
+      askSkip.add(item.id);
+    } else {
+      groups.set(key, { firstId: item.id, questions: [item.question] });
+    }
+  }
+  for (const group of groups.values()) {
+    group.questions.sort((left, right) => (left.batchIndex ?? 1) - (right.batchIndex ?? 1));
+    askFor.set(group.firstId, group.questions);
+  }
+  return { askFor, askSkip };
+});
+const askFor = (itemId: string): Question[] => askCards.askFor.get(itemId) ?? [];
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
@@ -478,10 +511,6 @@ function jumpToPrompt(id: string) {
   const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   setFollow(false);
   scroller.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' });
-}
-
-async function answer(questionId: string, text: string, attachments: AttachmentRef[] = []) {
-  await store.answer(questionId, text, attachments);
 }
 
 async function decide(approvalId: string, decision: 'allow_once' | 'allow_session' | 'allow_always' | 'deny') {
@@ -1245,11 +1274,14 @@ const kindLabel = $derived(session && !lead
             <Thinking id={item.id} text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
-          {:else if item.kind === 'question' && item.id !== pendingQuestion?.id}
+          {:else if item.kind === 'question' && !pendingAskIds.has(item.question.id) && !askCards.askSkip.has(item.id)}
             {#if session}
-              {#key `${session.id}:${item.question.id}`}
-                <AskCard sessionId={session.id} question={item.question} onAnswer={(text, attachments) => answer(item.question.id, text, attachments)}
-                  onDecide={async () => answer(item.question.id, 'You decide: pick the most sensible option and continue.')}
+              {@const asked = askFor(item.id)}
+              {#key `${session.id}:${asked[0]?.batchId ?? asked[0]?.id}`}
+                <AskCard sessionId={session.id} questions={asked}
+                  onSave={(answers) => store.saveAnswers(answers)}
+                  onSubmit={(answers) => store.submitAnswers(answers)}
+                  onDecide={() => store.decideQuestions(asked)}
                   onDismiss={async () => { await store.abort(); }} />
               {/key}
             {/if}
@@ -1382,12 +1414,13 @@ const kindLabel = $derived(session && !lead
 
   <div class="hl-composer-wrap">
     {#if strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={strip.label} seconds={liveSeconds} />{/if}
-    {#if pendingQuestion && session}
-      {@const asked = pendingQuestion.question}
+    {#if pendingAsk && session}
       <div class="hl-ask-pinned">
-        {#key `${session.id}:${asked.id}`}
-          <AskCard sessionId={session.id} question={asked} onAnswer={(text, attachments) => answer(asked.id, text, attachments)}
-            onDecide={async () => answer(asked.id, 'You decide: pick the most sensible option and continue.')}
+        {#key `${session.id}:${pendingAsk[0].batchId ?? pendingAsk[0].id}`}
+          <AskCard sessionId={session.id} questions={pendingAsk}
+            onSave={(answers) => store.saveAnswers(answers)}
+            onSubmit={(answers) => store.submitAnswers(answers)}
+            onDecide={() => store.decideQuestions(pendingAsk)}
             onDismiss={async () => { await store.abort(); }} />
         {/key}
       </div>
@@ -1472,7 +1505,7 @@ const kindLabel = $derived(session && !lead
     {/snippet}
     <!-- A waiting question takes the composer's place: it is the one thing to reply to, so the prompt box that would
          only tell the reader to answer elsewhere is not drawn. -->
-    {#if !pendingQuestion}
+    {#if !pendingAsk}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}

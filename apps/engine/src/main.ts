@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, QuestionAnswer, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -735,6 +735,11 @@ async function main(): Promise<void> {
     .post('/api/sessions/:id/answer', async ({ params, body }) => {
       const input = jsonBody<{ questionId: string; answer?: string; attachments?: AttachmentRef[] }>(body);
       await sessions.answer(params.id, input.questionId, input.answer ?? '', input.attachments ?? []);
+      return { ok: true };
+    })
+    .post('/api/sessions/:id/questions/answers', async ({ params, body }) => {
+      const input = jsonBody<{ answers?: QuestionAnswer[]; submit?: boolean }>(body);
+      await sessions.answerBatch(params.id, input.answers ?? [], { submit: input.submit === true });
       return { ok: true };
     })
     .post('/api/sessions/:id/approval', ({ params, body }) => {

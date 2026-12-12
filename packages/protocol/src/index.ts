@@ -1718,6 +1718,25 @@ export interface Question {
   dismissedAt?: string | null;
   /** Files (images included) the user attached to the answer. */
   answerAttachments?: AttachmentRef[];
+  /**
+   * The ask_user call asked several questions (up to four) and the user answers them one
+   * by one in a wizard. Every question of that call carries the same id; a lone question
+   * has none, so a question without a batch is a batch of one.
+   */
+  batchId?: string | null;
+  /** This question's place in its batch (1-based) and how many the batch has. */
+  batchIndex?: number | null;
+  batchTotal?: number | null;
+  /** What the user has typed for it and not submitted yet, so the wizard survives a reload. */
+  draftAnswer?: string | null;
+  draftAttachments?: AttachmentRef[];
+}
+
+/** One answer of a question batch, as the wizard records it while the user moves through it. */
+export interface QuestionAnswer {
+  questionId: string;
+  answer: string;
+  attachments?: AttachmentRef[];
 }
 
 export type ApprovalDecision = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
@@ -1959,6 +1978,8 @@ export type EngineEvent =
   | { type: 'context'; sessionId: string; seq: number; at: string; used: number; size: number | null; }
   | { type: 'compaction'; sessionId: string; seq: number; at: string; phase: 'start' | 'end'; reason?: string; }
   | { type: 'question.asked'; sessionId: string; seq: number; at: string; question: Question; }
+  /** The user's answers so far in a batch they have not submitted yet (one event per wizard step). */
+  | { type: 'question.drafted'; sessionId: string; seq: number; at: string; questions: Question[]; }
   | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; answeredBy?: MessageSender | null; }
   /** The user stopped the turn before answering: the question is settled and waits for nothing. */
   | { type: 'question.dismissed'; sessionId: string; seq: number; at: string; questionId: string; }
