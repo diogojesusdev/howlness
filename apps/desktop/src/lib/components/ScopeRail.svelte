@@ -408,24 +408,26 @@ function startIn(id: string) {
   store.newSessionIn(id);
 }
 
-async function openScope(id: string) {
-  if (id === store.scopeId) return;
-  stopSelecting();
-  busyId = id;
-  try {
-    await store.selectScope(id);
-  } finally {
-    if (busyId === id) busyId = null;
-  }
-}
-
 function clickScope(scope: Scope) {
   if (store.scopeId === scope.id && isOpen(scope)) {
     toggleOpen(scope);
     return;
   }
   setExpanded({ ...expanded, [scope.id]: true });
-  void openScope(scope.id);
+  void openWorkspace(scope.id);
+}
+
+/** A workspace row opens the workspace's orchestrator (the one its Orchestrator button opens); if that fails, the workspace itself. */
+async function openWorkspace(id: string) {
+  stopSelecting();
+  busyId = id;
+  try {
+    await store.openOrchestrator(id);
+  } catch {
+    await store.selectScope(id);
+  } finally {
+    if (busyId === id) busyId = null;
+  }
 }
 
 async function openSession(scopeId: string, session: SessionSummary) {
