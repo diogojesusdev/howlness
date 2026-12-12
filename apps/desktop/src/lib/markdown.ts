@@ -23,7 +23,10 @@ function createMarked(highlight: boolean): Marked {
       code({ text, lang }: { text: string; lang?: string }) {
         const language = (lang ?? '').trim().split(/\s+/)[0] ?? '';
         if (language === 'mermaid') {
-          return `<pre class="hl-mermaid" data-mermaid-block="1">${escapeHtml(text)}</pre>`;
+          // A figure around the placeholder, not the placeholder alone: once mermaid has drawn the
+          // diagram, Markdown.svelte makes this wrapper the click/keyboard target that opens the
+          // zoom and pan viewer. Until then it is just the diagram's source, as code.
+          return `<div class="md-mermaid" data-mermaid-block="1"><pre class="hl-mermaid">${escapeHtml(text)}</pre></div>`;
         }
         if (!highlight) {
           return `<pre><code class="hljs language-${escapeAttr(language)}">${escapeHtml(text)}</code></pre>`;

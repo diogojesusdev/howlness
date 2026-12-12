@@ -20,6 +20,15 @@ describe('harnessSections', () => {
     expect(copilot).toContain('mai-code');
   });
 
+  it('tells both backends to draw a diagram in a fenced mermaid block', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend }).join('\n');
+      expect(text).toContain('```mermaid');
+      expect(text).toContain('not a mai- block');
+      expect(text).toContain('zoom and pan');
+    }
+  });
+
   it('tells both backends to prefer artifacts for visual and report deliverables when they can publish', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend, artifacts: true }).join('\n');

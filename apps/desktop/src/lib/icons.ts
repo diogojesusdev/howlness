@@ -109,6 +109,8 @@ import {
   Wrench,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from '@lucide/svelte';
 
 export const ICONS = {
@@ -219,6 +221,8 @@ export const ICONS = {
   wrench: Wrench,
   x: X,
   zap: Zap,
+  'zoom-in': ZoomIn,
+  'zoom-out': ZoomOut,
 } as const;
 
 export type IconName = keyof typeof ICONS;

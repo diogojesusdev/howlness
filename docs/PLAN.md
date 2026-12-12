@@ -393,6 +393,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] metrics line: context %, tokens, cost, compactions, skills (P1) — context used/window, in/out, cache, USD (Copilot: tokens), compactions, skills used
 - [x] error banner + retry (P1)
 - [x] rich blocks (`mai-code`, `mai-tasks`, `mai-details`, `mai-diff`, `mai-tabs`) (P1, optional but cheap parity)
+- [x] `mermaid` diagrams, interactive: a drawn block opens in a viewer with wheel zoom, drag pan, fit and copy-source (`DiagramViewer.svelte`, `diagramZoom.ts`); the rich-rendering guidance tells chat agents when to draw one
 
 ### 11.5 Source control
 - [x] clone/worktree list with chips and next action (P2) — next action is MAI's `nextAction` (commit → publish → push → pull → PR → checks → review → merge)

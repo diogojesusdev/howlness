@@ -3,6 +3,7 @@ import { parseInternalHref } from '../internalLinks';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
 import { store } from '../store.svelte';
+import DiagramViewer from './DiagramViewer.svelte';
 
 let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
 
@@ -10,6 +11,11 @@ let host = $state<HTMLDivElement | undefined>();
 let chips = $derived({ change: store.session(store.sessionId ?? '')?.openspec?.change ?? null, jiraBase: store.app?.settings.jiraBaseUrl ?? null });
 let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips }));
 let mermaidReady = false;
+
+/** What each drawn diagram shows, by the figure in the message that shows it. */
+const diagrams = new WeakMap<Element, { svg: string; code: string }>();
+/** The diagram the viewer has open, if any: one viewer per surface, and only while it is open. */
+let viewer = $state<{ svg: string; code: string } | null>(null);
 
 async function drawMermaid(root: HTMLDivElement) {
   const nodes = [...root.querySelectorAll<HTMLElement>('.hl-mermaid:not([data-done])')];
@@ -29,6 +35,16 @@ async function drawMermaid(root: HTMLDivElement) {
         const { svg } = await mermaid.render(`hl-mmd-${Date.now()}-${index++}`, code);
         node.innerHTML = svg;
         node.classList.add('hl-mermaid-ready');
+        // The figure around the diagram is what opens the viewer, so it has to behave like a
+        // button: reachable by Tab, described, and with the source kept for the viewer.
+        const figure = node.closest<HTMLElement>('.md-mermaid');
+        if (figure) {
+          diagrams.set(figure, { svg, code });
+          figure.classList.add('md-mermaid-interactive');
+          figure.tabIndex = 0;
+          figure.setAttribute('role', 'button');
+          figure.setAttribute('aria-label', 'Diagram: open to zoom and pan');
+        }
       } catch (error) {
         node.textContent = `diagram could not be drawn: ${error instanceof Error ? error.message : String(error)}`;
         node.classList.add('hl-mermaid-error');
@@ -39,12 +55,35 @@ async function drawMermaid(root: HTMLDivElement) {
   }
 }
 
+function openDiagram(figure: Element) {
+  const diagram = diagrams.get(figure);
+  if (diagram) viewer = diagram;
+}
+
 function onLink(event: MouseEvent) {
   const link = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[data-hl]');
   const target = link ? parseInternalHref(link.dataset.hl ?? '') : null;
   if (!target) return;
   event.preventDefault();
   openInternal(target);
+}
+
+function onClick(event: MouseEvent) {
+  const figure = (event.target as HTMLElement | null)?.closest<Element>('.md-mermaid-interactive');
+  if (figure) {
+    event.preventDefault();
+    openDiagram(figure);
+    return;
+  }
+  onLink(event);
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const figure = (event.target as HTMLElement | null)?.closest<Element>('.md-mermaid-interactive');
+  if (!figure) return;
+  event.preventDefault();
+  openDiagram(figure);
 }
 
 $effect(() => {
@@ -56,12 +95,34 @@ $effect(() => {
 });
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class={`hl-prose ${proseClass}`} bind:this={host} onclick={onLink}>{@html rendered}</div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class={`hl-prose ${proseClass}`} bind:this={host} onclick={onClick} onkeydown={onKeyDown}>{@html rendered}</div>
+{#if viewer}
+  <DiagramViewer svg={viewer.svg} code={viewer.code} onClose={() => (viewer = null)} />
+{/if}
 
 <style>
-  :global(.hl-mermaid) { margin: 8px 0; padding: 8px; border: 1px solid var(--border); background: #17140f; overflow-x: auto; }
-  :global(pre.hl-mermaid) { white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); }
+  :global(.md-mermaid) { position: relative; display: block; margin: 8px 0; }
+  :global(.md-mermaid-interactive) { cursor: zoom-in; }
+  :global(.md-mermaid-interactive:focus-visible) { outline: 1px solid var(--info); outline-offset: 2px; }
+  /* The hint is decoration; the figure's aria-label is what a screen reader announces. */
+  :global(.md-mermaid-interactive::after) {
+    content: 'Enlarge';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    padding: 0 5px;
+    font: 10px/15px var(--mono);
+    color: var(--muted);
+    background: rgba(23, 20, 15, 0.9);
+    border: 1px solid var(--border);
+    opacity: 0;
+    transition: opacity 0.12s;
+    pointer-events: none;
+  }
+  :global(.md-mermaid-interactive:hover::after), :global(.md-mermaid-interactive:focus-visible::after) { opacity: 1; }
+
+  :global(pre.hl-mermaid) { margin: 0; padding: 8px; border: 1px solid var(--border); background: #17140f; overflow-x: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); }
   :global(.hl-mermaid-ready) { background: transparent; border-color: transparent; padding: 0; }
   :global(.hl-mermaid svg) { max-width: 100%; height: auto; }
   :global(.hl-mermaid-error) { color: var(--error); font: 11px var(--mono); white-space: pre-wrap; }
