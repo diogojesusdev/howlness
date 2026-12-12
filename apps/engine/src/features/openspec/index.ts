@@ -7,6 +7,7 @@ import type { EventHub } from '../../ws.js';
 import type { PrCommentsService } from '../../source-control.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
+import { openspecScopeHooks, warmDetection } from './scopeHooks.js';
 import { changeDetail } from './changes.js';
 import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
 import { LocalEnvs } from './localenv.js';
@@ -105,13 +106,13 @@ export function registerOpenSpec(
   let envSummaries: EnvSummaries | null = null;
 
   deps.scopes.use({
-    decorate: (scope) => {
-      const info = detector.info(scope);
-      if (!info) return scope;
+    ...openspecScopeHooks({
+      detector,
+      scopes: deps.scopes,
+      publish: (scopeId) => publish(scopeId, null),
       // The CLI is probed once, in the background, the first time a root is seen.
-      if (!cli.cached) void cli.info();
-      return { ...scope, openspec: info };
-    },
+      onRoot: () => { if (!cli.cached) void cli.info(); },
+    }),
     removed: (id) => {
       detector.remove(id);
       state.remove(id);
@@ -119,6 +120,9 @@ export function registerOpenSpec(
       removedCosts.remove(id);
     },
   });
+
+  // Warm the detection (and its watchers) off the boot path, so the first workspace page does not pay for it.
+  setTimeout(() => warmDetection(deps.scopes, detector), 0).unref?.();
 
   // A deleted session's cost stays in its change's total (MAI kept the credits of removed sessions).
   const dropRemoveListener = deps.sessions.addRemoveListener((removed, all) => {
