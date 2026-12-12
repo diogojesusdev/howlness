@@ -1,9 +1,10 @@
 <script lang="ts">
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import { store } from '../store.svelte';
 import { isDesktop } from '../boot';
-import { openInBrowser } from '../shell';
+import { openInBrowser, reloadWindow } from '../shell';
 import Icon from './Icon.svelte';
 
 /** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
@@ -30,6 +31,22 @@ async function openBrowser() {
   try {
     await openInBrowser();
   } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+let reloading = $state(false);
+
+/** Reload the whole window, the way out of a page that came up wrong (an empty rail, a stuck boot screen). */
+async function reloadNow(): Promise<void> {
+  if (reloading) return;
+  reloading = true;
+  try {
+    await reloadWindow();
+    // The window is reloading out from under us; if the shell refused, let the button be pressed again.
+    setTimeout(() => (reloading = false), 1500);
+  } catch (error) {
+    reloading = false;
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
@@ -89,6 +106,7 @@ async function openBrowser() {
         <Icon name="globe" size={15} />Open in browser
       </Button>
     {/if}
+    <IconButton icon="rotate-cw" label="Reload the window" busy={reloading} onclick={() => void reloadNow()} />
     <Button class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, agents and MCP servers">
       <Icon name="wrench" size={15} />Customize
     </Button>

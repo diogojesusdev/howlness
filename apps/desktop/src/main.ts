@@ -2,6 +2,7 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 import { store } from './lib/store.svelte';
+import { reloadWindow } from './lib/shell';
 import { registerOpenSpecRail } from './lib/openspec/rail.svelte';
 import { prefetchScreens } from './lib/screens';
 
@@ -39,6 +40,16 @@ window.addEventListener('wheel', (event) => {
   event.preventDefault();
   window.howlness.zoom(event.deltaY < 0 ? 'in' : 'out');
 }, { passive: false });
+
+// F5 and Ctrl+R / Cmd+R reload the window. The shell has no application menu, so without this a page that came up wrong
+// (an empty rail, a stuck boot screen) could only be fixed by restarting howlness. Nothing else reloads it.
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  const ctrlR = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'r';
+  if (!ctrlR && event.key !== 'F5') return;
+  event.preventDefault();
+  void reloadWindow();
+});
 
 const app = mount(App, { target });
 void store.boot();

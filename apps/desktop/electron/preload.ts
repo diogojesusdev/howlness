@@ -12,6 +12,7 @@ const bridge: DesktopBridge = {
   pickFolder: () => ipcRenderer.invoke('howlness:pick-folder'),
   openExternal: (url) => ipcRenderer.invoke('howlness:open-external', url),
   notify: (title, body) => ipcRenderer.invoke('howlness:notify', title, body),
+  reload: () => ipcRenderer.invoke('howlness:reload-window'),
   zoom: (action) => ipcRenderer.send('howlness:zoom', action),
   onEngineReady: (callback) => {
     const listener = () => callback();

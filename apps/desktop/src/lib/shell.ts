@@ -38,6 +38,16 @@ export async function setViewPreference(view: ViewPreference): Promise<void> {
   }
 }
 
+/** Reload the whole window: through the shell in Electron, and the browser's own reload in the dev server. */
+export async function reloadWindow(): Promise<void> {
+  const bridge = desktop();
+  if (bridge) {
+    await bridge.reload();
+    return;
+  }
+  window.location.reload();
+}
+
 export async function openInBrowser(): Promise<void> {
   const bridge = desktop();
   if (!bridge) throw new Error('The desktop app is required to open the browser.');

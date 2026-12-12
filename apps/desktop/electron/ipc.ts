@@ -92,4 +92,9 @@ export function registerIpc(context: IpcContext): void {
     notification.on('click', () => context.showWindow());
     notification.show();
   });
+  // The page's own way out of a window that came up wrong (F5, Ctrl+R, the top bar's button). The dev shell's
+  // preload watcher sends the same channel name to reload after rebuilding, through the `on` listener in main.ts.
+  handle('howlness:reload-window', () => {
+    context.window()?.webContents.reloadIgnoringCache();
+  });
 }

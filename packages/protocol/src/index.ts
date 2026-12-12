@@ -2376,6 +2376,8 @@ export interface DesktopBridge {
   pickFolder(): Promise<string | null>;
   openExternal(url: string): Promise<void>;
   notify(title: string, body: string): Promise<void>;
+  /** Reloads the app window, bypassing the HTTP cache: the way back from a page that came up wrong. */
+  reload(): Promise<void>;
   zoom(action: 'in' | 'out' | 'reset'): void;
   onEngineReady(callback: () => void): () => void;
   onEngineFailed(callback: (message: string) => void): () => void;
