@@ -26,6 +26,14 @@ running at the same time.
    or has finished and left its worktree idle, send it the change (`SendMessage`) instead of opening a new one.
    Keep **at most 4 sessions working in worktrees at once**; at the limit, delegate or wait, and do not start a
    fifth. Remove a worktree when you are done with it (`worktree.mjs remove <slug>`).
+8. **Report briefly, in a fixed shape.** Your final message on howlness work is short and has three parts, in this order:
+   - **First line:** `LANDED` or `NOT LANDED` (use the `land-status` result, not your intent). For `NOT LANDED`, add the
+     reason after a dash.
+   - **Then bullets:** what was implemented, one short line each. Only what changed, not how you got there.
+   - **Last paragraph:** any issues found along the way: what you did not verify, failures, flakes, things you
+     noticed but left alone, and anything the user must do. Write "None." if there were none.
+
+   No preamble, no recap of the request, no tables or headings. Anything not needed to understand the outcome stays out.
 
 ## 1. Start a session
 
