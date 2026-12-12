@@ -54,6 +54,14 @@ const overview = $derived.by(() => {
   return { totals, first };
 });
 
+/** The checkout the open session works in (its own worktree), shown nested under the folder's branch. */
+const sessionTree = $derived.by(() => {
+  const id = store.sessionId;
+  if (!git || !id) return null;
+  return git.find((item) => item.sessionId === id && !item.error) ?? null;
+});
+const treeName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path;
+
 /** Only the id: the store replaces the scope object on every state push, which must not restart the polling. */
 const scopeKey = $derived(scope?.id ?? null);
 
@@ -254,6 +262,15 @@ $effect(() => {
             <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
               <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
             </button>
+          {/if}
+          {#if sessionTree}
+            <span class="hz-tree" title={`This session works in its own worktree: ${sessionTree.path}`}>
+              <Icon name="nested-under" size={14} class="hz-tree-arm" />
+              <Chip tone="accent" title={sessionTree.path}><Icon name="worktree" size={12} />{treeName(sessionTree.path)}</Chip>
+              <Chip title="Worktree branch"><Icon name="git-branch" size={12} />{sessionTree.branch ?? 'detached'}</Chip>
+              {#if sessionTree.ahead > 0}<Chip tone="info" title="Commits to push"><Icon name="arrow-up" size={12} />{sessionTree.ahead}</Chip>{/if}
+              {#if sessionTree.changed > 0}<Chip tone="info" title="Uncommitted changes in the worktree"><Icon name="circle-dot" size={12} />{sessionTree.changed}</Chip>{/if}
+            </span>
           {/if}
         {/if}
       {:else}

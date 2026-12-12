@@ -1312,6 +1312,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .hz-bar:empty { display: none; }
 .hz-gitsep { flex: none; width: 1px; height: 16px; background: var(--border-strong); }
+.hz-tree { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding-left: 4px; }
+.hz-tree .hz-tree-arm { color: var(--faint); flex: none; }
 .hz-credits { color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 a.ws-chip { text-decoration: none; }
 a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
