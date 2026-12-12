@@ -226,8 +226,11 @@ For individual entries it:
    includes them.
 3. **Moves `main`** only if `main` has not moved since the rebase (compare-and-swap). If it moved, it rebases and
    checks again.
-4. **Syncs** the primary checkout and pushes to `origin` if one exists. The worktree and branch remain; remove them
-   later with `node scripts/worktree.mjs remove <slug>` when no longer needed.
+4. **Syncs** the primary checkout. It does **not** push: landing means `main` moves locally. The worktree and branch
+   remain; remove them later with `node scripts/worktree.mjs remove <slug>` when no longer needed.
+
+**Pushing to `origin` is only done when the user asks for it** (a push publishes a release, section 6). Then run
+`node scripts/worktree.mjs push` from the primary checkout; never push by hand.
 
 A landing rebuilds the page of this checkout, and a dev window (`npm run app`) that is open on it reloads when it
 does: that reload is the landing, not a crash. The window asks the engine for its state again and keeps the
@@ -246,9 +249,9 @@ worker, so `land-status` never shows a `running` entry that nothing is working o
 
 Rules that follow from this:
 
-- **Never `git push` to `main` by hand, and never `--force`.** Only `land` moves `main`, and the app's own
-  pre-push guard refuses force pushes and branch deletions (`docs/PLAN.md`); pushing `main` from a checkout that
-  has it checked out is allowed, which is how `land` publishes it.
+- **Never `git push` to `main` by hand, and never `--force`.** Only `land` moves `main`, and `worktree.mjs push`
+  (on the user's request) publishes it. The app's own pre-push guard refuses force pushes and branch deletions
+  (`docs/PLAN.md`).
 - **A conflict is resolved in the worktree**, then `land` is run again. Do not resolve it by overwriting the
   other side.
 - **If a check fails after the rebase, fix it or ask** — someone else's change and yours disagree, and that
@@ -269,7 +272,7 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
 
 - **Every green merge to `main` publishes `howlness-app` to npm** (`release.yml`: build, smoke test, `npm publish`,
   tag `vX.Y.Z`; version = `major.minor` of the root `package.json` + the run number), and installed copies pick it up
-  through the launcher. Treat a landing as a release: what you merge is on users' machines within hours. Bump `minor`
+  through the launcher. Landing alone publishes nothing (`land` does not push); a push to `origin` is a release: what reaches `main` there is on users' machines within hours. Bump `minor`
   by hand for a larger release. The launcher (`packages/launcher`, published as `howlness`) is published by the same
   `publish` job when the version in its `package.json` is not on npm yet (bump it to release one); a payload that needs a newer launcher sets `minLauncher` (`scripts/lib/npm-payload.mjs`).
   `howlness-app-copilot` (the `--copilot-only` edition, no PI packages) is published alongside it, so keep PI imports in the

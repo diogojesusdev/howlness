@@ -661,7 +661,7 @@ function refreshDependencies() {
   return notes;
 }
 
-/** After main has moved: sync the primary checkout and push. Never throws. */
+/** After main has moved: sync the primary checkout. Never pushes (see `pushMain`). Never throws. */
 function finishLanding(base, head) {
   const notes = [];
   try {
@@ -679,7 +679,13 @@ function finishLanding(base, head) {
   } catch (error) {
     notes.push(`primary checkout not updated: ${error.message}`);
   }
-  const pushStarted = Date.now();
+  finishTimes.pushSeconds = 0;
+  return notes;
+}
+
+/** Pushes main to origin when the user asked for it; `land` never does. Returns notes, empty on success. */
+function pushMain() {
+  const notes = [];
   try {
     if (git(['remote'], root).split('\n').includes('origin')) {
       const pushEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
@@ -702,8 +708,15 @@ function finishLanding(base, head) {
   } catch (error) {
     notes.push(`push skipped: ${error.message}`);
   }
-  finishTimes.pushSeconds = Math.round((Date.now() - pushStarted) / 100) / 10;
   return notes;
+}
+
+function pushCommand() {
+  const notes = pushMain();
+  if (notes.length > 0) {
+    for (const note of notes) console.error(`push: ${note}`);
+    process.exitCode = 1;
+  } else console.log('push: main pushed to origin (or there is no origin)');
 }
 
 class BatchRecoveryRequired extends Error {}
@@ -1138,7 +1151,7 @@ function formatSeconds(seconds) {
 function progressOf(entry) {
   if (entry.status === 'queued') return 'waiting in the queue';
   if (entry.status !== 'running') return '';
-  if (entry.phase !== 'checks') return entry.phase === 'finish' ? 'finishing (sync, push)' : 'rebasing';
+  if (entry.phase !== 'checks') return entry.phase === 'finish' ? 'finishing (sync)' : 'rebasing';
   const since = entry.runningSince ? `, ${formatSeconds(Math.round((Date.now() - Date.parse(entry.runningSince)) / 1000))}` : '';
   const done = Object.entries(entry.steps ?? {}).filter(([, seconds]) => seconds !== undefined).map(([name, seconds]) => `${name} ${seconds}s`);
   return `running ${entry.running?.length ? entry.running.join(' + ') : 'checks'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
@@ -1174,9 +1187,10 @@ else if (command === 'ports') portsFor(rest);
 else if (command === 'remove') remove(rest);
 else if (command === 'land') await land(rest);
 else if (command === 'land-status') landStatus();
+else if (command === 'push') pushCommand();
 else if (command === 'work') await work();
 else if (command === 'install') installDeps(rest);
 else {
-  console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status   |   install <slug>');
+  console.error('usage: node scripts/worktree.mjs add|list|ports|remove <slug> [--install] [--force] [--base <ref>]\n       node scripts/worktree.mjs land <slug> [--wait]   |   land-status   |   install <slug>   |   push (only when the user asks)');
   process.exit(1);
 }
