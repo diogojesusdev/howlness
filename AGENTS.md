@@ -109,6 +109,12 @@ so `HOWLNESS_DATA_DIR` and `HOWLNESS_PORT` have no effect on it — two windows 
 shell holds a single-instance lock on that folder, so a second launch just shows the first window. Run `npm run app`
 from one checkout at a time; use the dev servers for parallel sessions.
 
+The desktop shortcut starts the shell with `--built`: when `.dev-cache/page` was built from exactly the current page
+sources (`scripts/lib/dev-page.mjs` hashes them) the window loads that copy through `app://howlness`, as the installed
+app does, and Vite is not started, so the loader lasts about a second. Otherwise that launch uses Vite and rebuilds the
+copy in the background; while the window is open, source changes rebuild it and reload the window (a failed build keeps
+the last good copy). `npm run app` stays on Vite, which is what to use when working on the UI itself.
+
 That window belongs to the user, not to your session: leave a running instance alone — do not launch a second one,
 do not kill or restart it, and do not point a test at it. Your worktree's own dev servers (`npm run dev:fake` with its
 own ports) plus the `ui_*` headless browser are what a session verifies with.

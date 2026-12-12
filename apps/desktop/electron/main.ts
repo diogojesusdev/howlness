@@ -74,6 +74,9 @@ protocol.registerSchemesAsPrivileged([
 
 // The engine's data directory keeps the name the Tauri shell used, so existing
 // sessions, logs and attachments carry over. Chromium's own files go in a subfolder.
+// Development only: scripts/dev-electron.mjs --built serves a copy of the page it built outside dist/, exactly as the
+// installed app serves dist/ (app://howlness, with the CSP), instead of a Vite dev server.
+const pageDir = !released && process.env.HOWLNESS_PAGE_DIR?.trim() ? path.resolve(process.env.HOWLNESS_PAGE_DIR.trim()) : path.join(appDir, 'dist');
 const userData = process.env.HOWLNESS_USER_DATA?.trim() || path.join(app.getPath('appData'), 'com.howlness.app');
 app.setPath('userData', userData);
 app.setPath('sessionData', path.join(userData, 'electron'));
@@ -92,7 +95,7 @@ let updates: UpdateManager;
 let preferredView: ViewPreference = 'desktop';
 let switchingView = false;
 const viewStore = new ViewPreferenceStore(path.join(userData, 'interface.json'));
-const browserFrontend = new BrowserFrontend(path.join(appDir, 'dist'), devUrl, {
+const browserFrontend = new BrowserFrontend(pageDir, devUrl, {
   token: () => supervisor?.current?.token ?? null,
   get: () => preferredView,
   set: (view, source) => switchView(view, source),
@@ -286,7 +289,11 @@ function createWindow(): BrowserWindow {
     setSplashStatus(engineSettled ? 'Almost there…' : 'Starting the engine…');
     revealMainWindow();
   });
-  win.webContents.once('did-finish-load', () => trace('page loaded'));
+  win.webContents.once('did-finish-load', () => {
+    trace('page loaded');
+    // The dev launcher starts its background page build once the window is up, so the build never slows the launch.
+    if (!released) process.send?.('howlness:page-loaded');
+  });
 
   // Closing the window keeps the harness alive in the tray.
   win.on('close', (event) => {
@@ -328,7 +335,7 @@ function createWindow(): BrowserWindow {
 
 /** Serves the built page from dist/ so `fetch`, ES modules and the CSP behave like a real origin. */
 function registerAppProtocol(): void {
-  const distDir = path.join(appDir, 'dist');
+  const distDir = pageDir;
   protocol.handle(APP_SCHEME, async (request) => {
     const url = new URL(request.url);
     const wanted = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);

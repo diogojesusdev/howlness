@@ -88,6 +88,7 @@ async function main() {
   try {
     child = spawn(process.execPath, [
       path.join(root, 'scripts', 'dev-electron.mjs'),
+      '--built',
       ...(fake ? ['--fake'] : []),
     ], {
       cwd: root,

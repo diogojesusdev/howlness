@@ -7,6 +7,9 @@
  *   npm run app:mock                 deterministic mock provider, no key
  *   node scripts/dev-electron.mjs --auto-relaunch
  *                                    also restart the window whenever the shell is rebuilt
+ *   node scripts/dev-electron.mjs --built
+ *                                    (the desktop shortcut) load a built copy of the page when it is current, like
+ *                                    the installed app does, instead of waiting for Vite to compile it; see lib/dev-page.mjs
  *
  * Page edits hot-reload through Vite. A rebuilt preload reloads the page. A rebuilt
  * main process is NOT applied on its own (it would drop a running session): pass
@@ -20,12 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { shellBuildOptions } from './lib/electron-build.mjs';
 import { engineBuildOptions } from './lib/engine-build.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
+import { keepPageBuilt, pageDirs, pageIsFresh } from './lib/dev-page.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
 const args = new Set(process.argv.slice(2));
 const fake = args.has('--fake') || process.env.HOWLNESS_FAKE_MODEL === '1';
 const autoRelaunch = args.has('--auto-relaunch');
+const builtMode = args.has('--built');
 const uiPort = Number(process.env.HOWLNESS_UI_PORT ?? 1420);
 
 // A landing that adds or upgrades a package changes package-lock.json, not this checkout's node_modules. Started on
@@ -52,16 +57,23 @@ let electron = null;
 let stopping = false;
 let intentionalRestart = false;
 
+// ---------- the page ----------
+// --built: when the page was already built from exactly these sources, the window loads that copy and Vite is not
+// started at all. Otherwise (first launch, or the sources changed since) this launch falls back to Vite, and the
+// copy is rebuilt in the background for the next one.
+const servedPage = builtMode && pageIsFresh(root);
+if (builtMode) console.log(servedPage ? 'howlness: loading the built page' : 'howlness: the built page is out of date; using Vite this time and rebuilding it in the background');
+
 // ---------- Vite ----------
 // Started first: it is the slowest part of a launch, and nothing it does depends on the builds below.
-const vite = spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
+const vite = servedPage ? null : spawn(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js')], {
   cwd: desktop,
   env: { ...process.env, HOWLNESS_UI_PORT: String(uiPort) },
   stdio: 'inherit',
   // Under the desktop launcher this loop has no console, so Windows would give Vite a visible one of its own.
   windowsHide: true,
 });
-vite.on('exit', (code) => {
+vite?.on('exit', (code) => {
   if (!stopping) { console.error(`Vite exited with ${code}.`); shutdown(code || 1); }
 });
 // The window does not wait for Vite: it shows its loader and loads the page as soon as the server answers.
@@ -121,13 +133,17 @@ function killTree(child) {
 
 function startElectron() {
   // A shell that has ELECTRON_RUN_AS_NODE set (some terminals do) would start as plain Node and show nothing.
-  const env = { ...process.env, HOWLNESS_DEV_URL: `http://localhost:${uiPort}` };
+  const env = { ...process.env, ...(servedPage ? { HOWLNESS_PAGE_DIR: pageDirs(root).page } : { HOWLNESS_DEV_URL: `http://localhost:${uiPort}` }) };
   delete env.ELECTRON_RUN_AS_NODE;
   env.HOWLNESS_LAUNCH_NODE = process.execPath;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
   if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle;
   const child = spawn(electronPath, ['.'], { cwd: desktop, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   electron = child;
+  // Once the window has its page, keep the built copy current (never while the window is still starting).
+  child.on('message', (message) => {
+    if (message === 'howlness:page-loaded') startKeepingPageBuilt();
+  });
   child.on('error', (error) => {
     console.error(`Electron failed to start: ${error.message}`);
     shutdown(1);
@@ -147,6 +163,15 @@ function startElectron() {
   });
 }
 
+let pageKeeper = null;
+function startKeepingPageBuilt() {
+  if (!builtMode || pageKeeper || stopping) return;
+  pageKeeper = keepPageBuilt(root, {
+    // Only a window that is showing the built copy needs telling; one on Vite has already hot-reloaded itself.
+    onBuilt: () => { if (servedPage) electron?.send?.('howlness:reload-window'); },
+  });
+}
+
 function autoRelaunchNow() {
   if (!autoRelaunch || !electron) return;
   intentionalRestart = true;
@@ -156,6 +181,7 @@ function autoRelaunchNow() {
 function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  pageKeeper?.stop();
   killTree(electron);
   killTree(vite);
   for (const ctx of contexts) void ctx.dispose();
