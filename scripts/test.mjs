@@ -71,7 +71,8 @@ function unit() {
   const engineConfig = generatedConfig('vitest.unit.config.mjs', engineRoot, {
     include: ['test/permissions.test.ts', 'test/files.test.ts', 'test/timeline.test.ts', 'test/core.test.ts', 'test/ui-tools.test.ts'],
     environment: 'node',
-    testTimeout: 30_000,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   });
   console.log(`\n▸ engine unit tests · ${node}`);
   run(node, [vitest, 'run', '--root', engineRoot, '--config', engineConfig], engineRoot);

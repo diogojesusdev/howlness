@@ -26,6 +26,7 @@ import { changeRef, StageRunner, type RunnerDeps } from '../../src/features/open
 import { changeDetail } from '../../src/features/openspec/changes.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
+import { committedRepo } from '../helpers/git-repo.js';
 import { tempDir, repoRoot } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
@@ -38,13 +39,7 @@ const git = (dir: string, args: string[], date = '2026-01-01T00:00:00Z') => exec
 
 /** A git repo with one commit on main (at `date`). */
 function makeRepo(dir: string, date = '2026-01-01T00:00:00Z', remote: string | null = null): string {
-  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 1;\n');
-  git(dir, ['init', '-q', '-b', 'main'], date);
-  git(dir, ['add', '-A'], date);
-  git(dir, ['commit', '-q', '-m', 'start'], date);
-  if (remote) git(dir, ['remote', 'add', 'origin', remote]);
-  return dir;
+  return committedRepo(dir, { date, remote });
 }
 
 const folderScope = (id: string, dir: string, extra: Partial<Scope> = {}): Scope => ({ id, kind: 'folder', label: path.basename(dir), path: dir, addedAt: '2026-12-01T00:00:00Z', ...extra });

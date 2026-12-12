@@ -92,9 +92,12 @@ function unitEngine() {
     // assertions. This is the config that actually runs, so the file is listed
     // here as well as in apps/engine/vitest.config.ts.
     setupFiles: ['test/helpers/no-copilot-home.ts'],
-    // 30 s, not 10: under load several tests here (orchestrator, concurrent-start) went past 10 s
-    // while the machine was busy with other sessions' test runs, and a timeout sent the landing back to the queue.
-    testTimeout: 30_000,
+    // 60 s, not vitest's 10: starting a process costs 0.5-1 s on this machine, and a landing runs several suites at
+    // once, so a test that spawns git a dozen times or imports the whole engine cold (concurrent-start,
+    // prompt-delivery) ran 5x slower than alone and timed out, which sent the landing to the back of the queue.
+    // Hooks get the same room: git.test.ts builds its repos in beforeAll. A test that really hangs still ends.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   });
 }
 
