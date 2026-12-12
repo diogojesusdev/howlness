@@ -1,7 +1,9 @@
 <script lang="ts">
 import Input from '../ui/Input.svelte';
+import Tab from '../ui/Tab.svelte';
 import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
+import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -9,10 +11,14 @@ import Spinner from './Spinner.svelte';
 let { compact = false, answer = false, inline = false }: { compact?: boolean; answer?: boolean; inline?: boolean } = $props();
 
 type Picker = 'preset' | 'model' | 'thinking' | 'context' | 'mode' | 'skills' | 'approvals' | null;
+/** Which source tab a picker shows, and which one the user last chose there. */
+type OriginTabs = { current: PickerTab; chosen: PickerTab | null };
 let open = $state<Picker>(null);
 let search = $state('');
 /** The picker whose change is being saved on the session. */
 let saving = $state<Picker>(null);
+let presetTabs = $state<OriginTabs>({ current: 'workspace', chosen: null });
+let skillTabs = $state<OriginTabs>({ current: 'workspace', chosen: null });
 
 const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
@@ -39,13 +45,29 @@ const models = $derived.by(() => {
   return list.slice(0, 80);
 });
 
-const skills = $derived.by(() => {
-  const query = search.trim().toLowerCase();
+const listedPresets = $derived(store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)));
+const presetCounts = $derived(countByTab(listedPresets));
+const presetItems = $derived(listedPresets.filter((item) => tabOfOrigin(item.origin) === presetTabs.current));
+
+const listedSkills = $derived.by(() => {
   const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, builtin: 3 };
   return store.skills
     .filter((skill) => !skill.disabled)
-    .filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query))
     .sort((a, b) => (rank[a.origin] - rank[b.origin]) || a.name.localeCompare(b.name));
+});
+const skillCounts = $derived(countByTab(listedSkills));
+/** The first picked skill's source is the tab the skills picker opens on. */
+const pickedSkillOrigin = $derived(store.skills.find((skill) => skill.name === store.picks.skills[0])?.origin ?? null);
+const skills = $derived.by(() => {
+  const query = search.trim().toLowerCase();
+  return listedSkills
+    .filter((skill) => tabOfOrigin(skill.origin) === skillTabs.current)
+    .filter((skill) => !query || `${skill.name} ${skill.description} ${skill.source}`.toLowerCase().includes(query));
+});
+const skillsNote = $derived.by(() => {
+  if (store.skills.length === 0) return 'No skills found in this folder.';
+  if (skillCounts[skillTabs.current] === 0) return emptyTabLine('skills', skillTabs.current);
+  return skills.length === 0 ? 'No skills match.' : '';
 });
 
 function originLabel(origin?: AssetOrigin): string {
@@ -60,6 +82,27 @@ const thinkingLevels = $derived.by(() => {
 function toggle(next: Picker) {
   open = open === next ? null : next;
   search = '';
+  if (open === 'preset') presetTabs.current = openTab(presetCounts, preset?.origin, presetTabs.chosen);
+  if (open === 'skills') skillTabs.current = openTab(skillCounts, pickedSkillOrigin, skillTabs.chosen);
+}
+
+function chooseTab(kind: 'preset' | 'skills', tab: PickerTab) {
+  const tabs = kind === 'preset' ? presetTabs : skillTabs;
+  tabs.current = tab;
+  tabs.chosen = tab;
+}
+
+function tabKey(event: KeyboardEvent, kind: 'preset' | 'skills') {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+  if (!step) return;
+  const row = (event.currentTarget as HTMLElement).closest('[role="tablist"]');
+  const tabs = row ? [...row.querySelectorAll<HTMLElement>('[role="tab"]')] : [];
+  const next = tabs[tabs.indexOf(event.currentTarget as HTMLElement) + step];
+  const tab = next?.dataset.tab as PickerTab | undefined;
+  if (!next || !tab) return;
+  event.preventDefault();
+  chooseTab(kind, tab);
+  next.focus();
 }
 
 function fitPicker(node: HTMLElement) {
@@ -113,6 +156,17 @@ async function chooseModel(item: ModelInfo) {
   if (open && target && !target.closest('.hl-picker')) open = null;
 }} />
 
+{#snippet originTabs(kind: 'preset' | 'skills', counts: Record<PickerTab, number>, current: PickerTab)}
+  <div class="subtabs hl-picker-tabs" role="tablist" aria-label={kind === 'preset' ? 'Agent source' : 'Skill source'}>
+    {#each PICKER_TABS as tab (tab.id)}
+      <Tab variant="sub" role="tab" selected={current === tab.id} aria-selected={current === tab.id} data-tab={tab.id}
+        onclick={() => chooseTab(kind, tab.id)} onkeydown={(event: KeyboardEvent) => tabKey(event, kind)}>
+        {tab.label} <span class="subtab-count">{counts[tab.id]}</span>
+      </Tab>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="hl-pickers" class:compact class:inline>
   <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
   {#if store.presets.length > 0 && !preset?.hidden}
@@ -124,13 +178,17 @@ async function chooseModel(item: ModelInfo) {
       </button>
       {#if open === 'preset'}
         <div class="hl-picker-pop" role="menu" use:fitPicker>
-          {#each store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)) as item (item.id)}
+          {@render originTabs('preset', presetCounts, presetTabs.current)}
+          {#each presetItems as item (item.id)}
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
               title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
               onclick={() => apply('preset', 'presetId', item.id)}>
               <span>{item.name}</span>
             </button>
           {/each}
+          {#if presetCounts[presetTabs.current] === 0}
+            <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
+          {/if}
           <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
             <span><Icon name="settings" size={12} /> Manage skills & agents</span>
           </button>
@@ -247,6 +305,7 @@ async function chooseModel(item: ModelInfo) {
           <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.length === 0} tabindex="-1" aria-hidden="true" />
           <span>Automatic</span>
         </button>
+        {@render originTabs('skills', skillCounts, skillTabs.current)}
         {#each skills as skill (skill.path)}
           <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
             title={`${skill.source} · ${skill.description || skill.name}`}
@@ -260,8 +319,8 @@ async function chooseModel(item: ModelInfo) {
             <span>{skill.name}</span>
           </button>
         {/each}
-        {#if skills.length === 0}
-          <div class="hl-picker-item"><small>{store.skills.length === 0 ? 'No skills found in this folder.' : 'No skills match.'}</small></div>
+        {#if skillsNote}
+          <div class="hl-picker-item"><small>{skillsNote}</small></div>
         {/if}
         <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
           <span><Icon name="settings" size={12} /> Manage skills & agents</span>
@@ -305,6 +364,10 @@ async function chooseModel(item: ModelInfo) {
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; padding: 3px 7px; }
+  /* Three tabs share a narrow popover: one line, tighter type and padding than the page's tab strips. */
+  .hl-picker-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 0 5px; border-bottom: 1px solid var(--border); }
+  .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: 11px; border-bottom-width: 2px; }
+  .hl-picker-tabs :global(.subtab-count) { min-width: 0; padding: 0 3px; font-size: 10px; }
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
