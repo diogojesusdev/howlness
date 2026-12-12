@@ -84,6 +84,19 @@ export const WORKING_PRINCIPLES = [
   '- Be thorough while you work and brief when you report: keep the final answer short, never cut the investigation to be short.',
 ].join('\n');
 
+/**
+ * How replies should read. Scoped to what the user sees (the replies and the final report), so it
+ * shapes presentation without telling the model to skip the investigation behind an answer.
+ */
+export const OUTPUT_GUIDANCE = [
+  'How to write your replies (what the user reads, not how much you investigate):',
+  '- Keep it human readable and easy to scan: plain words, short paragraphs, and the answer or outcome first. Skip preamble, restating the question and play-by-play narration of your tool calls.',
+  '- Be concise and clear: say each thing once, as briefly as stays correct. Leave out filler, hedging and detail the user did not need; offer to go deeper instead of dumping it.',
+  '- Do not paste long logs, whole files or large diffs into the reply. Quote only the lines that matter and link or reference the rest.',
+  '- Use the rich blocks below whenever they help the user understand faster than prose would: mai-tasks for a checklist, mai-diff or mai-code for a change or excerpt, mai-tabs for alternatives, mai-details to tuck away long supporting material, mai-refs and howlness: links for files, sessions and changes, and a mermaid diagram for a flow or data model. Use bullets or a small table for lists and comparisons.',
+  '- Match the size of the reply to the question: a sentence for a simple one, a short structured summary for finished work.',
+].join('\n');
+
 export interface HarnessOptions {
   backend: 'pi' | 'copilot';
   presetPrompt?: string;
@@ -110,6 +123,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi && options.emoji ? EMOJI_GUIDANCE : '',
     options.rename ? NAME_GUIDANCE : '',
     pi ? ASK_GUIDANCE : '',
+    OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
     pi ? PLAN_GUIDANCE : '',
     pi && options.ui ? UI_GUIDANCE : '',
