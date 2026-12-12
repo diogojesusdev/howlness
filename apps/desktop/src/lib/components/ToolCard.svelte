@@ -4,6 +4,7 @@ import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
 import { api } from '../api';
 import { toolSessions } from '../related';
+import { toolFolds } from '../foldState.svelte';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
@@ -11,13 +12,15 @@ import Spinner from './Spinner.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'tool' }> } = $props();
 
-let open = $state(false);
+// Open state lives outside this component, keyed by the tool call: streaming regroups the timeline and remounts
+// cards, and an entry the reader opened must stay open.
+const open = $derived(toolFolds.isOpen(item.id, false));
 /** The tool image shown full screen. */
 let preview = $state<AttachmentRef | null>(null);
 
 // A screenshot is the point of the card: show it as soon as it arrives.
 $effect(() => {
-  if (item.images?.length) open = true;
+  if (item.images?.length && !toolFolds.has(item.id)) toolFolds.set(item.id, true);
 });
 
 const kindIcon = $derived.by((): IconName => {
@@ -71,7 +74,7 @@ const elapsedMs = $derived.by(() => {
 });
 </script>
 
-<details class="hl-tool" bind:open>
+<details class="hl-tool" {open} ontoggle={(event) => toolFolds.set(item.id, event.currentTarget.open)}>
   <summary>
     <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
     <span class="hl-tool-title">{item.title || summaryTitle}</span>

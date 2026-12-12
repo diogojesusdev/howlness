@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { BOTTOM_SLACK, followAfterScroll, isHistoryPress, mayStick } from './chatScroll';
+
+describe('followAfterScroll', () => {
+  it('stops following as soon as the reader scrolls up', () => {
+    expect(followAfterScroll(true, { top: 400, lastTop: 900, distance: 500 })).toBe(false);
+  });
+
+  it('keeps not following while the reader is mid-history, even if content grows or they scroll down a little', () => {
+    expect(followAfterScroll(false, { top: 500, lastTop: 400, distance: 300 })).toBe(false);
+  });
+
+  it('resumes only when the reader reaches the bottom', () => {
+    expect(followAfterScroll(false, { top: 900, lastTop: 800, distance: BOTTOM_SLACK })).toBe(true);
+    expect(followAfterScroll(false, { top: 900, lastTop: 800, distance: BOTTOM_SLACK + 1 })).toBe(false);
+  });
+
+  it('keeps following when our own scroll to the bottom fires an event', () => {
+    expect(followAfterScroll(true, { top: 1000, lastTop: 900, distance: 0 })).toBe(true);
+  });
+
+  it('does not treat a one-pixel rounding wobble as scrolling up', () => {
+    expect(followAfterScroll(true, { top: 999.5, lastTop: 1000, distance: 0.5 })).toBe(true);
+  });
+});
+
+describe('mayStick', () => {
+  it('sticks only while following and nothing is selected', () => {
+    expect(mayStick(true, false)).toBe(true);
+    expect(mayStick(true, true)).toBe(false);
+    expect(mayStick(false, false)).toBe(false);
+  });
+});
+
+describe('isHistoryPress', () => {
+  const target = (...selectors: string[]) => ({ closest: (selector: string) => (selectors.some((own) => selector.split(',').map((part) => part.trim()).includes(own)) ? {} : null) });
+
+  it('counts text, summaries and fold headers as reading the history', () => {
+    expect(isHistoryPress(target())).toBe(true);
+    expect(isHistoryPress(target('summary'))).toBe(true);
+    expect(isHistoryPress(target('.hl-toolrun-head', 'button'))).toBe(true);
+  });
+
+  it('does not pause the view when answering the agent with a button or a field', () => {
+    expect(isHistoryPress(target('button'))).toBe(false);
+    expect(isHistoryPress(target('textarea'))).toBe(false);
+  });
+});

@@ -13,6 +13,8 @@ import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { groupTimeline, isGroupFolded, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
+import { followAfterScroll, isHistoryPress, mayStick } from '../chatScroll';
+import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
@@ -196,6 +198,8 @@ let foldOverride = $state<FoldOverrides>({});
 $effect(() => {
   void store.sessionId;
   foldOverride = {};
+  resetChatFolds();
+  follow = true;
 });
 
 function isFolded(entry: ProcessEntry): boolean {
@@ -265,10 +269,22 @@ $effect(() => {
     void store.questions.length;
     void store.approvals.length;
     requestAnimationFrame(() => {
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      if (scroller && mayStick(follow, selectingInThread())) scroller.scrollTop = scroller.scrollHeight;
     });
   }
 });
+
+/** Text is selected inside the thread: moving the view would drop the selection the reader is working on. */
+function selectingInThread(): boolean {
+  const selection = window.getSelection();
+  if (!scroller || !selection || selection.isCollapsed || selection.rangeCount === 0) return false;
+  return scroller.contains(selection.anchorNode);
+}
+
+/** The reader took over (scroll up, click, select, expand): stop following until they return to the bottom. */
+function pauseFollow() {
+  follow = false;
+}
 
 $effect(() => {
   // A new session is an invitation to type: the + that opened it puts the caret in the composer.
@@ -287,10 +303,12 @@ $effect(() => {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus());
 });
 
+let lastTop = 0;
 function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-  follow = distance < 60;
+  follow = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance });
+  lastTop = scroller.scrollTop;
   scrollTop = scroller.scrollTop;
 }
 
@@ -759,8 +777,12 @@ const kindLabel = $derived(session && !lead
   </div>
 
   <div class="ws-messages-wrap">
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
-      onmousedown={() => (quotePos = null)} role="log" aria-label="Conversation">
+      onmousedown={(event) => { quotePos = null; if (isHistoryPress(event.target as HTMLElement | null)) pauseFollow(); }}
+      onwheel={(event) => { if (event.deltaY < 0) pauseFollow(); }}
+      onkeydown={(event) => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseFollow(); }}
+      role="log" aria-label="Conversation">
     {#if draft}
       <div class="hl-thread">
         <div class="ws-faint small hl-draft-note">
@@ -841,7 +863,7 @@ const kindLabel = $derived(session && !lead
             </div>
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
-            <Thinking text={item.text} />
+            <Thinking id={item.id} text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
           {:else if item.kind === 'question'}
