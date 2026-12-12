@@ -56,6 +56,19 @@ const displayName = $derived.by(() => {
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));
+
+/** Ticks while the call runs so its elapsed time counts up live; `item.at` is when the call started. */
+let now = $state(Date.now());
+$effect(() => {
+  if (!pending) return;
+  now = Date.now();
+  const timer = setInterval(() => (now = Date.now()), 250);
+  return () => clearInterval(timer);
+});
+const elapsedMs = $derived.by(() => {
+  const start = Date.parse(item.at);
+  return Number.isFinite(start) ? Math.max(0, now - start) : 0;
+});
 </script>
 
 <details class="hl-tool" bind:open>
@@ -66,7 +79,8 @@ const touched = $derived(toolSessions(item));
     {#if pending}<Spinner size={11} />
     {:else if item.ok === true}<span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
     {:else if item.ok === false}<span class="hl-tool-bad" title="failed"><Icon name="x" size={13} /></span>{/if}
-    {#if item.durationMs}<span class="ws-faint small">{fmtDuration(item.durationMs)}</span>{/if}
+    {#if pending}<span class="ws-faint small hl-tool-elapsed" title="running for">{fmtDuration(elapsedMs)}</span>
+    {:else if item.durationMs}<span class="ws-faint small">{fmtDuration(item.durationMs)}</span>{/if}
   </summary>
   <div class="hl-tool-body">
     {#if argText}
@@ -77,7 +91,7 @@ const touched = $derived(toolSessions(item));
       <div class="ws-block-label">Result</div>
       <pre class="hl-tool-result">{item.resultText.length > 20000 ? `${item.resultText.slice(0, 20000)}\n…[truncated]` : item.resultText}</pre>
     {:else if pending}
-      <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running…</span>
+      <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running… {fmtDuration(elapsedMs)}</span>
     {/if}
     {#if item.images?.length}
       <div class="ws-block-label">Image{item.images.length > 1 ? 's' : ''}</div>
@@ -102,6 +116,7 @@ const touched = $derived(toolSessions(item));
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-running { display: inline-flex; align-items: center; gap: 6px; }
+  .hl-tool-elapsed { font-variant-numeric: tabular-nums; }
   .hl-tool-shot { display: inline-flex; align-items: center; color: var(--muted); }
   .hl-tool-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px; }
   .hl-tool-image { display: block; line-height: 0; padding: 0; background: none; border: 1px solid var(--border-strong); cursor: zoom-in; }
