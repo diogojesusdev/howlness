@@ -317,6 +317,8 @@ $effect(() => {
   const box = scroller;
   if (!box) return;
   const observer = new ResizeObserver(() => {
+    // the width changed: the prompts moved, so the rail has to measure them again
+    resized += 1;
     if (follow && mayStick(follow, selectingInThread())) box.scrollTop = box.scrollHeight;
   });
   observer.observe(box);
@@ -419,25 +421,32 @@ const headline = $derived.by(() => {
 });
 
 let markOffsets = $state<number[]>([]);
+/** The thread's own height, which the rail places the marks against: a mark sits at its offset ÷ this. */
+let threadHeight = $state(0);
 let scrollTop = $state(0);
+/** Bumped when the thread's window changes size: text rewraps, so every prompt below it moves. */
+let resized = $state(0);
 
 $effect(() => {
   // Where each prompt sits in the thread, to mark the one the reader is nearest to. Measured from the DOM in one
   // read per change rather than per scroll, so a long session does not pay for the rail.
   const marks = promptMarks;
   const box = scroller;
-  // folding a group moves every prompt below it
+  // folding a group moves every prompt below it, and so does the window resizing (the text rewraps)
   void entries;
   void density;
   void foldOverride;
+  void resized;
   if (!box || marks.length < 2) {
     markOffsets = [];
+    threadHeight = 0;
     return;
   }
   const frame = requestAnimationFrame(() => {
     const top = box.getBoundingClientRect().top;
     markOffsets = [...box.querySelectorAll<HTMLElement>('[data-prompt-id]')]
       .map((node) => node.getBoundingClientRect().top - top + box.scrollTop);
+    threadHeight = box.scrollHeight;
   });
   return () => cancelAnimationFrame(frame);
 });
@@ -447,6 +456,7 @@ $effect(() => () => {
   // scroll event (down the new thread from wherever it landed) as the reader scrolling back up
   void store.sessionId;
   markOffsets = [];
+  threadHeight = 0;
   scrollTop = 0;
   lastTop = 0;
 });
@@ -1353,7 +1363,7 @@ const kindLabel = $derived(session && !lead
       <FindBar bind:query={findQuery} bind:el={findInput} index={findIndex} total={findHits.length} onstep={stepFind} onclose={closeFind} />
     {/if}
     {#if promptMarks.length > 1}
-      <PromptRail marks={promptMarks} active={activeMark} onJump={jumpToPrompt} />
+      <PromptRail marks={promptMarks} offsets={markOffsets} content={threadHeight} active={activeMark} onJump={jumpToPrompt} />
     {/if}
     {#if !follow && !draft && (visibleTimeline.length > 0 || liveText)}
       <Button class="hl-jump-latest" icon="arrow-down" onclick={jumpToLatest}
