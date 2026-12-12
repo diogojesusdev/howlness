@@ -25,7 +25,7 @@ import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
-import { branchChanges, diff as gitDiff } from './git.js';
+import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
@@ -550,6 +550,15 @@ async function main(): Promise<void> {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
       return branchChanges(scope.path);
+    })
+
+    // One file's patch against HEAD (mode=head) or the branch base (mode=base), for the Files tab.
+    .get('/api/scopes/:id/file-diff', async ({ params, url }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const file = url.searchParams.get('path') ?? '';
+      if (!file || file.startsWith('/') || file.split(/[\\/]/).includes('..')) throw new HttpError(400, 'path must be inside the folder');
+      return fileDiff(scope.path, file, url.searchParams.get('mode') === 'base' ? 'base' : 'head');
     })
 
     // My Notes: the user's own document. Only this UI writes it; a session can

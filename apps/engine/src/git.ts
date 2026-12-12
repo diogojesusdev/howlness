@@ -255,20 +255,20 @@ export interface BranchChange {
  * What the checked-out branch changed against its base: the merge-base with the default branch (the remote one
  * when it exists), the working tree included. `base` is null without a default branch to compare to.
  */
-export async function branchChanges(dir: string): Promise<{ base: string | null; files: BranchChange[] }> {
+async function branchBase(dir: string): Promise<{ mergeBase: string; label: string } | null> {
   const def = await detectDefaultBranch(dir);
-  if (!def) return { base: null, files: [] };
-  let mergeBase: string | null = null;
-  let label = def;
+  if (!def) return null;
   for (const ref of [`origin/${def}`, def]) {
     const found = await exec('git', ['merge-base', 'HEAD', ref], { cwd: dir });
-    if (found.code === 0 && found.stdout.trim()) {
-      mergeBase = found.stdout.trim();
-      label = ref;
-      break;
-    }
+    if (found.code === 0 && found.stdout.trim()) return { mergeBase: found.stdout.trim(), label: ref };
   }
-  if (!mergeBase) return { base: null, files: [] };
+  return null;
+}
+
+export async function branchChanges(dir: string): Promise<{ base: string | null; files: BranchChange[] }> {
+  const found = await branchBase(dir);
+  if (!found) return { base: null, files: [] };
+  const { mergeBase, label } = found;
   const named = await exec('git', ['diff', '--name-status', '--no-renames', '--no-color', '-z', mergeBase], { cwd: dir });
   const files = new Map<string, BranchChange>();
   if (named.code === 0) {
@@ -282,4 +282,39 @@ export async function branchChanges(dir: string): Promise<{ base: string | null;
   const untracked = await exec('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: dir });
   if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path) files.set(path, { path, status: 'A' });
   return { base: label, files: [...files.values()] };
+}
+
+export interface FileDiff {
+  mode: 'head' | 'base';
+  /** What the working tree is compared with: `HEAD`, or the base ref's name. */
+  against: string | null;
+  status: 'added' | 'deleted' | 'modified' | 'unchanged';
+  patch: string;
+}
+
+/** One file's patch: the working tree against HEAD (`head`) or against the merge-base with the default branch (`base`). */
+export async function fileDiff(dir: string, file: string, mode: 'head' | 'base'): Promise<FileDiff> {
+  let ref = 'HEAD';
+  let against: string | null = 'HEAD';
+  if (mode === 'base') {
+    const found = await branchBase(dir);
+    if (!found) return { mode, against: null, status: 'unchanged', patch: '' };
+    ref = found.mergeBase;
+    against = found.label;
+  }
+  const tracked = await exec('git', ['cat-file', '-e', `${ref}:${file}`], { cwd: dir });
+  const existed = tracked.code === 0;
+  const exists = fs.existsSync(path.join(dir, file));
+  if (!existed && !exists) return { mode, against, status: 'unchanged', patch: '' };
+  let patch = '';
+  if (!existed) {
+    // Not in the base: the whole file is new. `--no-index` against the null device prints it as an added file.
+    const out = await exec('git', ['diff', '--no-color', '--no-index', '--unified=3', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', file], { cwd: dir });
+    patch = out.stdout;
+  } else {
+    const out = await exec('git', ['diff', '--no-color', '--unified=3', ref, '--', file], { cwd: dir });
+    patch = out.stdout;
+  }
+  const status = !existed ? 'added' : !exists ? 'deleted' : patch.trim() ? 'modified' : 'unchanged';
+  return { mode, against, status, patch };
 }

@@ -242,7 +242,7 @@ body { overflow: hidden; }
 .hl-git-path { font: 10.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .hl-chip { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); line-height: 20px; border: 1px solid var(--border-strong); color: var(--muted); padding: 1px 7px; white-space: nowrap; }
-button.hl-chip { cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
+button.hl-chip { background: transparent; cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
 button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .hl-chip.ok { color: var(--ok); border-color: var(--ok); }
 .hl-chip.warn { color: var(--warn); border-color: var(--warn); }

@@ -1,0 +1,49 @@
+/** Reading one file's unified patch (`git diff`) into rows the Files tab can draw. */
+
+export type DiffMark = 'M' | 'A' | 'D';
+export type DiffMode = 'head' | 'base';
+
+export interface DiffRow {
+  kind: 'add' | 'del' | 'ctx' | 'hunk' | 'note';
+  text: string;
+  oldLine?: number;
+  newLine?: number;
+}
+
+/** The word shown for a change, in the tree and the changes list. */
+export const MARK_WORD: Record<DiffMark, string> = { M: 'modified', A: 'added', D: 'deleted' };
+
+/** Git's porcelain status (` M`, `??`, `D `, `R `…) as the one change it means to the reader. */
+export function markOfStatus(status: string): DiffMark {
+  const code = status.replace(/\s/g, '');
+  if (code === '??' || code.includes('A') || code.includes('C')) return 'A';
+  if (code.includes('D')) return 'D';
+  return 'M';
+}
+
+/** The lines of a patch after its file header: hunks, context, additions and removals, with both line numbers. */
+export function parsePatch(patch: string): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+  for (const line of patch.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
+    if (hunk) {
+      inHunk = true;
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      rows.push({ kind: 'hunk', text: line });
+      continue;
+    }
+    if (!inHunk) {
+      if (/^Binary files .* differ$/.test(line) || line.startsWith('GIT binary patch')) rows.push({ kind: 'note', text: 'Binary file: it cannot be shown.' });
+      continue;
+    }
+    if (line.startsWith('\\')) rows.push({ kind: 'note', text: line.slice(2) });
+    else if (line.startsWith('+')) rows.push({ kind: 'add', text: line.slice(1), newLine: newLine++ });
+    else if (line.startsWith('-')) rows.push({ kind: 'del', text: line.slice(1), oldLine: oldLine++ });
+    else if (line.startsWith(' ')) rows.push({ kind: 'ctx', text: line.slice(1), oldLine: oldLine++, newLine: newLine++ });
+  }
+  return rows;
+}

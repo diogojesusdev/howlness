@@ -10,6 +10,9 @@ import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
 import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import ArtifactDoc from '../openspec/ArtifactDoc.svelte';
+import FileDiff from './FileDiff.svelte';
+import { MARK_WORD, markOfStatus, type DiffMode } from '../fileDiff';
+import { tick } from 'svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -19,6 +22,7 @@ let { scopeId, change = null, isOpenspec = false, onOpenChange }: { scopeId: str
 
 /** OpenSpec folders: the tree shows what the open change and the branch touched, plus the root files. */
 type Mark = 'M' | 'A' | 'D';
+interface FileDiffData { mode: DiffMode; against: string | null; status: string; patch: string }
 let branch = $state<{ base: string | null; files: Array<{ path: string; status: Mark }> }>({ base: null, files: [] });
 let changeFiles = $state<Entry[]>([]);
 /** The old OpenSpec artifacts tab's Validate / Settings / Memory, shown in the main pane. */
@@ -26,15 +30,10 @@ let toolsOpen = $state(false);
 let toolsSection = $state<StoreSection>('validate');
 
 async function loadRelated(): Promise<void> {
-  if (!isOpenspec) {
-    branch = { base: null, files: [] };
-    changeFiles = [];
-    return;
-  }
   const id = scopeId;
   const [diffed, listed] = await Promise.all([
     api.get<typeof branch>(`/api/scopes/${encodeURIComponent(id)}/branch-changes`).catch(() => ({ base: null, files: [] })),
-    change
+    isOpenspec && change
       ? api.get<{ entries: Entry[] }>(`/api/scopes/${encodeURIComponent(id)}/files?path=${encodeURIComponent(`openspec/changes/${change}`)}&depth=6`).then((data) => data.entries).catch(() => [])
       : Promise.resolve([]),
   ]);
@@ -121,6 +120,7 @@ let changes = $state<GitFileChange[]>([]);
 let matches = $state<Entry[]>([]);
 let searching = $state(false);
 let selected = $state<string | null>(null);
+let treeEl = $state<HTMLDivElement | null>(null);
 let content = $state('');
 /** Unsaved edits in the open file (reported by its editor). */
 let dirty = $state(false);
@@ -135,6 +135,60 @@ let opening = $state<string | null>(null);
 let filter = $state('');
 /** Which folders are open. Empty on purpose: the tree starts fully collapsed. */
 let expanded = $state<Record<string, boolean>>({});
+
+/** Which comparison the Changes list, the marks and the diffs show: the working tree against HEAD, or against the branch base. */
+let diffMode = $state<DiffMode>(localStorage.getItem('howlness.artifacts.diffmode') === 'base' ? 'base' : 'head');
+let fileDiffData = $state<(FileDiffData & { path: string }) | null>(null);
+let fileDiffSeq = 0;
+/** A deleted file has no content to open: the pane shows its removal only. */
+let deletedOpen = $state(false);
+
+/** Each changed path with what happened to it, for the comparison in use. OpenSpec folders always compare with the base. */
+const mode = $derived<DiffMode>(isOpenspec ? 'base' : diffMode);
+const changeMarks = $derived.by(() => {
+  const marks = new Map<string, Mark>();
+  if (mode === 'base') for (const file of branch.files) marks.set(file.path, file.status);
+  else for (const change of changes) marks.set(change.path, markOfStatus(change.status));
+  return marks;
+});
+const changeList = $derived([...changeMarks].map(([path, mark]) => ({ path, mark })).sort((a, b) => a.path.localeCompare(b.path)));
+/** Folders holding a change, to dot them in the tree. */
+const changedDirs = $derived.by(() => {
+  const dirs = new Set<string>();
+  for (const path of changeMarks.keys()) {
+    const parts = path.split('/');
+    for (let n = 1; n < parts.length; n++) dirs.add(parts.slice(0, n).join('/'));
+  }
+  return dirs;
+});
+/** The patch of the open file for the comparison in use; empty while the right one is on its way. */
+const shownPatch = $derived(fileDiffData && fileDiffData.path === selected && fileDiffData.mode === mode ? fileDiffData.patch : '');
+const comparing = $derived(mode === 'base' ? (branch.base ? `merge-base with ${branch.base}` : 'the branch base') : 'HEAD');
+
+function setDiffMode(next: DiffMode): void {
+  diffMode = next;
+  localStorage.setItem('howlness.artifacts.diffmode', next);
+}
+
+async function loadFileDiff(): Promise<void> {
+  const path = selected;
+  const seq = ++fileDiffSeq;
+  if (!path || !changeMarks.has(path)) {
+    fileDiffData = null;
+    return;
+  }
+  try {
+    const data = await api.get<FileDiffData>(`/api/scopes/${scopeId}/file-diff?path=${encodeURIComponent(path)}&mode=${mode}`);
+    if (seq === fileDiffSeq) fileDiffData = { ...data, path };
+  } catch {
+    if (seq === fileDiffSeq) fileDiffData = null;
+  }
+}
+
+$effect(() => {
+  void selected; void mode; void changeMarks;
+  void loadFileDiff();
+});
 
 /** The changes list folds away; the choice is kept. */
 let changesOpen = $state(localStorage.getItem('howlness.artifacts.changes') !== 'closed');
@@ -250,7 +304,9 @@ async function open(path: string, keepView = false) {
     truncated = data.truncated;
     etag = data.etag ?? '';
     content = data.binary ? '' : data.content;
+    deletedOpen = false;
     if (!(keepView && same)) dirty = false;
+    if (!filter.trim()) void reveal(path);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -258,10 +314,48 @@ async function open(path: string, keepView = false) {
   }
 }
 
+/** The change shown on a tree row: the OpenSpec tree carries its own, the plain tree takes it from the comparison in use. */
+function markOf(row: Row): Mark | undefined {
+  if (row.related) return row.mark;
+  return row.entry.dir ? undefined : changeMarks.get(row.entry.path);
+}
+
+/** A file that is gone from the working tree: there is nothing to read, so the pane shows what was removed. */
+async function openDeleted(path: string): Promise<void> {
+  if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  toolsOpen = false;
+  selected = path;
+  deletedOpen = true;
+  picked = null;
+  binary = false;
+  truncated = false;
+  content = '';
+  dirty = false;
+}
+
+/** Open the folders above a file and bring its row into view. */
+async function reveal(path: string): Promise<void> {
+  const parts = path.split('/');
+  const chain: string[] = [];
+  for (let n = 1; n < parts.length; n++) chain.push(parts.slice(0, n).join('/'));
+  if (isOpenspec) {
+    for (const dir of chain) folded[dir] = false;
+  } else {
+    for (const dir of chain) {
+      expanded[dir] = true;
+      if (!children[dir]) await loadChildren(dir);
+    }
+  }
+  await tick();
+  const row = [...(treeEl?.querySelectorAll<HTMLElement>('[data-path]') ?? [])].find((node) => node.dataset.path === path);
+  row?.scrollIntoView({ block: 'nearest' });
+}
+
 $effect(() => {
   const wanted = store.pendingFile;
   if (!wanted) return;
   store.pendingFile = null;
+  filter = '';
   void open(wanted.path).then(() => {
     if (selected === wanted.path && wanted.from) picked = { start: wanted.from, end: wanted.to ?? wanted.from };
   });
@@ -312,6 +406,7 @@ async function saveFile(text: string, quoted: string, force: boolean): Promise<{
   const result = await api.put<{ etag?: string }>(`/api/scopes/${scopeId}/file`, { path: selected, content: text, etag: quoted, force });
   store.toast('info', 'Saved');
   void loadChanges();
+  void loadRelated();
   return { etag: result.etag ?? '' };
 }
 
@@ -417,6 +512,11 @@ $effect(() => {
 });
 </script>
 
+{#snippet diffPane()}
+  <p class={`hl-compare c-${mode}`}>{MARK_WORD[changeMarks.get(selected ?? '') ?? 'M']} · vs <code>{comparing}</code></p>
+  <FileDiff patch={shownPatch} empty="No differences in this file for this comparison." />
+{/snippet}
+
 <div class="hl-artifacts">
   <div class="hl-split" style={`--split-rail:${splitWidth}px`}>
     <div class="hl-split-rail">
@@ -444,48 +544,56 @@ $effect(() => {
         </button>
         {#if branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
       {/if}
-      {#if changes.length > 0 && !isOpenspec}
+      {#if (changes.length > 0 || branch.files.length > 0) && !isOpenspec}
         <section class="hl-changes" aria-label="Changed files">
           <button type="button" class="hl-changes-head" aria-expanded={changesOpen} onclick={toggleChanges}>
             <Icon name={changesOpen ? 'chevron-down' : 'chevron-right'} size={12} />
             <span>Changes</span>
-            <span class="hl-changes-count">{changes.length}</span>
+            <span class="hl-changes-count">{changeList.length}</span>
           </button>
           {#if changesOpen}
+            <div class="hl-diffmode" role="group" aria-label="What the changes are compared with">
+              <button type="button" class="dm-head" aria-pressed={diffMode === 'head'} onclick={() => setDiffMode('head')}
+                title="Working tree against the last commit (HEAD)">Uncommitted</button>
+              <button type="button" class="dm-base" aria-pressed={diffMode === 'base'} onclick={() => setDiffMode('base')}
+                disabled={!branch.base} title={branch.base ? `Working tree against the merge-base with ${branch.base}: everything this branch changed` : 'This folder has no default branch to compare with'}>vs base</button>
+            </div>
+            <p class={`hl-compare c-${mode}`}>{mode === 'base' ? 'Everything on this branch' : 'Not committed yet'} · vs <code>{comparing}</code></p>
             <div class="hl-changes-list">
-              {#each changes as change (change.path)}
+              {#each changeList as change (change.path)}
                 {@const part = splitPath(change.path)}
-                {@const letter = statusLetter(change.status)}
                 <div class="hl-item">
-                  <button type="button" class="hl-change-row" class:on={selected === change.path} title={`${change.path} · ${change.status.trim()}`}
-                    onclick={() => open(change.path)} disabled={opening !== null}>
+                  <button type="button" class="hl-change-row" class:on={selected === change.path} title={`${change.path} · ${MARK_WORD[change.mark]}`}
+                    onclick={() => (change.mark === 'D' ? openDeleted(change.path) : open(change.path))} disabled={opening !== null}>
                     {#if opening === change.path}<Spinner size={11} />{/if}
-                    <span class="hl-change-name">{part.name}</span>
+                    <span class={`hl-change-name k-${change.mark}`}>{part.name}</span>
                     <span class="hl-change-dir">{part.dir}</span>
-                    <span class={`hl-change-status s-${letter}`}>{letter}</span>
+                    <span class={`hl-change-status s-${change.mark}`}>{MARK_WORD[change.mark]}</span>
                   </button>
-                  {#if letter !== 'D'}
+                  {#if change.mark !== 'D'}
                     <button type="button" class="hl-add" title={`Add ${change.path} to the prompt`} aria-label={`Add ${change.path} to the prompt`}
                       onclick={() => addFile(change.path)}>
                       <Icon name="message-square-plus" size={12} />
                     </button>
                   {/if}
                 </div>
+              {:else}
+                <p class="hl-none">{mode === 'base' ? 'Nothing differs from the base.' : 'Nothing uncommitted.'}</p>
               {/each}
             </div>
           {/if}
         </section>
       {/if}
-      <div class="hl-scroll">
+      <div class="hl-scroll" bind:this={treeEl}>
         {#if loading && rootEntries.length === 0}
           <p class="ws-faint small hl-artifacts-loading"><Spinner size={11} /> loading the folder…</p>
         {/if}
         {#if rows.length > 0}
           <div class="hl-tree">
             {#each rows as row (row.entry.path)}
-              <div class="hl-item">
+              <div class="hl-item" data-path={row.entry.path}>
               <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path} data-ft={row.entry.dir ? undefined : fileKind(row.entry.path)}
-                class:m-M={row.mark === 'M'} class:m-A={row.mark === 'A'} class:m-D={row.mark === 'D'}
+                class:m-M={markOf(row) === 'M'} class:m-A={markOf(row) === 'A'} class:m-D={markOf(row) === 'D'}
                 style={`--depth:${row.depth}`} disabled={opening !== null || row.mark === 'D'}
                 title={row.mark === 'D' ? `${row.entry.path} · deleted on this branch` : undefined}
                 onclick={() => (row.entry.dir ? (row.related ? (folded[row.entry.path] = !folded[row.entry.path]) : row.matched ? void revealDir(row.entry) : void toggleDir(row.entry)) : open(row.entry.path))}>
@@ -500,9 +608,8 @@ $effect(() => {
                 <span class="hl-file-path" title={row.entry.path}>
                   {row.entry.name}{#if row.matched}<span class="hl-tree-dir"> {row.entry.path.slice(0, Math.max(0, row.entry.path.length - row.entry.name.length - 1))}</span>{/if}
                 </span>
-                {#if row.touched}<span class="hl-tree-touched" title="Holds changes on this branch"></span>{/if}
-                {#if row.mark}<span class={`hl-tree-mark k-${row.mark}`} title={row.mark === 'M' ? 'Modified' : row.mark === 'A' ? 'Added' : 'Deleted'}>{row.mark}</span>
-                {:else if !row.entry.dir}<span class="hl-tree-size">{row.entry.size > 1024 ? `${Math.round(row.entry.size / 1024)}k` : row.entry.size}</span>{/if}
+                {#if row.touched || (row.entry.dir && !row.related && changedDirs.has(row.entry.path))}<span class="hl-tree-touched" title="Holds changes"></span>{/if}
+                {#if markOf(row)}{@const mark = markOf(row)!}<span class={`hl-tree-mark k-${mark}`}>{MARK_WORD[mark]}</span>{/if}
               </button>
               {#if !row.entry.dir && row.mark !== 'D'}
                 <button type="button" class="hl-add" title={`Add ${row.entry.path} to the prompt`} aria-label={`Add ${row.entry.path} to the prompt`}
@@ -525,13 +632,20 @@ $effect(() => {
         <OpenSpecStore {scopeId} {change} bind:section={toolsSection} hideSpecs onOpenChange={(id) => onOpenChange?.(id)} />
       {:else if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
+      {:else if selected && deletedOpen}
+        <section class="hl-deleted">
+          <header class="hl-deleted-head"><code class="hl-deleted-path" title={selected}>{selected}</code>
+            <span class="hl-tree-mark k-D">deleted</span></header>
+          <p class={`hl-compare c-${mode}`}>Removed · vs <code>{comparing}</code></p>
+          <FileDiff patch={shownPatch} empty="The file is gone from the working tree." />
+        </section>
       {:else if selected}
         {#if binary}
           <p class="hl-git-name">{selected}</p>
           <p class="ws-faint small">Binary file: it cannot be shown.</p>
         {:else}
           {#key selected}
-            <ArtifactDoc doc={{ path: selected, text: content, etag, editable: !truncated }} saver={saveFile}
+            <ArtifactDoc doc={{ path: selected, text: content, etag, editable: !truncated }} saver={saveFile} children={changeMarks.has(selected) ? diffPane : undefined}
               onConflict={() => selected ? open(selected, true) : undefined} onDirty={(value) => (dirty = value)}
               onPick={(range, text) => { picked = range; pickedText = text; }}>
               {#snippet actions()}
@@ -602,7 +716,7 @@ $effect(() => {
   .hl-artifacts .hl-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
   .hl-rail-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hl-rail-head .grow { flex: 1; }
-  .hl-in-prompt { line-height: 16px; padding: 0 6px; color: var(--info); border-color: var(--info); }
+  .hl-in-prompt { line-height: 16px; padding: 0 6px; color: var(--primary); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
   .hl-item { position: relative; min-width: 0; }
   .hl-add {
     position: absolute; top: 50%; right: 3px; transform: translateY(-50%);
@@ -628,11 +742,26 @@ $effect(() => {
   .hl-change-row.on { border-color: var(--primary); background: #2a2413; }
   .hl-change-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-change-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
-  .hl-change-status { flex: none; width: 12px; text-align: center; font: 700 11px var(--mono); color: var(--muted); }
+  .hl-change-status { flex: none; text-align: right; font: 700 10.5px var(--mono); color: var(--muted); }
   .hl-change-status.s-M { color: var(--warn); }
-  .hl-change-status.s-A, .hl-change-status.s-U { color: var(--ok); }
+  .hl-change-status.s-A { color: var(--ok); }
   .hl-change-status.s-D { color: var(--error); }
-  .hl-change-status.s-R, .hl-change-status.s-C { color: var(--info); }
+  .hl-change-name.k-D { text-decoration: line-through; color: var(--error); }
+  .hl-diffmode { display: flex; margin: 0 6px 4px; }
+  .hl-diffmode button { flex: 1; padding: 3px 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; }
+  .hl-diffmode button + button { border-left: 0; }
+  .hl-diffmode button:disabled { opacity: .45; cursor: default; }
+  .hl-diffmode .dm-head[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #1f1b18; }
+  .hl-diffmode .dm-base[aria-pressed='true'] { background: var(--lead-master); border-color: var(--lead-master); color: #14110d; }
+  .hl-compare { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--muted); color: var(--muted); font: 10.5px var(--mono); }
+  .hl-compare code { color: var(--text); }
+  .hl-compare.c-head { border-left-color: var(--primary); }
+  .hl-compare.c-base { border-left-color: var(--lead-master); }
+  .hl-changes > .hl-compare { margin: 0 6px 4px; }
+  .hl-none { margin: 0; padding: 4px 10px; color: var(--faint); font: 11px var(--mono); }
+  .hl-deleted { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
+  .hl-deleted-head { display: flex; align-items: center; gap: 8px; }
+  .hl-deleted-path { font: 11.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: #1d1916; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
   .hl-pin-tools:hover, .hl-pin-tools.on { color: var(--text); border-color: var(--primary); }
   .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
@@ -646,7 +775,7 @@ $effect(() => {
   .hl-tree-row.m-A .hl-file-path { color: var(--ok); }
   .hl-tree-row.m-D .hl-file-path { color: var(--error); text-decoration: line-through; }
   .hl-tree-row.m-D { cursor: default; }
-  .hl-tree-mark { flex: none; width: 14px; text-align: center; font: 700 11px var(--mono); }
+  .hl-tree-mark { flex: none; text-align: right; font: 700 10.5px var(--mono); }
   .hl-tree-mark.k-M { color: var(--warn); }
   .hl-tree-mark.k-A { color: var(--ok); }
   .hl-tree-mark.k-D { color: var(--error); }
@@ -655,7 +784,13 @@ $effect(() => {
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
   .hl-add-picked { border-color: var(--primary); color: var(--primary); }
   .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: 10.5px var(--mono); }
-  .hl-artifacts :global(.hl-code) { height: max(460px, calc(100% - 64px)); }
+  /* A file in the editor: the pane stops scrolling and the text area is the one scroller. */
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce)) { display: flex; flex-direction: column; overflow: hidden; }
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce) > .os-doc) { flex: 1; min-height: 0; }
+  .hl-artifacts :global(.hl-split-main .os-doc > .ce) { flex: 1; min-height: 0; height: auto; }
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd)),
+  .hl-artifacts :global(.hl-split-main:has(.hl-deleted)) { display: flex; flex-direction: column; overflow: hidden; }
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd) > .os-doc) { flex: 1; min-height: 0; }
   .hl-file-dirty { color: var(--warn); }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
   .hl-filter :global(input) { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
@@ -672,7 +807,6 @@ $effect(() => {
   .hl-tree-chevron { flex: none; width: 12px; height: 12px; color: var(--faint); }
   .hl-tree-row .hl-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-tree-dir { color: var(--faint); font-size: 10.5px; }
-  .hl-tree-size { flex: none; color: var(--faint); font-size: 10.5px; }
   .hl-term { border: 1px solid var(--border); background: #17140f; }
   :global(.hl-term-handle) { height: 6px; background: transparent; }
   :global(.hl-term-handle:hover), :global(.hl-term-handle:focus-visible) { background: var(--primary); }

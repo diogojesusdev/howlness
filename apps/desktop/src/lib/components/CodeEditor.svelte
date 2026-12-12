@@ -39,7 +39,8 @@ let {
 } = $props();
 
 let gutter = $state<HTMLDivElement | null>(null);
-let layer = $state<HTMLPreElement | null>(null);
+/** How far the text area is scrolled: the coloured copy is moved by exactly that, so it can never drift from the caret. */
+let scroll = $state({ left: 0, top: 0 });
 const HIGHLIGHT_MAX = 300_000;
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** The coloured copy of the text. A trailing newline keeps the last empty line the same height as in the text area. */
@@ -55,7 +56,7 @@ $effect(() => {
 
 function syncScroll(): void {
   if (gutter && element) gutter.scrollTop = element.scrollTop;
-  if (layer && element) { layer.scrollTop = element.scrollTop; layer.scrollLeft = element.scrollLeft; }
+  if (element) scroll = { left: element.scrollLeft, top: element.scrollTop };
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -91,7 +92,7 @@ function onKeydown(event: KeyboardEvent): void {
     {#each { length: lines } as _, index (index)}<div>{index + 1}</div>{/each}
   </div>
   <div class="ce-body">
-    {#if html !== null}<pre class="ce-layer hljs" bind:this={layer} aria-hidden="true">{@html html}</pre>{/if}
+    {#if html !== null}<div class="ce-layer" aria-hidden="true"><pre class="ce-inner hljs" style={`transform:translate(${-scroll.left}px, ${-scroll.top}px)`}>{@html html}</pre></div>{/if}
   <textarea bind:this={element} bind:value class="ce-text" class:colored={html !== null} oninput={() => oninput?.(value)} aria-label={label} spellcheck="false" autocomplete="off" wrap="off" {readonly}
     onkeydown={onKeydown} onscroll={syncScroll} onselect={() => onselect?.()} onmouseup={() => onselect?.()} onkeyup={() => onselect?.()}></textarea>
   </div>
@@ -108,17 +109,19 @@ function onKeydown(event: KeyboardEvent): void {
     color: var(--faint); border-right: 1px solid var(--border); background: rgba(0, 0, 0, 0.18);
   }
   .ce-body { position: relative; flex: 1; min-width: 0; display: flex; }
-  .ce-layer {
-    position: absolute; inset: 0; margin: 0; padding: 8px 10px; overflow: hidden; pointer-events: none; background: transparent;
-    font: inherit; white-space: pre; tab-size: 2; color: var(--text);
+  .ce-body { min-height: 0; }
+  .ce-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .ce-inner {
+    display: block; margin: 0; padding: 8px 10px; width: max-content; min-width: 100%; box-sizing: border-box; background: transparent;
+    font: inherit; white-space: pre; tab-size: 2; color: var(--text); will-change: transform;
   }
-  .ce-layer :global(.hljs-keyword), .ce-layer :global(.hljs-built_in), .ce-layer :global(.hljs-literal), .ce-layer :global(.hljs-selector-tag) { color: #d19a66; }
-  .ce-layer :global(.hljs-string), .ce-layer :global(.hljs-attr-string), .ce-layer :global(.hljs-regexp) { color: #98c379; }
-  .ce-layer :global(.hljs-number), .ce-layer :global(.hljs-symbol), .ce-layer :global(.hljs-bullet) { color: #e5c07b; }
-  .ce-layer :global(.hljs-comment), .ce-layer :global(.hljs-quote) { color: #7f7a70; font-style: italic; }
-  .ce-layer :global(.hljs-title), .ce-layer :global(.hljs-name), .ce-layer :global(.hljs-section), .ce-layer :global(.hljs-attr), .ce-layer :global(.hljs-attribute), .ce-layer :global(.hljs-property) { color: #61afef; }
-  .ce-layer :global(.hljs-type), .ce-layer :global(.hljs-class), .ce-layer :global(.hljs-variable), .ce-layer :global(.hljs-template-variable), .ce-layer :global(.hljs-meta) { color: #c678dd; }
-  .ce-layer :global(.hljs-tag), .ce-layer :global(.hljs-selector-class), .ce-layer :global(.hljs-selector-id) { color: #e06c75; }
+  .ce-inner :global(.hljs-keyword), .ce-inner :global(.hljs-built_in), .ce-inner :global(.hljs-literal), .ce-inner :global(.hljs-selector-tag) { color: #d19a66; }
+  .ce-inner :global(.hljs-string), .ce-inner :global(.hljs-attr-string), .ce-inner :global(.hljs-regexp) { color: #98c379; }
+  .ce-inner :global(.hljs-number), .ce-inner :global(.hljs-symbol), .ce-inner :global(.hljs-bullet) { color: #e5c07b; }
+  .ce-inner :global(.hljs-comment), .ce-inner :global(.hljs-quote) { color: #7f7a70; font-style: italic; }
+  .ce-inner :global(.hljs-title), .ce-inner :global(.hljs-name), .ce-inner :global(.hljs-section), .ce-inner :global(.hljs-attr), .ce-inner :global(.hljs-attribute), .ce-inner :global(.hljs-property) { color: #61afef; }
+  .ce-inner :global(.hljs-type), .ce-inner :global(.hljs-class), .ce-inner :global(.hljs-variable), .ce-inner :global(.hljs-template-variable), .ce-inner :global(.hljs-meta) { color: #c678dd; }
+  .ce-inner :global(.hljs-tag), .ce-inner :global(.hljs-selector-class), .ce-inner :global(.hljs-selector-id) { color: #e06c75; }
   .ce-text {
     position: relative; flex: 1; min-width: 0; margin: 0; padding: 8px 10px; resize: none; border: 0; outline: none; background: transparent;
     color: var(--text); font: inherit; white-space: pre; overflow: auto; tab-size: 2;

@@ -155,3 +155,35 @@ describe('push guard', () => {
     expect(pushError('origin', 'main:refs/heads/elsewhere')).toContain('howlness: only howl/scratch can be pushed from this worktree, not elsewhere');
   });
 });
+
+describe('fileDiff', () => {
+  it('compares one file with HEAD or with the branch base, and labels added and deleted files', async () => {
+    const { fileDiff } = await import('../src/git.js');
+    const dir = tempDir('howlness-filediff-');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, stdio: 'pipe' });
+    git('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+    fs.writeFileSync(path.join(dir, 'gone.txt'), 'bye\n');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    git('checkout', '-q', '-b', 'feature');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
+    git('commit', '-qam', 'branch');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\nthree\n');
+    fs.rmSync(path.join(dir, 'gone.txt'));
+    fs.writeFileSync(path.join(dir, 'new.txt'), 'fresh\n');
+
+    const head = await fileDiff(dir, 'a.txt', 'head');
+    expect(head.status).toBe('modified');
+    expect(head.patch).toContain('+three');
+    expect(head.patch).not.toContain('+two');
+    const base = await fileDiff(dir, 'a.txt', 'base');
+    expect(base.against).toBe('main');
+    expect(base.patch).toContain('+two');
+    expect(base.patch).toContain('+three');
+    expect((await fileDiff(dir, 'gone.txt', 'head')).status).toBe('deleted');
+    const added = await fileDiff(dir, 'new.txt', 'base');
+    expect(added.status).toBe('added');
+    expect(added.patch).toContain('+fresh');
+  });
+});
