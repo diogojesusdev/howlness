@@ -3,8 +3,10 @@ import type { AttachmentRef, TimelineItem } from '@howlness/protocol';
 import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
 import { api } from '../api';
+import { toolSessions } from '../related';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
+import RelatedSessions from './RelatedSessions.svelte';
 import Spinner from './Spinner.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'tool' }> } = $props();
@@ -52,6 +54,8 @@ const displayName = $derived.by(() => {
   return `${server ?? 'mcp'} · ${tool.join('__')}`;
 });
 const pending = $derived(item.ok === undefined && !item.resultText);
+/** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
+const touched = $derived(toolSessions(item));
 </script>
 
 <details class="hl-tool" bind:open>
@@ -88,9 +92,13 @@ const pending = $derived(item.ok === undefined && !item.resultText);
     {/if}
   </div>
 </details>
+{#if touched}
+  <div class="hl-tool-sessions"><RelatedSessions refs={touched.ids.map((id) => ({ id }))} note={touched.note} /></div>
+{/if}
 <ImagePreview file={preview} onClose={() => (preview = null)} />
 
 <style>
+  .hl-tool-sessions { margin: -2px 0 4px 14px; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-running { display: inline-flex; align-items: center; gap: 6px; }

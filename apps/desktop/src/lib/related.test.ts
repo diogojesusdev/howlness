@@ -1,12 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary, TimelineItem } from '@howlness/protocol';
-import { buildRelated, linksUnderReply, mentionedIds, relatedInfo } from './related';
+import { buildRelated, LIVE_TURN, linksUnderReply, mentionedIds, relatedInfo, toolSessions } from './related';
 
 const session = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id, scopeId: 's', title: id, kind: 'work', state: 'idle', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', cwd: '.', costUsd: 0, tokens: 0, ...extra,
 });
 const user = (id: string, at: string): TimelineItem => ({ kind: 'user', id, at, text: 'go' });
 const assistant = (id: string, at: string, text = 'done'): TimelineItem => ({ kind: 'assistant', id, at, text });
+
+const tool = (id: string, at: string, name: string, args: unknown, resultText?: string): Extract<TimelineItem, { kind: 'tool' }> =>
+  ({ kind: 'tool', id, at, callId: id, name, title: '', args, resultText, ok: resultText ? true : undefined });
+
+describe('toolSessions', () => {
+  it('reads the sessions a session tool names, links included', () => {
+    expect(toolSessions(tool('t1', '', 'wait_for_session', { session_id: 'howlness://session/abc-123', until: 'idle' })))
+      .toEqual({ note: 'Waiting on', relation: 'followed', ids: ['abc-123'] });
+    expect(toolSessions(tool('t2', '', 'archive_sessions', { session_ids: ['a1', 'howlness:session/b2'] }))?.ids).toEqual(['a1', 'b2']);
+    expect(toolSessions(tool('t3', '', 'mcp__howlness__message_session', { session_id: 'x9', text: 'hi' }))?.relation).toBe('messaged');
+  });
+
+  it('takes a started session from the result, and ignores other tools and an unnamed rename', () => {
+    expect(toolSessions(tool('t1', '', 'start_session', { prompt: 'go' }))).toBeNull();
+    expect(toolSessions(tool('t1', '', 'start_session', { prompt: 'go' }, 'Started session new-777. It works in the background.'))?.ids).toEqual(['new-777']);
+    expect(toolSessions(tool('t2', '', 'rename_session', { title: 'x' }))).toBeNull();
+    expect(toolSessions(tool('t3', '', 'list_sessions', {}))).toBeNull();
+    expect(toolSessions(tool('t4', '', 'bash', { session_id: 'x' }))).toBeNull();
+  });
+});
 
 describe('buildRelated', () => {
   const self = session('self-session');
@@ -83,5 +103,38 @@ describe('relatedInfo', () => {
     expect(Object.values(info)).not.toContain('howl/add-x');
     expect(relatedInfo(session('b', { state: 'interrupted', branch: 'howl/x' }))).toMatchObject({ stateLabel: 'Stopped', state: 'error', where: '' });
     expect(relatedInfo(session('c', { state: 'running', lastResult: 'x' })).result).toBe('');
+  });
+});
+
+describe('buildRelated while a turn is still working', () => {
+  const self = session('self-session');
+  const sessions = [self, session('worker-1'), session('worker-2')];
+
+  it('puts the card of a turn with work after its last reply at the bottom, with the sessions its tools touched', () => {
+    const items: TimelineItem[] = [user('u1', '2026-01-01T10:00:00Z'),
+      assistant('a1', '2026-01-01T10:01:00Z', 'Let me wait.'),
+      tool('t1', '2026-01-01T10:02:00Z', 'wait_for_session', { session_id: 'worker-1' }),
+      tool('t2', '2026-01-01T10:02:30Z', 'read_session', { session_id: 'worker-2' }, 'ok')];
+    const related = buildRelated(items, self, sessions);
+    expect(related.has('a1')).toBe(false);
+    expect(related.get(LIVE_TURN)).toEqual([{ id: 'worker-1', relation: 'followed' }, { id: 'worker-2', relation: 'followed' }]);
+  });
+
+  it('shows the card before any reply, and goes back under the reply once it is the last thing', () => {
+    const waiting: TimelineItem[] = [user('u1', '2026-01-01T10:00:00Z'), tool('t1', '2026-01-01T10:02:00Z', 'watch_session', { session_id: 'worker-1' })];
+    expect(buildRelated(waiting, self, sessions).get(LIVE_TURN)).toEqual([{ id: 'worker-1', relation: 'followed' }]);
+    const done = [...waiting, assistant('a1', '2026-01-01T10:05:00Z')];
+    const related = buildRelated(done, self, sessions);
+    expect(related.has(LIVE_TURN)).toBe(false);
+    expect(related.get('a1')).toEqual([{ id: 'worker-1', relation: 'followed' }]);
+  });
+
+  it('keeps an earlier turn\'s card under its last reply', () => {
+    const items: TimelineItem[] = [user('u1', '2026-01-01T10:00:00Z'), assistant('a1', '2026-01-01T10:01:00Z'),
+      tool('t1', '2026-01-01T10:02:00Z', 'wait_for_session', { session_id: 'worker-1' }),
+      user('u2', '2026-01-01T11:00:00Z'), assistant('a2', '2026-01-01T11:01:00Z')];
+    const related = buildRelated(items, self, sessions);
+    expect(related.get('a1')).toEqual([{ id: 'worker-1', relation: 'followed' }]);
+    expect(related.has(LIVE_TURN)).toBe(false);
   });
 });

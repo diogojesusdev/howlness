@@ -16,7 +16,7 @@ import { groupTimeline, isGroupFolded, processSummary, toggleGroupFold, type Fol
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
-import { buildRelated, linksUnderReply } from '../related';
+import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -881,6 +881,10 @@ const kindLabel = $derived(session && !lead
             </div>
           {/if}
         {/each}
+
+        {#if relatedAfter.get(LIVE_TURN)}
+          <RelatedSessions refs={relatedAfter.get(LIVE_TURN)!} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
+        {/if}
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
