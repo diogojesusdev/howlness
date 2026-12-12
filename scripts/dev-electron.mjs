@@ -17,9 +17,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { context } from 'esbuild';
 import { shellBuildOptions } from './lib/electron-build.mjs';
 import { engineBuildOptions } from './lib/engine-build.mjs';
+import { ensureDependencies } from './lib/installed-deps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
@@ -27,6 +27,13 @@ const args = new Set(process.argv.slice(2));
 const fake = args.has('--fake') || process.env.HOWLNESS_FAKE_MODEL === '1';
 const autoRelaunch = args.has('--auto-relaunch');
 const uiPort = Number(process.env.HOWLNESS_UI_PORT ?? 1420);
+
+// A landing that adds or upgrades a package changes package-lock.json, not this checkout's node_modules. Started on
+// the old tree, Vite cannot resolve the new imports and the window waits on a page that cannot mount. The desktop
+// shortcut (dev-launch.mjs) has already done this, so there it is a few file reads. Before esbuild and Electron are
+// loaded, so the install can replace them.
+ensureDependencies(root);
+const { context } = await import('esbuild');
 
 let electronPath;
 try {

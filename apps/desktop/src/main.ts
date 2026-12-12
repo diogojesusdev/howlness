@@ -3,6 +3,7 @@ import './app.css';
 import App from './App.svelte';
 import { store } from './lib/store.svelte';
 import { registerOpenSpecRail } from './lib/openspec/rail.svelte';
+import { prefetchScreens } from './lib/screens';
 
 // Features hook into generic extension points before the first render.
 registerOpenSpecRail();
@@ -33,5 +34,6 @@ window.addEventListener('wheel', (event) => {
 
 const app = mount(App, { target });
 void store.boot();
+prefetchScreens();
 
 export default app;

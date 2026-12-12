@@ -9,25 +9,20 @@ import { api } from '../api';
 import { store } from '../store.svelte';
 import { fmtUsd } from '../format';
 import { openExternal } from '../shell';
-import Artifacts from './Artifacts.svelte';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Memory from './Memory.svelte';
-import Notes from './Notes.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
-import OpenSpecRetro from '../openspec/OpenSpecRetro.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
-import RepoArtifacts from './RepoArtifacts.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import RunControl from './RunControl.svelte';
-import SourceControl from './SourceControl.svelte';
 import Spinner from './Spinner.svelte';
-import TerminalPanel from './TerminalPanel.svelte';
+import Lazy from './Lazy.svelte';
+import { screens } from '../screens';
 import { terminals } from '../terminals.svelte';
 
 let git = $state<ScopeGitRepo[] | null>(null);
@@ -355,20 +350,20 @@ $effect(() => {
       {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
       </div>
     {:else if tab === 'source'}
-      <SourceControl scopeId={scope?.id ?? ''} repos={git} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null} onRefresh={() => loadGit(true)} onOpenSession={openSession} />
+      <Lazy load={screens.source} props={{ scopeId: scope?.id ?? '', repos: git, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null, onRefresh: () => loadGit(true), onOpenSession: openSession }} />
     {:else if tab === 'retro' && scope?.openspec}
-      <OpenSpecRetro scopeId={scope.id} />
+      <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
     {:else if tab === 'terminal'}
-      <TerminalPanel scopeId={scope?.id ?? ''} />
+      <Lazy load={screens.terminal} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'repoArtifacts'}
-      <RepoArtifacts scopeId={scope?.id ?? ''} />
+      <Lazy load={screens.repoArtifacts} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'notes'}
-      <Notes scopeId={scope?.id ?? ''} />
+      <Lazy load={screens.notes} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'memory'}
-      <Memory scopeId={scope?.id ?? ''} />
+      <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
     {:else}
-      <Artifacts scopeId={scope?.id ?? ''} isOpenspec={!!scope?.openspec} change={scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null}
-        onOpenChange={(id) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; }} />
+      <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,
+        onOpenChange: (id: string) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; } }} />
     {/if}
   </div>
 </div>

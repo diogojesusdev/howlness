@@ -9,7 +9,8 @@ import Input from '../ui/Input.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import { store } from '../store.svelte';
-import { terminals, type TerminalView } from '../terminals.svelte';
+import { terminals } from '../terminals.svelte';
+import { TerminalView } from '../terminalView.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -35,7 +36,7 @@ const activeId = $derived(terminals.active[scopeId] ?? '');
 const active = $derived(list.find((item) => item.id === activeId) ?? null);
 const profiles = $derived(terminals.profiles);
 const unavailable = $derived(profiles && !profiles.available ? (profiles.error ?? 'The terminal is not available on this machine.') : null);
-const views = $derived(new Map(list.map((item) => [item.id, terminals.view(item)] as const)));
+const views = $derived(new Map(list.map((item) => [item.id, terminals.view(item, TerminalView)] as const)));
 const activeView = $derived(active ? (views.get(active.id) ?? null) : null);
 
 function fail(failure: unknown): void {

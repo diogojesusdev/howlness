@@ -1,16 +1,15 @@
 <script lang="ts">
 import Card from './lib/ui/Card.svelte';
 import Button from './lib/ui/Button.svelte';
-  import ConfigurePage from './lib/components/ConfigurePage.svelte';
   import WorkspacePage from './lib/components/WorkspacePage.svelte';
   import Icon from './lib/components/Icon.svelte';
-  import ReviewsPage from './lib/components/ReviewsPage.svelte';
-  import SettingsPage from './lib/components/SettingsPage.svelte';
+  import Lazy from './lib/components/Lazy.svelte';
   import TopBar from './lib/components/TopBar.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import RefHover from './lib/components/RefHover.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import { store } from './lib/store.svelte';
+  import { screens } from './lib/screens';
 
   let visitedReviews = $state(false);
   $effect(() => {
@@ -62,13 +61,13 @@ import Button from './lib/ui/Button.svelte';
       </div>
       {#if visitedReviews}
         <div class="page-view" hidden={store.tab !== 'reviews'}>
-          <ReviewsPage />
+          <Lazy load={screens.reviews} props={{}} />
         </div>
       {/if}
       {#if store.tab === 'configure'}
-        <ConfigurePage />
+        <Lazy load={screens.configure} props={{}} />
       {:else if store.tab === 'settings'}
-        <SettingsPage />
+        <Lazy load={screens.settings} props={{}} />
       {/if}
     {/if}
   </main>

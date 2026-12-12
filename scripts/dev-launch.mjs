@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureDependencies } from './lib/installed-deps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fake = process.argv.slice(2).includes('--fake');
@@ -69,6 +70,17 @@ async function main() {
   }
   fs.appendFileSync(logFile, `\n[${new Date().toISOString()}] Starting ${fake ? 'mock' : 'OpenRouter'} dev app\n`);
   if (fs.existsSync(readyFile)) fs.unlinkSync(readyFile);
+
+  // Here rather than in dev-electron.mjs alone: an install can take longer than the 30 s Electron gets below.
+  const installLog = fs.openSync(logFile, 'a');
+  try {
+    ensureDependencies(root, {
+      stdio: ['ignore', installLog, installLog],
+      say: (line) => { console.log(line); fs.appendFileSync(logFile, `${line}\n`); },
+    });
+  } finally {
+    fs.closeSync(installLog);
+  }
 
   const log = fs.openSync(logFile, 'a');
   let child;
