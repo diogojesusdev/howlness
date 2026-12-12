@@ -287,6 +287,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
+  // Public web pages and search, the same two tools PI sessions have.
+  'web_search', 'web_fetch',
 ]);
 
 const cleanTitle = (text: string): string => String(text ?? '')

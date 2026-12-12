@@ -91,6 +91,9 @@ describe('Copilot prompt delivery', () => {
     const mcp = host.copilotMcpTools(created.record.id);
     const names = mcp.tools().map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(['publish_artifact', 'start_session', 'message_session', 'list_sessions', 'configure_session']));
+    // ...and to the keyless web tools, which refuse local addresses (nothing is fetched here).
+    expect(names).toEqual(expect.arrayContaining(['web_search', 'web_fetch']));
+    expect(await mcp.call('web_fetch', { url: 'http://127.0.0.1:8787/api/sessions' })).toMatch(/not a public website/);
     expect(names).not.toContain('ask_user');
     expect(names).not.toContain('wait_for_session');
     expect(await mcp.call('list_sessions', {})).toContain('Backends: openrouter, copilot');

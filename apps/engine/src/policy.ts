@@ -97,6 +97,9 @@ const INTERNAL_TOOLS = new Set([
   'memory_update',
   'memory_delete',
   'memory_list',
+  // Web access (src/web.ts): GET-only, public hosts only (every redirect hop checked), results marked as untrusted text.
+  'web_search',
+  'web_fetch',
 ]);
 
 /**

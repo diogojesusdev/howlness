@@ -1,6 +1,7 @@
 import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
 import { normalizeNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
+import { WEB_TOOLS } from '../web.js';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
   MAX_COORDINATED_SESSIONS,
@@ -531,6 +532,20 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       });
     }
+  }
+
+  // Web access needs nothing from the session: the same two tools for every PI session (and Copilot's, over MCP).
+  for (const spec of WEB_TOOLS) {
+    tools.push({
+      name: spec.name,
+      label: spec.label,
+      description: spec.description,
+      promptSnippet: spec.promptSnippet,
+      parameters: schema(spec.properties, spec.required),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        return text(await spec.run(params ?? {}, signal));
+      },
+    });
   }
 
   if (host.setEmoji) {
