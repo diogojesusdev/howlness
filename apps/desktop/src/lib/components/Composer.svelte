@@ -19,7 +19,6 @@ import Spinner from './Spinner.svelte';
 let {
   placeholder = 'Message the agent…',
   busy = false,
-  disabled = false,
   draft,
   /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
   controls,
@@ -28,8 +27,6 @@ let {
 }: {
   placeholder?: string;
   busy?: boolean;
-  /** Not usable now (an agent question waits for an answer): dimmed and inert. */
-  disabled?: boolean;
   draft: InputDraft;
   controls?: Snippet;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
@@ -94,7 +91,7 @@ async function submit() {
   const originalText = current.text;
   const attachments = [...current.attachments];
   const quotes = [...current.quotes];
-  if (disabled || (!value && attachments.length === 0)) return;
+  if (!value && attachments.length === 0) return;
   if (sending || leak || current.uploading) return;
   sending = true;
   try {
@@ -138,7 +135,7 @@ function stored(name: string) {
 }
 </script>
 
-<div class="ws-composer" class:drag={dragOver} class:is-disabled={disabled} inert={disabled}
+<div class="ws-composer" class:drag={dragOver}
   role="group" aria-label="Message composer"
   ondragover={(event) => { event.preventDefault(); dragOver = true; }}
   ondragleave={() => (dragOver = false)}
@@ -170,7 +167,7 @@ function stored(name: string) {
   {/if}
 
   <div class="hl-composer-row">
-    <Textarea bind:el={area} bind:value={draft.text} placeholder={disabled ? 'Answer the agent’s question above first…' : busy ? 'Message the agent — it will be queued…' : placeholder} rows={1} spellcheck="true" aria-label="Message" onkeydown={keydown} />
+    <Textarea bind:el={area} bind:value={draft.text} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} rows={1} spellcheck="true" aria-label="Message" onkeydown={keydown} />
 
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
@@ -225,7 +222,6 @@ function stored(name: string) {
   }
   .hl-composer-actions :global(.ws-secrets-pop) { left: 0; right: auto; }
   .ws-composer.drag { border-color: var(--primary); }
-  .ws-composer.is-disabled { opacity: .4; filter: grayscale(.4); cursor: not-allowed; }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;

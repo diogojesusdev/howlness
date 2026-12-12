@@ -129,11 +129,6 @@ $effect(() => {
   const id = session?.id;
   clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
 });
-/** An agent question waits for an answer: the main prompt box is not the place to reply. */
-// It only locks the box while the question's card is in the thread: a lock with no card to answer is a dead end.
-const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt && !item.dismissedAt
-  && store.timeline.some((entry) => entry.kind === 'question' && entry.question.id === item.id)));
-
 /**
  * Output mode, one reading preference with three steps (the segmented control in the metrics footer). Every mode keeps
  * the whole history of tool calls; they differ in how densely it is drawn:
@@ -191,6 +186,17 @@ const folded = $derived.by(() => {
   return foldCancelled(dropInterimNotes(timeline.filter((item) => !isQuietItem(item, density))));
 });
 const visibleTimeline = $derived(folded.items);
+/**
+ * The question the agent is waiting on. It is drawn just below the live strip, where the reader is looking, instead of
+ * deep in the thread; its place in the thread keeps the answered or dismissed record once it is settled.
+ */
+const pendingQuestion = $derived.by(() => {
+  for (let index = visibleTimeline.length - 1; index >= 0; index -= 1) {
+    const item = visibleTimeline[index];
+    if (item.kind === 'question' && !item.question.answeredAt && !item.question.dismissedAt) return item;
+  }
+  return null;
+});
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
@@ -994,7 +1000,7 @@ const kindLabel = $derived(session && !lead
             <Thinking id={item.id} text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} />
-          {:else if item.kind === 'question'}
+          {:else if item.kind === 'question' && item.id !== pendingQuestion?.id}
             {#if session}
               {#key `${session.id}:${item.question.id}`}
                 <AskCard sessionId={session.id} question={item.question} onAnswer={(text, attachments) => answer(item.question.id, text, attachments)}
@@ -1131,6 +1137,16 @@ const kindLabel = $derived(session && !lead
 
   <div class="hl-composer-wrap">
     {#if live && strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={live.label} seconds={liveSeconds} />{/if}
+    {#if pendingQuestion && session}
+      {@const asked = pendingQuestion.question}
+      <div class="hl-ask-pinned">
+        {#key `${session.id}:${asked.id}`}
+          <AskCard sessionId={session.id} question={asked} onAnswer={(text, attachments) => answer(asked.id, text, attachments)}
+            onDecide={async () => answer(asked.id, 'You decide: pick the most sensible option and continue.')}
+            onDismiss={async () => { await store.abort(); }} />
+        {/key}
+      </div>
+    {/if}
     {#if store.queueItems.length > 0 && !draft}
       <div class="hl-queue" aria-label="Queued messages">
         <div class="hl-queue-head">
@@ -1192,12 +1208,16 @@ const kindLabel = $derived(session && !lead
     {#snippet composerControls()}
       <Pickers compact inline />
     {/snippet}
-    {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
-      <Composer busy={running && !draft} disabled={!draft && awaitingAnswer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
-        placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
-        controls={composerControls}
-        onSend={send} onStop={stop} />
-    {/key}
+    <!-- A waiting question takes the composer's place: it is the one thing to reply to, so the prompt box that would
+         only tell the reader to answer elsewhere is not drawn. -->
+    {#if !pendingQuestion}
+      {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
+        <Composer busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
+          placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
+          controls={composerControls}
+          onSend={send} onStop={stop} />
+      {/key}
+    {/if}
     <div class="hl-metrics">
       {#if contextPct !== null}
         <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>ctx {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
@@ -1272,6 +1292,9 @@ const kindLabel = $derived(session && !lead
   .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
   .hl-composer-wrap { display: grid; gap: 2px; }
+  /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
+     answer form is tall, so it never takes the whole window. */
+  .hl-ask-pinned { max-height: min(46vh, 520px); overflow-y: auto; }
   /* The three detail steps, right aligned in the metrics strip; the chosen one is pressed. */
   .hl-density { margin-left: auto; text-transform: none; }
   .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
