@@ -402,6 +402,7 @@ function onScroll() {
   setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
   lastTop = scroller.scrollTop;
   scrollTop = scroller.scrollTop;
+  atBottom = distance <= BOTTOM_SLACK;
 }
 
 /** Back to the newest output, and follow it again from there. */
@@ -457,9 +458,16 @@ const headline = $derived.by(() => {
 let markOffsets = $state<number[]>([]);
 /** The thread's own height, which the rail places the marks against: a mark sits at its offset ÷ this. */
 let threadHeight = $state(0);
+/** The thread's visible height: with the scroll offset it draws the band of the rail the chat is showing. */
+let threadView = $state(0);
 let scrollTop = $state(0);
+/** The reader is at the end of the thread, where the newest prompt is the one on screen. */
+let atBottom = $state(true);
 /** Bumped when the thread's window changes size: text rewraps, so every prompt below it moves. */
 let resized = $state(0);
+
+/** How close to the bottom (px) still counts as reading the newest prompt. */
+const BOTTOM_SLACK = 24;
 
 $effect(() => {
   // Where each prompt sits in the thread, to mark the one the reader is nearest to. Measured from the DOM in one
@@ -474,6 +482,7 @@ $effect(() => {
   if (!box || marks.length < 2) {
     markOffsets = [];
     threadHeight = 0;
+    threadView = 0;
     return;
   }
   const frame = requestAnimationFrame(() => {
@@ -481,6 +490,8 @@ $effect(() => {
     markOffsets = [...box.querySelectorAll<HTMLElement>('[data-prompt-id]')]
       .map((node) => node.getBoundingClientRect().top - top + box.scrollTop);
     threadHeight = box.scrollHeight;
+    threadView = box.clientHeight;
+    atBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= BOTTOM_SLACK;
   });
   return () => cancelAnimationFrame(frame);
 });
@@ -491,19 +502,25 @@ $effect(() => () => {
   void store.sessionId;
   markOffsets = [];
   threadHeight = 0;
+  threadView = 0;
   scrollTop = 0;
   lastTop = 0;
+  atBottom = true;
 });
 
-/** The prompt the top of the chat is at, or the last one above it. */
+/** The prompt the reader is on: the newest one at the bottom of the thread, otherwise the last one above the top edge. */
 const activeMark = $derived.by(() => {
+  const total = promptMarks.length;
+  if (total === 0) return -1;
+  // At the bottom the newest prompt is the one being read, even though it sits below the top edge by then.
+  if (atBottom) return total - 1;
   const offsets = markOffsets;
   if (offsets.length === 0) return -1;
   let found = 0;
   for (let index = 0; index < offsets.length; index += 1) {
     if (offsets[index] <= scrollTop + 24) found = index;
   }
-  return found;
+  return Math.min(found, total - 1);
 });
 
 function jumpToPrompt(id: string) {
@@ -1396,7 +1413,8 @@ const kindLabel = $derived(session && !lead
       <FindBar bind:query={findQuery} bind:el={findInput} index={findIndex} total={findHits.length} onstep={stepFind} onclose={closeFind} />
     {/if}
     {#if promptMarks.length > 1}
-      <PromptRail marks={promptMarks} offsets={markOffsets} content={threadHeight} active={activeMark} onJump={jumpToPrompt} />
+      <PromptRail marks={promptMarks} offsets={markOffsets} content={threadHeight} active={activeMark}
+        scrollTop={scrollTop} view={threadView} onJump={jumpToPrompt} />
     {/if}
     {#if !follow && !draft && (visibleTimeline.length > 0 || liveText)}
       <Button class="hl-jump-latest" icon="arrow-down" onclick={jumpToLatest}

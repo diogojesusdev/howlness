@@ -539,41 +539,41 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-chat-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .ws-chat-head > .grow { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
 .ws-chat-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
-.ws-messages { overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; overflow-anchor: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 4px; padding-right: 4px; min-height: 0; }
+/* The right padding is the prompt rail's gutter: the messages stop short of the lane. scrollbar-gutter keeps that lane
+   clear whether the platform draws a classic scrollbar or an overlay one, so a mark is never drawn over the text. */
+.ws-messages { overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; overflow-anchor: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 4px; padding-right: 24px; scrollbar-gutter: stable; min-height: 0; }
 .ws-messages > * { min-width: 0; }
-/* Buttons to jump to your own prompts: one mark per prompt, at its place in the thread, over the chat's right edge (never
-   a column). A mark sits at its offset ÷ the thread's height, so the rail spreads out over a long session. With room it
-   is the numbered square; closer together the squares become ticks, and marks that would touch merge into one tick for
-   the range. The active one is a numbered square drawn over the ticks, so it never disappears among them. */
-.ws-prompt-rail { position: absolute; top: 0; right: 14px; bottom: 0; width: 20px; opacity: .6; transition: opacity .12s; }
-.ws-prompt-rail:hover, .ws-prompt-rail:focus-within { opacity: 1; }
-/* The find bar floats over the thread's top right (8px in, 48px tall), where the first marks are: the rail starts
-   below it, and re-measures itself, so no mark hides under the bar. */
-.ws-messages-wrap:has(.hl-find) .ws-prompt-rail { top: 58px; }
+/* One mark per prompt in the chat's right gutter: one hairline track down the lane, a soft band for the part of the
+   thread on screen, a bar per prompt (wider where prompts bunch into a range) and the prompt the reader is on as the
+   only numbered mark. Hovering or focusing a bar thickens it and gives the number and the prompt in the tooltip, so a
+   mark never grows over its neighbours. The lane is a real gutter (the messages are inset by it), so nothing is drawn
+   over the text, and every mark keeps the lane's full width as its target. */
+.ws-prompt-rail { position: absolute; top: 0; right: 12px; bottom: 0; width: 14px; }
+.ws-prompt-track { position: absolute; left: 50%; top: 9px; bottom: 9px; width: 2px; margin-left: -1px; background: var(--border-strong); opacity: .5; pointer-events: none; }
+/* The part of the thread on screen: a soft fill of the lane with an accent edge, so it reads as the viewport of a
+   minimap rather than as a second scrollbar. */
+.ws-prompt-view { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--accent) 13%, transparent); border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); pointer-events: none; }
 .ws-prompt-mark {
-  position: absolute; left: 0; z-index: 1; width: 20px; transform: translateY(-50%);
+  position: absolute; left: 0; z-index: 1; width: 14px; height: 8px; transform: translateY(-50%);
   overflow: visible; padding: 0; display: grid; place-items: center;
-  border: 1px solid var(--border-strong); background: transparent;
-  color: var(--text-dim, var(--text)); font: 600 10px/1 var(--sans); cursor: pointer;
-  transition: height .1s, border-color .1s, background .1s, color .1s;
+  border: 1px solid transparent; background: none; color: #1a1710;
+  font: 600 9.5px/1 var(--mono); cursor: pointer;
+  transition: color .1s, background .1s, border-color .1s;
 }
-.ws-prompt-mark.square { height: 20px; }
-/* A tick is drawn 8×3 but keeps the full 20×8 of the mark as its target. */
-.ws-prompt-mark.tick { height: 8px; border-color: transparent; background: none; }
-.ws-prompt-tick { display: block; width: 8px; height: 3px; background: var(--muted); transition: width .1s, background .1s; }
+/* A prompt is a 9x3 bar on the track; a range of them is a wider one, so the scale reads without varying heights. */
+.ws-prompt-tick { display: block; width: 9px; height: 3px; background: color-mix(in srgb, var(--text) 58%, transparent); transition: width .1s, background .1s; }
 .ws-prompt-mark.range .ws-prompt-tick { width: 13px; }
-.ws-prompt-mark.tick .ws-prompt-num { display: none; }
-.ws-prompt-mark:hover, .ws-prompt-mark:focus-visible { z-index: 3; border-color: var(--accent); color: var(--accent); }
-.ws-prompt-mark.square:hover, .ws-prompt-mark.square:focus-visible { height: 22px; }
-/* Hovering or focusing a tick gives it its number and its prompt (the tooltip), in the room it grows into. */
-.ws-prompt-mark.tick:hover, .ws-prompt-mark.tick:focus-visible { height: 16px; background: #2a2413; }
-.ws-prompt-mark.tick:hover .ws-prompt-tick, .ws-prompt-mark.tick:focus-visible .ws-prompt-tick { display: none; }
-.ws-prompt-mark.tick:hover .ws-prompt-num, .ws-prompt-mark.tick:focus-visible .ws-prompt-num { display: block; }
-/* The active mark: the reader is here, so it keeps its number, in the accent colour, above the ticks. */
-.ws-prompt-mark.on { z-index: 2; height: 20px; background: var(--accent); border-color: var(--accent); color: #1a1710; }
-.ws-prompt-mark.on:hover, .ws-prompt-mark.on:focus-visible { height: 22px; background: var(--accent); color: #1a1710; }
+.ws-prompt-mark:hover .ws-prompt-tick, .ws-prompt-mark:focus-visible .ws-prompt-tick { width: 12px; background: var(--accent); }
+.ws-prompt-mark.range:hover .ws-prompt-tick, .ws-prompt-mark.range:focus-visible .ws-prompt-tick { width: 16px; background: var(--accent); }
+.ws-prompt-mark .ws-prompt-num { display: none; }
+/* The prompt the reader is on: the only numbered mark, in the accent colour, ringed so it stands off the band. */
+.ws-prompt-mark.on { z-index: 2; left: -1px; width: 16px; height: 16px; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 1px var(--bg); font-size: 10px; }
+/* The active mark is a number on a solid square: no bar inside it. */
+.ws-prompt-mark.on .ws-prompt-tick { display: none; }
+.ws-prompt-mark.on .ws-prompt-num { display: block; }
+.ws-prompt-mark.on:hover .ws-prompt-num, .ws-prompt-mark.on:focus-visible .ws-prompt-num { color: #1a1710; }
 .ws-prompt-tip {
-  position: absolute; right: 20px; top: 50%; transform: translateY(-50%);
+  position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%);
   width: max-content; max-width: 260px; padding: 4px 8px;
   background: #2a2413; color: var(--text); border: 1px solid var(--primary);
   font: 11.5px/1.4 var(--sans); text-align: left; white-space: normal; overflow: hidden;
