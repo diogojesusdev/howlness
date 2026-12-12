@@ -175,13 +175,19 @@ export class EngineSupervisor extends EventEmitter {
     return info;
   }
 
-  /** Boot without awaiting; a failure is reported through the `failed` event. */
-  bootInBackground(): void {
-    this.boot().catch((error: Error) => {
-      if (error.message === 'superseded by a newer start') return;
-      console.error(`[howlness] ${error.message}`);
-      this.emit('failed', error.message);
-    });
+  /**
+   * Boot without awaiting; a failure is reported through the `failed` event. The promise settles when the boot
+   * ended either way, so a caller can tell a stopped boot from one still running (and the tests can await it).
+   */
+  bootInBackground(): Promise<void> {
+    return this.boot().then(
+      () => undefined,
+      (error: Error) => {
+        if (error.message === 'superseded by a newer start') return;
+        console.error(`[howlness] ${error.message}`);
+        this.emit('failed', error.message);
+      },
+    );
   }
 
   stop(): void {

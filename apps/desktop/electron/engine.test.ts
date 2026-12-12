@@ -4,6 +4,10 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EngineSupervisor } from './engine';
 import type { EngineInfo, LaunchSpec } from './logic';
+import { PROCESS_TIMEOUT_MS, waitFor, waitForEvent } from './waitFor';
+
+// Every case here boots a real child process: seconds on a busy machine, not the 5 s default in vitest.config.ts.
+vi.setConfig({ testTimeout: PROCESS_TIMEOUT_MS + 30_000, hookTimeout: PROCESS_TIMEOUT_MS });
 
 const dirs: string[] = [];
 const supervisors: EngineSupervisor[] = [];
@@ -59,8 +63,7 @@ describe('the engine supervisor', () => {
     expect(supervisor.current).toEqual(info);
     expect(alive(supervisor.pid)).toBe(true);
     expect(logs).toContain('starting up');
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(logs).toContain('a warning on stderr');
+    await waitFor(() => logs.includes('a warning on stderr'), { what: 'the fake engine to write its stderr warning' });
   });
 
   it('emits ready for every boot and replaces the process on restart', async () => {
@@ -73,7 +76,7 @@ describe('the engine supervisor', () => {
     expect(seen.map((info) => info.port)).toEqual([4102, 4103]);
     expect(second.token).not.toBe(first.token);
     expect(supervisor.pid).not.toBe(firstPid);
-    await vitestWaitFor(() => !alive(firstPid));
+    await waitFor(() => !alive(firstPid), { what: `the first engine (pid ${firstPid}) to exit` });
     expect(alive(supervisor.pid)).toBe(true);
   });
 
@@ -114,7 +117,8 @@ describe('the engine supervisor', () => {
   it('gives up when the engine never says it is ready', async () => {
     const { supervisor } = make([script('setInterval(() => {}, 1000);')], { readyTimeoutMs: 300 });
     await expect(supervisor.boot()).rejects.toThrow(/did not become ready in time/);
-    await vitestWaitFor(() => supervisor.pid === undefined);
+    expect(supervisor.current).toBeNull();
+    expect(supervisor.pid).toBeUndefined();
   });
 
   it('rejects a READY line it cannot parse', async () => {
@@ -128,22 +132,28 @@ describe('the engine supervisor', () => {
     await expect(supervisor.engineInfo()).rejects.toThrow(/Node\.js 22\.19\.0/);
   });
 
-  it('reports a background failure through the failed event, and a stop is not a failure', async () => {
+  it('reports a background failure through the failed event', async () => {
     const { supervisor } = make([script('process.exit(1)')]);
-    const failures: string[] = [];
-    supervisor.on('failed', (message: string) => failures.push(message));
-    supervisor.bootInBackground();
-    await vitestWaitFor(() => failures.length === 1);
-    expect(failures[0]).toMatch(/exited before it was ready/);
+    const failed = waitForEvent<string>(supervisor, 'failed', { what: 'the failed event of an engine that exits before it is ready' });
+    const booting = supervisor.bootInBackground();
+    expect(await failed).toMatch(/exited before it was ready/);
+    await booting;
+    expect(supervisor.current).toBeNull();
+    expect(supervisor.lastError).toMatch(/exited before it was ready/);
+  });
 
-    const slow = make([script('setInterval(() => {}, 1000);')], { readyTimeoutMs: 5_000 });
+  it('does not report a stopped background boot as a failure', async () => {
+    const { supervisor } = make([script('setInterval(() => {}, 1000);')], { readyTimeoutMs: 5_000 });
     const stopped: string[] = [];
-    slow.supervisor.on('failed', (message: string) => stopped.push(message));
-    slow.supervisor.bootInBackground();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    slow.supervisor.stop();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    supervisor.on('failed', (message: string) => stopped.push(message));
+    const booting = supervisor.bootInBackground();
+    supervisor.stop();
+    // The boot settles only once the stopped child exited, which is after the point a failure would have been emitted.
+    await booting;
     expect(stopped).toEqual([]);
+    expect(supervisor.current).toBeNull();
+    expect(supervisor.pid).toBeUndefined();
+    expect(supervisor.lastError).toBeNull();
   });
 
   it('kills the engine on stop', async () => {
@@ -152,14 +162,6 @@ describe('the engine supervisor', () => {
     const pid = supervisor.pid;
     supervisor.stop();
     expect(supervisor.current).toBeNull();
-    await vitestWaitFor(() => !alive(pid));
+    await waitFor(() => !alive(pid), { what: `the engine (pid ${pid}) to exit after stop()` });
   });
 });
-
-async function vitestWaitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
-  const until = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() > until) throw new Error('timed out waiting for the condition');
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
