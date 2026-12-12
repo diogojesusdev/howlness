@@ -46,7 +46,7 @@ describe('Copilot prompt delivery', () => {
     const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
     const host = new SessionHost({
       hub: new EventHub(),
-      timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
+      timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
       scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
       settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
       models: { cached: () => [] } as never,

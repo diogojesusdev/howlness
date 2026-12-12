@@ -52,7 +52,7 @@ async function harness() {
   };
   const host = new SessionHost({
     hub: new EventHub(),
-    timeline: { append: () => undefined, read: () => [], remove: () => undefined } as never,
+    timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
     models: {} as never,
