@@ -258,6 +258,17 @@ function focusOnMount(node: HTMLInputElement) {
   node.select();
 }
 
+/** The raw id, so it can be handed to another session's agent tools. */
+async function copySessionId(session: SessionSummary) {
+  menu = null;
+  try {
+    await navigator.clipboard?.writeText(session.id);
+    store.toast('info', 'Session ID copied');
+  } catch {
+    store.toast('warn', 'The clipboard is not available here');
+  }
+}
+
 function startSessionRename(session: SessionSummary, shown: string) {
   menu = null;
   renamingSession = session.id;
@@ -602,7 +613,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
-      title={kind === 'archived' ? 'Restore or delete' : 'Open, rename, archive or delete'}
+      title={kind === 'archived' ? 'Restore, copy id or delete' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
@@ -613,9 +624,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <MenuItem onclick={() => sessionAction(session, 'restore')}>
             <Icon name="archive-restore" size={14} />Restore
           </MenuItem>
+          <MenuItem onclick={() => copySessionId(session)}>
+            <Icon name="copy" size={14} />Copy session ID
+          </MenuItem>
         {:else}
           <MenuItem onclick={() => openSession(session.scopeId, session)}>
             <Icon name="message-square" size={14} />Open
+          </MenuItem>
+          <MenuItem onclick={() => copySessionId(session)}>
+            <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
           {#if rename !== null}
             <MenuItem onclick={() => startSessionRename(session, rename)}>
