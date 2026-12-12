@@ -265,7 +265,7 @@ describe('the change master', () => {
   it('starts one change master per change, tagged without a stage, and reopens it afterwards', async () => {
     const first = await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(first.created).toBe(true);
-    expect(created[0]).toMatchObject({ title: 'Change master · harden-auth', kind: 'orchestrator', presetId: 'orchestrator', openspec: { change: 'harden-auth', stage: null } });
+    expect(created[0]).toMatchObject({ title: 'Change master · harden-auth', kind: 'orchestrator', presetId: 'orchestrator', openspec: { change: 'harden-auth', stage: null }, mcp: ['jira'] });
     expect(created[0]!.prompt).toBeUndefined();
     const again = await runner.changeMaster(scope, root, schema(), 'harden-auth', { prompt: 'Status?' });
     expect(again).toEqual({ session: first.session, created: false });
@@ -319,6 +319,8 @@ describe('the change master', () => {
     for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_orchestrator', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
     expect(text).toContain('Never edit files, commit, push');
+    expect(text).not.toContain('jira_get_issue');
+    expect(changeMasterInstruction(info, 'harden-auth', { tools: true, jira: true })).toContain('jira_get_issue');
     const copilot = changeMasterInstruction(info, 'harden-auth', { tools: false });
     expect(copilot).toContain('does not get howlness\'s session tools');
     expect(copilot).not.toContain('- openspec_run_stage:');

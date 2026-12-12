@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
 import { LeadLocks, leadRole } from '../../coordination.js';
+import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
@@ -378,6 +379,9 @@ export class StageRunner {
         presetId: ORCHESTRATOR_PRESET,
         prompt,
         openspec: { change: files.name, stage: null },
+        // The change master is the session that turns a Jira key into a change: it reads the
+        // issue itself. Other stages ask for the server only when a preset or stage lists it.
+        mcp: [JIRA_SERVER_NAME],
       })).summary,
     );
   }

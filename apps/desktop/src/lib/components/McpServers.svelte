@@ -497,7 +497,9 @@ async function removeServer(server: McpServerInfo): Promise<void> {
                 {#if preset.configured}<span class="origin-badge">configured</span>{:else if preset.installed}<span class="origin-badge">installed</span>{/if}
               </span>
               <span class="mcp-item-meta">{preset.unavailable ?? preset.description}</span>
-              <span class="mcp-item-meta">Disabled tools: <code>{preset.disabledTools.join(', ')}</code></span>
+              {#if preset.disabledTools.length}
+                <span class="mcp-item-meta">Disabled tools: <code>{preset.disabledTools.join(', ')}</code></span>
+              {/if}
               <span class="mcp-item-meta">Attached only to sessions whose preset or OpenSpec stage lists <code>{preset.id}</code>.</span>
             </div>
             <div class="mcp-item-actions">

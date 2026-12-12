@@ -179,13 +179,8 @@ export function kubernetesPresetInfo(options: {
 }
 
 /** `HOWLNESS_KUBERNETES_MCP_BINARY` (tests, development) skips the install and uses that program. */
-function binaryOverride(): string | null {
+export function kubernetesPresetBinary(): string | null {
   return process.env.HOWLNESS_KUBERNETES_MCP_BINARY?.trim() || null;
-}
-
-/** `GET /api/mcp-presets`. */
-export function mcpPresets(): McpPresetInfo[] {
-  return [kubernetesPresetInfo({ binary: binaryOverride() })];
 }
 
 /**
@@ -194,7 +189,7 @@ export function mcpPresets(): McpPresetInfo[] {
  * destructive tools disabled).
  */
 export async function installKubernetesPreset(options: { run?: Runner } = {}): Promise<McpPresetInstallResult> {
-  const override = binaryOverride();
+  const override = kubernetesPresetBinary();
   if (override && !fs.existsSync(override)) {
     throw new AssetError(`HOWLNESS_KUBERNETES_MCP_BINARY names a file that does not exist: ${override}`);
   }

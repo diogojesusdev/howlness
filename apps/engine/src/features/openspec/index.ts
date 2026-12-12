@@ -17,6 +17,8 @@ import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
 import { envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
 import { leadRole } from '../../coordination.js';
+import { listMcpServers } from '../../mcp.js';
+import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { registerRepoRoutes } from './repo-routes.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
 import { TargetRepos } from './repos.js';
@@ -132,6 +134,13 @@ export function registerOpenSpec(
 
   // The change master and the orchestrator each get their instruction; other tagged sessions
   // hear about their change; other sessions in a root get one line.
+  const jiraConfigured = (): boolean => {
+    try {
+      return listMcpServers('').some((server) => server.name === JIRA_SERVER_NAME && server.enabled);
+    } catch {
+      return false;
+    }
+  };
   const dropContributor = deps.sessions.addPromptContributor(({ record, scope }) => {
     const info = scope?.openspec;
     if (!info) return null;
@@ -139,7 +148,11 @@ export function registerOpenSpec(
     // The Copilot CLI reaches the same session tools over the engine's MCP endpoint.
     const tools = true;
     const viaMcp = record.backend === 'copilot';
-    if (role === 'change master') return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp });
+    if (role === 'change master') {
+      // Only tell it about Jira when this session asks for the server and the entry is on.
+      const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
+      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira });
+    }
     if (role === 'orchestrator') return orchestratorInstruction(info, { tools, viaMcp });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);

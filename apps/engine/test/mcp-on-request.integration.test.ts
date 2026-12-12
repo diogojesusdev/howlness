@@ -41,7 +41,8 @@ describe('on-request MCP servers (mock provider)', () => {
 
   it('installs the Kubernetes preset and attaches it only to the session that asks for it', async () => {
     const before = await harness.api<{ presets: McpPresetInfo[] }>('GET', '/api/mcp-presets');
-    expect(before.presets).toEqual([expect.objectContaining({ id: 'kubernetes', installed: true, configured: false })]);
+    expect(before.presets.map((preset) => preset.id)).toEqual(['kubernetes', 'jira']);
+    expect(before.presets.find((preset) => preset.id === 'kubernetes')).toMatchObject({ installed: true, configured: false });
 
     const installed = await harness.api<McpPresetInstallResult>('POST', '/api/mcp-presets/kubernetes/install', {});
     expect(installed.preset.configured).toBe(true);

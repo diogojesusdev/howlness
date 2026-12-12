@@ -38,7 +38,9 @@ import { listCopilotCli, toggleCopilotCli } from './copilot/cli-resources.js';
 import { importFromCopilot } from './copilot/import.js';
 import { toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
-import { installKubernetesPreset, mcpPresets } from './mcp-kubernetes.js';
+import { installKubernetesPreset } from './mcp-kubernetes.js';
+import { installJiraPreset } from './mcp-jira.js';
+import { mcpPresets } from './mcp-presets.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
@@ -343,8 +345,9 @@ async function main(): Promise<void> {
       }
     })
     // one-click MCP servers (`/api/mcp/:name` would swallow `/api/mcp/presets`)
-    .get('/api/mcp-presets', () => ({ presets: mcpPresets() }))
+    .get('/api/mcp-presets', () => ({ presets: mcpPresets({ jiraUrl: settings.get().jiraBaseUrl ?? null }) }))
     .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())
+    .post('/api/mcp-presets/jira/install', async () => installJiraPreset({ jiraUrl: settings.get().jiraBaseUrl ?? null }))
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (!COPILOT_ONLY && typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {

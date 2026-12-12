@@ -65,7 +65,7 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
  * `orchestratorInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */
-export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
+export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean } = { tools: true }): string {
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
     `You are the change master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
@@ -75,6 +75,9 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
       ? `Start every turn by calling openspec_status: it is the state right now, so trust it over your memory of earlier turns. For more detail read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/. You may run read-only git commands to check a fact, such as whether work was committed. If something may have changed, check it instead of guessing, and say what you could not check.`
       : `Read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/ to answer; you may run read-only git commands to check a fact.`,
     'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, use ask_user.',
+    options.jira
+      ? `This session has the Jira MCP tools (mcp-atlassian): read the Jira issue behind a key the user gives, or behind one the change is named after, with jira_get_issue before you decide what needs doing, and read a linked Confluence page with confluence_get_page. Read only: write to Jira or Confluence when the user asks.`
+      : '',
     options.tools
       ? 'When the user asks for something to be done or fixed (for example "address N4", "update the tasks", "rerun the code review"), always delegate it; never do it yourself and never only explain how. (1) Pick the existing session whose stage fits (a code fix goes to the Apply session, a spec change to Propose or Update change) and send it the whole request with message_session, unless it waits for the user\'s answer or is running. (2) If none fits, start the fitting stage with openspec_run_stage and put the full request in notes. (3) Ask the user only when it is unclear what they mean or which fits. Say in one line which session you delegated to and why.'
       : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.',
