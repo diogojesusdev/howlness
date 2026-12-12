@@ -229,6 +229,10 @@ For individual entries it:
 4. **Syncs** the primary checkout and pushes to `origin` if one exists. The worktree and branch remain; remove them
    later with `node scripts/worktree.mjs remove <slug>` when no longer needed.
 
+A landing rebuilds the page of this checkout, and a dev window (`npm run app`) that is open on it reloads when it
+does: that reload is the landing, not a crash. The window asks the engine for its state again and keeps the
+workspaces it shows while it waits, so a reload never looks like the repos and sessions were deleted.
+
 `land-status` shows each entry's current steps, and wait and run time once it ended. The full log, streamed
 step by step, is `.worktrees/logs/<entry>.log`.
 

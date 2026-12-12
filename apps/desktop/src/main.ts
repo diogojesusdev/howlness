@@ -17,6 +17,14 @@ const syncVisibility = () => document.documentElement.classList.toggle('hl-windo
 document.addEventListener('visibilitychange', syncVisibility);
 syncVisibility();
 
+// The engine can go away under a window that stays open: a landing rebuilds and reloads the page, a tray restart
+// swaps the engine, and a reload can read the state before the engine has its workspaces. Reading it again whenever
+// the window is looked at lets an empty rail heal itself; cheap and idempotent, and the store keeps what it shows
+// while the read is unsure.
+const refreshStateIfVisible = () => { if (!document.hidden) void store.retryState(); };
+document.addEventListener('visibilitychange', refreshStateIfVisible);
+window.addEventListener('focus', refreshStateIfVisible);
+
 // In the desktop window an HTML5 file drop reaches the composer and question cards
 // (Electron has no native drag-drop handler to get in the way). The flip side is that
 // a file dropped anywhere else would navigate this single-page app to the file, so

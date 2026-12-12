@@ -90,6 +90,9 @@ npm run dev:fake   # engine + UI with the deterministic mock model, no key neede
 npm run app        # the desktop window
 ```
 
+Run from source, the window reloads as soon as the page sources change (a landing on this checkout does too) and
+re-reads the engine state, so the repos and sessions it shows come back with it instead of looking deleted.
+
 Running from source, the test suites, the UI-testing tools and packaging are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 Contributions go through per-session worktrees and a verification gate: read [AGENTS.md](AGENTS.md) first.
 

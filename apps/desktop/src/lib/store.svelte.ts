@@ -60,6 +60,7 @@ import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { ChatCache } from './chatCache';
+import { nextAppState, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 
 /** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
@@ -108,6 +109,11 @@ class Store {
   app = $state<AppState | null>(null);
   loading = $state(true);
   connected = $state(false);
+  /**
+   * `/api/state` has not brought the workspaces back yet (it answered with none, or not at all): the rail says so
+   * and offers Retry instead of looking like the repos were removed. The conversation keeps working meanwhile.
+   */
+  stateRetrying = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
   tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
@@ -195,6 +201,13 @@ class Store {
   #bootId: string | null = null;
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
+  /** An empty state was confirmed: another `/api/state` without workspaces is no longer a raced read. */
+  #emptySettled = false;
+  /** Which wait of `STATE_RETRY_DELAYS_MS` comes next. */
+  #stateStep = 0;
+  #stateTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The retry read in flight, so focus and visibility firing together ask the engine once. */
+  #stateRead: Promise<void> | null = null;
   #trayTimer: ReturnType<typeof setTimeout> | null = null;
   #eventListeners = new Set<(event: EngineEvent) => void>();
   /** Recent conversations, so a session that is opened again shows at once instead of blanking and reloading. */
@@ -226,10 +239,7 @@ class Store {
         });
         this.#booted = true;
       }
-      const lastScope = localStorage.getItem('howlness.scope');
-      const scope = this.app?.scopes.find((s) => s.id === lastScope) ?? this.app?.scopes[0] ?? null;
-      if (scope) await this.selectScope(scope.id);
-      else this.loading = false;
+      await this.openRememberedScope();
     } catch (error) {
       this.loading = false;
       this.error = error instanceof Error ? error.message : String(error);
@@ -243,8 +253,33 @@ class Store {
     }
   }
 
-  async loadState(): Promise<void> {
-    const state = await api.get<AppState>('/api/state');
+  /** Opens the workspace the user last had open, else the first one; nothing when the engine has none. */
+  async openRememberedScope(): Promise<void> {
+    const lastScope = localStorage.getItem('howlness.scope');
+    const scope = this.app?.scopes.find((s) => s.id === lastScope) ?? this.app?.scopes[0] ?? null;
+    if (scope) await this.selectScope(scope.id);
+    else this.loading = false;
+  }
+
+  /**
+   * Reads the engine state. `confirming` marks a read whose empty answer is believed: the retry that follows a
+   * refused one, and the reads a user action asked for (`refreshState`). See `nextAppState`.
+   */
+  async loadState(confirming = false): Promise<void> {
+    const incoming = await api.get<AppState>('/api/state');
+    const decision = nextAppState(this.app, incoming, { settled: this.#emptySettled, confirming });
+    if (decision.retry) {
+      const shown = this.app?.scopes.length ?? 0;
+      this.app = decision.state;
+      this.stateRetrying = true;
+      console.warn(`howlness: refused a state with no workspaces (${shown} shown before, 0 in the answer); asking the engine again`);
+      this.#scheduleStateRetry();
+      return;
+    }
+    this.#emptySettled = decision.state.scopes.length === 0;
+    this.stateRetrying = false;
+    this.#stopStateRetry();
+    const state = decision.state;
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
     this.models = state.models;
@@ -267,6 +302,9 @@ class Store {
     // request waits in the engine until the runtime is ready) instead of
     // leaving the picker empty until the next full state refresh.
     if (state.models.length === 0) void this.loadModels();
+    // The refused state left the window with no workspace to show (a reload that read the engine too early):
+    // now that the workspaces are back, open the one the user last had open, as boot does.
+    if (confirming && this.scopeId === null && state.scopes.length > 0) await this.openRememberedScope();
   }
 
   /**
@@ -314,12 +352,66 @@ class Store {
     }
   }
 
+  /**
+   * Reads the state after something the user asked for (add, remove, rename, archive…). Its answer is believed:
+   * removing the last repo really does empty the rail. Reads nobody asked for — boot, a reconnected socket, the
+   * window coming back into view — refuse an empty answer once and ask again instead (see `nextAppState`).
+   */
   async refreshState(): Promise<void> {
     try {
-      await this.loadState();
+      await this.loadState(true);
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /**
+   * Reads the state again after anything that can have changed it: the window coming back into view, the socket
+   * reconnecting, the rail's Retry. A failing request keeps the window as it is and asks again on the ladder, so a
+   * restarted or reloading engine heals itself instead of leaving an empty rail.
+   */
+  async retryState(): Promise<void> {
+    this.#stopStateRetry();
+    await this.#readState();
+  }
+
+  /** One look at the state after a refused or failed one, and the next wait if the window is still unsure. */
+  async #readState(): Promise<void> {
+    if (this.#stateRead) return this.#stateRead;
+    const read = (async () => {
+      try {
+        // While the window is already unsure, this look is the one that settles it (see `nextAppState`).
+        await this.loadState(this.stateRetrying);
+      } catch (error) {
+        this.stateRetrying = true;
+        console.warn(`howlness: could not read the engine state (${error instanceof Error ? error.message : String(error)}); keeping the workspaces the window shows`);
+      }
+      if (this.stateRetrying) this.#scheduleStateRetry();
+    })();
+    this.#stateRead = read;
+    try {
+      await read;
+    } finally {
+      this.#stateRead = null;
+    }
+  }
+
+  /** Waits before the next look; once the ladder is spent, the rail's Retry is the way back. */
+  #scheduleStateRetry(): void {
+    if (this.#stateTimer !== null) return;
+    const delay = stateRetryDelay(this.#stateStep);
+    if (delay === null) return;
+    this.#stateStep += 1;
+    this.#stateTimer = setTimeout(() => {
+      this.#stateTimer = null;
+      void this.#readState();
+    }, delay);
+  }
+
+  #stopStateRetry(): void {
+    if (this.#stateTimer !== null) clearTimeout(this.#stateTimer);
+    this.#stateTimer = null;
+    this.#stateStep = 0;
   }
 
   connect(): void {
@@ -339,7 +431,7 @@ class Store {
       // event cursor when its bootId changed.
       if (this.#opens > 1) {
         api.invalidateReads();
-        void this.refreshState();
+        void this.retryState();
       }
     };
     socket.onmessage = (message) => {

@@ -933,7 +933,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     </form>
   {/if}
 
-  {#if (store.app?.scopes.length ?? 0) === 0 && !adding}
+  {#if store.stateRetrying}
+    <!-- The state read came back without the workspaces (or did not come back): say so instead of "Nothing added yet". -->
+    <div class="hz-rail-reconnect">
+      <span class="ws-faint small">Reconnecting to the engine…</span>
+      <Button size="sm" title="Ask the engine for your repos and folders again" onclick={() => void store.retryState()}>Retry</Button>
+    </div>
+  {:else if (store.app?.scopes.length ?? 0) === 0 && !adding}
     <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a top-level session with <strong>+ New Session</strong>.</p>
   {/if}
 
@@ -1192,6 +1198,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 </div>
 
 <style>
+  .hz-rail-reconnect { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }
   .hz-scope-edit { cursor: default; }
   .hz-rename-action { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
   .hz-rename-action:hover:not(:disabled), .hz-rename-action:focus-visible { color: var(--primary); background: rgba(240, 228, 212, 0.1); }
