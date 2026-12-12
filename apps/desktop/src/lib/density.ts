@@ -129,3 +129,37 @@ export function readsPreview(tools: readonly ToolItem[], limit = 3): string {
   const shown = [...new Set(names)].slice(0, limit).join(', ');
   return names.length > limit ? `${shown}, +${names.length - limit}` : shown;
 }
+
+/** One row of the live strip: a thought, a note the agent wrote between tool calls, or a tool call. */
+export interface LiveStep { id: string; kind: 'thought' | 'note' | 'tool'; text: string; state?: 'running' | 'ok' | 'failed'; }
+
+const oneLine = (text: string, last = false) => {
+  const lines = text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return (last ? lines.at(-1) : lines[0])?.slice(0, 160) ?? '';
+};
+
+/** A finished or running tool call as a short row: its name and what it is about ("bash npm run check"). */
+export function toolSummary(item: ToolItem): string {
+  const name = item.name.startsWith('mcp__') ? item.name.split('__').slice(1).join(' · ') : item.name;
+  const target = toolTarget(item);
+  return target ? `${name} ${/^(read|edit|write)/i.test(item.name) ? baseName(target) : target}` : name;
+}
+
+/**
+ * The newest steps of the turn that is running, oldest first, for the strip pinned above the composer: reasoning,
+ * the notes written between tool calls and the tool calls, one line each. `thought` is the reasoning still streaming,
+ * shown as the newest row. Reasoning lives here and only here (and in `full`): once the turn ends the strip is gone.
+ */
+export function liveSteps(timeline: readonly TimelineItem[], thought: string, limit = 4): { steps: LiveStep[]; earlier: number } {
+  let from = 0;
+  timeline.forEach((item, index) => { if (item.kind === 'user') from = index + 1; });
+  const rows: LiveStep[] = [];
+  for (const item of timeline.slice(from)) {
+    if (item.kind === 'thinking') { const text = oneLine(item.text); if (text) rows.push({ id: item.id, kind: 'thought', text }); }
+    else if (item.kind === 'assistant') { const text = oneLine(item.text); if (text) rows.push({ id: item.id, kind: 'note', text }); }
+    else if (item.kind === 'tool') rows.push({ id: item.id, kind: 'tool', text: toolSummary(item), state: isPending(item) ? 'running' : item.ok === false ? 'failed' : 'ok' });
+  }
+  const streaming = oneLine(thought, true);
+  if (streaming) rows.push({ id: 'streaming-thought', kind: 'thought', text: streaming, state: 'running' });
+  return { steps: rows.slice(-limit), earlier: Math.max(0, rows.length - limit) };
+}

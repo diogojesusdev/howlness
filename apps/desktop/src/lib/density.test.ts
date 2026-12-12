@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { isQuietItem, liveActivity, parseDensity, readsLabel, readsPreview, stepRows, toolActivity, type Density } from './density';
+import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, toolActivity, type Density } from './density';
 
 const at = '2026-01-01T00:00:00Z';
 let n = 0;
@@ -77,5 +77,26 @@ describe('liveActivity', () => {
 
   it('says what a file tool touches by its file name', () => {
     expect(toolActivity(tool('edit', { path: 'apps/desktop/src/x.ts' }))).toBe('Editing x.ts');
+  });
+});
+
+describe('liveSteps', () => {
+  const user: TimelineItem = { kind: 'user', id: 'u', at, text: 'go' };
+  const think = (text: string): TimelineItem => ({ kind: 'thinking', id: `th${(n += 1)}`, at, text });
+  const note = (text: string): TimelineItem => ({ kind: 'assistant', id: `a${(n += 1)}`, at, text });
+
+  it('lists only the running turn, one line each, with the streaming thought newest', () => {
+    const old = tool('bash', { command: 'old' });
+    const run = tool('bash', { command: 'npm run check' }, { ok: undefined, resultText: undefined });
+    const out = liveSteps([old, user, think('Look at the tests\nthen more'), note('Now the fix.'), tool('read', { path: 'a/b/x.ts' }), run], 'first\nStill working it out');
+    expect(out.steps.map((step) => `${step.kind}:${step.text}`)).toEqual([
+      'note:Now the fix.', 'tool:read x.ts', 'tool:bash npm run check', 'thought:Still working it out',
+    ]);
+    expect(out.steps.map((step) => step.state)).toEqual([undefined, 'ok', 'running', 'running']);
+    expect(out.earlier).toBe(1);
+  });
+
+  it('marks a failed tool call', () => {
+    expect(liveSteps([user, tool('bash', { command: 'x' }, { ok: false })], '').steps[0].state).toBe('failed');
   });
 });

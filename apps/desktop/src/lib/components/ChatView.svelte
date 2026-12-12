@@ -19,7 +19,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
-import { DENSITIES, isQuietItem, liveActivity, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
+import { DENSITIES, isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -38,6 +38,7 @@ import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
 import Thinking from './Thinking.svelte';
+import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
 import { appendQuote, foldCancelled } from '../messageActions';
@@ -264,6 +265,7 @@ $effect(() => () => {
 
 const liveText = $derived(rendered.text);
 const live = $derived(liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
+const strip = $derived(live ? liveSteps(store.timeline, rendered.thinking) : null);
 const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 
 $effect(() => {
@@ -1091,12 +1093,7 @@ const kindLabel = $derived(session && !lead
             {#if liveText}<Markdown text={liveText} streaming />{/if}
           </div>
         {/if}
-        {#if live}
-          <div class="ws-working hl-live" role="status" aria-live="off">
-            <Spinner size={10} /> <span class="hl-live-label">{live.label}…</span>
-            {#if liveSeconds !== null}<span class="ws-faint">{liveSeconds}s</span>{/if}
-          </div>
-        {:else if resumable}
+        {#if resumable && !live}
           <div class="banner small hl-error-banner">
             <span>The app stopped while this session was working, so its last turn did not finish.</span>
             <Button size="sm" class={` ${retrying ? 'is-busy' : ''}`} disabled={retrying} title="Continue the same task from where it stopped" onclick={retry}>
@@ -1130,6 +1127,7 @@ const kindLabel = $derived(session && !lead
   {/if}
 
   <div class="hl-composer-wrap">
+    {#if live && strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={live.label} seconds={liveSeconds} />{/if}
     {#if store.queueItems.length > 0 && !draft}
       <div class="hl-queue" aria-label="Queued messages">
         <div class="hl-queue-head">
@@ -1295,8 +1293,6 @@ const kindLabel = $derived(session && !lead
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
   .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
   .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
-  .hl-live { display: flex; align-items: center; gap: 7px; font: 11.5px var(--mono); }
-  .hl-live-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-reads-body { display: grid; gap: 4px; padding: 4px 0 2px 14px; }
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
