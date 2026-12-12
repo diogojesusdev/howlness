@@ -175,7 +175,6 @@ export interface RelatedInfo {
   progress: string;
   /** When it last did something (the caller formats it). */
   activityAt: string;
-  result: string;
 }
 
 /** What a session button shows besides its title. */
@@ -190,6 +189,5 @@ export function relatedInfo(session: SessionSummary): RelatedInfo {
     where,
     progress: total > 0 ? `${session.todosDone ?? 0}/${total} todos` : '',
     activityAt: session.lastTurnEndedAt ?? session.updatedAt,
-    result: state === 'idle' && session.lastResult ? session.lastResult.replace(/\s+/g, ' ').slice(0, 110) : '',
   };
 }

@@ -93,16 +93,17 @@ describe('linksUnderReply', () => {
 });
 
 describe('relatedInfo', () => {
-  it('summarises state, change, progress and result without backend, model or branch', () => {
+  it('summarises state, change, progress and activity without the last message, backend, model or branch', () => {
     const info = relatedInfo(session('a', {
       state: 'idle', backend: 'copilot', model: 'claude-sonnet-5.5', branch: 'howl/add-x', openspec: { change: 'add-x', stage: 'apply' },
       todosDone: 2, todosTotal: 5, lastResult: 'All  green\nnow', lastTurnEndedAt: '2026-01-02T00:00:00Z',
     }));
-    expect(info).toMatchObject({ state: 'idle', stateLabel: 'Idle', where: 'add-x · apply', progress: '2/5 todos', result: 'All green now' });
+    expect(info).toMatchObject({ state: 'idle', stateLabel: 'Idle', where: 'add-x · apply', progress: '2/5 todos', activityAt: '2026-01-02T00:00:00Z' });
+    expect(info).not.toHaveProperty('result');
+    expect(Object.values(info)).not.toContain('All green now');
     expect(info).not.toHaveProperty('engine');
     expect(Object.values(info)).not.toContain('howl/add-x');
     expect(relatedInfo(session('b', { state: 'interrupted', branch: 'howl/x' }))).toMatchObject({ stateLabel: 'Stopped', state: 'error', where: '' });
-    expect(relatedInfo(session('c', { state: 'running', lastResult: 'x' })).result).toBe('');
   });
 });
 

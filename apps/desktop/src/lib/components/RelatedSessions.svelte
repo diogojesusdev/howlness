@@ -9,8 +9,7 @@ import StateMark from './StateMark.svelte';
 /**
  * "Related sessions" under a reply: a button per session the reply launched, messaged, linked or mentions.
  * A click opens it; the button shows what is useful at a glance (state, relation, the OpenSpec change it
- * works on, progress, last activity, and the last result once it finished) — never the backend, the model
- * or the branch.
+ * works on, progress and last activity) — never the backend, the model or the branch.
  */
 let { refs, note = 'Related sessions' }: { refs: Array<RelatedRef | { id: string; relation?: Relation }>; note?: string } = $props();
 
@@ -26,7 +25,7 @@ const rows = $derived(refs.map((ref) => {
     {#each rows as { ref, session, info } (ref.id)}
       {#if session && info}
         <button type="button" class="hl-rel-card" class:needs={info.state === 'needs'} class:failed={info.state === 'error'}
-          title={`${session.title}\n${info.result || info.stateLabel}`} onclick={() => store.openSession(session.scopeId, session.id)}>
+          title={`${session.title}\n${info.stateLabel}`} onclick={() => store.openSession(session.scopeId, session.id)}>
           <span class="hl-rel-head">
             <StateMark state={stateMark(session)} />
             {#if session.emoji}<span aria-hidden="true">{session.emoji}</span>{/if}
@@ -40,7 +39,6 @@ const rows = $derived(refs.map((ref) => {
             {#if info.progress}<span>{info.progress}</span>{/if}
             <span class="hl-rel-time">{fmtTime(info.activityAt)}</span>
           </span>
-          {#if info.result}<span class="hl-rel-result">{info.result}</span>{/if}
         </button>
       {:else}
         <button type="button" class="hl-rel-card" disabled title="This session is not available any more">
@@ -69,5 +67,4 @@ const rows = $derived(refs.map((ref) => {
   .hl-rel-state.needs { color: var(--warn); }
   .hl-rel-state.error { color: var(--error); }
   .hl-rel-time { margin-left: auto; color: var(--faint); }
-  .hl-rel-result { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
