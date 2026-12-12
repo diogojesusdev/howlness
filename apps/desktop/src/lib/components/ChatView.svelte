@@ -1270,7 +1270,7 @@ const kindLabel = $derived(session && !lead
               {#if item.text}<div class="ws-sa-reply">{item.text.slice(0, 600)}{item.text.length > 600 ? '…' : ''}</div>{/if}
             </div>
           {:else if item.kind === 'next'}
-            <NextSteps steps={item.steps} />
+            <NextSteps id={item.id} steps={item.steps} />
           {:else if item.kind === 'links' && !coveredLinks.has(item.id)}
             <RelatedSessions refs={item.sessionIds.map((id) => ({ id, relation: 'linked' as const }))} note={item.note ?? 'Related sessions'} />
           {:else if item.kind === 'cancelled'}

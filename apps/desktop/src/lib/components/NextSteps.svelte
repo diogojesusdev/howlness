@@ -1,26 +1,46 @@
+<script module lang="ts">
+  /** Blocks the user dismissed, by timeline item id: a re-created block of the same turn stays hidden. */
+  const dismissedBlocks = new Set<string>();
+</script>
+
 <script lang="ts">
 import Button from '../ui/Button.svelte';
 import type { NextEffect, NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
-import { planSelection, planStep } from '../nextSteps';
+import { planSelection, planStep, stepPreview, stepScope } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, startStage } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
 
 /**
- * "Next steps" under a reply: one button per step the agent proposed. A step is a typed action
- * (packages/protocol/src/next-actions.ts); a click only selects it, "Run selected" runs the selection, and the repo-touching ones
- * (commit, push, PR, checks) are sent to the agent as a prompt, so its approvals apply.
+ * "Next steps" under a reply: one row per step the agent proposed, with a hint saying what it does and a tag
+ * saying where it runs. A step is a typed action (packages/protocol/src/next-actions.ts); a click only selects it,
+ * "Run selected" runs the selection, and the repo-touching ones (commit, push, PR, checks) are sent to the agent as a
+ * prompt, so its approvals apply.
  */
-let { steps }: { steps: NextStepItem[] } = $props();
+let { id = '', steps }: { id?: string; steps: NextStepItem[] } = $props();
 
 let busy = $state(false);
 /** Labels of the steps picked so far; a click toggles, "Run selected" executes. */
 let selected = $state<Set<string>>(new Set());
 let ran = $state<Set<string>>(new Set());
+/** Dismiss hides this block for its turn: the id remembers that across a re-render of the same turn. */
+let dismissedHere = $state(false);
+const hidden = $derived(dismissedHere || (!!id && dismissedBlocks.has(id)));
 
-const plans = $derived(steps.map((step) => ({ step, plan: planStep(step) })));
+const sessionChange = $derived(store.session(store.sessionId ?? '')?.openspec?.change);
+const plans = $derived(steps.map((step) => {
+  const plan = planStep(step);
+  return {
+    step,
+    plan,
+    where: plan.effect ? stepScope(plan.effect, sessionChange) : '',
+    sent: stepPreview(step, plan.effect),
+  };
+}));
 const picked = $derived(steps.filter((step) => selected.has(step.label)));
 
 function toggle(label: string) {
@@ -28,6 +48,11 @@ function toggle(label: string) {
   if (next.has(label)) next.delete(label);
   else next.add(label);
   selected = next;
+}
+
+function dismiss() {
+  dismissedHere = true;
+  if (id) dismissedBlocks.add(id);
 }
 
 /** The change an OpenSpec effect works on: its own, or the one of this session. */
@@ -114,14 +139,33 @@ async function runSelected() {
 }
 </script>
 
+{#if !hidden}
 <div class="hl-next" role="group" aria-label="Proposed next steps">
-  <span class="hl-next-label">Next steps · pick one or more</span>
-  <div class="hl-next-buttons">
-    {#each plans as { step, plan } (step.label)}
-      <Button size="sm" icon={selected.has(step.label) || ran.has(step.label) ? 'check' : plan.icon} pressed={selected.has(step.label)}
-        busy={busy && selected.has(step.label)} disabled={busy || !plan.effect} title={plan.problem ?? step.prompt} onclick={() => toggle(step.label)}>
-        {step.label}
-      </Button>
+  <div class="hl-next-head">
+    <span class="hl-next-label">Next steps · pick one or more</span>
+    <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
+  </div>
+  <div class="hl-next-list">
+    {#each plans as { step, plan, where, sent } (step.label)}
+      <div class="hl-next-step" class:on={selected.has(step.label)}>
+        <button type="button" class="hl-next-pick" aria-pressed={selected.has(step.label)} disabled={busy || !plan.effect}
+          title={plan.problem ?? step.prompt} onclick={() => toggle(step.label)}>
+          <span class="hl-next-icon">
+            {#if busy && selected.has(step.label)}<Spinner size={12} />{:else}<Icon name={selected.has(step.label) || ran.has(step.label) ? 'check' : plan.icon} size={14} />{/if}
+          </span>
+          <span class="hl-next-text">
+            <span class="hl-next-title">{step.label}</span>
+            {#if step.hint}<span class="hl-next-hint">{step.hint}</span>{/if}
+          </span>
+          {#if where}<span class="hl-next-where">{where}</span>{/if}
+        </button>
+        {#if sent}
+          <details class="hl-next-sent">
+            <summary>What will be sent</summary>
+            <div class="hl-next-prompt">{sent}</div>
+          </details>
+        {/if}
+      </div>
     {/each}
   </div>
   {#if picked.length > 0}
@@ -131,10 +175,43 @@ async function runSelected() {
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .hl-next { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
-  .hl-next-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  .hl-next-buttons { display: flex; gap: 7px; flex-wrap: wrap; }
+  .hl-next-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .hl-next-label { flex: 1; font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .hl-next-list { display: grid; gap: 6px; }
+  .hl-next-step { border: 1px solid var(--border); background: rgba(240, 228, 212, 0.02); }
+  .hl-next-step.on { border-color: rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.08); }
+  .hl-next-pick {
+    display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 7px 9px;
+    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .hl-next-pick:hover:not(:disabled) { background: rgba(240, 228, 212, 0.04); }
+  .hl-next-pick:disabled { opacity: .55; cursor: default; }
+  .hl-next-pick:focus-visible, .hl-next-sent > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .hl-next-icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--muted); }
+  .hl-next-step.on .hl-next-icon { color: var(--accent); }
+  .hl-next-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .hl-next-title { font-size: 12.5px; font-weight: 600; }
+  .hl-next-hint { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+  .hl-next-where {
+    flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding-top: 2px; color: var(--faint); font: 10.5px var(--mono);
+  }
+  .hl-next-sent { padding: 0 9px 6px 31px; }
+  .hl-next-sent > summary {
+    display: inline-flex; align-items: center; list-style: none; cursor: pointer;
+    color: var(--faint); font: 10.5px var(--mono);
+  }
+  .hl-next-sent > summary::-webkit-details-marker { display: none; }
+  .hl-next-sent > summary::before { content: '▸'; margin-right: 5px; font-size: 10px; }
+  .hl-next-sent[open] > summary::before { content: '▾'; }
+  .hl-next-sent > summary:hover { color: var(--muted); }
+  .hl-next-prompt {
+    margin-top: 4px; padding: 6px 8px; border-left: 1px solid var(--border); max-height: 180px; overflow-y: auto;
+    color: var(--muted); font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
   .hl-next-run { display: flex; align-items: center; gap: 8px; }
 </style>

@@ -1,4 +1,4 @@
-import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
 import { normalizeNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
@@ -337,9 +337,12 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       label: 'Suggest next steps',
       description:
         `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply whenever a sensible next step exists. `
-        + 'Nothing runs until the user clicks. Each step has a short button label and an `action` of one of these kinds '
+        + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
         + describeNextActions()
+        + '\nA `label` must make sense with your reply deleted: never "option A", "1+2", "the second one" or a reference to a numbered part of your message. '
+        + 'A `hint` says what the step will do and where it runs, in one sentence. '
+        + 'Offer a block only when the reply genuinely leaves a choice; 1 to 3 steps is usually enough, and alternative branches are separate steps the user picks one of, not things to pick together. '
         + '\nThe openspec_* kinds only work in a folder that uses OpenSpec; offer the stage that fits where the change stands (e.g. code review and code quality after Apply, open PR once checks are green).',
       promptSnippet: 'suggest_next_steps: offer typed action buttons for what the user could do next.',
       parameters: schema({
@@ -349,7 +352,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           items: {
             type: 'object',
             properties: {
-              label: { type: 'string', description: 'Short button label (up to 60 characters).' },
+              label: { type: 'string', description: 'Short button label that makes sense on its own, without the reply (up to 60 characters).' },
+              hint: { type: 'string', description: `One plain sentence saying what the step will do and where it runs (up to ${NEXT_STEP_HINT_MAX} characters); shown under the label.` },
               action: nextActionJsonSchema(),
               // Older shape, still accepted: a prompt run here / in a new session, or a link.
               prompt: { type: 'string', description: 'Deprecated: use action.' },

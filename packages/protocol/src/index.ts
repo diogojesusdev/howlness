@@ -1737,6 +1737,8 @@ export interface Approval {
 
 export interface NextStepItem {
   label: string;
+  /** One sentence saying what the step will do and where it runs, shown under the label. */
+  hint?: string;
   /** What the step does, in words (the tooltip); for a typed `action` it is derived from it. */
   prompt: string;
   /** Older steps: a free prompt run here, in a new session, or a link. New ones carry an `action`. */

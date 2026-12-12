@@ -168,6 +168,9 @@ export const isOpenSpecAction = (kind: string): boolean => kind.startsWith('open
 /** Most steps one `suggest_next_steps` call may show. */
 export const MAX_NEXT_STEPS = 4;
 
+/** Longest hint a step keeps: one plain sentence under its label. */
+export const NEXT_STEP_HINT_MAX = 140;
+
 export type NextActionResult = { ok: true; action: NextAction } | { ok: false; error: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);

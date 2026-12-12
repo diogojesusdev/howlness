@@ -6,8 +6,9 @@ Two things shown under an agent reply. Both are buttons; nothing runs until the 
 
 The block shows at every view density, quiet included, like the related-sessions card below.
 
-The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, action }`. howlness decides what an action can be:
-the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/src/next-actions.ts).
+The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, hint?, action }`. A label has to make sense on its
+own; `hint` is one plain sentence (140 characters at most) saying what the step does and where it runs. howlness decides
+what an action can be: the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/src/next-actions.ts).
 
 | Kind | Params | One click does |
 |---|---|---|
@@ -35,6 +36,8 @@ How it stays safe:
 - **OpenSpec actions** are refused by the engine outside a folder that uses OpenSpec, and when neither the action nor the
   session names a change. `openspec_sonarqube` fails at click time with the runner's reason when the folder has not turned
   that check on. They only start stages; the stage prompts and gates are the OpenSpec feature's own.
+- **Readable before clicking.** A row shows the bold label, the muted hint and where it runs (this session, a new session and
+  its preset, a change, a link). A folded "What will be sent" shows the prompt, and Dismiss hides the block for that turn only.
 - Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
 
 ## Selecting and running

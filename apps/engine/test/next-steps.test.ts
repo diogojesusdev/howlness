@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEXT_ACTION_KINDS, nextActionJsonSchema, parseNextAction, resolveNextAction } from '@howlness/protocol';
+import { NEXT_ACTION_KINDS, NEXT_STEP_HINT_MAX, nextActionJsonSchema, parseNextAction, resolveNextAction } from '@howlness/protocol';
 import { normalizeNextSteps } from '../src/next-steps.js';
 
 describe('next-step action registry', () => {
@@ -64,6 +64,26 @@ describe('normalizeNextSteps', () => {
       ['Here', 'send_prompt'], ['New', 'start_session'], ['Docs', 'open_url'], ['Run lint', 'run_check'],
     ]);
     expect(steps[1]!.action).toMatchObject({ title: 'New' });
+  });
+
+  it('keeps a trimmed hint, caps it, and leaves an absent or empty one out', () => {
+    const long = `  ${'x'.repeat(NEXT_STEP_HINT_MAX + 20)}  `;
+    const { steps, errors } = normalizeNextSteps([
+      { label: 'A', hint: '  Runs verify here and reports back.  ', action: { kind: 'run_check', check: 'verify' } },
+      { label: 'B', hint: long, prompt: 'p' },
+      { label: 'C', hint: '   ', prompt: 'p' },
+      { label: 'D', hint: 42, prompt: 'p' },
+    ]);
+    expect(errors).toEqual([]);
+    expect(steps[0]!.hint).toBe('Runs verify here and reports back.');
+    expect(steps[1]!.hint).toHaveLength(NEXT_STEP_HINT_MAX);
+    expect(steps[2]).not.toHaveProperty('hint');
+    expect(steps[3]).not.toHaveProperty('hint');
+  });
+
+  it('leaves a step that has no hint exactly as it was', () => {
+    const { steps } = normalizeNextSteps([{ label: 'E', prompt: 'p' }]);
+    expect(steps).toEqual([{ label: 'E', prompt: 'p', action: { kind: 'send_prompt', prompt: 'p' } }]);
   });
 
   it('drops bad steps and names them, caps at four, and checks session ids', () => {

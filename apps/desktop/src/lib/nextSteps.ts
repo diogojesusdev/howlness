@@ -35,6 +35,34 @@ export function planStep(step: NextStepItem): StepPlan {
   return { effect: resolveNextAction(reparsed.action), icon: NEXT_ACTION_SPECS[reparsed.action.kind].icon as IconName };
 }
 
+/** Where a step runs, for the small tag beside its label. */
+export function stepScope(effect: NextEffect, sessionChange?: string): string {
+  switch (effect.type) {
+    case 'message':
+      return 'this session';
+    case 'session':
+      return ['new session', effect.preset, effect.worktree ? 'worktree' : ''].filter(Boolean).join(' · ');
+    case 'stage':
+    case 'stage_next':
+    case 'open_change': {
+      const change = effect.change ?? sessionChange;
+      return change ? `opens ${change}` : 'opens the change';
+    }
+    case 'open_session':
+    case 'message_session':
+      return 'another session';
+    case 'open_url':
+      return 'link';
+  }
+}
+
+/** The text a step sends, for its "What will be sent" disclosure. */
+export function stepPreview(step: NextStepItem, effect: NextEffect | null): string {
+  if (effect?.type === 'message') return effect.text;
+  if (effect?.type === 'session') return effect.prompt;
+  return step.prompt;
+}
+
 export interface SelectionPlan {
   /** One prompt for this session: the message-style steps in order (a single one is sent as it is), or null. */
   message: string | null;

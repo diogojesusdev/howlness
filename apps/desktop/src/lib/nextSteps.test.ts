@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NextStepItem } from '@howlness/protocol';
-import { planSelection, planStep } from './nextSteps';
+import { planSelection, planStep, stepPreview, stepScope } from './nextSteps';
 
 describe('planStep', () => {
   it('resolves a typed action to its effect and icon', () => {
@@ -19,6 +19,31 @@ describe('planStep', () => {
     expect(plan.effect).toBeNull();
     expect(plan.problem).toContain('http or https');
     expect(planStep({ label: 'x', prompt: '', kind: 'open' }).effect).toBeNull();
+  });
+});
+
+describe('stepScope', () => {
+  it('says where each kind of step runs', () => {
+    expect(stepScope({ type: 'message', text: 'go' })).toBe('this session');
+    expect(stepScope({ type: 'session', prompt: 'p' })).toBe('new session');
+    expect(stepScope({ type: 'session', prompt: 'p', preset: 'explorer' })).toBe('new session · explorer');
+    expect(stepScope({ type: 'session', prompt: 'p', preset: 'explorer', worktree: true })).toBe('new session · explorer · worktree');
+    expect(stepScope({ type: 'stage', stage: 'Apply', change: 'add-x' })).toBe('opens add-x');
+    expect(stepScope({ type: 'stage', stage: 'Apply' }, 'mine')).toBe('opens mine');
+    expect(stepScope({ type: 'stage_next' })).toBe('opens the change');
+    expect(stepScope({ type: 'open_change', change: 'c' })).toBe('opens c');
+    expect(stepScope({ type: 'open_session', sessionId: 's' })).toBe('another session');
+    expect(stepScope({ type: 'message_session', sessionId: 's', text: 't' })).toBe('another session');
+    expect(stepScope({ type: 'open_url', url: 'https://example.com' })).toBe('link');
+  });
+});
+
+describe('stepPreview', () => {
+  it('shows the text the step sends, or its description when it sends none', () => {
+    expect(stepPreview({ label: 'x', prompt: 'description', action: { kind: 'send_prompt', prompt: 'go' } }, { type: 'message', text: 'go' })).toBe('go');
+    expect(stepPreview({ label: 'x', prompt: 'description' }, { type: 'session', prompt: 'review it' })).toBe('review it');
+    expect(stepPreview({ label: 'x', prompt: 'Start the Apply stage' }, { type: 'stage', stage: 'Apply' })).toBe('Start the Apply stage');
+    expect(stepPreview({ label: 'x', prompt: 'broken' }, null)).toBe('broken');
   });
 });
 
