@@ -454,11 +454,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'clears it. This is not the task list: use todo_write for the steps.',
         promptSnippet: 'set_goal: keep the end state visible, and update it when it changes.',
         promptGuidelines: [
-          'Set the goal early for multi-step work: one sentence about the outcome, not the method.',
+          'Set the goal early for multi-step work: a short title of the outcome, about 8 words (under 70 characters), not the method; put detail in done_when.',
           'Set status "done" when it is met and "blocked" when something outside your control stops it.',
         ],
         parameters: schema({
-          objective: { type: 'string', description: 'The end state in one sentence. Pass an empty string to clear the goal.' },
+          objective: { type: 'string', description: 'The end state as a short title, about 8 words and under 70 characters. Pass an empty string to clear the goal.' },
           done_when: { type: 'string', description: 'How the user can tell it is done (optional).' },
           status: { type: 'string', enum: ['active', 'done', 'blocked'], description: 'Defaults to active; redefining keeps the current status unless given.' },
           note: { type: 'string', description: 'A short remark, e.g. what blocks it.' },
@@ -489,7 +489,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             items: {
               type: 'object',
               properties: {
-                content: { type: 'string', description: 'One step, short and specific.' },
+                content: { type: 'string', description: 'One step as a short title: an imperative of 3-6 words, under 40 characters, e.g. "Add retry to client". No explanations.' },
                 status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
               },
               required: ['content'],
