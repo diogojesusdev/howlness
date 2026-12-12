@@ -384,7 +384,9 @@ async function main(): Promise<void> {
     // scopes
     .post('/api/scopes', ({ body }) => {
       const input = jsonBody<{ kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }>(body);
-      return scopes.add(input);
+      const scope = scopes.add(input);
+      scopes.prepare(scope);
+      return scope;
     })
     .post('/api/scopes/scratch', () => scopes.scratch())
     .post('/api/scopes/order', ({ body }) => scopes.reorder(jsonBody<{ ids: string[] }>(body).ids))

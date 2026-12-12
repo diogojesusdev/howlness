@@ -45,6 +45,8 @@ export class ScopeStore {
   #scopes: Scope[] = [];
   #ordered = false;
   #hooks: ScopeHooks[] = [];
+  /** Clones in flight by scope id, so a session started mid-clone waits for it instead of wiping the half-written folder. */
+  #cloning = new Map<string, Promise<void>>();
 
   constructor() {
     const data = readJson<{ scopes?: Scope[]; ordered?: boolean }>(paths.scopes(), {});
@@ -209,9 +211,18 @@ export class ScopeStore {
     }
     if (!scope.host || !scope.repo) throw fail('repo scope without host/repo', 500);
     const dir = scope.path;
+    const running = this.#cloning.get(scope.id);
+    if (running) {
+      await running;
+      return dir;
+    }
     if (!fs.existsSync(path.join(dir, '.git'))) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      await cloneRepo({ host: scope.host, repo: scope.repo, dir });
+      const clone = (async () => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await cloneRepo({ host: scope.host!, repo: scope.repo!, dir });
+      })().finally(() => this.#cloning.delete(scope.id));
+      this.#cloning.set(scope.id, clone);
+      await clone;
       return dir;
     }
     await fetchOrigin(dir).catch(() => false);
@@ -227,6 +238,16 @@ export class ScopeStore {
       }
     }
     return dir;
+  }
+
+  /**
+   * Starts cloning a repo scope in the background, right after it is added, so the
+   * first session does not pay for it. A failure is only logged: the next
+   * `ensureCwd` retries and reports it to whoever needs the checkout.
+   */
+  prepare(scope: Scope): void {
+    if (scope.kind !== 'repo' || fs.existsSync(path.join(scope.path, '.git'))) return;
+    this.ensureCwd(scope).catch((error) => console.error(`[scopes] clone of ${scope.host}/${scope.repo} failed`, error));
   }
 
   /** Creates the isolated worktree for a session and returns its path. */
