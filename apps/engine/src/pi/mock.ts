@@ -130,7 +130,45 @@ export async function startMockProvider(): Promise<MockProvider> {
   };
 }
 
+/**
+ * A hand-off summary request (see handoff.ts): answered with the six sections and the session line it read, before any
+ * other rule, because the material quotes the old transcript and its [ask], [tool]… would otherwise fire.
+ */
+function handoffReply(messages: ChatMessage[]): string | null {
+  const system = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer')
+    .map((message) => textOf(message.content)).join('\n');
+  if (!system.includes('You write hand-off summaries')) return null;
+  const material = textOf([...messages].reverse().find((message) => message.role === 'user')?.content) ?? '';
+  const sessionLine = material.split('\n').find((line) => line.startsWith('Session ')) ?? 'an unknown session';
+  return [
+    '## Goal', `Carry on the work of ${sessionLine}`, '',
+    '## What was done', 'The mock read the transcript.', '',
+    '## Decisions', 'None.', '',
+    '## Files touched', 'None.', '',
+    '## Open questions', 'None.', '',
+    '## Next steps', '- Check the folder and continue.',
+  ].join('\n');
+}
+
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model = MOCK_MODEL_IDS[0] as string): Promise<void> {
+  const handoff = handoffReply(messages);
+  if (handoff !== null) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    const chunk = (delta: Record<string, unknown>, finish: string | null = null) => res.write(`data: ${JSON.stringify({
+      id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model,
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    })}\n\n`);
+    chunk({ role: 'assistant', content: '' });
+    for (const piece of chunkText(handoff, 64)) chunk({ content: piece });
+    chunk({ content: '' }, 'stop');
+    res.write(`data: ${JSON.stringify({
+      id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model, choices: [],
+      usage: { prompt_tokens: 900, completion_tokens: 120, total_tokens: 1020 },
+    })}\n\n`);
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
   const last = [...messages].reverse().find((message) => message.role === 'user');
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
   const text = (textOf(last?.content) ?? '').replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '');

@@ -1223,8 +1223,10 @@ export interface SessionSummary {
   /** This session's tool-approval mode; absent means the global setting decides. */
   approvals?: ApprovalMode | null;
   parentId?: string | null;
-  /** For orchestrator-started sessions. */
+  /** For orchestrator-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
+  /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */
+  continuedFrom?: string | null;
   /** For review sessions. */
   reviewId?: string | null;
   hasQuestions?: boolean;
@@ -1276,6 +1278,22 @@ export type AssetOrigin = 'builtin' | 'user' | 'project' | 'copilot';
 export type ResourceKind = 'skill' | 'agent' | 'mcp';
 
 /** `POST /api/resources/toggle`: turn resources on or off without deleting them. */
+/** POST /api/sessions/:id/handoff: continue the session in a new one on another backend or model. */
+export interface HandoffRequest {
+  backend: BackendId;
+  /** The model on that backend (`provider/id`, or `copilot/id`); unset uses the backend's default. */
+  model?: string | null;
+}
+
+export interface HandoffResult {
+  /** The new session; it is already running its first turn on the hand-off summary. */
+  session: SessionSummary;
+  /** How the summary was written: a model reference, or null when howlness assembled it without a model. */
+  summarisedBy: string | null;
+  /** Why no model wrote the summary, when one was tried and failed. */
+  summaryError?: string | null;
+}
+
 export interface ResourceToggleRequest {
   kind: ResourceKind;
   /** Ids to flip (skill name, agent id, MCP server name). Ignored when `all` is set. */

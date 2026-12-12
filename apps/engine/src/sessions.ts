@@ -12,6 +12,7 @@ import type {
   ContextOption,
   ContextTier,
   GoalStatus,
+  HandoffResult,
   MessageOrigin,
   MessageSender,
   ModelInfo,
@@ -48,6 +49,7 @@ import { textOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
+import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES } from './session-mode.js';
@@ -167,6 +169,8 @@ export interface SessionRecord {
    * task call: that session cannot answer a question until the child finishes.
    */
   parentWaits?: boolean | null;
+  /** The session this one continues ("Continue on another backend/model"). */
+  continuedFrom?: string | null;
   /** The session that last sent this one a message with message_session, and when. */
   messagedBy?: string | null;
   messagedAt?: string | null;
@@ -254,6 +258,8 @@ interface LiveSession {
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+/** A hand-off summary that takes longer than this is assembled without a model instead. */
+const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
 /** A long session can read a skill many times; the panel only needs recent history. */
@@ -668,6 +674,7 @@ export class SessionHost {
       ...(record.approvals ? { approvals: record.approvals } : {}),
       parentId: record.parentId ?? null,
       launchedBy: record.launchedBy ?? null,
+      continuedFrom: record.continuedFrom ?? null,
       reviewId: record.reviewId ?? null,
       ...(record.openspec ? { openspec: record.openspec } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
@@ -1309,7 +1316,7 @@ export class SessionHost {
         }
         const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
         await live.session!.steer(prompt);
-        this.#appendUser(live, text, attachments, options.from ?? 'resend', options.quotes, options.sender);
+        this.#appendUser(live, text, attachments, options.from, options.quotes, options.sender);
         return { queued: false };
       }
       if (mode === 'queue' || mode === 'steer' || !live.running) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender) };
@@ -1323,6 +1330,145 @@ export class SessionHost {
 
   async steer(sessionId: string, text: string): Promise<void> {
     await this.message(sessionId, text, [], { mode: 'steer' });
+  }
+
+  // ---------- hand-off: continue on another backend or model ----------
+
+  /**
+   * Continues a session in a new one on another backend or model: same workspace, folder, preset, skills, mode and
+   * approvals, started by the old one. Its first prompt is a hand-off summary of the old session, written by a model
+   * (the target model when it is a PI model, else the old session's PI model, else the default one) or, when no model
+   * can write it, assembled from the transcript and plan. The old session is left as it was, with a link to the new one.
+   */
+  async handoff(sessionId: string, input: { backend?: string | null; model?: string | null }): Promise<HandoffResult> {
+    const old = this.#records.get(sessionId);
+    if (!old) throw fail('session not found', 404);
+    if (old.parentId) throw fail('A sub-agent cannot be continued on its own: continue the session that started it.', 409);
+    if (old.kind === 'review' || leadRole(old)) {
+      throw fail('Only work sessions can be continued on another backend or model, not the orchestrator, a change master or a review.', 409);
+    }
+    if (old.cwd && !fs.existsSync(old.cwd)) {
+      throw fail('The folder of this session is gone (its worktree was removed), so it cannot be continued there.', 409);
+    }
+    const scope = this.#scopes.get(old.scopeId);
+    if (!scope) throw fail('The workspace of this session is gone.', 409);
+    const backend = parseBackend(String(input.backend ?? ''));
+    if (!backend) throw fail('Pick a backend: openrouter (PI) or copilot.', 400);
+    if (backend === 'copilot') {
+      if (!(await this.#copilot.ready())) {
+        throw fail(this.#copilot.cachedStatus()?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
+      }
+      // Its catalog loads on first use: a user on OpenRouter may never have opened it.
+      await this.#copilot.listModels().catch(() => []);
+    }
+    let model: string | undefined;
+    try {
+      model = this.validChoices({ model: input.model ?? undefined }, backend).model;
+    } catch (error) {
+      throw fail(messageOf(error), 400);
+    }
+    const oldBackend = old.backend ?? 'openrouter';
+    if (backend === oldBackend && (model ?? null) === (old.model ?? null)) {
+      throw fail('That is the backend and model this session already runs on.', 400);
+    }
+
+    const { meta } = this.#metaOf(old.id);
+    const source: HandoffSource = {
+      id: old.id,
+      title: old.title,
+      backend: oldBackend,
+      model: old.model ?? null,
+      cwd: old.cwd ?? null,
+      branch: old.branch ?? null,
+      items: this.#timeline.list(old.id),
+      plan: meta.plan,
+      artifacts: this.#artifactList(old.id),
+    };
+    const written = await this.#writeHandoffSummary(source, backend === 'openrouter' ? model ?? null : null);
+
+    const { record } = await this.create({
+      scope,
+      title: old.title,
+      presetId: old.presetId,
+      backend,
+      model: model ?? null,
+      thinking: old.thinking,
+      mode: old.mode ?? null,
+      skills: [...(old.skills ?? [])],
+      cwd: old.cwd || undefined,
+      mcp: old.mcp ?? null,
+      approvals: old.approvals ?? null,
+      writableDirs: old.writableDirs ?? null,
+      launchedBy: old.id,
+    });
+    // Same checkout: the new session shows the old one's branch and worktree.
+    record.branch = old.branch ?? record.branch ?? null;
+    record.worktree = old.worktree ?? null;
+    record.continuedFrom = old.id;
+    record.costUsd += written.costUsd;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+
+    this.#appendLinks(record.id, [old.id], 'Continued from');
+    this.#appendLinks(old.id, [record.id], `Continued on ${backend === 'copilot' ? 'Copilot CLI' : 'OpenRouter'} · ${record.model ?? 'default model'}`);
+    if (written.error) {
+      this.#hub.publish({
+        type: 'notice',
+        sessionId: record.id,
+        level: 'warn',
+        text: `No model could write the hand-off summary (${written.error}); howlness assembled it from the old session instead.`,
+      });
+    }
+
+    const prompt = handoffPrompt({
+      from: { id: old.id, title: old.title, backend: oldBackend, model: old.model ?? null },
+      to: { backend, model: record.model ?? null },
+      summary: written.summary,
+      summarisedBy: written.by,
+    });
+    await this.message(record.id, prompt, [], { from: 'app', sender: this.#senderOf(old) });
+    return { session: this.summary(record), summarisedBy: written.by, summaryError: written.error };
+  }
+
+  /** The hand-off summary: a PI model writes it when one is available, else it is assembled without one. */
+  async #writeHandoffSummary(
+    source: HandoffSource,
+    targetModel: string | null,
+  ): Promise<{ summary: string; by: string | null; costUsd: number; error: string | null }> {
+    const assembled = { summary: fallbackSummary(source), by: null, costUsd: 0 };
+    if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
+    if (!this.#models.runtime) return { ...assembled, error: null };
+    const settings = this.#settings.get();
+    const refs = [
+      targetModel,
+      source.backend === 'openrouter' ? source.model : null,
+      settings.defaultModel,
+      settings.lastUsed?.openrouter?.model,
+      this.#models.defaultModelReference(await this.#models.list().catch(() => [])),
+    ].filter((ref): ref is string => typeof ref === 'string' && Boolean(ref) && !ref.startsWith('copilot/'));
+    const ref = refs.find((candidate) => this.#models.find(candidate));
+    if (!ref) return { ...assembled, error: null };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HANDOFF_SUMMARY_TIMEOUT_MS);
+    try {
+      const answer = await this.#models.completeText(this.#models.find(ref), {
+        system: HANDOFF_SYSTEM,
+        prompt: handoffMaterial(source),
+        signal: controller.signal,
+      });
+      return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null };
+    } catch (error) {
+      const reason = controller.signal.aborted ? 'it took too long' : friendlyProviderError(messageOf(error), openRouterKey());
+      return { ...assembled, error: reason };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #appendLinks(sessionId: string, sessionIds: string[], note: string): void {
+    this.#timeline.append(sessionId, { kind: 'links', id: timelineItemId('l'), at: nowIso(), sessionIds, note });
+    this.#hub.publish({ type: 'links', sessionId, sessionIds, note });
   }
 
   // ---------- message queue ----------

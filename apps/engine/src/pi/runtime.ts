@@ -177,6 +177,31 @@ export class ModelHost {
     return this.runtime.getModel(provider, id) ?? null;
   }
 
+  /**
+   * One model call with no tools and no session: a system prompt and one user message in, the answer's text out.
+   * Used for app-side writing such as a hand-off summary. Throws when the provider fails or answers with nothing.
+   */
+  async completeText(
+    model: unknown,
+    input: { system: string; prompt: string; signal?: AbortSignal },
+  ): Promise<{ text: string; costUsd: number }> {
+    if (!this.runtime) throw new Error('The model runtime is not ready.');
+    const answer = await this.runtime.completeSimple(
+      model as Parameters<ModelRuntime['completeSimple']>[0],
+      { systemPrompt: input.system, messages: [{ role: 'user', content: input.prompt, timestamp: Date.now() }] },
+      { signal: input.signal },
+    );
+    if (answer.stopReason === 'error' || answer.stopReason === 'aborted') {
+      throw new Error(answer.errorMessage || `The model call ended with "${answer.stopReason}".`);
+    }
+    const text = answer.content
+      .map((part) => (part.type === 'text' ? part.text : ''))
+      .join('')
+      .trim();
+    if (!text) throw new Error('The model answered with no text.');
+    return { text, costUsd: answer.usage?.cost?.total ?? 0 };
+  }
+
   defaultModelReference(models: ModelInfo[]): string | null {
     if (this.fake) {
       const mock = models.find((model) => model.provider === 'mock');

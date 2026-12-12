@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import type { ModelInfo } from '@howlness/protocol';
+import { handoffDefaultModel, modelRef } from './handoff';
+
+const model = (provider: string, id: string): ModelInfo => ({
+  provider, id, name: id, contextWindow: null, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null,
+});
+const pi = [model('anthropic', 'claude-sonnet-5.5'), model('openai', 'gpt-5')];
+const copilot = [model('copilot', 'gpt-5'), model('copilot', 'claude-opus-5.5')];
+
+describe('handoffDefaultModel', () => {
+  it('names models the way the engine does', () => {
+    expect(modelRef(copilot[1]!)).toBe('copilot/claude-opus-5.5');
+  });
+
+  it('starts on the model last used on the target backend', () => {
+    const session = { backend: 'openrouter' as const, model: 'anthropic/claude-sonnet-5.5' };
+    expect(handoffDefaultModel(copilot, 'copilot', session, 'copilot/claude-opus-5.5')).toBe('copilot/claude-opus-5.5');
+  });
+
+  it('never starts on the session own model on its own backend', () => {
+    const session = { backend: 'openrouter' as const, model: 'anthropic/claude-sonnet-5.5' };
+    expect(handoffDefaultModel(pi, 'openrouter', session, 'anthropic/claude-sonnet-5.5')).toBe('openai/gpt-5');
+  });
+
+  it('falls back to the first model, or nothing for a backend that is not ready', () => {
+    const session = { backend: 'copilot' as const, model: 'copilot/gpt-5' };
+    expect(handoffDefaultModel(pi, 'openrouter', session, 'gone/model')).toBe('anthropic/claude-sonnet-5.5');
+    expect(handoffDefaultModel([], 'openrouter', session, null)).toBe('');
+  });
+});

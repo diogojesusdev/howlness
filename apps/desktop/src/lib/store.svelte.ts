@@ -18,6 +18,8 @@ import type {
   DeletedArtifact,
   EngineEvent,
   Finding,
+  HandoffRequest,
+  HandoffResult,
   ModelInfo,
   McpPresetInfo,
   McpPresetInstallResult,
@@ -1131,6 +1133,27 @@ class Store {
     const id = this.sessionId;
     if (!id) return;
     await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
+  }
+
+  /** Both backends' catalogs, for the hand-off dialog: an empty list means that backend is not ready. */
+  async handoffCatalogs(): Promise<Record<BackendId, ModelInfo[]>> {
+    const load = (backend: BackendId) => api.get<{ models: ModelInfo[] }>(`/api/models?backend=${backend}`)
+      .then((data) => data.models ?? [])
+      .catch(() => [] as ModelInfo[]);
+    const [openrouter, copilot] = await Promise.all([load('openrouter'), load('copilot')]);
+    return { openrouter, copilot };
+  }
+
+  /**
+   * "Continue on another backend/model": the engine summarises this session and starts a new one on the hand-off.
+   * Opens the new session when it is ready.
+   */
+  async handoff(sessionId: string, request: HandoffRequest): Promise<HandoffResult> {
+    const result = await api.post<HandoffResult>(`/api/sessions/${sessionId}/handoff`, request);
+    await this.refreshState();
+    await this.selectSession(result.session.id);
+    if (result.summaryError) this.toast('warn', `The hand-off summary was assembled without a model: ${result.summaryError}`);
+    return result;
   }
 
   /** Steers one queued message: it leaves the queue and joins the running turn without stopping it. */

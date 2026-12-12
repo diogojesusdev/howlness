@@ -22,6 +22,7 @@ import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
+import HandoffDialog from './HandoffDialog.svelte';
 import Composer from './Composer.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
@@ -46,6 +47,8 @@ let follow = $state(true);
 let menu = $state(false);
 /** The "Clear…" dialog of the session menu. */
 let clearOpen = $state(false);
+/** The "Continue on another backend/model…" dialog of the session menu. */
+let handoffOpen = $state(false);
 /** The skills history of the open session: one row per load, newest first. */
 let skillsOpen = $state(false);
 let skillsBusy = $state(false);
@@ -627,6 +630,8 @@ const contextPct = $derived.by(() => {
 
 /** Where "Back" above the prompt box goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
+/** The session this one continues ("Continue on another backend/model"), when it still exists. */
+const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find((item) => item.id === session.continuedFrom) ?? null : null);
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
 const kindLabel = $derived(session && !lead
@@ -686,6 +691,11 @@ const kindLabel = $derived(session && !lead
                 <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                   <Icon name="pencil" size={14} />Rename…
                 </MenuItem>
+                {#if !lead && session.kind === 'work' && !session.parentId}
+                  <MenuItem title="Start a new session that continues this one on another backend or model, from a hand-off summary" onclick={() => { menu = false; handoffOpen = true; }}>
+                    <Icon name="handoff" size={14} />Continue on another backend/model…
+                  </MenuItem>
+                {/if}
                 {#if !lead}
                   <MenuItem onclick={archive}>
                     <Icon name="archive" size={14} />Archive
@@ -708,6 +718,11 @@ const kindLabel = $derived(session && !lead
         {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
         {#if session.branch}<Chip><Icon name="git-branch" size={12} />{session.branch}</Chip>{/if}
         {#if session.model}<Chip tone="info"><Icon name="cpu" size={12} />{shortModel(session.model)}</Chip>{/if}
+        {#if continuedFrom}
+          <Button size="sm" variant="ghost" title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
+            <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
+          </Button>
+        {/if}
         {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<Chip><Icon name="bot" size={12} />{session.presetName}</Chip>{/if}
         {#if session.skillsUsed?.length}
           <span class="ws-head-menu hl-skills-wrap">
@@ -1017,6 +1032,7 @@ const kindLabel = $derived(session && !lead
     {#if session}
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
         onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
+      <HandoffDialog open={handoffOpen} {session} onClose={() => (handoffOpen = false)} />
     {/if}
     {#snippet composerControls()}
       <Pickers compact inline />

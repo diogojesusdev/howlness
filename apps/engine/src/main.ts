@@ -1,7 +1,7 @@
 import './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, ResourceToggleRequest, Settings } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -691,6 +691,11 @@ async function main(): Promise<void> {
     .delete('/api/sessions/:id/timeline/:itemId', ({ params }) => ({
       removed: sessions.removeTimelineItem(params.id, params.itemId),
     }))
+    // "Continue on another backend/model": a new session, started on a hand-off summary of this one.
+    .post('/api/sessions/:id/handoff', async ({ params, body }) => {
+      const input = jsonBody<HandoffRequest>(body);
+      return sessions.handoff(params.id, { backend: input.backend, model: input.model ?? null });
+    })
     .post('/api/sessions/:id/steer', async ({ params, body }) => {
       const input = jsonBody<{ text: string }>(body);
       await sessions.steer(params.id, input.text ?? '');

@@ -420,6 +420,62 @@ describe('engine and chat flows (mock provider)', () => {
     expect(again.status).toBe(404);
   }, 60_000);
 
+  it('continues a session on another model and on another backend from a hand-off summary', async () => {
+    type Summary = { id: string; cwd: string; model: string | null; backend?: string; launchedBy?: string | null; continuedFrom?: string | null; presetId?: string; mode?: string };
+    type Handoff = { session: Summary; summarisedBy: string | null; summaryError?: string | null };
+    const old = await createSession('Plan the uploader retry');
+    await waitForAssistant(old.id);
+    const before = (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === old.id)!;
+
+    // Same backend and model: nothing to hand over.
+    const same = await fetch(`${harness.base}/api/sessions/${old.id}/handoff`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ backend: 'openrouter', model: before.model }),
+    });
+    expect(same.status).toBe(400);
+
+    // Another PI model: the target model writes the summary.
+    const target = before.model === 'mock/mock-alt' ? 'mock/mock-coder' : 'mock/mock-alt';
+    const moved = await harness.api<Handoff>('POST', `/api/sessions/${old.id}/handoff`, { backend: 'openrouter', model: target });
+    expect(moved.summarisedBy).toBe(target);
+    expect(moved.summaryError ?? null).toBeNull();
+    expect(moved.session.id).not.toBe(old.id);
+    expect(moved.session.model).toBe(target);
+    expect(moved.session.cwd).toBe(before.cwd);
+    expect(moved.session.presetId).toBe(before.presetId);
+    expect(moved.session.mode).toBe(before.mode);
+    expect(moved.session.launchedBy).toBe(old.id);
+    expect(moved.session.continuedFrom).toBe(old.id);
+
+    const first = await waitForItem(harness, moved.session.id, (item) => item.kind === 'user');
+    expect(first.text?.startsWith(`<handoff from="${old.id}">`)).toBe(true);
+    expect(first.text).toContain('## Goal');
+    expect(first.text).toContain(`Carry on the work of Session "Plan the uploader retry" (${old.id})`);
+    expect(first.text).toContain(`read_session with id ${old.id}`);
+    await waitForAssistant(moved.session.id);
+    const fresh = await chat(moved.session.id);
+    const from = fresh.items.find((item) => item.kind === 'links') as TimelineLike & { note?: string; sessionIds?: string[] };
+    expect(from.note).toBe('Continued from');
+    expect(from.sessionIds).toEqual([old.id]);
+
+    // The old session is intact, and links to the new one.
+    const kept = await chat(old.id);
+    const link = kept.items.find((item) => item.kind === 'links') as TimelineLike & { note?: string; sessionIds?: string[] };
+    expect(link.sessionIds).toEqual([moved.session.id]);
+    expect(link.note).toContain('Continued on OpenRouter');
+    expect(kept.items.filter((item) => item.kind === 'user')).toHaveLength(1);
+
+    // Another backend: Copilot cannot write the summary, so the old session's PI model does.
+    const copilot = await harness.api<Handoff>('POST', `/api/sessions/${old.id}/handoff`, { backend: 'copilot', model: 'copilot/fake-fast' });
+    expect(copilot.session.backend).toBe('copilot');
+    expect(copilot.session.model).toBe('copilot/fake-fast');
+    expect(copilot.summarisedBy).toBe(before.model);
+    const handed = await waitForItem(harness, copilot.session.id, (item) => item.kind === 'user');
+    expect(handed.text?.startsWith(`<handoff from="${old.id}">`)).toBe(true);
+    await waitForAssistant(copilot.session.id);
+  }, 90_000);
+
   it('drains the queue in order when a turn ends on its own', async () => {
     const session = await createSession('[ask] Wait for my answer, then continue');
     const question = await waitForQuestion(session.id);
