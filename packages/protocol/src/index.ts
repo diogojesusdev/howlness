@@ -612,6 +612,9 @@ export interface LocalEnvService {
   detail: string;
   canStart: boolean;
   canStop: boolean;
+  /** The exact shell commands env.json declares, shown before they run (a Start or Stop must echo them back as `confirm`). */
+  startCommand: string | null;
+  stopCommand: string | null;
   /** Stop ends what listens on the port (env.json gives no stop command). */
   stopsByPort: boolean;
   /** The log file a Start writes, when one exists. */
@@ -661,6 +664,8 @@ export interface LocalEnvStatus {
   error: string | null;
   runbook: boolean;
   canStartAll: boolean;
+  /** env.json's top-level start command, shown before Start all runs it. */
+  startAllCommand: string | null;
   services: LocalEnvService[];
   links: LocalEnvLink[];
 }
@@ -670,6 +675,8 @@ export interface LocalEnvActionInput {
   action: 'start' | 'stop' | 'link' | 'unlink' | 'check';
   /** A service name; empty with `start` = everything (env.json's `start`). */
   service?: string | null;
+  /** With `start` and `stop`: the command text the operator was shown. Refused (409) when env.json says something else now. */
+  confirm?: string;
   /** A link's `id`, with its `from` and `to` (refused when env.json changed meanwhile). */
   link?: number;
   from?: string;

@@ -191,13 +191,21 @@ describe('LocalEnvs.status', () => {
     expect(calls).toEqual([]);
   });
 
+  it('never runs a command the operator was not shown', async () => {
+    write({ services: [{ name: 'api', port: 8081, start: { command: 'run-api.cmd' } }] });
+    const env = envs();
+    await expect(env.act('k', dir, [], { action: 'start', service: 'api' })).rejects.toMatchObject({ status: 409 });
+    await expect(env.act('k', dir, [], { action: 'start', service: 'api', confirm: 'calc.exe' })).rejects.toMatchObject({ status: 409 });
+    expect((await env.status('k', 'c', dir, [])).services[0]).toMatchObject({ startCommand: 'run-api.cmd' });
+  });
+
   it('an open port with a failing health URL is unhealthy; a started service is starting until it answers or the grace ends', async () => {
     write({ services: [{ name: 'api', port: 8081, health: 'http://localhost:8081/', start: { command: 'run-api.cmd' } }] });
     open.add(8081);
     expect((await envs().status('k', 'c', dir, [])).services[0]!.status).toBe('unhealthy');
     open.clear();
     const env = envs();
-    await env.act('k', dir, [], { action: 'start', service: 'api' });
+    await env.act('k', dir, [], { action: 'start', service: 'api', confirm: 'run-api.cmd' });
     expect((await env.status('k', 'c', dir, [])).services[0]!.status).toBe('starting');
     now += 121_000;
     expect((await env.status('k', 'c', dir, [])).services[0]!.status).toBe('stopped');
@@ -211,14 +219,14 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
       services: [{ name: 'ui', port: 4200, start: { command: 'npm start', cwd: repoDir } }, { name: 'api', port: 8081 }],
     });
     const env = envs();
-    await env.act('k', dir, [{ dir: repoDir, repo: 'org/ui' }], { action: 'start', service: 'ui' });
-    await env.act('k', dir, [{ dir: repoDir, repo: 'org/ui' }], { action: 'start' });
+    await env.act('k', dir, [{ dir: repoDir, repo: 'org/ui' }], { action: 'start', service: 'ui', confirm: 'npm start' });
+    await env.act('k', dir, [{ dir: repoDir, repo: 'org/ui' }], { action: 'start', confirm: 'start-all.cmd' });
     expect(calls).toEqual([`spawn npm start @ ${repoDir} > ui.log`, `spawn start-all.cmd @ ${dir} > start.log`]);
   });
 
   it('refuses a cwd outside the env folder and the checkouts', async () => {
     write({ services: [{ name: 'ui', port: 4200, start: { command: 'npm start', cwd: repoDir } }] });
-    await expect(envs().act('k', dir, [], { action: 'start', service: 'ui' })).rejects.toThrow(/outside the environment folder/);
+    await expect(envs().act('k', dir, [], { action: 'start', service: 'ui', confirm: 'npm start' })).rejects.toThrow(/outside the environment folder/);
     expect(calls).toEqual([]);
   });
 
@@ -236,7 +244,7 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
   it('stops by the declared command, else by ending what listens on the port', async () => {
     write({ services: [{ name: 'api', port: 8081, stop: { command: 'stop-api.cmd' } }, { name: 'ui', port: 4200 }] });
     open.add(4200);
-    await envs().act('k', dir, [], { action: 'stop', service: 'api' });
+    await envs().act('k', dir, [], { action: 'stop', service: 'api', confirm: 'stop-api.cmd' });
     await envs().act('k', dir, [], { action: 'stop', service: 'ui' });
     expect(calls).toEqual([`run stop-api.cmd @ ${dir}`, 'kill 4200']);
   });

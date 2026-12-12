@@ -96,17 +96,21 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     expect(before).toMatchObject({ change: 'harden-auth', dir: envDir, manifest: true, runbook: false });
     expect(before.services[0]).toMatchObject({ name: 'api', status: 'stopped', canStart: true, canStop: true, stopsByPort: false });
 
-    const started = await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api' });
+    const startCommand = `${node} server.cjs`;
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api' })).rejects.toThrow(/409: env.json changed/);
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api', confirm: 'echo other' })).rejects.toThrow(/409: env.json changed/);
+    expect(before.services[0]).toMatchObject({ startCommand, stopCommand: `${node} stop.cjs` });
+    const started = await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api', confirm: startCommand });
     expect(started.status.services[0]!.status).toMatch(/starting|running/);
     await harness.waitFor(async () => ((await env()).services[0]!.status === 'running' ? true : null), 60_000);
     expect(fs.readFileSync(path.join(envDir, 'api.log'), 'utf8')).toContain('listening');
-    await expect(harness.api('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api' })).rejects.toThrow(/409: api already runs/);
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/env`, { action: 'start', service: 'api', confirm: startCommand })).rejects.toThrow(/409: api already runs/);
 
     const linked = await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'link', link: 0, from: 'ui', to: 'api' });
     expect(linked).toMatchObject({ restart: 'ui' });
     expect(linked.status.links[0]).toMatchObject({ status: 'linked', canToggle: true });
 
-    await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'stop', service: 'api' });
+    await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'stop', service: 'api', confirm: `${node} stop.cjs` });
     await harness.waitFor(async () => ((await env()).services[0]!.status === 'stopped' ? true : null), 30_000);
   }, 150_000);
 

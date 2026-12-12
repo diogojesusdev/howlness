@@ -27,7 +27,27 @@ export function safeJoin(root: string, relative: string): string {
   if (target !== base && !target.startsWith(withSep)) {
     throw new SafePathError('That path is outside the working folder.');
   }
+  // A symlink inside the folder must not lead out of it: judge the deepest part that exists, as the OS resolves it.
+  const real = realpathOfExisting(target);
+  const realBase = realpathOfExisting(base);
+  const realSep = realBase.endsWith(path.sep) ? realBase : `${realBase}${path.sep}`;
+  if (real !== realBase && !real.startsWith(realSep)) throw new SafePathError('That path is outside the working folder.');
   return target;
+}
+
+function realpathOfExisting(target: string): string {
+  let current = target;
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(current), ...rest.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return target;
+      rest.push(path.basename(current));
+      current = parent;
+    }
+  }
 }
 
 export function listTree(root: string, relative = '', depth = 3): FileEntry[] {

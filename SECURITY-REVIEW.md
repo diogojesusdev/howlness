@@ -29,6 +29,19 @@ The one substantive gap is an approval bypass in the Local-environment feature, 
 
 ---
 
+## Remediation status
+
+| # | Status |
+|---|---|
+| 1 | Mitigated: the Start/Stop click shows the exact env.json command, and the engine runs it only when the request echoes that same text (409 otherwise). Not done: argv-only commands without a shell, and keeping env.json outside the agent's writable set. |
+| 2 | Fixed: attachments are served with `nosniff`; only common image types render inline, everything else is `application/octet-stream` with `content-disposition: attachment`. |
+| 3 | Open: `xlsx` still resolves to the npm build; replacing it needs a separate decision. |
+| 4 | Fixed: `safeJoin` also checks the real path (symlinks) of the deepest existing ancestor. |
+| 5 | Fixed: `HOWLNESS_DEV_URL` and `HOWLNESS_CDP_PORT` are ignored in a released build. |
+| 6, 7 | No change: design statements. |
+
+---
+
 ## 1. Command execution from an agent-writable manifest
 
 **Severity:** 🟡 Medium · **Confidence:** 8/10 · **Category:** command injection / approval bypass

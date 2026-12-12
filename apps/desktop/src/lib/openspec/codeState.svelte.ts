@@ -91,12 +91,18 @@ export class ChangeEnv {
     }
   }
 
+  /** env.json is written by the agent: the operator sees the exact command, and the engine runs only that text. */
   start(service: LocalEnvService | null): Promise<void> {
-    return this.act(`start:${service?.name ?? '*'}`, { action: 'start', service: service?.name ?? null });
+    const command = service ? service.startCommand : this.env?.startAllCommand ?? null;
+    if (!command) return Promise.resolve();
+    if (!window.confirm(`Run this command on your computer?\n\n${command}\n\nIt comes from env.json, which an agent may have written.`)) return Promise.resolve();
+    return this.act(`start:${service?.name ?? '*'}`, { action: 'start', service: service?.name ?? null, confirm: command });
   }
 
   stop(service: LocalEnvService): Promise<void> {
-    return this.act(`stop:${service.name}`, { action: 'stop', service: service.name });
+    const command = service.stopCommand;
+    if (command && !window.confirm(`Run this command on your computer?\n\n${command}\n\nIt comes from env.json, which an agent may have written.`)) return Promise.resolve();
+    return this.act(`stop:${service.name}`, { action: 'stop', service: service.name, confirm: command ?? undefined });
   }
 
   toggle(link: LocalEnvLink): void {

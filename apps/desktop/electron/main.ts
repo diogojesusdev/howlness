@@ -59,7 +59,8 @@ if (layout === 'npm') {
   if (parseEdition(manifest) === 'copilot') process.env.HOWLNESS_EDITION = 'copilot';
 }
 const checkBootRequested = process.argv.includes(CHECK_BOOT_FLAG);
-const devUrl = process.env.HOWLNESS_DEV_URL?.trim() || null;
+// Development only: in a released build this would make an arbitrary origin a trusted IPC frame.
+const devUrl = !released ? process.env.HOWLNESS_DEV_URL?.trim() || null : null;
 const hiddenE2e = !released && process.env.HOWLNESS_E2E_HIDDEN === '1';
 // Startup timing, printed in development or with HOWLNESS_TRACE_STARTUP=1: ms since this process started.
 const traceStartup = process.env.HOWLNESS_TRACE_STARTUP === '1' || !released;
@@ -85,7 +86,7 @@ app.setName('howlness');
 app.setAppUserModelId(appUserModelId(released));
 
 const cdpPort = process.env.HOWLNESS_CDP_PORT?.trim();
-if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort);
+if (cdpPort && !released) app.commandLine.appendSwitch('remote-debugging-port', cdpPort);
 
 let mainWindow: BrowserWindow | null = null;
 let quitting = false;

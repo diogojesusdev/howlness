@@ -7,7 +7,7 @@ const target = (name: string, repo: string | null, self = false): TargetRepo => 
   state: 'ready', current: null, changed: 0, note: null, suggest: null, pr: null,
 });
 const service = (name: string, repo: string | null = null, remote = false): LocalEnvService => ({
-  name, repo, remote, port: null, url: '', status: 'stopped', detail: '', canStart: false, canStop: false, stopsByPort: false,
+  name, repo, remote, port: null, url: '', status: 'stopped', detail: '', canStart: false, canStop: false, startCommand: null, stopCommand: null, stopsByPort: false,
   log: null, namespace: null, deployment: null, feature: null,
 });
 const link = (from: string, to: string, repo: string | null = null): LocalEnvLink => ({

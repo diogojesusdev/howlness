@@ -770,7 +770,15 @@ async function main(): Promise<void> {
       const item = attachments.get(params.id);
       if (!item) throw new HttpError(404, 'attachment not found');
       const bytes = fs.readFileSync(item.file);
-      res.writeHead(200, { 'content-type': item.mime, 'content-length': bytes.length, 'cache-control': 'private, max-age=300' });
+      // The type is the uploader's claim, so only images are shown inline; anything else downloads, and nothing is sniffed.
+      const inline = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(item.mime);
+      res.writeHead(200, {
+        'content-type': inline ? item.mime : 'application/octet-stream',
+        'content-length': bytes.length,
+        'cache-control': 'private, max-age=300',
+        'x-content-type-options': 'nosniff',
+        ...(inline ? {} : { 'content-disposition': 'attachment' }),
+      });
       res.end(bytes);
       return undefined;
     })

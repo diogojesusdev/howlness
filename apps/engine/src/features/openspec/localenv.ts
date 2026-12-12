@@ -555,7 +555,7 @@ export class LocalEnvs {
         status = (await this.#deps.healthy(service.health)) ? 'running' : 'stopped';
         detail = status === 'running' ? `${service.health} answers` : `${service.health} does not answer`;
       }
-      return { ...base, repo: service.repo, remote: true, port: null, url: service.url, status, detail, canStart: false, canStop: false, stopsByPort: false, log: null };
+      return { ...base, repo: service.repo, remote: true, port: null, url: service.url, status, detail, canStart: false, canStop: false, startCommand: null, stopCommand: null, stopsByPort: false, log: null };
     }
     let status: LocalServiceStatus = 'unknown';
     let detail = 'no port or health URL to check';
@@ -590,6 +590,8 @@ export class LocalEnvs {
       detail,
       canStart: !!(service.start ?? manifest.start),
       canStop: !!(service.stop || service.port),
+      startCommand: (service.start ?? manifest.start)?.command ?? null,
+      stopCommand: service.stop?.command ?? null,
       stopsByPort: !service.stop && !!service.port,
       log: hasLog ? log : null,
     };
@@ -644,9 +646,10 @@ export class LocalEnvs {
    */
   async status(key: string, change: string, dir: string, checkouts: EnvCheckout[]): Promise<LocalEnvStatus> {
     const { manifest, error, runbook } = await readManifest(dir);
-    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, canStartAll: false, services: [], links: [] };
+    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, canStartAll: false, startAllCommand: null, services: [], links: [] };
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
+    base.startAllCommand = manifest.start?.command ?? null;
     base.services = await Promise.all(manifest.services.map((service) => this.#service(key, dir, manifest, service, checkouts)));
     base.links = await Promise.all(manifest.links.map((link, id) => this.#link(key, dir, checkouts, link, id, base.services)));
     base.links.push(...(await this.#detectedLinks(key, dir, checkouts, manifest, base.services, base.links)));
@@ -731,7 +734,7 @@ export class LocalEnvs {
     if (!manifest) throw fail(error ?? 'There is no environment description (env.json) yet: run the Local env stage', 409);
     const action = String(body.action ?? '');
     if (action === 'start' || action === 'stop') {
-      await this.#startStop(key, dir, checkouts, manifest, action, body.service);
+      await this.#startStop(key, dir, checkouts, manifest, action, body.service, body.confirm);
       return { restart: null };
     }
     if (action === 'link' || action === 'unlink') return this.#setLink(dir, checkouts, manifest, action, body);
@@ -742,7 +745,7 @@ export class LocalEnvs {
     throw fail('Unknown action');
   }
 
-  async #startStop(key: string, dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, action: 'start' | 'stop', name: unknown): Promise<void> {
+  async #startStop(key: string, dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, action: 'start' | 'stop', name: unknown, confirm?: unknown): Promise<void> {
     const all = name === undefined || name === null || name === '';
     const service = all ? null : manifest.services.find((item) => item.name.toLowerCase() === String(name).toLowerCase()) ?? null;
     if (!all && !service) throw fail(`There is no service "${String(name)}"`, 404);
@@ -756,6 +759,8 @@ export class LocalEnvs {
       return;
     }
     if (!spec) throw fail(action === 'start' ? 'env.json says nothing about how to start it' : 'env.json says nothing about how to stop it');
+    // env.json is written by the agent, so the command is never run unless the operator was shown this exact text.
+    if (confirm !== spec.command) throw fail('env.json changed since you looked at it: reload the environment and review the command before running it', 409);
     const cwd = spec.cwd ? resolveInside(dir, checkouts, spec.cwd).full : dir;
     const isDir = await fs.stat(cwd).then((stat) => stat.isDirectory(), () => false);
     if (!isDir) throw fail(`The folder ${cwd} does not exist`, 409);

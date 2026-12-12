@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { listTree, readTextFile, safeJoin, writeTextFile } from '../src/files.js';
@@ -26,6 +27,17 @@ describe('safeJoin', () => {
   it('refuses escapes', () => {
     expect(() => safeJoin(dir, '../secret.txt')).toThrow(/outside/);
     expect(() => safeJoin(dir, 'src/../../secret.txt')).toThrow(/outside/);
+  });
+
+  it('refuses a symlink that leads out of the root, even for a file not created yet', () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-outside-'));
+    try {
+      fs.symlinkSync(outside, path.join(dir, 'escape'), 'junction');
+      expect(() => safeJoin(dir, 'escape')).toThrow(/outside/);
+      expect(() => safeJoin(dir, 'escape/new.txt')).toThrow(/outside/);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 
