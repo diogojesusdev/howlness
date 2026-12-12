@@ -9,6 +9,6 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/*.integration.test.ts'],
     environment: 'node',
     setupFiles: ['test/helpers/no-copilot-home.ts'],
-    testTimeout: 10_000,
+    testTimeout: 30_000,
   },
 });

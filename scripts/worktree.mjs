@@ -648,8 +648,9 @@ function finishLanding(base, head) {
 class BatchRecoveryRequired extends Error {}
 
 /**
- * Batch only desktop-only branches with linear histories. Other changes keep the
- * existing individual path, including its dependency-isolation checks.
+ * Batch branches with linear histories that touch only apps/desktop, apps/engine and
+ * docs. Anything touching packages/, root files or scripts/ keeps the individual path,
+ * as do dependency changes, which the checks above and below still refuse to batch.
  */
 function batchCandidate(entry, base) {
   const cwd = worktreePathOf(entry.slug);
@@ -669,8 +670,8 @@ function batchCandidate(entry, base) {
   const commits = git(['rev-list', '--reverse', range], cwd).split('\n').filter(Boolean);
   if (git(['log', '--format=%G?', range], cwd).split('\n').some((signature) => signature !== 'N')) return null;
   const changed = git(['diff', '--name-only', `${base}...${head}`], cwd).split('\n').filter(Boolean);
-  if (!commits.length || !changed.some((file) => file.startsWith('apps/desktop/'))) return null;
-  if (changed.some((file) => !file.startsWith('apps/desktop/') && !/\.md$/i.test(file))) return null;
+  if (!commits.length || !changed.length) return null;
+  if (changed.some((file) => !/^apps\/(desktop|engine)\//.test(file) && !/\.md$/i.test(file))) return null;
   if (changed.some((file) => /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/i.test(file))) return null;
   return { entry, cwd, head, commits, changed };
 }

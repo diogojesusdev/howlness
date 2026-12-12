@@ -92,7 +92,9 @@ function unitEngine() {
     // assertions. This is the config that actually runs, so the file is listed
     // here as well as in apps/engine/vitest.config.ts.
     setupFiles: ['test/helpers/no-copilot-home.ts'],
-    testTimeout: 10_000,
+    // 30 s, not 10: under load several tests here (orchestrator, concurrent-start) went past 10 s
+    // while the machine was busy with other sessions' test runs, and a timeout sent the landing back to the queue.
+    testTimeout: 30_000,
   });
 }
 
