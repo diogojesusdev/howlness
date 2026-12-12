@@ -1,9 +1,34 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 
 export const APP_NAME = 'howlness';
-export const VERSION = '0.1.0';
+/**
+ * The version this engine ships in: the published payload stamps it into its package.json (the release number), so
+ * the nearest howlness package.json above this module wins. A source checkout reads its own and gets 0.1.0.
+ */
+function readVersion(): string {
+  try {
+    let dir = path.dirname(fileURLToPath(import.meta.url));
+    for (let depth = 0; depth < 6; depth += 1) {
+      const file = path.join(dir, 'package.json');
+      if (fs.existsSync(file)) {
+        const pkg = JSON.parse(fs.readFileSync(file, 'utf8')) as { name?: string; version?: string };
+        if (pkg.version && /^(@howlness\/|howlness)/.test(pkg.name ?? '')) return pkg.version;
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  } catch {
+    // fall through to the source default
+  }
+  return '0.1.0';
+}
+
+export const VERSION = readVersion();
 
 /** Root for everything the app writes (sessions, clones, ledger). */
 export function dataDir(): string {

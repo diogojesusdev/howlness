@@ -28,7 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   approvalPolicy: DEFAULT_POLICY,
   theme: 'dark',
   searchRoots: [],
-  backend: 'openrouter',
+  // A fresh install starts on the Copilot CLI; the deterministic mock model (dev:fake, tests) is a PI provider.
+  backend: process.env.HOWLNESS_FAKE_MODEL === '1' ? 'openrouter' : 'copilot',
   copilot: { path: null },
 };
 

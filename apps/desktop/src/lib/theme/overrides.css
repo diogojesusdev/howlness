@@ -33,6 +33,7 @@ body { overflow: hidden; }
   text-transform: uppercase;
   color: var(--accent);
 }
+.hl-brand .hl-version { font: 10px var(--mono); color: var(--muted); letter-spacing: .02em; }
 .hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--primary); color: var(--primary); font-size: 11px; }
 .hl-tabs { display: flex; gap: 2px; }
 .hl-tab {

@@ -6,6 +6,7 @@ import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
+import Tab from '../ui/Tab.svelte';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
@@ -18,6 +19,8 @@ import Icon from './Icon.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
+/** Setup (backend, hosts, Jira) opens first so a new install sees what it needs to connect. */
+let section = $state<'setup' | 'general'>('setup');
 let key = $state('');
 let keyBusy = $state(false);
 let saving = $state<string | null>(null);
@@ -25,7 +28,7 @@ let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] 
 let viewPreference = $state<ViewPreference | null>(null);
 
 const settings = $derived(store.app?.settings ?? null);
-const backend = $derived(settings?.backend ?? 'openrouter');
+const backend = $derived(settings?.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
 /** "account · host" for the signed-in CLI, e.g. "Diogo-Jesus · bmw.ghe.com". */
 const copilotAccount = $derived([copilot?.account ? githubNames.label(copilot.host, copilot.account) : null, copilot?.host].filter(Boolean).join(' · '));
@@ -62,8 +65,8 @@ const modes = [
   { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
 ];
 const backendOptions = [
-  { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
   { id: 'copilot' as const, label: 'GitHub Copilot CLI', icon: 'terminal' as const, note: 'Uses the Copilot CLI installed and signed in on this machine.' },
+  { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
 ];
 
 $effect(() => {
@@ -145,13 +148,6 @@ async function patch(patchValue: Record<string, unknown>, label: string) {
   }
 }
 
-/** A failure-handling limit: an empty box goes back to the default. */
-function patchResilience(key: string, raw: string) {
-  const value = raw.trim() === '' ? null : Number(raw);
-  if (value !== null && !Number.isFinite(value)) return;
-  void patch({ resilience: { [key]: value } }, 'resilience');
-}
-
 async function refreshHosts() {
   await loadHosts();
   await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
@@ -181,20 +177,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </span>
   </header>
 
-  {#if viewPreference}
-    <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
-      <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
-        <Button class={` ${viewPreference === 'desktop' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
-          <Icon name="panels-top-left" size={13} />Desktop
-        </Button>
-        <Button class={` ${viewPreference === 'browser' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
-          <Icon name="globe" size={13} />Browser
-        </Button>
-      </div>
-      <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
-    </Card>
-  {/if}
+  <div class="hl-row" role="tablist" aria-label="Settings sections">
+    <Tab variant="top" selected={section === 'setup'} role="tab" aria-selected={section === 'setup'} onclick={() => (section = 'setup')}>
+      <Icon name="bot" size={14} /> Setup
+    </Tab>
+    <Tab variant="top" selected={section === 'general'} role="tab" aria-selected={section === 'general'} onclick={() => (section = 'general')}>
+      <Icon name="sliders" size={14} /> General
+    </Tab>
+  </div>
 
+  {#if section === 'setup'}
   <Card as="section" aria-label="Agent backend" icon="bot" title="Agent backend">
     {#snippet actions()}
 <Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
@@ -279,6 +271,48 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
   {/if}
 
+  <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
+    {#snippet actions()}
+<Chip variant="count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</Chip>
+      <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
+        {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
+        Refresh
+      </Button>
+{/snippet}
+    <div class="hl-chips">
+      {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
+        <Chip tone="info"><Icon name="globe" size={11} />{host}</Chip>
+      {/each}
+      {#if (hosts?.hosts ?? []).length === 0}
+        <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
+      {/if}
+    </div>
+  </Card>
+
+  <Card as="section" aria-label="Jira" icon="ticket" title="Jira defaults for new sessions">
+    <Field label="Jira address (makes issue keys in answers clickable)">
+      <Input placeholder="https://jira.example.com" value={settings?.jiraBaseUrl ?? ''} onchange={(event) => {
+          const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
+          void patch({ jiraBaseUrl: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null }, 'jira');
+        }} />
+    </Field>
+  </Card>
+
+  {:else}
+  {#if viewPreference}
+    <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
+      <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
+        <Button class={` ${viewPreference === 'desktop' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
+          <Icon name="panels-top-left" size={13} />Desktop
+        </Button>
+        <Button class={` ${viewPreference === 'browser' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
+          <Icon name="globe" size={13} />Browser
+        </Button>
+      </div>
+      <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
+    </Card>
+  {/if}
+
   <Card as="section" aria-label="Defaults" icon="sliders" title="Defaults for new sessions">
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div class="hl-field" style="min-width:280px">
@@ -330,48 +364,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </Field>
   </Card>
 
-  <Card as="section" aria-label="Failure handling" icon="rotate-cw" title="Failure handling">
-    <Field label="Retries after a temporary provider error (network, 5xx, rate limit; 0 turns it off)">
-      <Input type="number" min="0" max="10" placeholder="3" value={settings?.resilience?.transientRetries ?? ''} onchange={(event) => patchResilience('transientRetries', event.currentTarget.value)} />
-    </Field>
-    <Field label="Shell command timeout in seconds when the agent gives none (0 for no limit)">
-      <Input type="number" min="0" placeholder="600" value={settings?.resilience?.commandTimeoutSeconds ?? ''} onchange={(event) => patchResilience('commandTimeoutSeconds', event.currentTarget.value)} />
-    </Field>
-    <Field label="Longest timeout a command may ask for, in seconds">
-      <Input type="number" min="10" placeholder="3600" value={settings?.resilience?.commandMaxTimeoutSeconds ?? ''} onchange={(event) => patchResilience('commandMaxTimeoutSeconds', event.currentTarget.value)} />
-    </Field>
-    <Field label="Recoveries an orchestrator or change master may make per session before it asks you">
-      <Input type="number" min="0" max="10" placeholder="3" value={settings?.resilience?.leadRecoveries ?? ''} onchange={(event) => patchResilience('leadRecoveries', event.currentTarget.value)} />
-    </Field>
-  </Card>
-
-  <Card as="section" aria-label="Jira" icon="ticket" title="Jira">
-    <Field label="Jira address (makes issue keys in answers clickable)">
-      <Input placeholder="https://jira.example.com" value={settings?.jiraBaseUrl ?? ''} onchange={(event) => {
-          const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
-          void patch({ jiraBaseUrl: raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null }, 'jira');
-        }} />
-    </Field>
-  </Card>
-
-  <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
-    {#snippet actions()}
-<Chip variant="count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</Chip>
-      <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
-        {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
-        Refresh
-      </Button>
-{/snippet}
-    <div class="hl-chips">
-      {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
-        <Chip tone="info"><Icon name="globe" size={11} />{host}</Chip>
-      {/each}
-      {#if (hosts?.hosts ?? []).length === 0}
-        <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
-      {/if}
-    </div>
-  </Card>
-
   <Card as="section" aria-label="About" icon="info" title="About">
     <div class="hl-chips">
       <Chip><Icon name="activity" size={11} />engine {store.app?.version}</Chip>
@@ -386,6 +378,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
     <p class="ws-faint small"><Icon name="folder" size={12} /> Data folder: {store.app?.dataDir}</p>
   </Card>
+  {/if}
 </div>
 
 <style>

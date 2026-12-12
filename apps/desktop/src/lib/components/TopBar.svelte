@@ -7,7 +7,7 @@ import { openInBrowser } from '../shell';
 import Icon from './Icon.svelte';
 
 /** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
-const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'openrouter');
+const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
 /** The backend new sessions get; an open session may still run on the one it started on. */
 const sessionRuntime = $derived(store.activeSession?.backend ?? backend);
@@ -39,6 +39,7 @@ async function openBrowser() {
   <div class="hl-brand">
     <span class="hl-logo" aria-hidden="true">◇</span>
     <span>howlness</span>
+    {#if store.app?.version}<span class="hl-version" title="howlness version">v{store.app.version}</span>{/if}
   </div>
   <nav class="hl-tabs" aria-label="Sections">
     <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
