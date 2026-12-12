@@ -13,6 +13,7 @@ downloaded update at the next start.
 | Command | |
 |---|---|
 | `howlness` | install if needed, then start |
+| `howlness --copilot-only` | install the edition without the OpenRouter (PI) backend: GitHub Copilot CLI only, smaller; remembered. `--full` goes back |
 | `howlness update [--force]` | check for a newer version now |
 | `howlness rollback` | go back to the previous version |
 | `howlness status` | what is installed and why an update was refused |

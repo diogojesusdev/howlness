@@ -21,8 +21,8 @@ export function readLauncherVersion(root = PACKAGE_ROOT) {
  * the folders, the node to run npm with, the registry override, a logger, and the path of the launcher to hand to the app.
  */
 export function createContext({ env = process.env, interactive = false, echo = interactive, out } = {}) {
-  const layout = layoutOf(homeDir(env));
-  const state = readState(layout.state);
+  const state = readState(layoutOf(homeDir(env)).state);
+  const layout = layoutOf(homeDir(env), state.edition === 'copilot' ? 'copilot' : 'full');
   const recorded = state.nodePath && fs.existsSync(state.nodePath) ? state.nodePath : null;
   return {
     env,

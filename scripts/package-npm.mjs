@@ -1,8 +1,10 @@
 /**
  * Builds the `howlness-app` payload that the howlness launcher installs and updates (docs/DISTRIBUTION.md).
  *
- *   node scripts/package-npm.mjs --version 0.1.7 [--out dist/npm]   build the package folder
+ *   node scripts/package-npm.mjs --version 0.1.7 [--out dist/npm] [--edition copilot]   build the package folder
  *   node scripts/package-npm.mjs --smoke dist/npm [--engine-only]   install it like a user would and boot it
+ *
+ * `--edition copilot` builds `howlness-app-copilot`: the same app without the PI packages (no OpenRouter backend).
  *                                                                   (--engine-only: no Electron window process, for
  *                                                                   machines where Chromium cannot start, e.g. sandboxes)
  *
@@ -28,6 +30,7 @@ import {
   isVersion,
   payloadDependencies,
   payloadProblems,
+  EDITIONS,
 } from './lib/npm-payload.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,9 +56,9 @@ function copyDir(from, to) {
   fs.cpSync(from, to, { recursive: true, filter: (source) => !source.endsWith('.map') });
 }
 
-async function buildPayload(version, out) {
+async function buildPayload(version, out, edition) {
   const electron = readJson(path.join(desktop, 'package.json')).devDependencies?.electron;
-  const dependencies = payloadDependencies(readJson(path.join(root, 'apps', 'engine', 'package.json')).dependencies ?? {});
+  const dependencies = payloadDependencies(readJson(path.join(root, 'apps', 'engine', 'package.json')).dependencies ?? {}, edition);
 
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
@@ -73,16 +76,16 @@ async function buildPayload(version, out) {
   console.log('4/5 icons and package.json');
   fs.mkdirSync(path.join(out, 'build'), { recursive: true });
   for (const name of ['icon.ico', 'icon.png']) fs.copyFileSync(path.join(desktop, 'build', name), path.join(out, 'build', name));
-  fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify(buildPackageJson({ version, electron, dependencies }), null, 2)}\n`);
+  fs.writeFileSync(path.join(out, 'package.json'), `${JSON.stringify(buildPackageJson({ version, electron, dependencies, edition }), null, 2)}\n`);
 
   console.log('5/5 npm-shrinkwrap.json');
   // Resolve the tree once, here, so every user installs exactly it. No node_modules is created.
   runNpm(['install', '--package-lock-only', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund'], { cwd: out });
   fs.renameSync(path.join(out, 'package-lock.json'), path.join(out, 'npm-shrinkwrap.json'));
 
-  const problems = payloadProblems(out);
+  const problems = payloadProblems(out, edition);
   if (problems.length > 0) throw new Error(`the payload is not what it should be:\n  ${problems.join('\n  ')}`);
-  console.log(`payload ${version} written to ${out} (${formatSize(directorySize(out))} before dependencies)`);
+  console.log(`payload ${edition === 'copilot' ? 'howlness-app-copilot' : 'howlness-app'} ${version} written to ${out} (${formatSize(directorySize(out))} before dependencies)`);
 }
 
 /** The runtime used to boot the payload: Electron itself when it is installed here, else a Node able to run the engine. */
@@ -130,7 +133,8 @@ function runUntil(command, args, { env, cwd, readyLine, timeoutMs }) {
 }
 
 async function smoke(payloadDir) {
-  const problems = payloadProblems(payloadDir);
+  const edition = readJson(path.join(payloadDir, 'package.json')).howlness?.edition === 'copilot' ? 'copilot' : 'full';
+  const problems = payloadProblems(payloadDir, edition);
   if (problems.length > 0) throw new Error(`the payload is not what it should be:\n  ${problems.join('\n  ')}`);
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'howlness-smoke-'));
@@ -146,10 +150,17 @@ async function smoke(payloadDir) {
     }
     console.log(`installed: ${formatSize(directorySize(path.join(app, 'node_modules')))} of dependencies, ${formatSize(directorySize(app) - directorySize(path.join(app, 'node_modules')))} of howlness`);
 
+    // The point of the Copilot-only edition: nothing of PI is on disk, and the engine still starts.
+    if (edition === 'copilot' && fs.existsSync(path.join(app, 'node_modules', '@earendil-works'))) {
+      throw new Error('the Copilot-only edition installed the PI packages');
+    }
+
     const runtime = resolveRuntime();
     const dataDir = path.join(work, 'data');
     fs.mkdirSync(dataDir);
     const env = { ...process.env, HOWLNESS_PORT: '0', HOWLNESS_HOST: '127.0.0.1', HOWLNESS_DATA_DIR: dataDir };
+    if (edition === 'copilot') env.HOWLNESS_EDITION = 'copilot';
+    else delete env.HOWLNESS_EDITION;
     let result;
     if (runtime.kind === 'electron' && !process.argv.includes('--engine-only')) {
       console.log('booting through Electron: electron <app> --check-boot');
@@ -179,5 +190,10 @@ if (smokeDir) {
     console.error('usage: node scripts/package-npm.mjs --version x.y.z [--out dist/npm]\n       node scripts/package-npm.mjs --smoke <payload folder>');
     process.exit(2);
   }
-  await buildPayload(version, path.resolve(argValue('--out') ?? path.join(root, 'dist', 'npm')));
+  const edition = argValue('--edition') ?? 'full';
+  if (!EDITIONS.includes(edition)) {
+    console.error(`unknown edition ${edition}; editions: ${EDITIONS.join(', ')}`);
+    process.exit(2);
+  }
+  await buildPayload(version, path.resolve(argValue('--out') ?? path.join(root, 'dist', edition === 'copilot' ? 'npm-copilot' : 'npm')), edition);
 }

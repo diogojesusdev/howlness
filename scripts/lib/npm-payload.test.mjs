@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { buildPackageJson, installScriptPackages, payloadDependencies, payloadProblems } from './npm-payload.mjs';
+import { buildPackageJson, installScriptPackages, payloadDependencies, payloadName, payloadProblems } from './npm-payload.mjs';
 
 const dirs = [];
 function tmp() {
@@ -26,6 +26,32 @@ function goodPayload(mutate = (pkg) => pkg) {
   write(dir, 'package.json', JSON.stringify(mutate(buildPackageJson({ version: '1.2.3', electron: '45.7.0', dependencies: { ws: '^8.0.0' } }))));
   return dir;
 }
+
+describe('Copilot-only edition', () => {
+  const deps = { ws: '^8', '@earendil-works/pi-coding-agent': '1.8.0', '@earendil-works/pi-mcp': '1.8.0', '@howlness/protocol': '*' };
+
+  it('is its own package without the PI packages, and says so in its package.json', () => {
+    assert.deepEqual(payloadDependencies(deps, 'copilot'), { ws: '^8' });
+    assert.deepEqual(Object.keys(payloadDependencies(deps)), ['ws', '@earendil-works/pi-coding-agent', '@earendil-works/pi-mcp']);
+    const pkg = buildPackageJson({ version: '1.2.3', electron: '45.7.0', dependencies: payloadDependencies(deps, 'copilot'), edition: 'copilot' });
+    assert.equal(pkg.name, 'howlness-app-copilot');
+    assert.equal(pkg.howlness.edition, 'copilot');
+    assert.equal(payloadName('full'), 'howlness-app');
+    assert.equal(buildPackageJson({ version: '1.2.3', electron: '45.7.0', dependencies: {} }).howlness.edition, undefined);
+  });
+
+  it('is refused when a PI package slipped back in, or when the editions are mixed up', () => {
+    const payload = (dependencies) => {
+      const dir = tmp();
+      for (const file of GOOD) write(dir, file);
+      write(dir, 'package.json', JSON.stringify(buildPackageJson({ version: '1.2.3', electron: '45.7.0', dependencies, edition: 'copilot' })));
+      return dir;
+    };
+    assert.deepEqual(payloadProblems(payload({ ws: '^8' }), 'copilot'), []);
+    assert.match(payloadProblems(payload({ '@earendil-works/pi-mcp': '1.8.0' }), 'copilot').join('\n'), /depends on the PI packages/);
+    assert.match(payloadProblems(payload({ ws: '^8' }), 'full').join('\n'), /package name is howlness-app-copilot/);
+  });
+});
 
 describe('payload package.json', () => {
   it('drops workspace packages from the dependencies and records the Electron it needs', () => {

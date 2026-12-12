@@ -13,6 +13,8 @@ export const DEFAULT_STATE = {
   failures: 0,
   lastCheck: null,
   channel: 'latest',
+  /** `full` (OpenRouter + Copilot CLI) or `copilot` (Copilot CLI only, no PI packages). */
+  edition: 'full',
   nodePath: null,
   lastError: null,
   launcherOutdated: null,

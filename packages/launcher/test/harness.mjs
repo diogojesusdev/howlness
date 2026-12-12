@@ -55,13 +55,14 @@ async function pack(key, files) {
 }
 
 /** What the fake howlness-app does when the launcher runs it: `checkBoot` / `start` are 'ok' or 'fail' / 'crash'. */
-export function payloadFiles(version, { checkBoot = 'ok', start = 'ok', minLauncher = '0.1.0', electron = '1.0.0' } = {}) {
+export function payloadFiles(version, { checkBoot = 'ok', start = 'ok', minLauncher = '0.1.0', electron = '1.0.0', edition = null } = {}) {
+  const name = edition === 'copilot' ? 'howlness-app-copilot' : 'howlness-app';
   return {
-    'package.json': JSON.stringify({ name: 'howlness-app', version, main: 'main.cjs', howlness: { electron, minLauncher } }),
+    'package.json': JSON.stringify({ name, version, main: 'main.cjs', howlness: { electron, minLauncher, ...(edition ? { edition } : {}) } }),
     'main.cjs': `const fs = require('fs');
 const log = (line) => { if (process.env.HOWLNESS_TEST_LOG) fs.appendFileSync(process.env.HOWLNESS_TEST_LOG, line + '\\n'); };
 if (process.argv.includes('--check-boot')) { log('check-boot ${version}'); process.exit(${JSON.stringify(checkBoot)} === 'fail' ? 1 : 0); }
-log('start ${version} launcher=' + (process.env.HOWLNESS_LAUNCHER ? 'yes' : 'no'));
+log('start ${version}${edition ? ' ' + edition : ''} launcher=' + (process.env.HOWLNESS_LAUNCHER ? 'yes' : 'no'));
 process.exit(${JSON.stringify(start)} === 'crash' ? 1 : 0);
 `,
   };

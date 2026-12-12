@@ -15,7 +15,7 @@ export async function prepareVersion(ctx, version) {
     appDir = await installApp(ctx, version);
     const manifest = readPayloadManifest(ctx.layout, version);
     const electron = manifest?.howlness?.electron;
-    if (!electron) throw new Error(`howlness-app@${version} does not name the Electron it needs`);
+    if (!electron) throw new Error(`${ctx.layout.packageName}@${version} does not name the Electron it needs`);
     const minLauncher = manifest.howlness.minLauncher;
     if (minLauncher && compareVersions(minLauncher, ctx.launcherVersion) > 0) {
       return { ok: false, needsLauncher: minLauncher, error: `howlness ${version} needs launcher ${minLauncher} or newer (this is ${ctx.launcherVersion}). Run: npx howlness@latest` };

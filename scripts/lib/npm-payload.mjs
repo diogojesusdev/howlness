@@ -7,8 +7,16 @@ import path from 'node:path';
  */
 
 export const PAYLOAD_NAME = 'howlness-app';
+export const COPILOT_PAYLOAD_NAME = 'howlness-app-copilot';
+export const EDITIONS = ['full', 'copilot'];
+/** The Copilot-only edition leaves out the PI packages (the OpenRouter backend), which are most of the install. */
+const PI_SCOPE = '@earendil-works/';
+
+export const payloadName = (edition = 'full') => (edition === 'copilot' ? COPILOT_PAYLOAD_NAME : PAYLOAD_NAME);
 /** The oldest launcher that can run this payload; the launcher refuses a payload that asks for a newer one. */
 export const MIN_LAUNCHER = '0.1.0';
+/** The Copilot-only edition needs the launcher that knows editions (`--copilot-only`). */
+export const MIN_LAUNCHER_COPILOT = '0.2.0';
 /** Top-level entries of the published package, and nothing else. */
 export const PAYLOAD_ENTRIES = ['package.json', 'npm-shrinkwrap.json', 'dist', 'dist-electron', 'engine', 'build'];
 
@@ -17,20 +25,24 @@ export function isVersion(text) {
 }
 
 /** Production dependencies of the payload: the engine's, minus workspace packages (those are bundled into main.mjs). */
-export function payloadDependencies(engineDependencies) {
-  return Object.fromEntries(Object.entries(engineDependencies).filter(([name]) => !name.startsWith('@howlness/')));
+export function payloadDependencies(engineDependencies, edition = 'full') {
+  return Object.fromEntries(Object.entries(engineDependencies).filter(([name]) => {
+    if (name.startsWith('@howlness/')) return false;
+    return !(edition === 'copilot' && name.startsWith(PI_SCOPE));
+  }));
 }
 
-export function buildPackageJson({ version, electron, dependencies }) {
+export function buildPackageJson({ version, electron, dependencies, edition = 'full' }) {
+  if (!EDITIONS.includes(edition)) throw new Error(`unknown edition: ${edition}`);
   if (!isVersion(version)) throw new Error(`not a version: ${version}`);
   if (!isVersion(electron)) throw new Error(`the Electron version must be exact (x.y.z), got ${electron}`);
   return {
-    name: PAYLOAD_NAME,
+    name: payloadName(edition),
     version,
-    description: 'howlness application payload, installed and updated by the howlness launcher',
+    description: `howlness application payload${edition === 'copilot' ? ' (GitHub Copilot CLI only)' : ''}, installed and updated by the howlness launcher`,
     private: false,
     main: 'dist-electron/main.cjs',
-    howlness: { electron, minLauncher: MIN_LAUNCHER },
+    howlness: { electron, minLauncher: edition === 'copilot' ? MIN_LAUNCHER_COPILOT : MIN_LAUNCHER, ...(edition === 'copilot' ? { edition } : {}) },
     dependencies,
     files: PAYLOAD_ENTRIES.filter((entry) => entry !== 'package.json' && entry !== 'npm-shrinkwrap.json'),
   };
@@ -60,7 +72,7 @@ const REQUIRED_FILES = [
 const FORBIDDEN = [/\.map$/, /\.test\.[cm]?[jt]s$/, /(^|\/)node_modules\//, /(^|\/)src\//, /\.(ts|svelte)$/, /(^|\/)\.(worktrees|e2e-runs|dev-data)\//];
 
 /** Problems with the shape of a built payload folder (an empty list means it is fine). */
-export function payloadProblems(dir) {
+export function payloadProblems(dir, edition = 'full') {
   const problems = [];
   for (const entry of fs.readdirSync(dir)) {
     if (!PAYLOAD_ENTRIES.includes(entry)) problems.push(`unexpected top-level entry: ${entry}`);
@@ -76,7 +88,11 @@ export function payloadProblems(dir) {
   if (fs.existsSync(pkgFile)) {
     const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
     const names = Object.keys(pkg.dependencies ?? {});
-    if (pkg.name !== PAYLOAD_NAME) problems.push(`package name is ${pkg.name}`);
+    if (pkg.name !== payloadName(edition)) problems.push(`package name is ${pkg.name}`);
+    if (edition === 'copilot') {
+      if (pkg.howlness?.edition !== 'copilot') problems.push('howlness.edition is not copilot');
+      if (names.some((name) => name.startsWith(PI_SCOPE))) problems.push('the Copilot-only edition depends on the PI packages');
+    } else if (pkg.howlness?.edition) problems.push('the full edition must not name an edition');
     if (names.some((name) => name.startsWith('@howlness/'))) problems.push('depends on a workspace package');
     if (names.includes('electron')) problems.push('depends on electron (the launcher installs it separately)');
     if (pkg.devDependencies) problems.push('has devDependencies');

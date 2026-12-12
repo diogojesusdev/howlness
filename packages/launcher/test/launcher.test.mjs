@@ -11,6 +11,7 @@ before(async () => {
   registry = await startRegistry();
   await registry.publish('electron', '1.0.0', electronFiles());
   await registry.publish('howlness-app', '1.0.0', payloadFiles('1.0.0'));
+  await registry.publish('howlness-app-copilot', '1.0.0', payloadFiles('1.0.0', { edition: 'copilot' }));
 });
 after(async () => {
   await registry.close();
@@ -19,7 +20,10 @@ after(async () => {
 });
 afterEach(() => {
   // Each test starts from "1.0.0 is the newest published version".
-  for (const version of ['1.0.1', '1.0.2']) registry.unpublish('howlness-app', version);
+  for (const version of ['1.0.1', '1.0.2']) {
+    registry.unpublish('howlness-app', version);
+    registry.unpublish('howlness-app-copilot', version);
+  }
 });
 
 /** Runs the launcher in-process against a home of its own; returns the output lines and the exit code. */
@@ -142,6 +146,54 @@ describe('updates', () => {
     assert.match(text, /npx howlness@latest/);
     assert.equal(state(env).pending, null);
     assert.equal(state(env).launcherOutdated, '1.0.1');
+  });
+});
+
+describe('Copilot-only edition', () => {
+  const publishCopilot = (version, options) => registry.publish('howlness-app-copilot', version, payloadFiles(version, { edition: 'copilot', ...options }));
+
+  it('--copilot-only installs the package without PI and remembers the choice', async () => {
+    const env = testEnv(registry.url);
+    const { code } = await launcher(env, '--copilot-only');
+    assert.equal(code, 0);
+    assert.equal(state(env).edition, 'copilot');
+    assert.equal(state(env).active, '1.0.0');
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'app', '1.0.0', 'node_modules', 'howlness-app-copilot')));
+    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_HOME, 'app', '1.0.0', 'node_modules', 'howlness-app')));
+    assert.equal(appLog(env).at(-1), 'start 1.0.0 copilot launcher=yes');
+    // Later starts and the shortcut pass no flag: the edition sticks.
+    await launcher(env);
+    assert.equal(state(env).edition, 'copilot');
+    assert.equal(appLog(env).at(-1), 'start 1.0.0 copilot launcher=yes');
+  });
+
+  it('updates follow the edition: a new full version is ignored, a new Copilot-only one is taken', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env, '--copilot-only');
+    await publish('1.0.1');
+    assert.match((await launcher(env, 'update', '--force')).text, /newest version/);
+    await publishCopilot('1.0.1');
+    const { text } = await launcher(env, 'update', '--force');
+    assert.match(text, /1\.0\.1 is downloaded/);
+    assert.equal(state(env).pending, '1.0.1');
+  });
+
+  it('--full switches back: the other package is installed and the Copilot-only one removed', async () => {
+    const env = testEnv(registry.url);
+    await launcher(env, '--copilot-only');
+    const { code, text } = await launcher(env, '--full');
+    assert.equal(code, 0);
+    assert.match(text, /Switching to the full edition/);
+    assert.equal(state(env).edition, 'full');
+    assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'app', '1.0.0', 'node_modules', 'howlness-app')));
+    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_HOME, 'app', '1.0.0', 'node_modules', 'howlness-app-copilot')));
+    assert.equal(appLog(env).at(-1), 'start 1.0.0 launcher=yes');
+  });
+
+  it('refuses both flags at once', async () => {
+    const env = testEnv(registry.url);
+    assert.equal((await launcher(env, '--copilot-only', '--full')).code, 2);
+    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_HOME, 'state.json')));
   });
 });
 

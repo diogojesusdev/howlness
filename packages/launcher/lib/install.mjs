@@ -40,14 +40,14 @@ async function installInto(ctx, final, spec, verify, afterInstall) {
   }
 }
 
-/** Installs howlness-app@version into app/<version>/ (a no-op when it is already there). Returns the payload folder. */
+/** Installs the edition's payload package at `version` into app/<version>/ (a no-op when it is already there). Returns the payload folder. */
 export async function installApp(ctx, version) {
   const layout = ctx.layout;
   if (isInstalled(layout, version)) return payloadDir(layout, version);
   fs.mkdirSync(layout.app, { recursive: true });
-  await installInto(ctx, versionDir(layout, version), `howlness-app@${version}`, (temp) => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'node_modules', 'howlness-app', 'package.json'), 'utf8'));
-    if (manifest.version !== version) throw new Error(`asked for howlness-app@${version} but npm installed ${manifest.version}`);
+  await installInto(ctx, versionDir(layout, version), `${layout.packageName}@${version}`, (temp) => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(temp, 'node_modules', layout.packageName, 'package.json'), 'utf8'));
+    if (manifest.version !== version) throw new Error(`asked for ${layout.packageName}@${version} but npm installed ${manifest.version}`);
   });
   return payloadDir(layout, version);
 }

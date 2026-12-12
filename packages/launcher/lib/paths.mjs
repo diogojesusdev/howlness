@@ -8,9 +8,14 @@ export function homeDir(env = process.env) {
   return path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'howlness');
 }
 
-export function layoutOf(home) {
+/** The npm package a payload edition is published as: the full app, or the one without the PI packages (Copilot CLI only). */
+export const packageNameOf = (edition) => (edition === 'copilot' ? 'howlness-app-copilot' : 'howlness-app');
+
+export function layoutOf(home, edition = 'full') {
   return {
     home,
+    edition,
+    packageName: packageNameOf(edition),
     launcher: path.join(home, 'launcher'),
     app: path.join(home, 'app'),
     runtime: path.join(home, 'runtime'),
@@ -22,7 +27,7 @@ export function layoutOf(home) {
 
 /** Folder of one installed payload version, and the package inside it (npm installs the payload as a dependency). */
 export const versionDir = (layout, version) => path.join(layout.app, version);
-export const payloadDir = (layout, version) => path.join(versionDir(layout, version), 'node_modules', 'howlness-app');
+export const payloadDir = (layout, version) => path.join(versionDir(layout, version), 'node_modules', layout.packageName);
 export const runtimeDir = (layout, electronVersion) => path.join(layout.runtime, `electron-${electronVersion}`);
 
 /** Where the app keeps sessions and settings (the Electron shell's userData); updates never touch it. */
