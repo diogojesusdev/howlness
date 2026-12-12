@@ -80,7 +80,7 @@ export const BUILTIN_PRESETS: Preset[] = [
     color: '#7aa2f7',
     systemPromptAppend:
       'You are the user\'s coding agent inside a desktop harness. Work directly in the working folder. '
-      + 'Use the read/edit/write/bash tools to change files; never claim you did something you did not run. '
+      + 'Use the read/edit/write/bash tools to change files. '
       + 'When you finish, state what changed and what you verified. '
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
@@ -138,7 +138,7 @@ export const BUILTIN_PRESETS: Preset[] = [
       + '"howlness:" come from the app, not from the user: a session you started or messaged finished its turn. Report it '
       + 'briefly, say what is left, and continue only if the user asked you to drive more. Rename a session before you give '
       + 'it new work when its name no longer fits; archive sessions only when the user asks. '
-      + 'Verify what comes back before you report it. Report state accurately: what is running, what waits for the user, what '
+      + 'Report state accurately: what is running, what waits for the user, what '
       + 'is done. Never invent session ids; use the ones in your state digest. Use link_sessions so the user can open the '
       + 'sessions you mention.',
   },

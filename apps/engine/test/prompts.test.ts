@@ -35,6 +35,15 @@ describe('harnessSections', () => {
     }
   });
 
+  it('tells both backends to act instead of announce and to recover from tool failures', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend }).join('\n');
+      expect(text).toContain('Act, do not announce');
+      expect(text).toContain('read the error');
+      expect(text).toContain('Batch independent tool calls');
+    }
+  });
+
   it('tells both backends to draw a diagram in a fenced mermaid block', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');
