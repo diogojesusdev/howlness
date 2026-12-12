@@ -156,6 +156,12 @@ npx howlness update --force   # check now        npx howlness rollback    # prev
 npx howlness status           # what is installed npx howlness uninstall   # remove (--purge also removes sessions)
 ```
 
+To run on the GitHub Copilot CLI only (no OpenRouter or PI backend, a smaller install), add a flag:
+
+```powershell
+npx howlness --copilot-only    # npx howlness --full goes back
+```
+
 Design and layout: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md). The launcher is `packages/launcher`; the payload is
 built by `scripts/package-npm.mjs`.
 

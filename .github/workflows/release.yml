@@ -1,4 +1,4 @@
-# Verify every change; when main is green, publish howlness-app to npm so installed copies update themselves.
+# Verify every change; when main is green, publish howlness-app and howlness-app-copilot to npm so installed copies update themselves.
 # (The launcher, `howlness`, is published by hand.)
 # Design: docs/DISTRIBUTION.md
 name: release
@@ -95,9 +95,22 @@ jobs:
       - name: Smoke-test the package
         run: node scripts/package-npm.mjs --smoke dist/npm
 
+      # The Copilot-only edition (`npx howlness --copilot-only`): the same app without the PI packages.
+      - name: Build the Copilot-only package
+        run: node scripts/package-npm.mjs --version ${{ steps.version.outputs.version }} --edition copilot --out dist/npm-copilot
+
+      - name: Smoke-test the Copilot-only package
+        run: node scripts/package-npm.mjs --smoke dist/npm-copilot
+
       - name: Publish
         if: env.HAS_NPM_TOKEN == 'true'
         run: npm publish ./dist/npm --access public --tag latest
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Publish the Copilot-only package
+        if: env.HAS_NPM_TOKEN == 'true'
+        run: npm publish ./dist/npm-copilot --access public --tag latest
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

@@ -26,7 +26,7 @@ To verify (spike, see Milestone 0): that Electron's `electron.exe` is Authentico
 | Package | What | Changes |
 |---|---|---|
 | `howlness` | The **launcher**: tiny, zero dependencies, `bin` entry. Installs, updates, starts, rolls back. | Rarely |
-| `howlness-app` | The **payload**: bundled engine (`main.mjs`), built SPA, Electron `main`/`preload`, production deps. Declares the Electron version it needs in `howlness.electron` in its `package.json`. | Every release |
+| `howlness-app` (and `howlness-app-copilot`, see Editions) | The **payload**: bundled engine (`main.mjs`), built SPA, Electron `main`/`preload`, production deps. Declares the Electron version it needs in `howlness.electron` in its `package.json`. | Every release |
 
 (Names are unverified: check availability on npm, fall back to a scope such as `@<user>/howlness`.)
 Only built output is published (`files` allowlist: no sources, tests, `.e2e-runs`, `.worktrees`, docs). The
@@ -98,6 +98,26 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 - Ship `npm-shrinkwrap.json` in `howlness-app` so users install exactly the dependency tree we tested.
 - Channels: `latest` (default) and `next` (dist-tag; opt in through `state.json` or an env var).
 - Updating is trust in the npm account: a stolen token ships code to every user. Keep the token in CI only.
+
+## Editions: `--copilot-only`
+
+`npx howlness --copilot-only` installs the **Copilot-only edition**: a separate payload package, `howlness-app-copilot`
+(same version number, same build), whose dependencies leave out the PI packages (`@earendil-works/*`). It has no
+OpenRouter backend at all: the engine forces the Copilot CLI backend, hides the backend picker, the OpenRouter key and the
+hand-off to OpenRouter, and never starts the PI runtime. `npx howlness --full` switches back (the installed versions are
+replaced; Electron and the user's data are kept). The choice is `edition` in `state.json`, so later starts, the shortcut
+and background updates stay on it.
+
+- **How the engine knows:** the payload's `package.json` carries `howlness.edition: "copilot"`; the shell (npm layout)
+  reads it and sets `HOWLNESS_EDITION` for the engine (`apps/engine/src/edition.ts`). `AppState.edition` tells the page.
+- **Why a second package and not an install-time switch:** npm cannot skip one regular dependency by a flag, optional
+  dependencies would install silently without them on any failure, and a separate package keeps its own
+  `npm-shrinkwrap.json`. The PI SDK was already loaded lazily; `pi/mcp.ts` was the one static import and is lazy now.
+- **Size:** 40 packages and 167 MB of dependencies, against 158 and 225 MB for the full edition: PDF, spreadsheet and
+  Playwright code dominates what is left.
+- **CI** builds, smoke-tests and publishes both packages with the same version. The smoke test for this edition fails if
+  anything of PI is installed. `minLauncher` is 0.2.0 for it, the launcher that knows editions.
+- A session started on the full edition cannot be reopened in this one (its backend is gone); the engine says how to switch.
 
 ## What was built, and where it differs from the sketch above
 
