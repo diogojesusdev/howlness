@@ -85,14 +85,17 @@ import {
   leadRole,
   messageRefusal,
   oneLine,
+  parallelSessionCap,
   parentQuestion,
   renameRefusal,
   senderNote,
   sessionAnswer,
   transcriptText,
   WaitGraph,
+  workingSessions,
   type CoordinatedSession,
   type ReportContributor,
+  type WorkingSession,
 } from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
@@ -3872,6 +3875,7 @@ export class SessionHost {
         coordinator: record.kind === 'orchestrator',
         claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'orchestrator' }),
         release: (action, count) => this.#limits.release(record.id, action, count),
+        parallelBudget: () => this.#parallelBudget(record.scopeId),
         sessionRoster: (input) => this.records()
           .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
             && (input?.allScopes || item.scopeId === record.scopeId))
@@ -4186,6 +4190,27 @@ export class SessionHost {
   #waitingFor(coordinated: CoordinatedSession | null): string {
     const asked = coordinated?.waitingOnSession;
     return asked ? `the session "${oneLine(asked.title, 80)}" (${asked.id})` : 'the user';
+  }
+
+  /**
+   * The parallel pool of a scope: the sessions another session started that still
+   * have a turn open, and the cap they must stay under (settings, 4 by default).
+   */
+  #parallelBudget(scopeId: string): { working: WorkingSession[]; cap: number } {
+    const working = workingSessions(scopeId, this.records().map((record) => {
+      const coordinated = this.#coordinated(record.id);
+      return {
+        id: record.id,
+        title: record.title,
+        scopeId: record.scopeId,
+        archivedAt: record.archivedAt ?? null,
+        launchedBy: record.launchedBy ?? null,
+        running: coordinated?.running === true || record.state === 'running',
+        // A question or approval keeps the turn open, so it keeps the slot too.
+        waitingOn: coordinated?.waitingOn ?? null,
+      };
+    }));
+    return { working, cap: parallelSessionCap(this.#settings.get().maxParallelSessions) };
   }
 
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */

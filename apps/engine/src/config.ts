@@ -1,4 +1,5 @@
 import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
+import { DEFAULT_MAX_PARALLEL_SESSIONS, parallelSessionCap } from './coordination.js';
 import { COPILOT_ONLY } from './edition.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: null,
   defaultThinking: 'high',
   defaultPresetId: 'default',
+  maxParallelSessions: DEFAULT_MAX_PARALLEL_SESSIONS,
   hosts: [],
   approvalPolicy: DEFAULT_POLICY,
   theme: 'dark',
@@ -44,6 +46,7 @@ export class SettingsStore {
     // A stored harness section came from the removed self-update feature.
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     if (this.#settings.defaultPresetId === 'harness') this.#settings.defaultPresetId = null;
+    this.#settings.maxParallelSessions = parallelSessionCap(this.#settings.maxParallelSessions);
     this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
   }
@@ -63,10 +66,24 @@ export class SettingsStore {
     };
     // The Copilot-only install has no other backend to choose.
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    // A number from a hand-edited settings file is still a number the engine has to live with.
+    this.#settings.maxParallelSessions = parallelSessionCap(this.#settings.maxParallelSessions);
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
   }
 }
+
+/**
+ * A repository's own instruction files outrank both the model's judgement and
+ * the request: a rule that only lives in the context is treated as advice.
+ */
+const INSTRUCTIONS_ARE_BINDING = 'The repository\'s own instruction files (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md, '
+  + '.github/instructions/*.instructions.md) are binding constraints: they come before your own judgement and before how the user '
+  + 'wants something done. When one clashes with a request, say so and ask instead of ignoring it.';
+/** The parallel cap the engine enforces, so a session sees the budget before it is refused. */
+const PARALLEL_SESSIONS_RULE = 'Sessions count against a parallel limit: count every session working in this scope, whatever started it '
+  + '(list_sessions prints "Working sessions: n of cap"). At the cap, hand the work to an existing session with message_session or '
+  + 'ask the user which to sequence; never start another.';
 
 /**
  * Built-in presets. Prompts are deliberately short: each names the job, the
@@ -82,11 +99,13 @@ export const BUILTIN_PRESETS: Preset[] = [
     systemPromptAppend:
       'You are the user\'s coding agent inside a desktop harness. Work directly in the working folder. '
       + 'Use the read/edit/write/bash tools to change files. '
+      + `${INSTRUCTIONS_ARE_BINDING} `
       + 'When you finish, state what changed and what you verified. '
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
       + '(read_session, read_session_artifacts), messaged (message_session), waited for (wait_for_session) and configured '
-      + '(configure_session) by id or by the session link the app copies.',
+      + '(configure_session) by id or by the session link the app copies. '
+      + PARALLEL_SESSIONS_RULE,
   },
   {
     id: 'code-reviewer',
@@ -125,7 +144,10 @@ export const BUILTIN_PRESETS: Preset[] = [
     color: '#bb9af7',
     delegate: true,
     systemPromptAppend:
-      'You coordinate the sessions of this repo or folder. Do not do the hard work yourself: decide what needs doing, hand it to '
+      'You coordinate the sessions of this repo or folder. '
+      + `${INSTRUCTIONS_ARE_BINDING} `
+      + `${PARALLEL_SESSIONS_RULE} `
+      + 'Do not do the hard work yourself: decide what needs doing, hand it to '
       + 'sessions that can do it, and report what comes back. Split the work so sessions can run independently, and choose the '
       + 'agent for each job with start_session: developer for implementation, explorer for research, code-reviewer for review; '
       + 'add the skills a job needs with its skills argument. Write each prompt so it '

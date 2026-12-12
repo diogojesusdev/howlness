@@ -12,6 +12,10 @@ import type { SessionKind, SessionSummary, TimelineItem } from '@howlness/protoc
 export const APP_MESSAGE_PREFIX = 'howlness:';
 /** Sessions started or messaged per user message; the user's next message starts over. */
 export const MAX_COORDINATED_SESSIONS = 3;
+/** Sessions another session may keep working at once in one scope, when settings say nothing. */
+export const DEFAULT_MAX_PARALLEL_SESSIONS = 4;
+/** The most parallel sessions a scope may be given. */
+export const MAX_PARALLEL_SESSIONS = 16;
 /** Messages one turn may send. */
 export const MAX_TURN_MESSAGES = 3;
 /** Sessions one turn may archive. */
@@ -63,6 +67,57 @@ export const oneLine = (value: unknown, max: number): string => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
+
+/** `settings.maxParallelSessions` as a usable cap: the default when unset or nonsense, clamped to 1-16. */
+export function parallelSessionCap(configured: number | null | undefined): number {
+  const value = typeof configured === 'number' && Number.isFinite(configured) ? Math.round(configured) : DEFAULT_MAX_PARALLEL_SESSIONS;
+  return Math.min(MAX_PARALLEL_SESSIONS, Math.max(1, value));
+}
+
+/** A session as the parallel cap needs it. */
+export interface CapSession {
+  id: string;
+  title: string;
+  scopeId: string;
+  archivedAt?: string | null;
+  /** The session that started it, or null when the user created it. */
+  launchedBy?: string | null;
+  /** True while a turn runs. */
+  running: boolean;
+  /** The question or approval its open turn waits on, or null. */
+  waitingOn: string | null;
+}
+
+/** A working session, as the refusal and list_sessions name it. */
+export interface WorkingSession {
+  id: string;
+  title: string;
+}
+
+/**
+ * The sessions that hold a parallel slot in `scopeId`: another session started
+ * them and their turn is still open (working, or waiting on an answer that keeps
+ * it open). Sessions the user created hold no slot, so they never refuse a start.
+ */
+export function workingSessions(scopeId: string, sessions: CapSession[]): WorkingSession[] {
+  return sessions
+    .filter((session) => session.scopeId === scopeId && !session.archivedAt && session.launchedBy
+      && (session.running || session.waitingOn !== null))
+    .map((session) => ({ id: session.id, title: session.title }));
+}
+
+/**
+ * Why one more session may not be started in a scope, or null while there is
+ * room. A refusal names the sessions that hold the slots and the two moves that
+ * remain: hand the work to one of them, or wait for one and report.
+ */
+export function parallelRefusal(working: WorkingSession[], cap: number): string | null {
+  if (working.length < cap) return null;
+  const names = working.map((session) => `${oneLine(session.title, 60)} (${session.id})`).join(', ');
+  return `The parallel limit of ${cap} working session${cap === 1 ? '' : 's'} was reached, so this one was not started and is not queued. `
+    + `Working now: ${names}. Hand the work to an idle session with message_session, or wait_for_session for one of these and report `
+    + 'what comes back. The user can raise the limit in Settings ("Parallel sessions").';
+}
 
 /**
  * The counters behind the limits. A turn resets the per-turn ones; only a turn

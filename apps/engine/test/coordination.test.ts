@@ -23,8 +23,15 @@ import {
   MAX_TURN_ARCHIVES,
   MAX_TURN_RENAMES,
   messageRefusal,
+  DEFAULT_MAX_PARALLEL_SESSIONS,
+  MAX_COORDINATED_SESSIONS,
+  MAX_PARALLEL_SESSIONS,
+  parallelRefusal,
+  parallelSessionCap,
   renameRefusal,
   SECOND_START,
+  workingSessions,
+  type CapSession,
   TOO_MANY_ARCHIVES,
   TOO_MANY_MESSAGES,
   TOO_MANY_RENAMES,
@@ -92,6 +99,76 @@ describe('coordination limits (MAI askServer.js)', () => {
     expect(limits.claim('q', 'archive', { count: 4 })).toBeNull();
     limits.begin('q', false);
     expect(limits.claim('q', 'rename')).toBeNull();
+  });
+});
+
+/**
+ * The parallel cap: a scope may only have so many sessions another session
+ * started working at once. It is the failure the user reported: an orchestrator
+ * answered every request with a new session and twelve ended up working.
+ */
+describe('the parallel cap', () => {
+  const capped = (over: Partial<CapSession> = {}): CapSession => ({
+    id: 'c1', title: 'Child', scopeId: 'scope', archivedAt: null, launchedBy: 'o', running: false, waitingOn: null, ...over,
+  });
+
+  it('defaults to 4 and clamps what settings says into 1-16', () => {
+    expect(DEFAULT_MAX_PARALLEL_SESSIONS).toBe(4);
+    expect(parallelSessionCap(undefined)).toBe(4);
+    expect(parallelSessionCap(null)).toBe(4);
+    expect(parallelSessionCap(6)).toBe(6);
+    expect(parallelSessionCap(99)).toBe(MAX_PARALLEL_SESSIONS);
+    expect(parallelSessionCap(0)).toBe(1);
+    expect(parallelSessionCap(-3)).toBe(1);
+    expect(parallelSessionCap(Number.NaN)).toBe(4);
+    expect(parallelSessionCap('4' as unknown as number)).toBe(4);
+  });
+
+  it('counts the sessions another session started with a turn open, in this scope only', () => {
+    const sessions = [
+      capped({ id: 'running', running: true }),
+      capped({ id: 'asked', waitingOn: 'Which branch?' }),
+      capped({ id: 'idle' }),
+      capped({ id: 'archived', running: true, archivedAt: NOW }),
+      capped({ id: 'mine', running: true, launchedBy: null }),
+      capped({ id: 'elsewhere', running: true, scopeId: 'other' }),
+    ];
+    expect(workingSessions('scope', sessions).map((session) => session.id)).toEqual(['running', 'asked']);
+  });
+
+  it('lets a start through below the cap and names the working sessions at it', () => {
+    const working = [
+      { id: 'a1', title: 'Apply: fix review findings' },
+      { id: 'a2', title: 'Port the pickers' },
+      { id: 'a3', title: 'Explore the landing script' },
+      { id: 'a4', title: 'Check the docs' },
+    ];
+    expect(parallelRefusal(working.slice(0, 3), 4)).toBeNull();
+    const refused = parallelRefusal(working, 4)!;
+    expect(refused).toContain('The parallel limit of 4 working sessions was reached');
+    expect(refused).toContain('is not queued');
+    for (const session of working) expect(refused).toContain(`${session.title} (${session.id})`);
+    expect(refused).toContain('message_session');
+    expect(refused).toContain('wait_for_session');
+  });
+
+  it('says one session in the singular, and refuses even the first when the cap is 1', () => {
+    expect(parallelRefusal([{ id: 'a1', title: 'One' }], 1)).toContain('The parallel limit of 1 working session was reached');
+  });
+
+  it('keeps the per-message limit of 3 its own rule', () => {
+    // Raising or lowering the parallel cap must not touch what a user message may set off.
+    expect(MAX_COORDINATED_SESSIONS).toBe(3);
+    expect(parallelSessionCap(16)).toBe(16);
+    const limits = new CoordinationLimits();
+    limits.begin('o', true);
+    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
+    limits.begin('o', false);
+    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
+    limits.begin('o', false);
+    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
+    limits.begin('o', false);
+    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBe(COORDINATION_LIMIT);
   });
 });
 
