@@ -17,6 +17,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
+import { isQuietItem, type Density } from '../density';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -115,16 +116,16 @@ const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt 
 /**
  * View density, one reading preference with three steps (the segmented control in the metrics footer):
  * - quiet: drops the noise (reasoning, the agent's running commentary before its final reply, successful read-only
- *   lookups, context compaction, the optional "next steps" rows), leaving each turn's final reply and its tool calls;
- * - normal: drops that noise, except the proposed next steps;
+ *   lookups, context compaction), leaving each turn's final reply and its tool calls;
+ * - normal: drops the same noise except the running commentary;
  * - verbose: nothing dropped.
+ * The proposed next steps and the related-session cards (and the session tools that carry them) show at all three.
  * Density only hides noise. A step group never folds on its own: it stays open until the reader clicks its header, at
  * every one of the three steps.
  * Anything that asks the user something, failed or still-running tool calls, subagents and errors always stay.
  * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> verbose, off -> normal, and
  * a value stored while the third step was called "detailed" reads as verbose.
  */
-type Density = 'quiet' | 'normal' | 'verbose';
 const DENSITIES: Density[] = ['quiet', 'normal', 'verbose'];
 const densityKey = 'howlness.density';
 const legacyVerboseKey = 'howlness.verbose';
@@ -148,32 +149,10 @@ function setDensity(next: Density) {
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: only each final reply and its tool calls show; reasoning, interim notes, file reads, compactions and next steps are hidden.',
+  quiet: 'Quiet: only each final reply and its tool calls show; reasoning, interim notes, file reads and compactions are hidden; next steps and related sessions stay.',
   normal: 'Normal: reasoning, successful file reads and compactions are hidden.',
   verbose: 'Verbose: nothing is hidden.'
 };
-
-/** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
-const QUIET_TOOLS = /^(read|grep|find|ls|glob)|_read|_search|_list/;
-
-function isQuiet(item: TimelineItem): boolean {
-  if (density === 'verbose') return false;
-  switch (item.kind) {
-    case 'thinking':
-    case 'compaction':
-      return true;
-    // Proposed steps are the point of the reply, but they are also an offer rather than an answer: only the quiet
-    // view hides them. A `links` item is never quiet: it is the card that opens a session the reply talks about.
-    case 'next':
-      return density === 'quiet';
-    case 'tool': {
-      const pending = item.ok === undefined && !item.resultText;
-      return item.ok === true && !pending && QUIET_TOOLS.test(item.name);
-    }
-    default:
-      return false;
-  }
-}
 
 /** Quiet view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
 function dropInterimNotes(items: TimelineItem[]): TimelineItem[] {
@@ -195,7 +174,7 @@ const folded = $derived.by(() => {
       || (item.kind === 'question' && !item.question.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : store.timeline;
-  return foldCancelled(dropInterimNotes(timeline.filter((item) => !isQuiet(item))));
+  return foldCancelled(dropInterimNotes(timeline.filter((item) => !isQuietItem(item, density))));
 });
 const visibleTimeline = $derived(folded.items);
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */

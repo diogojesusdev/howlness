@@ -4,6 +4,8 @@ Two things shown under an agent reply. Both are buttons; nothing runs until the 
 
 ## Proposed next steps
 
+The block shows at every view density, quiet included, like the related-sessions card below.
+
 The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, action }`. howlness decides what an action can be:
 the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/src/next-actions.ts).
 
