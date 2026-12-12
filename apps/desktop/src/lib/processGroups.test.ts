@@ -64,3 +64,12 @@ describe('processSummary', () => {
     expect(group.kind === 'process' && processSummary(group)).toBe('2 tool calls · 1 thought · 1 note');
   });
 });
+
+describe('folding by mode', () => {
+  it('starts folded only when the fallback says so, and a click wins either way', () => {
+    expect(isGroupFolded('g', {}, true)).toBe(true);
+    expect(isGroupFolded('g', {})).toBe(false);
+    expect(isGroupFolded('g', toggleGroupFold('g', {}, true), true)).toBe(false);
+    expect(isGroupFolded('g', toggleGroupFold('g', {}))).toBe(true);
+  });
+});

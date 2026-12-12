@@ -12,12 +12,12 @@ import type { AttachmentRef, SessionSummary, SkillUse, TimelineItem } from '@how
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
-import { groupTimeline, isGroupFolded, processSummary, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
+import { groupTimeline, isGroupFolded, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf } from '../orchestration';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
-import { isQuietItem, type Density } from '../density';
+import { DENSITIES, isQuietItem, liveActivity, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -114,27 +114,20 @@ const awaitingAnswer = $derived(store.questions.some((item) => !item.answeredAt 
   && store.timeline.some((entry) => entry.kind === 'question' && entry.question.id === item.id)));
 
 /**
- * View density, one reading preference with three steps (the segmented control in the metrics footer):
- * - quiet: drops the noise (reasoning, the agent's running commentary before its final reply, successful read-only
- *   lookups, context compaction), leaving each turn's final reply and its tool calls;
- * - normal: drops the same noise except the running commentary;
- * - verbose: nothing dropped.
- * The proposed next steps and the related-session cards (and the session tools that carry them) show at all three.
- * Density only hides noise. A step group never folds on its own: it stays open until the reader clicks its header, at
- * every one of the three steps.
- * Anything that asks the user something, failed or still-running tool calls, subagents and errors always stay.
- * Kept in this browser, like the cleared view. The old on/off "verbose" key maps: on -> verbose, off -> normal, and
- * a value stored while the third step was called "detailed" reads as verbose.
+ * Output mode, one reading preference with three steps (the segmented control in the metrics footer). Every mode keeps
+ * the whole history of tool calls; they differ in how densely it is drawn:
+ * - focus: each turn's work is one folded line (counts and the kinds of tool used), opened with a click;
+ * - steps: each tool call is one line, runs of successful reads merge into one line, commentary stays; no reasoning;
+ * - full: nothing merged or hidden, reasoning and compactions included.
+ * At every step the live line under the thread says what the agent is doing right now, and the proposed next steps,
+ * the related-session cards, questions, approvals, sub-agents and errors always show. Only focus folds a step group on
+ * its own, and a click on a group's header always wins. Kept in this browser; older stored values map onto the new steps.
  */
-const DENSITIES: Density[] = ['quiet', 'normal', 'verbose'];
 const densityKey = 'howlness.density';
 const legacyVerboseKey = 'howlness.verbose';
 
 function loadDensity(): Density {
-  const stored = localStorage.getItem(densityKey);
-  if (stored === 'detailed') return 'verbose';
-  if (stored === 'quiet' || stored === 'normal' || stored === 'verbose') return stored;
-  return localStorage.getItem(legacyVerboseKey) === '1' ? 'verbose' : 'normal';
+  return parseDensity(localStorage.getItem(densityKey), localStorage.getItem(legacyVerboseKey) === '1');
 }
 
 let density = $state<Density>(loadDensity());
@@ -149,14 +142,14 @@ function setDensity(next: Density) {
 }
 
 const DENSITY_HELP: Record<Density, string> = {
-  quiet: 'Quiet: only each final reply and its tool calls show; reasoning, interim notes, file reads and compactions are hidden; next steps and related sessions stay.',
-  normal: 'Normal: reasoning, successful file reads and compactions are hidden.',
-  verbose: 'Verbose: nothing is hidden.'
+  focus: 'Focus: each turn\'s work folds into one line and the replies stand out; interim notes and reasoning are hidden. Click a line to open its steps.',
+  steps: 'Steps: every tool call is one line, runs of file reads merge into one; reasoning and compactions are hidden.',
+  full: 'Full: every step, merged reads, reasoning and compactions all show.'
 };
 
-/** Quiet view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
+/** Focus view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
 function dropInterimNotes(items: TimelineItem[]): TimelineItem[] {
-  if (density !== 'quiet') return items;
+  if (density !== 'focus') return items;
   const keep = new Set<string>();
   let last: string | null = null;
   for (const item of items) {
@@ -181,7 +174,7 @@ const visibleTimeline = $derived(folded.items);
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
 // The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
-// or opens it: no view density folds a group on its own.
+// or opens it; only the focus mode starts them folded.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
@@ -194,14 +187,23 @@ $effect(() => {
 });
 
 function isFolded(entry: ProcessEntry): boolean {
-  return isGroupFolded(entry.id, foldOverride);
+  return isGroupFolded(entry.id, foldOverride, density === 'focus');
 }
 
 function toggleFold(entry: ProcessEntry) {
-  foldOverride = toggleGroupFold(entry.id, foldOverride);
+  foldOverride = toggleGroupFold(entry.id, foldOverride, density === 'focus');
 }
 
 /** How many rows the density filter is holding back, said in the chosen step's tooltip. */
+/** What the agent is doing this moment, shown under the thread in every mode; ticks once a second for the elapsed time. */
+let now = $state(Date.now());
+$effect(() => {
+  if (!running) return;
+  now = Date.now();
+  const timer = setInterval(() => { now = Date.now(); }, 1000);
+  return () => clearInterval(timer);
+});
+
 const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
 
 /** What a step does, plus for the chosen one how much it is holding back. */
@@ -240,6 +242,8 @@ $effect(() => () => {
 });
 
 const liveText = $derived(rendered.text);
+const live = $derived(liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
+const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 
 $effect(() => {
   // keep the thread pinned to the bottom while following it
@@ -871,10 +875,24 @@ const kindLabel = $derived(session && !lead
                 <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
                 <span class="hl-process-label">Worked</span>
                 <span class="hl-process-sum">{processSummary(entry)}</span>
+                {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
               </button>
               {#if !folded}
                 <div class="hl-process-body">
-                  {#each entry.items as inner (inner.id)}{@render timelineItem(inner)}{/each}
+                  {#each stepRows(entry.items, density) as row (row.kind === 'item' ? row.item.id : row.id)}
+                    {#if row.kind === 'item'}
+                      {@render timelineItem(row.item)}
+                    {:else}
+                      <details class="hl-tool hl-reads">
+                        <summary>
+                          <span class="hl-tool-name"><Icon name="file-text" size={13} /> {readsLabel(row.tools)}</span>
+                          <span class="hl-tool-title">{readsPreview(row.tools)}</span>
+                          <span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
+                        </summary>
+                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<ToolCard item={tool} />{/each}</div>
+                      </details>
+                    {/if}
+                  {/each}
                 </div>
               {/if}
             </div>
@@ -887,12 +905,15 @@ const kindLabel = $derived(session && !lead
 
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking && density === 'verbose'}<Thinking text={rendered.thinking} streaming />{/if}
+            {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={liveText} streaming />{/if}
-            <div class="ws-working"><Spinner size={10} /> working…</div>
           </div>
-        {:else if running}
-          <div class="ws-working"><Spinner size={10} /> working…</div>
+        {/if}
+        {#if live}
+          <div class="ws-working hl-live" role="status" aria-live="off">
+            <Spinner size={10} /> <span class="hl-live-label">{live.label}…</span>
+            {#if liveSeconds !== null}<span class="ws-faint">{liveSeconds}s</span>{/if}
+          </div>
         {/if}
       </div>
     {/if}
@@ -1069,6 +1090,10 @@ const kindLabel = $derived(session && !lead
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 3px 8px; background: transparent; border: 1px dashed var(--border); color: var(--muted); font: 11.5px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { border-color: var(--border-strong); color: var(--text); }
   .hl-process-label { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; }
+  .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
+  .hl-live { display: flex; align-items: center; gap: 7px; font: 11.5px var(--mono); }
+  .hl-live-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-reads-body { display: grid; gap: 4px; padding: 4px 0 2px 14px; }
   .hl-process-sum { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; border-left: 1px solid var(--border); }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }

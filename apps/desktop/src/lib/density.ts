@@ -1,28 +1,131 @@
 import type { TimelineItem } from '@howlness/protocol';
 import { toolSessions } from './related';
 
-export type Density = 'quiet' | 'normal' | 'verbose';
+/**
+ * How much of the agent's work the chat shows. Every step keeps the full history of tool calls: a mode changes how
+ * densely it is drawn, never whether a tool call can be found again.
+ * - focus: each turn's work is one folded line (counts, plus the tools used); open it to read the steps;
+ * - steps: every tool call is one line, runs of successful reads merge into one, commentary stays; no reasoning;
+ * - full: nothing merged or hidden, reasoning and compactions included.
+ */
+export type Density = 'focus' | 'steps' | 'full';
 
-/** Read-only lookups whose successful result is the file or the search hit, nothing to read twice. */
-const QUIET_TOOLS = /^(read|grep|find|ls|glob)|_read|_search|_list/;
+export const DENSITIES: Density[] = ['focus', 'steps', 'full'];
+
+/** Values older versions stored (quiet / normal / verbose / detailed) and the on/off verbose flag map onto the new steps. */
+export function parseDensity(stored: string | null, legacyVerbose = false): Density {
+  switch (stored) {
+    case 'focus': case 'steps': case 'full': return stored;
+    case 'quiet': return 'focus';
+    case 'normal': return 'steps';
+    case 'verbose': case 'detailed': return 'full';
+    default: return legacyVerbose ? 'full' : 'steps';
+  }
+}
+
+type ToolItem = Extract<TimelineItem, { kind: 'tool' }>;
+
+/** Read-only lookups: when they succeed, the file or the hit is the whole story. */
+const READ_ONLY = /^(read|grep|find|ls|glob)|_read|_search|_list/;
+
+const isPending = (item: ToolItem) => item.ok === undefined && !item.resultText;
+
+/** A tool call that can be merged with its neighbours: a finished, successful read-only lookup that opens no session card. */
+export function isMergeableRead(item: TimelineItem): item is ToolItem {
+  return item.kind === 'tool' && item.ok === true && !isPending(item) && READ_ONLY.test(item.name) && !toolSessions(item);
+}
 
 /**
- * Whether the view density hides a timeline row. Quiet and normal hide the same noise (reasoning, compaction,
- * successful read-only lookups); verbose hides nothing. The proposed next steps (`next`), the `links` card and the
- * session tools that carry a session card (`read_session`...) are never noise: they are how the reader carries on, so
- * every density shows them.
+ * Whether the mode drops a timeline row. Only reasoning and compactions are ever dropped, and only below `full`:
+ * tool calls, questions, approvals, sub-agents, errors, next steps and session cards are never noise.
  */
 export function isQuietItem(item: TimelineItem, density: Density): boolean {
-  if (density === 'verbose') return false;
-  switch (item.kind) {
-    case 'thinking':
-    case 'compaction':
-      return true;
-    case 'tool': {
-      const pending = item.ok === undefined && !item.resultText;
-      return item.ok === true && !pending && QUIET_TOOLS.test(item.name) && !toolSessions(item);
-    }
-    default:
-      return false;
+  if (density === 'full') return false;
+  return item.kind === 'thinking' || item.kind === 'compaction';
+}
+
+/** One row of a step group as drawn: a plain item, or a run of consecutive successful reads shown as one line. */
+export type StepRow =
+  | { kind: 'item'; item: TimelineItem }
+  | { kind: 'reads'; id: string; tools: ToolItem[] };
+
+/** Merges runs of two or more successful reads into one row, unless the mode is `full`. */
+export function stepRows(items: readonly TimelineItem[], density: Density): StepRow[] {
+  const rows: StepRow[] = [];
+  let run: ToolItem[] = [];
+  const flush = () => {
+    if (run.length >= 2) rows.push({ kind: 'reads', id: `reads:${run[0].id}`, tools: run });
+    else for (const tool of run) rows.push({ kind: 'item', item: tool });
+    run = [];
+  };
+  for (const item of items) {
+    if (density !== 'full' && isMergeableRead(item)) { run.push(item); continue; }
+    flush();
+    rows.push({ kind: 'item', item });
   }
+  flush();
+  return rows;
+}
+
+const args = (item: ToolItem): Record<string, unknown> =>
+  (item.args && typeof item.args === 'object' ? item.args : {}) as Record<string, unknown>;
+
+/** The file, command or query a tool call is about, one line, for a compact row. */
+export function toolTarget(item: ToolItem): string {
+  const value = args(item);
+  const pick = ['path', 'file_path', 'file', 'command', 'pattern', 'query', 'url', 'expression']
+    .map((key) => value[key]).find((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+  const text = pick ?? (typeof item.args === 'string' ? item.args : item.title);
+  return (text ?? '').split('\n')[0].trim().slice(0, 120);
+}
+
+/** The last path segment of a target, so "apps/desktop/src/lib/density.ts" reads as "density.ts". */
+export const baseName = (target: string) => target.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || target;
+
+/** "Reading density.ts", "Running npm run check", "Searching for isQuietItem": what a running tool call is doing. */
+export function toolActivity(item: ToolItem): string {
+  const name = item.name.toLowerCase();
+  const target = toolTarget(item);
+  const verb = name.startsWith('mcp__') ? `Calling ${name.split('__').slice(1).join(' · ')}`
+    : /bash|shell|power/.test(name) ? 'Running'
+    : /^(read|ls)/.test(name) ? 'Reading'
+    : /grep|find|glob|search/.test(name) ? 'Searching'
+    : /edit|write|patch/.test(name) ? 'Editing'
+    : /task|agent/.test(name) ? 'Delegating'
+    : `Using ${item.name}`;
+  const shown = /^(Reading|Editing)$/.test(verb) ? baseName(target) : target;
+  return shown ? `${verb} ${shown}` : verb;
+}
+
+/**
+ * What the agent is doing right now, for the live line under the thread: the tool still running (the newest one when
+ * several are), else the reply being written, else the reasoning, else a plain "Working". Null when nothing runs.
+ */
+export function liveActivity(timeline: readonly TimelineItem[], opts: { running: boolean; replying: boolean; thinking: boolean }): { label: string; since?: string } | null {
+  if (!opts.running) return null;
+  for (let index = timeline.length - 1; index >= 0; index -= 1) {
+    const item = timeline[index];
+    if (item.kind === 'user') break;
+    if (item.kind === 'tool' && isPending(item)) return { label: toolActivity(item), since: item.at };
+  }
+  if (opts.replying) return { label: 'Writing the reply' };
+  if (opts.thinking) return { label: 'Thinking' };
+  return { label: 'Working' };
+}
+
+/** "Read 4 files": the one-line label of a merged read run. */
+export function readsLabel(tools: readonly ToolItem[]): string {
+  const files = tools.filter((tool) => /^read|^ls/.test(tool.name.toLowerCase())).length;
+  const searches = tools.length - files;
+  const parts: string[] = [];
+  if (files) parts.push(`Read ${files} file${files === 1 ? '' : 's'}`);
+  if (searches) parts.push(`${files ? 'ran ' : 'Ran '}${searches} search${searches === 1 ? '' : 'es'}`);
+  return parts.join(', ');
+}
+
+/** The first few targets of a merged run: "density.ts, processGroups.ts, +2". */
+export function readsPreview(tools: readonly ToolItem[], limit = 3): string {
+  const names = tools.map((tool) => baseName(toolTarget(tool))).filter(Boolean);
+  const shown = [...new Set(names)].slice(0, limit).join(', ');
+  return names.length > limit ? `${shown}, +${names.length - limit}` : shown;
 }

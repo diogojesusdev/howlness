@@ -55,14 +55,34 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineEntry[] {
   return entries;
 }
 
-/** A group is open until the reader folds it: the view density never folds one, so nothing here reads it. */
-export function isGroupFolded(id: string, overrides: FoldOverrides): boolean {
-  return overrides[id] ?? false;
+/**
+ * Whether a group is folded. The reader's click always wins; without one the group follows `fallback`, which is true
+ * only in the focus mode (a chosen reading style, so scrolling back is one line per turn) and false everywhere else.
+ */
+export function isGroupFolded(id: string, overrides: FoldOverrides, fallback = false): boolean {
+  return overrides[id] ?? fallback;
 }
 
 /** The fold state after a click on a group's header: folded when it was open, open when it was folded. */
-export function toggleGroupFold(id: string, overrides: FoldOverrides): FoldOverrides {
-  return { ...overrides, [id]: !isGroupFolded(id, overrides) };
+export function toggleGroupFold(id: string, overrides: FoldOverrides, fallback = false): FoldOverrides {
+  return { ...overrides, [id]: !isGroupFolded(id, overrides, fallback) };
+}
+
+const TOOL_VERBS: Array<[RegExp, string]> = [
+  [/^mcp__/, 'MCP'], [/bash|shell|power/, 'ran'], [/^(read|ls)/, 'read'],
+  [/grep|find|glob|search/, 'searched'], [/edit|write|patch/, 'edited'], [/task|agent/, 'delegated'],
+];
+
+/** "read 4 · edited 2 · ran 3": which kinds of tool a group used, most used first. */
+export function toolMix(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
+  const counts = new Map<string, number>();
+  for (const item of entry.items) {
+    if (item.kind !== 'tool') continue;
+    const name = item.name.toLowerCase();
+    const verb = TOOL_VERBS.find(([pattern]) => pattern.test(name))?.[1] ?? 'other';
+    counts.set(verb, (counts.get(verb) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([verb, count]) => `${verb} ${count}`).join(' · ');
 }
 
 /** "3 tool calls · 2 thoughts · 1 note": what is inside a folded group. */
