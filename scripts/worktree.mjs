@@ -708,6 +708,23 @@ function finishLanding(base, head) {
 
 class BatchRecoveryRequired extends Error {}
 
+let batchNote = '';
+/** Records why a batch was not used, so the log says so instead of silently landing one branch at a time. */
+function skipBatch(reason) {
+  batchNote = reason;
+  return null;
+}
+
+function noteBatchSkip(first, reason) {
+  try {
+    fs.mkdirSync(logsDir, { recursive: true });
+    fs.appendFileSync(path.join(logsDir, `${first.id}.log`), `\nBatch not used: ${reason}\n`);
+  } catch {
+    // the note is diagnostic only
+  }
+  return false;
+}
+
 /**
  * Batch branches with linear histories that touch only apps/desktop, apps/engine and
  * docs. Anything touching packages/, root files or scripts/ keeps the individual path,
@@ -715,41 +732,41 @@ class BatchRecoveryRequired extends Error {}
  */
 function batchCandidate(entry, base) {
   const cwd = worktreePathOf(entry.slug);
-  if (!fs.existsSync(cwd) || git(['status', '--porcelain'], cwd)) return null;
-  if (git(['branch', '--show-current'], cwd) !== entry.branch) return null;
-  if (!hasLinkedDependencies(cwd)) return null;
+  if (!fs.existsSync(cwd) || git(['status', '--porcelain'], cwd)) return skipBatch('candidate check 1');
+  if (git(['branch', '--show-current'], cwd) !== entry.branch) return skipBatch('candidate check 2');
+  if (!hasLinkedDependencies(cwd)) return skipBatch('candidate check 3');
   for (const relative of [...LINKED_DEPS, '.tools']) {
     const source = path.join(root, relative);
     const local = path.join(cwd, relative);
-    if (fs.existsSync(source) !== fs.existsSync(local)) return null;
-    if (fs.existsSync(local) && (!fs.lstatSync(local).isSymbolicLink() || fs.realpathSync(local) !== fs.realpathSync(source))) return null;
+    if (fs.existsSync(source) !== fs.existsSync(local)) return skipBatch('candidate check 4');
+    if (fs.existsSync(local) && (!fs.lstatSync(local).isSymbolicLink() || fs.realpathSync(local) !== fs.realpathSync(source))) return skipBatch('candidate check 5');
   }
   const head = git(['rev-parse', 'HEAD'], cwd);
   const ancestor = git(['merge-base', base, head], cwd);
   const range = `${ancestor}..${head}`;
-  if (git(['rev-list', '--merges', range], cwd)) return null;
+  if (git(['rev-list', '--merges', range], cwd)) return skipBatch('candidate check 6');
   const commits = git(['rev-list', '--reverse', range], cwd).split('\n').filter(Boolean);
-  if (git(['log', '--format=%G?', range], cwd).split('\n').some((signature) => signature !== 'N')) return null;
+  if (git(['log', '--format=%G?', range], cwd).split('\n').some((signature) => signature !== 'N')) return skipBatch('candidate check 7');
   const changed = git(['diff', '--name-only', `${base}...${head}`], cwd).split('\n').filter(Boolean);
-  if (!commits.length || !changed.length) return null;
-  if (changed.some((file) => !/^apps\/(desktop|engine)\//.test(file) && !/\.md$/i.test(file))) return null;
-  if (changed.some((file) => /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/i.test(file))) return null;
+  if (!commits.length || !changed.length) return skipBatch('candidate check 8');
+  if (changed.some((file) => !/^apps\/(desktop|engine)\//.test(file) && !/\.md$/i.test(file))) return skipBatch('candidate check 9');
+  if (changed.some((file) => /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/i.test(file))) return skipBatch('candidate check 10');
   return { entry, cwd, head, commits, changed };
 }
 
 function batchesRespectGitConfig() {
   const configuredHooks = spawnSync('git', ['config', '--get', 'core.hooksPath'], { cwd: root, encoding: 'utf8', windowsHide: true });
-  if (configuredHooks.status !== 1) return false;
+  if (configuredHooks.status !== 1) return skipBatch('git config check 1');
   for (const args of [['--get', 'core.attributesFile'], ['--get-regexp', '^filter\\.']]) {
     const config = spawnSync('git', ['config', '--local', ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
-    if (config.status !== 1) return false;
+    if (config.status !== 1) return skipBatch('git config check 2');
   }
-  if (fs.existsSync(path.resolve(root, git(['rev-parse', '--git-path', 'info/attributes'])))) return false;
+  if (fs.existsSync(path.resolve(root, git(['rev-parse', '--git-path', 'info/attributes'])))) return skipBatch('git config check 3');
   const signed = spawnSync('git', ['config', '--bool', '--get', 'commit.gpgsign'], { cwd: root, encoding: 'utf8', windowsHide: true });
-  if (signed.status !== 0 && signed.status !== 1) return false;
-  if (signed.status === 0 && signed.stdout.trim() === 'true') return false;
+  if (signed.status !== 0 && signed.status !== 1) return skipBatch('git config check 4');
+  if (signed.status === 0 && signed.stdout.trim() === 'true') return skipBatch('git config check 5');
   const hooks = path.resolve(root, git(['rev-parse', '--git-path', 'hooks']));
-  return !fs.existsSync(hooks) || fs.readdirSync(hooks).every((name) => name.endsWith('.sample'));
+  return !fs.existsSync(hooks) || fs.readdirSync(hooks).every((name) => name.endsWith('.sample')) || skipBatch(`hooks present: ${fs.readdirSync(hooks).join(',')}`);
 }
 
 function updateBatch(ids, patch) {
@@ -770,7 +787,8 @@ function updateBatch(ids, patch) {
  * never rebased or edited by this path.
  */
 async function tryLandBatch(first) {
-  if (!batchesRespectGitConfig()) return false;
+  batchNote = '';
+  if (!batchesRespectGitConfig()) return noteBatchSkip(first, batchNote);
   const base = git(['rev-parse', 'main']);
   const queued = [first, ...readQueue().filter((entry) => entry.status === 'queued')].slice(0, 4);
   if (queued.length < 2) return false;
@@ -779,13 +797,17 @@ async function tryLandBatch(first) {
     let candidate;
     try {
       candidate = batchCandidate(entry, base);
-    } catch {
+    } catch (error) {
+      batchNote = `${entry.slug}: ${error.message}`;
       break;
     }
-    if (!candidate) break;
+    if (!candidate) {
+      batchNote = `${entry.slug}: ${batchNote}`;
+      break;
+    }
     candidates.push(candidate);
   }
-  if (candidates.length < 2) return false;
+  if (candidates.length < 2) return noteBatchSkip(first, batchNote || 'fewer than two compatible branches');
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-landing-batch-'));
   const clone = path.join(scratch, 'repo');

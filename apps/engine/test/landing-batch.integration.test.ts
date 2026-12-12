@@ -91,7 +91,11 @@ function fixture() {
     }
     fs.rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
-  return { root, git, write, branch, queue, work, entries, checks, checkSnapshot, cleanup };
+  const logs = () => {
+    const dir = path.join(root, '.worktrees/logs');
+    return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => `${name}: ${fs.readFileSync(path.join(dir, name), 'utf8').slice(-600)}`).join('\n') : 'no landing logs';
+  };
+  return { root, git, write, branch, queue, work, entries, checks, checkSnapshot, logs, cleanup };
 }
 
 describe('landing batches', () => {
@@ -103,7 +107,7 @@ describe('landing batches', () => {
       f.queue(['first', 'second']);
       f.work({ BATCH_QUEUE_SNAPSHOT: path.join(f.root, '.worktrees/landing-queue.json') });
       expect(f.entries().map((entry: { status: string }) => entry.status)).toEqual(['landed', 'landed']);
-      expect(f.checks()).toBe(1);
+      expect(f.checks(), f.logs()).toBe(1);
       expect(f.checkSnapshot().map((entry: { status: string }) => entry.status)).toEqual(['running', 'running']);
       expect(fs.readFileSync(path.join(f.root, 'apps/desktop/a.txt'), 'utf8')).toBe('a');
       expect(fs.readFileSync(path.join(f.root, 'apps/desktop/b.txt'), 'utf8')).toBe('b');
@@ -122,7 +126,7 @@ describe('landing batches', () => {
       f.queue(['bad', 'good']);
       f.work();
       expect(f.entries().map((entry: { status: string }) => entry.status)).toEqual(['failed', 'landed']);
-      expect(f.checks()).toBe(3);
+      expect(f.checks(), f.logs()).toBe(3);
       expect(fs.existsSync(path.join(f.root, 'apps/desktop/bad.txt'))).toBe(false);
       expect(fs.readFileSync(path.join(f.root, 'apps/desktop/good.txt'), 'utf8')).toBe('good');
     } finally {
