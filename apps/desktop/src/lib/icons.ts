@@ -53,6 +53,7 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   Globe,
+  GripVertical,
   Hourglass,
   Image,
   Info,
@@ -168,6 +169,8 @@ export const ICONS = {
   'git-pull-request-closed': GitPullRequestClosed,
   'git-pull-request-draft': GitPullRequestDraft,
   globe: Globe,
+  /** The handle that drags a row into another place in its list (a queued prompt). */
+  grip: GripVertical,
   hourglass: Hourglass,
   image: Image,
   info: Info,

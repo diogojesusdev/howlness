@@ -19,6 +19,7 @@ import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { leadRole, parentOf, recoveryLabel } from '../orchestration';
+import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { DENSITIES, isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import ApprovalCard from './ApprovalCard.svelte';
@@ -590,12 +591,155 @@ async function removeQueued(item: { id: string }) {
   }
 }
 
-async function moveQueued(item: { id: string }, delta: -1 | 1) {
+/** The queue shows at most this many rows; the rest scrolls, so it cannot cover the conversation. */
+const QUEUE_ROWS = 4;
+let queueList = $state<HTMLDivElement | undefined>();
+/** One rendered row's height: the max height is four of them, so the row's own padding and wrapping decide it. */
+let queueRowHeight = $state(0);
+/** The reader is at the end of the queue: a new prompt scrolls into view, and only then. */
+let queueStick = $state(true);
+
+/** A queued prompt being dragged, and the slot the pointer says it would land in. */
+let queueDrag = $state<string | null>(null);
+let queueDrop = $state<QueueDrop | null>(null);
+/** Where the last move put a prompt, for the polite live region that reads it out. */
+let queueMoved = $state('');
+
+/** "Reorder Fix the landing race…, position 2 of 6": what the grip does, and where the prompt stands. */
+function gripLabel(item: { text: string }, index: number): string {
+  const text = item.text.replace(/\s+/g, ' ').trim();
+  return `Reorder ${text.slice(0, 40)}${text.length > 40 ? '…' : ''}, position ${index + 1} of ${store.queueItems.length}`;
+}
+
+/** The drop line a row shows while a drag is over its upper or lower half. */
+function queueMark(itemId: string): 'before' | 'after' | null {
+  return queueDrop && 'over' in queueDrop && queueDrop.over === itemId ? queueDrop.side : null;
+}
+
+/** Only the grip is draggable, so the prompt's text stays selectable and its buttons stay clickable. */
+function startQueueDrag(event: DragEvent, item: { id: string; text: string }) {
+  if (editingId === item.id) return;
+  queueDrag = item.id;
+  queueDrop = null;
+  if (!event.dataTransfer) return;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', item.text);
+  // The whole row is what follows the pointer, not the little grip it was picked up by.
+  const row = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('.hl-queue-item');
+  if (row) event.dataTransfer.setDragImage(row, 14, 10);
+}
+
+function overQueue(event: DragEvent, itemId: string) {
+  if (!queueDrag || queueDrag === itemId) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const side = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+  if (queueDrop && 'over' in queueDrop && queueDrop.over === itemId && queueDrop.side === side) return;
+  queueDrop = { over: itemId, side };
+}
+
+/** Leaving one row for another keeps the mark; leaving the list drops it. */
+function leaveQueue(event: DragEvent, itemId: string) {
+  if (!queueDrop || !('over' in queueDrop) || queueDrop.over !== itemId) return;
+  const next = event.relatedTarget as Node | null;
+  if (next && (event.currentTarget as HTMLElement).closest('.hl-queue')?.contains(next)) return;
+  queueDrop = null;
+}
+
+/** The empty strip under the last prompt: dropping there moves the prompt to the end. */
+function overQueueEnd(event: DragEvent) {
+  if (!queueDrag) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  if (!queueDrop || !('end' in queueDrop)) queueDrop = { end: true };
+}
+
+function endQueueDrag() {
+  queueDrag = null;
+  queueDrop = null;
+  setQueueEdge(0);
+}
+
+/** The list is a four-row viewport, so a drag near its top or bottom edge scrolls it while the pointer rests there. */
+const QUEUE_EDGE = 24;
+let queueEdge = $state<-1 | 0 | 1>(0);
+let queueEdgeFrame: number | null = null;
+
+function queueEdgeAt(event: DragEvent): -1 | 0 | 1 {
+  if (!queueList) return 0;
+  const bounds = queueList.getBoundingClientRect();
+  if (event.clientY <= bounds.top + QUEUE_EDGE) return -1;
+  if (event.clientY >= bounds.bottom - QUEUE_EDGE) return 1;
+  return 0;
+}
+
+function setQueueEdge(next: -1 | 0 | 1) {
+  if (next === queueEdge) return;
+  queueEdge = next;
+  if (queueEdgeFrame !== null) cancelAnimationFrame(queueEdgeFrame);
+  queueEdgeFrame = null;
+  if (next === 0) return;
+  const step = () => {
+    queueEdgeFrame = null;
+    if (!queueList || queueEdge === 0) return;
+    queueList.scrollTop += queueEdge * 4;
+    queueEdgeFrame = requestAnimationFrame(step);
+  };
+  queueEdgeFrame = requestAnimationFrame(step);
+}
+
+function leaveQueueList(event: DragEvent) {
+  const next = event.relatedTarget as Node | null;
+  if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+  setQueueEdge(0);
+}
+
+/** Following the list while the reader scrolls: a queued prompt arriving only scrolls when they are at the end. */
+function updateQueueStick() {
+  if (!queueList) return;
+  queueStick = queueList.scrollHeight - queueList.scrollTop - queueList.clientHeight < 4;
+}
+
+$effect(() => {
+  void store.queueItems.length;
+  void editingId;
+  if (!queueList) return;
+  const rows = [...queueList.querySelectorAll<HTMLElement>('.hl-queue-item')];
+  queueRowHeight = rows.length ? Math.max(...rows.map((row) => row.offsetHeight)) : 0;
+  if (queueStick) queueList.scrollTop = queueList.scrollHeight;
+});
+
+/** Moves a queued prompt to a slot of the resulting order and says where it went. */
+async function reorderQueued(itemId: string, position: number) {
+  const ids = store.queueItems.map((item) => item.id);
+  const next = movedInQueue(ids, itemId, position);
+  const from = ids.indexOf(itemId);
+  const to = next.indexOf(itemId);
+  if (from < 0 || to === from) return;
   try {
-    await store.moveQueued(item.id, delta);
+    await store.moveQueuedTo(itemId, to);
+    queueMoved = `Moved to position ${to + 1} of ${next.length}`;
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
+}
+
+async function dropQueued() {
+  const moving = queueDrag;
+  const at = queueDrop;
+  endQueueDrag();
+  if (!moving || !at) return;
+  await reorderQueued(moving, dropPosition(store.queueItems.map((item) => item.id), moving, at));
+}
+
+/** Alt+ArrowUp / Alt+ArrowDown on the grip: the keyboard's way to do what a drag does. */
+async function nudgeQueued(event: KeyboardEvent, itemId: string, index: number) {
+  if (!event.altKey) return;
+  const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+  if (!delta) return;
+  event.preventDefault();
+  await reorderQueued(itemId, index + delta);
 }
 
 async function stop() {
@@ -1199,8 +1343,16 @@ const kindLabel = $derived(session && !lead
           <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
           <span class="ws-faint">runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
         </div>
+        <div class="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
+          class:scrolling={queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
+          style={queueRowHeight ? `max-height:${queueRowHeight * QUEUE_ROWS}px` : ''}
+          onscroll={updateQueueStick} ondragover={(event) => setQueueEdge(queueEdgeAt(event))} ondragleave={leaveQueueList}>
         {#each store.queueItems as item, index (item.id)}
-          <div class="hl-queue-item">
+          <div class="hl-queue-item" role="listitem" class:dragging={queueDrag === item.id}
+            class:drop-before={queueMark(item.id) === 'before'} class:drop-after={queueMark(item.id) === 'after'}
+            ondragover={(event) => overQueue(event, item.id)}
+            ondragleave={(event) => leaveQueue(event, item.id)}
+            ondrop={(event) => { event.preventDefault(); void dropQueued(); }}>
             {#if editingId === item.id}
               <Textarea bind:value={editingText} rows={2} aria-label="Edit the queued message" onkeydown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void saveEdit(item); }
@@ -1213,6 +1365,12 @@ const kindLabel = $derived(session && !lead
                 <Button size="sm" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></Button>
               </span>
             {:else}
+              <button type="button" class="hl-queue-grip" draggable="true" title="Drag to reorder · Alt+↑ / Alt+↓"
+                aria-label={gripLabel(item, index)}
+                ondragstart={(event) => startQueueDrag(event, item)} ondragend={endQueueDrag}
+                onkeydown={(event) => void nudgeQueued(event, item.id, index)}>
+                <Icon name="grip" size={12} />
+              </button>
               <span class="hl-queue-text" title={item.text}>{item.text}</span>
               <span class="hl-queue-actions">
                 {#if item.attachments?.length}<Chip title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</Chip>{/if}
@@ -1226,13 +1384,16 @@ const kindLabel = $derived(session && !lead
                   </Button>
                 {/if}
                 <IconButton icon="pencil" label="Edit this message" onclick={() => startEdit(item)} />
-                <IconButton icon="chevron-up" label="Move up" disabled={index === 0} onclick={() => void moveQueued(item, -1)} />
-                <IconButton icon="chevron-down" label="Move down" disabled={index === store.queueItems.length - 1} onclick={() => void moveQueued(item, 1)} />
                 <IconButton icon="x" label="Remove from the queue" onclick={() => void removeQueued(item)} />
               </span>
             {/if}
           </div>
         {/each}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="hl-queue-tail" class:drop-end={!!queueDrop && 'end' in queueDrop}
+          ondragover={(event) => overQueueEnd(event)} ondrop={(event) => { event.preventDefault(); void dropQueued(); }}></div>
+        </div>
+        <div class="hl-sr" role="status" aria-live="polite">{queueMoved}</div>
       </div>
     {/if}
     {#if parent && !draft}
@@ -1349,8 +1510,36 @@ const kindLabel = $derived(session && !lead
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
   .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
-  .hl-queue-item { display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
+  .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
   .hl-queue-item:first-of-type { border-top: 0; }
+  /* The row follows the pointer as the browser's drag image, and dims where it came from until it lands. */
+  .hl-queue-item.dragging { opacity: .45; }
+  /* The 2px accent line of the session rail: it marks the slot the drop lands in, without moving anything. */
+  .hl-queue-item.drop-before::after, .hl-queue-item.drop-after::after {
+    content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .hl-queue-item.drop-before::after { top: 0; }
+  .hl-queue-item.drop-after::after { bottom: 0; }
+  /* Four rows at most, the rest scrolls: the header and its line stay outside this viewport. */
+  .hl-queue-list { display: grid; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .hl-queue-list.scrolling { box-shadow: inset 0 -6px 6px -6px rgba(0, 0, 0, .55); }
+  /* The grip holds the row's place in the queue: only it drags, so the text stays selectable and the buttons click. */
+  .hl-queue-grip {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+    width: 14px; margin-left: -5px; padding: 0; color: var(--faint); background: transparent; border: 0;
+    opacity: 0; cursor: grab; user-select: none; transition: opacity .12s;
+  }
+  .hl-queue-item:hover .hl-queue-grip, .hl-queue-grip:focus { opacity: 1; }
+  .hl-queue-grip:hover, .hl-queue-grip:focus-visible { color: var(--text); }
+  .hl-queue-grip:active { cursor: grabbing; }
+  .hl-queue-tail { position: relative; min-height: 8px; }
+  .hl-queue-tail.drop-end::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); pointer-events: none;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  /* Read out only: the reorder announcement for screen readers. */
+  .hl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   :global(.hl-queue-send) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }

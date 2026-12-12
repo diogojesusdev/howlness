@@ -56,6 +56,7 @@ import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
+import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { ChatCache } from './chatCache';
@@ -1226,16 +1227,14 @@ class Store {
     this.queueItems = result.queue;
   }
 
-  /** Moves a queued message one slot up or down. */
-  async moveQueued(itemId: string, delta: -1 | 1): Promise<void> {
+  /** Moves a queued message to a slot (0 is the next to run); a slot it already holds stays off the wire. */
+  async moveQueuedTo(itemId: string, position: number): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
     const ids = this.queueItems.map((item) => item.id);
-    const from = ids.indexOf(itemId);
-    const to = from + delta;
-    if (from < 0 || to < 0 || to >= ids.length) return;
-    ids.splice(to, 0, ...ids.splice(from, 1));
-    const result = await api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids });
+    const next = movedInQueue(ids, itemId, position);
+    if (next.every((other, index) => other === ids[index])) return;
+    const result = await api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids: next });
     this.queueItems = result.queue;
   }
 
