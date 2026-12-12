@@ -31,7 +31,7 @@ export function scopeOf(file) {
   if (/\.md$/i.test(file) || file === '.gitignore') return 'ignore';
   if (file.startsWith('packages/launcher/')) return 'launcher';
   if (file === 'scripts/package-npm.mjs' || /^scripts\/lib\/npm-[\w-]+\.(test\.)?mjs$/.test(file)) return 'packaging';
-  if (file === 'scripts/worktree.mjs' || file === 'scripts/lib/landing-checks.mjs') return 'tooling';
+  if (file === 'scripts/worktree.mjs' || /^scripts\/lib\/landing-[\w-]+\.(test\.)?mjs$/.test(file)) return 'tooling';
   if (file === 'apps/engine/test/landing-batch.integration.test.ts') return 'landing-integration';
   if (file.startsWith('apps/desktop/')) return 'desktop';
   if (file.startsWith('apps/engine/test/')) {

@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksFor } from './lib/landing-checks.mjs';
+import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -491,6 +492,21 @@ function runStep(id, step, cwd, running) {
   });
 }
 
+/**
+ * When a check fails because packages the code now needs were never installed (main gained a dependency after this
+ * node_modules was made), say so: the failure itself is a type error or an unresolved import that points nowhere.
+ */
+function staleInstallHint(cwd) {
+  try {
+    const missing = missingDependencies(cwd);
+    if (missing.length === 0) return '';
+    const where = hasLinkedDependencies(cwd) ? 'in the primary checkout (this worktree uses its node_modules)' : `in ${toPosix(path.relative(root, cwd))}`;
+    return `; node_modules is missing ${describeNames(missing.map((item) => item.name))}, so run npm install ${where}, then land again`;
+  } catch {
+    return '';
+  }
+}
+
 const cacheMark = (tree, step) => path.join(cacheDir, `${tree}-${step}.ok`);
 
 /**
@@ -535,7 +551,7 @@ async function runChecks(entry, plan, cwd, tree) {
   );
   const real = failed ? results.find((item) => item.step === failed) : null;
   if (real) {
-    throw new LandStop('failed', `${real.step.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}`);
+    throw new LandStop('failed', `${real.step.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}${staleInstallHint(cwd)}`);
   }
   updateEntry(id, { running: [], steps: { ...timings }, checkSeconds: Math.round((Date.now() - started) / 1000) });
   return timings;
@@ -562,8 +578,9 @@ async function landOne(entry) {
   if (git(['branch', '--show-current'], destination) !== branch) {
     throw new LandStop('needs-attention', `${slug} is not on ${branch}`);
   }
-  if (git(['status', '--porcelain'], destination)) {
-    throw new LandStop('failed', `${slug} has uncommitted changes; commit them before landing`);
+  const uncommitted = git(['status', '--porcelain'], destination);
+  if (uncommitted) {
+    throw new LandStop('failed', `${slug} has uncommitted changes (${dirtyFiles(uncommitted)}); commit them before landing${/package-lock\.json/.test(uncommitted) ? ' (an npm install rewrites package-lock.json: commit it if you changed dependencies, otherwise git checkout package-lock.json)' : ''}`);
   }
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -589,8 +606,9 @@ async function landOne(entry) {
     await runChecks(entry, plan, destination, tree);
 
     const head = git(['rev-parse', 'HEAD'], destination);
-    if (head !== checkedHead || git(['branch', '--show-current'], destination) !== branch || git(['status', '--porcelain'], destination)) {
-      throw new LandStop('needs-attention', `${slug} changed while its checks were running`);
+    const dirtyNow = git(['status', '--porcelain'], destination);
+    if (head !== checkedHead || git(['branch', '--show-current'], destination) !== branch || dirtyNow) {
+      throw new LandStop('needs-attention', `${slug} changed while its checks were running${dirtyNow ? ` (uncommitted: ${dirtyFiles(dirtyNow)})` : ''}`);
     }
     // The primary checkout is synced to the new main afterwards. Refuse now if it has edits to the same files,
     // so the sync can never half-apply.
@@ -608,6 +626,41 @@ async function landOne(entry) {
 /** Seconds spent pushing, filled in by finishLanding for the entry being landed. */
 const finishTimes = {};
 
+/**
+ * main gained or changed a dependency: the files in the primary checkout are current now but its node_modules is not,
+ * and anyone running the app from there (or any worktree linked to it) fails to resolve the new packages. Installs in
+ * the primary checkout, then names the worktrees with an install of their own that are now behind. Never throws.
+ */
+function refreshDependencies() {
+  const notes = [];
+  try {
+    const lockDirtyBefore = git(['status', '--porcelain', '--', 'package-lock.json']);
+    const install = spawnSync(isWindows ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
+      cwd: root, encoding: 'utf8', shell: isWindows, windowsHide: true, timeout: 10 * 60_000,
+    });
+    if (install.status === 0) {
+      // npm may rewrite the lockfile; main's copy is the one that was verified, and leaving it modified would make
+      // the primary checkout "dirty" for the next landing that touches it.
+      if (!lockDirtyBefore && git(['status', '--porcelain', '--', 'package-lock.json'])) git(['checkout', '--', 'package-lock.json']);
+      notes.push('dependencies changed: ran npm install in the primary checkout');
+    } else {
+      const reason = `${install.stderr ?? ''}`.trim().split('\n').filter(Boolean).pop() || `exit ${install.status}`;
+      notes.push(`dependencies changed but npm install failed in the primary checkout (${reason}); run npm install there`);
+    }
+    const behind = [];
+    for (const entry of git(['worktree', 'list', '--porcelain']).split('\n\n')) {
+      const dir = entry.split('\n').find((line) => line.startsWith('worktree '))?.slice('worktree '.length);
+      if (!dir || toPosix(dir) === toPosix(root) || !fs.existsSync(path.join(dir, 'node_modules')) || hasLinkedDependencies(dir)) continue;
+      const missing = missingDependencies(root, dir);
+      if (missing.length > 0) behind.push(`${path.basename(dir)} (${describeNames(missing.map((item) => item.name), 2)})`);
+    }
+    if (behind.length > 0) notes.push(`worktrees with their own install are now missing packages: run npm install in ${behind.join(', ')}`);
+  } catch (error) {
+    notes.push(`dependencies changed; could not refresh node_modules (${error.message}); run npm install in the primary checkout`);
+  }
+  return notes;
+}
+
 /** After main has moved: sync the primary checkout and push. Never throws. */
 function finishLanding(base, head) {
   const notes = [];
@@ -617,6 +670,8 @@ function finishLanding(base, head) {
       if (sync.status !== 0) {
         const reason = `${sync.stderr ?? ''}`.trim().split('\n')[0] || `exit ${sync.status}`;
         notes.push(`primary checkout not updated (${reason}); run git read-tree -m -u ${base.slice(0, 7)} ${head.slice(0, 7)} once it is clean`);
+      } else if (changesDependencies(git(['diff', '--name-only', base, head]).split('\n').filter(Boolean))) {
+        notes.push(...refreshDependencies());
       }
     } else {
       notes.push('primary checkout is not on main, so it was not updated');

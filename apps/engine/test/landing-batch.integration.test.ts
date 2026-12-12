@@ -25,6 +25,7 @@ function fixture() {
   write('.gitignore', '.worktrees/\nnode_modules/\n');
   fs.mkdirSync(path.join(root, 'node_modules'));
   write('scripts/worktree.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/worktree.mjs'), 'utf8'));
+  write('scripts/lib/landing-deps.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/lib/landing-deps.mjs'), 'utf8'));
   write('scripts/lib/landing-checks.mjs', `
     export const checksFor = () => ({
       label: 'fixture', steps: [{ name: 'fixture', command: 'node', args: ['scripts/fixture-check.mjs'] }]

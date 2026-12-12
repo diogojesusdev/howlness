@@ -21,7 +21,7 @@ describe('landing worktrees', () => {
       git(['init', '-b', 'main']);
       git(['config', 'user.name', 'Landing test']);
       git(['config', 'user.email', 'landing-test@example.invalid']);
-      for (const file of ['scripts/worktree.mjs', 'scripts/lib/landing-checks.mjs']) {
+      for (const file of ['scripts/worktree.mjs', 'scripts/lib/landing-checks.mjs', 'scripts/lib/landing-deps.mjs']) {
         fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         fs.copyFileSync(path.join(sourceRoot, file), path.join(root, file));
       }
