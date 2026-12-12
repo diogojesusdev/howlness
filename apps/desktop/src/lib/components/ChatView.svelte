@@ -662,25 +662,6 @@ const kindLabel = $derived(session && !lead
         {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
         <div class="hz-head-actions">
-          {#if session.skillsUsed?.length}
-            <span class="ws-head-menu hl-skills-wrap">
-              <Button size="sm" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
-                <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
-              </Button>
-              {#if skillsOpen}
-                <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
-                  {#if skillsBusy}
-                    <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
-                  {:else if skillLoads.length === 0}
-                    <div class="hl-skills-empty">Nothing recorded yet.</div>
-                  {:else}
-                    {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
-                      <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
-                        <span class="hl-skills-load-name">{use.name}</span>
-                        <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
-                      </div>
-                    {/each}
-                  {/if}
                 </Menu>
               {/if}
             </span>
@@ -716,6 +697,25 @@ const kindLabel = $derived(session && !lead
         {#if session.branch}<Chip><Icon name="git-branch" size={12} />{session.branch}</Chip>{/if}
         {#if session.model}<Chip tone="info"><Icon name="cpu" size={12} />{shortModel(session.model)}</Chip>{/if}
         {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<Chip><Icon name="bot" size={12} />{session.presetName}</Chip>{/if}
+        {#if session.skillsUsed?.length}
+          <span class="ws-head-menu hl-skills-wrap">
+            <Button size="sm" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
+              <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
+            </Button>
+            {#if skillsOpen}
+              <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
+                {#if skillsBusy}
+                  <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
+                {:else if skillLoads.length === 0}
+                  <div class="hl-skills-empty">Nothing recorded yet.</div>
+                {:else}
+                  {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
+                    <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
+                      <span class="hl-skills-load-name">{use.name}</span>
+                      <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
+                    </div>
+                  {/each}
+                {/if}
         {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
         {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
       </div>
