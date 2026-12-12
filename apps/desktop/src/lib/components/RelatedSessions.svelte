@@ -27,7 +27,7 @@ const rows = $derived(refs.map((ref) => {
         <button type="button" class="hl-rel-card" class:needs={info.state === 'needs'} class:failed={info.state === 'error'}
           title={`${session.title}\n${info.stateLabel}`} onclick={() => store.openSession(session.scopeId, session.id)}>
           <span class="hl-rel-head">
-            <StateMark state={stateMark(session)} />
+            <StateMark state={stateMark(session)} seed={session.id} />
             {#if session.emoji}<span aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hl-rel-title">{session.title || 'Untitled session'}</span>
             <Icon name="arrow-up-right" size={12} />

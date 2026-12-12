@@ -64,7 +64,7 @@ const openOne = (session: SessionSummary) => void store.openSession(session.scop
             <li>
               <button type="button" class="hl-launched-row" class:needs={launchedState(session) === 'needs'}
                 title={`${session.title}\n${line.text}`} onclick={() => openOne(session)}>
-                <StateMark state={stateMark(session)} />
+                <StateMark state={stateMark(session)} seed={session.id} />
                 {#if session.emoji}<span class="hl-launched-emoji" aria-hidden="true">{session.emoji}</span>{/if}
                 <span class="hl-launched-title"><span class="hl-launched-text">{session.title || 'Untitled session'}</span>{#if session.contact}<ContactMark {session} />{/if}</span>
                 <span class={`hl-launched-sub ${line.tone}`}>{line.text}</span>

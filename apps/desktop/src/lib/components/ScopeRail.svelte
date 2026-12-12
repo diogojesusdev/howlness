@@ -738,7 +738,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {:else if archived}
             <Icon name="archive" size={11} />
           {:else if mark}
-            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
+            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} seed={session.id} title={mark === 'needs' ? waitingText(session) : undefined} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -787,7 +787,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} seed={session.id} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">

@@ -60,8 +60,12 @@ body { overflow: hidden; }
 .hl-dot.ok { background: var(--ok); }
 .hl-dot.warn { background: var(--warn); }
 .hl-dot.err { background: var(--error); }
-.hl-dot.run { background: var(--info); animation: hl-pulse 1.6s ease-in-out infinite; }
-@keyframes hl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.hl-dot.run { position: relative; background: var(--info); animation: run-pulse 1.8s ease-in-out infinite; animation-delay: var(--run-delay, 0s); }
+.hl-dot.run::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; border: 1px solid var(--info); opacity: 0; animation: run-halo 1.8s ease-in-out infinite; animation-delay: var(--run-delay, 0s); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hl-dot.run { animation: none; }
+  .hl-dot.run::after { content: none; }
+}
 
 /* ---------- main page frame ---------- */
 .hl-page {

@@ -7,16 +7,20 @@
  * `launchedState`'s `needs`.
  */
 import Icon from './Icon.svelte';
+import { pulseDelay } from '../pulse';
 
 let {
   state = '',
   unread = false,
+  seed = '',
   title,
 }: {
   /** `needs` \| `running` \| `failed` \| `done`, or empty for no mark (a session that never ran). */
   state?: string;
   /** The last turn finished while the user was not reading it: `done` shows a "new" dot instead of the check. */
   unread?: boolean;
+  /** The session id, so its running pulse is on its own beat instead of the whole rail's. */
+  seed?: string;
   /** Tooltip; defaults to what the mark means. */
   title?: string;
 } = $props();
@@ -24,6 +28,8 @@ let {
 const label = $derived(title ?? (state === 'needs' ? 'Waiting for your answer'
   : unread && state === 'done' ? 'Finished — you have not read it yet'
   : state === 'done' ? 'Finished' : null));
+
+const delay = $derived(seed ? `--run-delay: ${pulseDelay(seed)}` : undefined);
 </script>
 
 {#if state === 'needs'}
@@ -31,7 +37,7 @@ const label = $derived(title ?? (state === 'needs' ? 'Waiting for your answer'
 {:else if unread && state === 'done'}
   <span class="state-unread" role="img" aria-label={label} title={label}></span>
 {:else}
-  <span class={`ws-status ${state}`} title={label ?? undefined}></span>
+  <span class={`ws-status ${state}`} style={delay} title={label ?? undefined}></span>
 {/if}
 
 <style>

@@ -59,7 +59,7 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
   title={[line.text, about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
-  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} />{/if}</span>
+  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} seed={session?.id ?? ''} />{/if}</span>
   <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
   {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
   {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
@@ -77,7 +77,7 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
         role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
         onclick={() => openLaunched(item)}
         onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLaunched(item); } }}>
-        <StateMark state={stateMark(item)} />
+        <StateMark state={stateMark(item)} seed={item.id} />
         {#if itemRole}
           <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
         {:else if stage}

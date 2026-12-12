@@ -415,20 +415,17 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-card.selected { border-color: var(--primary); background: #3e362f; }
 .ws-card.selected.needs { border-color: var(--warn); background: #1e1a10; }
 .ws-status { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--faint); }
-.ws-status.running { background: #a4c04a; animation: ws-status-pulse 1.2s ease-out infinite; }
+.ws-status.running { position: relative; background: #a4c04a; animation: run-pulse 1.8s ease-in-out infinite; animation-delay: var(--run-delay, 0s); }
+.ws-status.running::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; border: 1px solid #a4c04a; opacity: 0; animation: run-halo 1.8s ease-in-out infinite; animation-delay: var(--run-delay, 0s); pointer-events: none; }
 .ws-status.needs { background: var(--warn); }
 .ws-status.failed { background: var(--error); }
 /* A finished session (its last turn ended): a check, not a dot, so "done" is never mistaken for "nothing to report" */
 .ws-status.done { border-radius: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
 .ws-status.done::before { content: ''; width: 4px; height: 7.5px; margin-top: -1.5px; border-right: 2px solid var(--ok); border-bottom: 2px solid var(--ok); transform: rotate(42deg); }
-@keyframes ws-status-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(164, 192, 74, 0.9); transform: scale(1); }
-  50% { transform: scale(1.25); }
-  100% { box-shadow: 0 0 0 8px rgba(164, 192, 74, 0); transform: scale(1); }
-}
-/* The global reduced-motion rule stops animations: keep a static ring so a running session still stands out */
+/* The global reduced-motion rule stops animations: a running session keeps the plain static dot. */
 @media (prefers-reduced-motion: reduce) {
-  .ws-status.running { box-shadow: 0 0 0 3px rgba(164, 192, 74, 0.35); }
+  .ws-status.running { animation: none; }
+  .ws-status.running::after { content: none; }
 }
 .ws-card-body { flex: 1; min-width: 0; }
 .ws-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

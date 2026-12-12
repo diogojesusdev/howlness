@@ -202,6 +202,11 @@ button:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(217, 164, 65, 0
 .is-busy { cursor: progress; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { to { background-position: -200% 0; } }
+/* A session that is working: a quiet breath with a soft ring. The ring scales a pseudo-element, so the dot and
+   everything around it never move; `--run-delay` keeps neighbouring sessions out of step. Both the rail's state
+   mark and the chat's working chip use these, so the two stay in step. */
+@keyframes run-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes run-halo { from { transform: scale(1); opacity: .5; } to { transform: scale(1.8); opacity: 0; } }
 
 .summary-box { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: 0; }
 .summary-box.stale { border-color: var(--warn); }
