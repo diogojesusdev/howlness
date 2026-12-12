@@ -299,6 +299,13 @@ function onScroll() {
   scrollTop = scroller.scrollTop;
 }
 
+/** Back to the newest output, and follow it again from there. */
+function jumpToLatest() {
+  if (!scroller) return;
+  follow = true;
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
 // ---------- jumping to your own prompts ----------
 
 /** One mark per prompt the user typed; anything the app or an orchestrator sent is not a place to return to. */
@@ -914,6 +921,12 @@ const kindLabel = $derived(session && !lead
     {#if promptMarks.length > 1}
       <PromptRail marks={promptMarks} active={activeMark} onJump={jumpToPrompt} />
     {/if}
+    {#if !follow && !draft && (visibleTimeline.length > 0 || liveText)}
+      <Button class="hl-jump-latest" icon="arrow-down" onclick={jumpToLatest}
+        title={running ? 'Scroll to the bottom and keep up with the agent' : 'Scroll to the latest message'}>
+        {running ? 'Follow the agent' : 'Latest'}
+      </Button>
+    {/if}
   </div>
 
   {#if quotePos}
@@ -1041,6 +1054,11 @@ const kindLabel = $derived(session && !lead
   .hl-skills-load-time { flex: none; color: var(--faint); font: 11.5px var(--mono); }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+  .ws-messages-wrap > :global(.hl-jump-latest) {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
+    background: #2a2413; color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);
+  }
+  .ws-messages-wrap > :global(.hl-jump-latest:hover) { background: #38301a; }
   .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
