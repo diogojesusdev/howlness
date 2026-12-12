@@ -101,12 +101,12 @@ async function reloadNow(): Promise<void> {
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
+    <IconButton icon="rotate-cw" label="Reload the window" size="md" busy={reloading} onclick={() => void reloadNow()} />
     {#if isDesktop()}
       <Button onclick={openBrowser} title="Open in browser" aria-label="Open in browser">
         <Icon name="globe" size={15} />Open in browser
       </Button>
     {/if}
-    <IconButton icon="rotate-cw" label="Reload the window" busy={reloading} onclick={() => void reloadNow()} />
     <Button class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, agents and MCP servers">
       <Icon name="wrench" size={15} />Customize
     </Button>
