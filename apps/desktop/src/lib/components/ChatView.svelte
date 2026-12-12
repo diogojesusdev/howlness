@@ -276,7 +276,25 @@ $effect(() => () => {
 
 const liveText = $derived(rendered.text);
 const live = $derived(liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
-const strip = $derived(live ? liveSteps(store.timeline, rendered.thinking) : null);
+/** The tool calls the thread draws: every one in a step group that is open. */
+const drawnTools = $derived.by(() => {
+  const drawn = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== 'process' || isFolded(entry)) continue;
+    for (const item of entry.items) if (item.kind === 'tool') drawn.add(item.id);
+  }
+  return drawn;
+});
+/**
+ * The strip repeats nothing the thread draws, and names no call whose card is on screen. When neither step nor line is
+ * left it is gone: an empty box above the composer is worse than none.
+ */
+const strip = $derived.by(() => {
+  if (!live) return null;
+  const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { density, drawnTools });
+  const label = live.toolId && drawnTools.has(live.toolId) ? null : live.label;
+  return steps.length || label ? { steps, earlier, label } : null;
+});
 const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 
 $effect(() => {
@@ -1164,7 +1182,7 @@ const kindLabel = $derived(session && !lead
   {/if}
 
   <div class="hl-composer-wrap">
-    {#if live && strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={live.label} seconds={liveSeconds} />{/if}
+    {#if strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={strip.label} seconds={liveSeconds} />{/if}
     {#if pendingQuestion && session}
       {@const asked = pendingQuestion.question}
       <div class="hl-ask-pinned">

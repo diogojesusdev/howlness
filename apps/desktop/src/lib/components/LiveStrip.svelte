@@ -3,7 +3,7 @@ import type { LiveStep } from '../density';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
-let { steps, earlier, label, seconds }: { steps: LiveStep[]; earlier: number; label: string; seconds: number | null } = $props();
+let { steps, earlier, label, seconds }: { steps: LiveStep[]; earlier: number; label: string | null; seconds: number | null } = $props();
 </script>
 
 <div class="hl-strip" role="status" aria-live="off">
@@ -18,11 +18,15 @@ let { steps, earlier, label, seconds }: { steps: LiveStep[]; earlier: number; la
       <span class="hl-strip-text">{step.text}</span>
     </div>
   {/each}
-  <div class="hl-strip-now">
-    <Spinner size={10} /> <span class="hl-strip-label">{label}…</span>
-    {#if seconds !== null}<span class="hl-strip-time">{seconds}s</span>{/if}
-    {#if earlier > 0}<span class="hl-strip-time" title="Earlier steps of this turn are in the thread">+{earlier} earlier</span>{/if}
-  </div>
+  {#if label || earlier > 0}
+    <div class="hl-strip-now">
+      {#if label}
+        <Spinner size={10} /> <span class="hl-strip-label">{label}…</span>
+        {#if seconds !== null}<span class="hl-strip-time">{seconds}s</span>{/if}
+      {/if}
+      {#if earlier > 0}<span class="hl-strip-time" title="Earlier steps of this turn are in the thread">+{earlier} earlier</span>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>

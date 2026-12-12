@@ -58,7 +58,7 @@ const elapsedMs = $derived.by(() => {
 });
 </script>
 
-<details class="hl-tool" {open} ontoggle={(event) => toolFolds.set(item.id, event.currentTarget.open)}>
+<details class="hl-tool" class:pending {open} ontoggle={(event) => toolFolds.set(item.id, event.currentTarget.open)}>
   <summary>
     <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
     <span class="hl-tool-title">{item.title || summaryTitle}</span>
@@ -99,6 +99,7 @@ const elapsedMs = $derived.by(() => {
 <ImagePreview file={preview} onClose={() => (preview = null)} />
 
 <style>
+  .hl-tool.pending { margin-left: -2px; border-left: 2px solid var(--primary); }
   .hl-tool-sessions { margin: -2px 0 4px 14px; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }

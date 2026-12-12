@@ -100,13 +100,14 @@ export function toolActivity(item: ToolItem): string {
 /**
  * What the agent is doing right now, for the live line under the thread: the tool still running (the newest one when
  * several are), else the reply being written, else the reasoning, else a plain "Working". Null when nothing runs.
+ * `toolId` is that running call, so the strip can leave the line out while its own card is on screen.
  */
-export function liveActivity(timeline: readonly TimelineItem[], opts: { running: boolean; replying: boolean; thinking: boolean }): { label: string; since?: string } | null {
+export function liveActivity(timeline: readonly TimelineItem[], opts: { running: boolean; replying: boolean; thinking: boolean }): { label: string; since?: string; toolId?: string } | null {
   if (!opts.running) return null;
   for (let index = timeline.length - 1; index >= 0; index -= 1) {
     const item = timeline[index];
     if (item.kind === 'user') break;
-    if (item.kind === 'tool' && isPending(item)) return { label: toolActivity(item), since: item.at };
+    if (item.kind === 'tool' && isPending(item)) return { label: toolActivity(item), since: item.at, toolId: item.id };
   }
   if (opts.replying) return { label: 'Writing the reply' };
   if (opts.thinking) return { label: 'Thinking' };
@@ -146,18 +147,28 @@ export function toolSummary(item: ToolItem): string {
 }
 
 /**
- * The newest steps of the turn that is running, oldest first, for the strip pinned above the composer: reasoning,
- * the notes written between tool calls and the tool calls, one line each. `thought` is the reasoning still streaming,
- * shown as the newest row. Reasoning lives here and only here (and in `full`): once the turn ends the strip is gone.
+ * The newest steps of the turn that is running, oldest first, for the strip pinned above the composer: reasoning, the
+ * notes written between tool calls and the tool calls the thread is not drawing. Below `full` the thread drops the
+ * reasoning, so the strip is its only home; in `full` the thread has it. A tool call is only here while its step group
+ * is folded (`drawnTools` holds the calls whose card is on screen), so an open group tells the whole story in the
+ * thread. `thought` is the reasoning still streaming, shown as the newest row.
  */
-export function liveSteps(timeline: readonly TimelineItem[], thought: string, limit = 4): { steps: LiveStep[]; earlier: number } {
+export function liveSteps(
+  timeline: readonly TimelineItem[],
+  thought: string,
+  opts: { density: Density; drawnTools: ReadonlySet<string>; limit?: number },
+): { steps: LiveStep[]; earlier: number } {
+  const { density, drawnTools, limit = 4 } = opts;
   let from = 0;
   timeline.forEach((item, index) => { if (item.kind === 'user') from = index + 1; });
   const rows: LiveStep[] = [];
   for (const item of timeline.slice(from)) {
-    if (item.kind === 'thinking') { const text = oneLine(item.text); if (text) rows.push({ id: item.id, kind: 'thought', text }); }
-    else if (item.kind === 'assistant') { const text = oneLine(item.text); if (text) rows.push({ id: item.id, kind: 'note', text }); }
-    else if (item.kind === 'tool') rows.push({ id: item.id, kind: 'tool', text: toolSummary(item), state: isPending(item) ? 'running' : item.ok === false ? 'failed' : 'ok' });
+    if (density !== 'full' && (item.kind === 'thinking' || item.kind === 'assistant')) {
+      const text = oneLine(item.text);
+      if (text) rows.push({ id: item.id, kind: item.kind === 'thinking' ? 'thought' : 'note', text });
+    } else if (item.kind === 'tool' && !drawnTools.has(item.id)) {
+      rows.push({ id: item.id, kind: 'tool', text: toolSummary(item), state: isPending(item) ? 'running' : item.ok === false ? 'failed' : 'ok' });
+    }
   }
   const streaming = oneLine(thought, true);
   if (streaming) rows.push({ id: 'streaming-thought', kind: 'thought', text: streaming, state: 'running' });
