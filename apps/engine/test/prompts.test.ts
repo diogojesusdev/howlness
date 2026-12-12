@@ -20,6 +20,12 @@ describe('harnessSections', () => {
     expect(copilot).toContain('howl-code');
   });
 
+  it('tells agents that hovering a file link shows its lines and when to use the file snippet block', () => {
+    const text = harnessSections({ backend: 'pi', emoji: true, ui: true, notes: true, artifacts: true }).join('\n');
+    expect(text).toContain('Hovering a file card or a howlness:file link shows the lines');
+    expect(text).toContain('shows them right away');
+  });
+
   it('tells both backends to keep replies concise and readable and to use the rich blocks', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');

@@ -1,35 +1,33 @@
 <script lang="ts">
 import Button from '../../ui/Button.svelte';
-  import { api } from '../../api';
-  import { parseFileRange, sliceLines, type RichBlock } from '../../rich';
+  import { parseFileRange, type RichBlock } from '../../rich';
+  import { readSnippet, type Snippet } from '../../fileSnippet';
+  import { openInternal } from '../../openInternal';
+  import FileSnippet from '../FileSnippet.svelte';
   import Icon from '../Icon.svelte';
   import Markdown from '../Markdown.svelte';
   import Spinner from '../Spinner.svelte';
 
   let { block, sessionId = null }: { block: RichBlock; sessionId?: string | null } = $props();
 
-  let loaded = $state<string | null>(null);
-  let loading = $state(false);
-  let failed = $state<string | null>(null);
+  /** A file block shows its lines right away; past this many it starts folded. */
+  const FOLD_AT = 12;
+  let snippet = $state<Snippet | null>(null);
+  let expanded = $state(false);
 
   const range = $derived(block.meta.file ? parseFileRange(block.meta.file) : null);
   const title = $derived(block.meta.title ?? (range?.path.split('/').pop() ?? 'Code'));
-  const body = $derived(loaded ?? block.body);
+  const fromFile = $derived(!!range && !block.body.trim());
 
-  async function loadFile() {
-    if (!range || !sessionId) return;
-    loading = true;
-    failed = null;
-    try {
-      const file = await api.get<{ content: string; binary: boolean }>(`/api/sessions/${sessionId}/file?path=${encodeURIComponent(range.path)}`);
-      if (file.binary) throw new Error('binary file');
-      loaded = sliceLines(file.content, range.from, range.to);
-    } catch (error) {
-      failed = error instanceof Error ? error.message : String(error);
-    } finally {
-      loading = false;
-    }
-  }
+  $effect(() => {
+    if (!fromFile || !range || !sessionId) return;
+    const target = range;
+    let live = true;
+    void readSnippet(`/api/sessions/${encodeURIComponent(sessionId)}`, target.path, target.from, target.to).then((read) => { if (live) snippet = read; });
+    return () => { live = false; };
+  });
+
+  const folded = $derived(snippet?.status === 'ok' && snippet.lines.length > FOLD_AT && !expanded);
 </script>
 
 <div class="rich">
@@ -38,21 +36,35 @@ import Button from '../../ui/Button.svelte';
     <span class="rich-title">{title}</span>
     {#if block.meta.lang}<span class="rich-lang">{block.meta.lang}</span>{/if}
     {#if range}<span class="rich-chip">{range.path}{range.from ? `:${range.from}${range.to ? `-${range.to}` : ''}` : ''}</span>{/if}
-    {#if !body && range}
-      <Button size="sm" class={`rich-load ${loading ? 'is-busy' : ''}`} disabled={loading || !sessionId} onclick={loadFile} title="Read the file from the session's folder">
-        {#if loading}<Spinner size={11} />{:else}<Icon name="eye" size={12} />{/if}
-        {loading ? 'Loading…' : 'Show'}
+    {#if range}
+      <Button size="sm" class="rich-load" title="Open the file in the Files tab at these lines" onclick={() => openInternal({ kind: 'file', path: range.path, from: range.from, to: range.to })}>
+        <Icon name="file-code" size={12} />Open in Files
       </Button>
     {/if}
   </div>
   {#if block.meta.why}<div class="rich-why">{block.meta.why}</div>{/if}
-  {#if failed}<div class="rich-error">{failed}</div>{/if}
-  {#if body}
-    <Markdown text={`\`\`\`${block.meta.lang ?? ''}\n${body}\n\`\`\``} />
+  {#if fromFile}
+    {#if !snippet}
+      <div class="rich-why"><Spinner size={11} /> Reading the lines…</div>
+    {:else if snippet.status === 'error'}
+      <div class="rich-error">{snippet.message}</div>
+    {:else}
+      <div class="rich-snip" class:folded><FileSnippet {snippet} limit={folded ? FOLD_AT : null} /></div>
+      {#if snippet.lines.length > FOLD_AT}
+        <button type="button" class="rich-fold" onclick={() => (expanded = !expanded)}>
+          <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />{expanded ? 'Show fewer lines' : `Show all ${snippet.lines.length} lines`}
+        </button>
+      {/if}
+    {/if}
+  {:else if block.body}
+    <Markdown text={`\`\`\`${block.meta.lang ?? ''}\n${block.body}\n\`\`\``} />
   {/if}
 </div>
 
 <style>
   :global(.rich-load) { margin-left: auto; }
   .rich-head-ico { color: var(--faint); }
+  .rich-snip { max-height: 480px; overflow: auto; }
+  .rich-fold { display: flex; align-items: center; gap: 5px; width: 100%; padding: 3px 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--muted); font: 11px var(--mono); cursor: pointer; }
+  .rich-fold:hover { color: var(--text); }
 </style>

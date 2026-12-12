@@ -5,15 +5,25 @@
    * gets it without wiring.
    */
   import { jiraTitle, jiraUrl } from '../chips';
+  import { parseInternalHref } from '../internalLinks';
+  import { readSnippet, type Snippet } from '../fileSnippet';
+  import FileSnippet from './FileSnippet.svelte';
   import { openInternal } from '../openInternal';
   import { refs } from '../refs.svelte';
   import { store } from '../store.svelte';
   import type { IconName } from '../icons';
   import Icon from './Icon.svelte';
 
-  type Card = { el: HTMLElement; kind: 'pr' | 'jira' | 'task'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
+  type Card = { el: HTMLElement; kind: 'pr' | 'jira' | 'task' | 'file'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
 
   let card = $state<Card | null>(null);
+  let snippet = $state<Snippet | null>(null);
+  let snippetSeq = 0;
+  const SNIPPET_LINES = 20;
+  const fileTarget = $derived.by(() => {
+    const target = card?.kind === 'file' ? parseInternalHref(card.data.hl ?? '') : null;
+    return target?.kind === 'file' ? target : null;
+  });
   let showTimer: ReturnType<typeof setTimeout> | undefined;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -26,23 +36,32 @@
 
   function chipOf(event: Event): HTMLElement | null {
     const node = event.target;
-    return node instanceof Element ? node.closest<HTMLElement>('.hl-ref') : null;
+    return node instanceof Element ? node.closest<HTMLElement>('.hl-ref, [data-hl]') : null;
   }
 
   function show(el: HTMLElement) {
-    const kind = el.dataset.ref as Card['kind'] | undefined;
-    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task') return;
+    const isFile = !el.dataset.ref && parseInternalHref(el.dataset.hl ?? '')?.kind === 'file';
+    const kind = (isFile ? 'file' : el.dataset.ref) as Card['kind'] | undefined;
+    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file') return;
     const rect = el.getBoundingClientRect();
-    const flip = rect.bottom + 200 > window.innerHeight && rect.top > 200;
+    const tall = kind === 'file' ? 380 : 200;
+    const flip = rect.bottom + tall > window.innerHeight && rect.top > tall;
     card = {
       el,
       kind,
       data: { ...el.dataset } as Record<string, string>,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 360)),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - (kind === 'file' ? 580 : 360))),
       top: flip ? null : rect.bottom + 6,
       bottom: flip ? window.innerHeight - rect.top + 6 : null,
     };
     const scopeId = store.scopeId;
+    if (kind === 'file') {
+      const target = parseInternalHref(card.data.hl ?? '');
+      snippet = null;
+      const seq = ++snippetSeq;
+      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to).then((read) => { if (seq === snippetSeq) snippet = read; });
+      return;
+    }
     if (!scopeId) return;
     if (kind === 'pr' && card.data.repo) void refs.loadPr(scopeId, { kind: 'pr', host: card.data.host || null, repo: card.data.repo, number: Number(card.data.number) });
     if (kind === 'task' && card.data.change && card.data.task) void refs.loadTask(scopeId, card.data.change, card.data.task);
@@ -85,6 +104,7 @@
     if (kind === 'pr' && prTarget) openInternal(prTarget);
     if (kind === 'jira') openInternal({ kind: 'jira', key: data.key ?? '' });
     if (kind === 'task') openInternal({ kind: 'task', change: data.change || null, id: data.task ?? '' });
+    if (kind === 'file' && fileTarget) openInternal(fileTarget);
     close();
   }
 </script>
@@ -95,6 +115,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="hl-refcard"
+    class:wide={card.kind === 'file'}
     style:left="{card.left}px"
     style:top={card.top === null ? undefined : `${card.top}px`}
     style:bottom={card.bottom === null ? undefined : `${card.bottom}px`}
@@ -135,6 +156,21 @@
       {:else}
         <p class="hl-refcard-note">Add your Jira address in Settings to make this a link.</p>
       {/if}
+    {:else if card.kind === 'file' && fileTarget}
+      <div class="hl-refcard-head">
+        <Icon name="file-code" size={13} />
+        <span class="hl-refcard-id">{fileTarget.path.split('/').pop()}</span>
+        {#if fileTarget.from}<span class="hl-refcard-state">{fileTarget.to ? `lines ${fileTarget.from}–${fileTarget.to}` : `line ${fileTarget.from}`}</span>{/if}
+      </div>
+      <p class="hl-refcard-note">{fileTarget.path}</p>
+      {#if !snippet}
+        <p class="hl-refcard-text ws-faint">Loading lines…</p>
+      {:else if snippet.status === 'ok'}
+        <div class="hl-refcard-code"><FileSnippet {snippet} limit={SNIPPET_LINES} /></div>
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="file-code" size={11} />Open in Files</button>
+      {:else}
+        <p class="hl-refcard-text ws-faint">{snippet.message}</p>
+      {/if}
     {:else if card.kind === 'task'}
       <div class="hl-refcard-head">
         <Icon name="list-checks" size={13} />
@@ -164,6 +200,8 @@
     padding: 9px 11px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
     display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
   }
+  .hl-refcard.wide { width: 560px; }
+  .hl-refcard-code { max-height: 360px; overflow: auto; border: 1px solid var(--border); }
   .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }
   .hl-refcard-id { font: 600 12px var(--mono); }
   .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }

@@ -1,0 +1,85 @@
+import hljs from 'highlight.js/lib/common';
+import { api } from './api';
+import { fileLanguage } from './fileTypes';
+
+/** Reading a few lines of a file for a hover card or an inline snippet. Pure helpers first, then a small cached reader. */
+
+/**
+ * The lines a reference means, clamped to a file of `total` lines. No range is the whole file, `to` missing is the one
+ * line `from`. `null` when the range starts past the end of the file.
+ */
+export function clampRange(total: number, from: number | null, to: number | null): { from: number; to: number; clamped: boolean } | null {
+  if (total <= 0) return from === null ? { from: 1, to: 0, clamped: false } : null;
+  if (from === null) return { from: 1, to: total, clamped: false };
+  const start = Math.max(1, from);
+  if (start > total) return null;
+  const wanted = Math.max(start, to ?? start);
+  return { from: start, to: Math.min(total, wanted), clamped: wanted > total };
+}
+
+/** The lines of a text as a file shows them: a trailing newline does not make one more line. */
+export function textLines(content: string): string[] {
+  const lines = content.split(/\r?\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+/** highlight.js output cut into one HTML string per line, closing and reopening the spans a line break runs through. */
+export function splitHighlighted(html: string): string[] {
+  const out: string[] = [];
+  const open: string[] = [];
+  let line = '';
+  for (const part of html.split(/(<span[^>]*>|<\/span>|\n)/)) {
+    if (part === '\n') {
+      out.push(line + '</span>'.repeat(open.length));
+      line = open.join('');
+    } else {
+      if (part.startsWith('<span')) open.push(part);
+      else if (part === '</span>') open.pop();
+      line += part;
+    }
+  }
+  out.push(line + '</span>'.repeat(open.length));
+  return out;
+}
+
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export function highlightLines(lines: string[], path: string): string[] {
+  const lang = fileLanguage(path);
+  const text = lines.join('\n');
+  if (!lang || !hljs.getLanguage(lang) || text.length > 60_000) return lines.map(escape);
+  try {
+    return splitHighlighted(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value);
+  } catch {
+    return lines.map(escape);
+  }
+}
+
+export type Snippet =
+  | { status: 'ok'; path: string; from: number; to: number; total: number; clamped: boolean; lines: string[] }
+  | { status: 'error'; path: string; message: string };
+
+const TTL_MS = 10_000;
+const cache = new Map<string, { at: number; etag: string; content: string }>();
+
+/** Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten seconds. */
+export async function readSnippet(base: string, path: string, from: number | null, to: number | null): Promise<Snippet> {
+  const key = `${base}\n${path}`;
+  let hit = cache.get(key);
+  if (!hit || Date.now() - hit.at > TTL_MS) {
+    try {
+      const file = await api.get<{ content: string; binary: boolean; etag?: string }>(`${base}/file?path=${encodeURIComponent(path)}`);
+      if (file.binary) return { status: 'error', path, message: 'Binary file: it cannot be shown.' };
+      hit = { at: Date.now(), etag: file.etag ?? '', content: file.content };
+      cache.set(key, hit);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { status: 'error', path, message: /not found|ENOENT|no such|404/i.test(message) ? 'File not found.' : message };
+    }
+  }
+  const all = textLines(hit.content);
+  const range = clampRange(all.length, from, to);
+  if (!range) return { status: 'error', path, message: `Range past the end: the file has ${all.length} line${all.length === 1 ? '' : 's'}.` };
+  return { status: 'ok', path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to) };
+}
