@@ -61,6 +61,9 @@ describe('payload package.json', () => {
     assert.equal(pkg.main, 'dist-electron/main.cjs');
     assert.equal(pkg.howlness.electron, '45.7.0');
     assert.equal(pkg.scripts, undefined);
+    // Without it npm refuses the provenance-signed publish (E422, repository.url "").
+    assert.equal(pkg.repository.url, 'git+https://github.com/diogojesusdev/howlness.git');
+    assert.equal(buildPackageJson({ version: '1.2.3', electron: '45.7.0', dependencies: {}, edition: 'copilot' }).repository.url, pkg.repository.url);
   });
 
   it('refuses a version or Electron range that is not exact', () => {

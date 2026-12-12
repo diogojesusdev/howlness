@@ -8,6 +8,7 @@ import path from 'node:path';
 
 export const PAYLOAD_NAME = 'howlness-app';
 export const COPILOT_PAYLOAD_NAME = 'howlness-app-copilot';
+export const REPOSITORY_URL = 'git+https://github.com/diogojesusdev/howlness.git';
 export const EDITIONS = ['full', 'copilot'];
 /** The Copilot-only edition leaves out the PI packages (the OpenRouter backend), which are most of the install. */
 const PI_SCOPE = '@earendil-works/';
@@ -41,6 +42,8 @@ export function buildPackageJson({ version, electron, dependencies, edition = 'f
     version,
     description: `howlness application payload${edition === 'copilot' ? ' (GitHub Copilot CLI only)' : ''}, installed and updated by the howlness launcher`,
     private: false,
+    // npm checks a provenance-signed publish against this: it must name the repository the workflow ran in.
+    repository: { type: 'git', url: REPOSITORY_URL },
     main: 'dist-electron/main.cjs',
     howlness: { electron, minLauncher: edition === 'copilot' ? MIN_LAUNCHER_COPILOT : MIN_LAUNCHER, ...(edition === 'copilot' ? { edition } : {}) },
     dependencies,
