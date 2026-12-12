@@ -739,7 +739,11 @@ function batchCandidate(entry, base) {
     const source = path.join(root, relative);
     const local = path.join(cwd, relative);
     if (fs.existsSync(source) !== fs.existsSync(local)) return skipBatch('candidate check 4');
-    if (fs.existsSync(local) && (!fs.lstatSync(local).isSymbolicLink() || fs.realpathSync(local) !== fs.realpathSync(source))) return skipBatch('candidate check 5');
+    if (fs.existsSync(local) && !fs.lstatSync(local).isSymbolicLink()) return skipBatch(`candidate check 5: ${relative} is not a link`);
+    // The native resolver gives the final path: a short 8.3 name (C:\Users\RUNNER~1) and its long form compare equal.
+    if (fs.existsSync(local) && fs.realpathSync.native(local) !== fs.realpathSync.native(source)) {
+      return skipBatch(`candidate check 5: ${relative} links to ${fs.realpathSync.native(local)}, not ${fs.realpathSync.native(source)}`);
+    }
   }
   const head = git(['rev-parse', 'HEAD'], cwd);
   const ancestor = git(['merge-base', base, head], cwd);
