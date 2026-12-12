@@ -60,6 +60,7 @@ import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { ChatCache } from './chatCache';
+import { sharedInstance } from './sharedInstance';
 import { nextAppState, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 
@@ -1903,7 +1904,8 @@ class Store {
   }
 }
 
-export const store = new Store();
+// One store per page even if the dev server serves this module under several URLs (see sharedInstance).
+export const store = sharedInstance('store', () => new Store());
 
 const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'review', 'resend']);
 /** `message.user` carries the origin as a plain string; only the known ones reach the transcript. */
