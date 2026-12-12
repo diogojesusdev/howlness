@@ -409,11 +409,20 @@ export class SessionHost {
   #load(): void {
     const list = readJson<SessionRecord[]>(paths.sessionIndex(), []);
     let changed = false;
+    const settleDead: SessionRecord[] = [];
     for (const record of list) {
       if (!record?.id) continue;
       if (record.state === 'running') {
         record.state = 'interrupted';
         changed = true;
+      }
+      // A turn that was waiting on a question or approval died with the previous process: nothing can
+      // answer it any more, so settle the cards (they would keep dead answer controls) and let the
+      // user continue the session instead of leaving it stuck on "needs".
+      if (record.state === 'needs') {
+        record.state = 'interrupted';
+        changed = true;
+        settleDead.push(record);
       }
       // Sessions that had skills before the history existed start with what they were given.
       if (!record.skillUses && record.skills?.length) {
@@ -427,6 +436,7 @@ export class SessionHost {
       }
       this.#records.set(record.id, record);
     }
+    for (const record of settleDead) this.#settleWaiting(record, this.#meta(record), nowIso());
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
   }

@@ -233,6 +233,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     {
       name: 'ask_user',
       label: 'Ask the user',
+      // The turn must stop here: in parallel mode the other tool calls of the same message would keep working.
+      executionMode: 'sequential',
       description:
         'Ask the user for a decision you cannot safely make alone (scope, ambiguity, a risky or irreversible step). '
         + 'The answer arrives as the tool result. Ask one focused question per call, put the recommended choice first, and never '

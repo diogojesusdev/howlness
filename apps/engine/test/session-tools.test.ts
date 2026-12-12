@@ -43,6 +43,10 @@ const outputOf = (result: unknown): string => {
 };
 
 describe('session tools', () => {
+  it('runs ask_user alone, so the other tool calls of the message cannot carry on past an open question', () => {
+    expect(findTool(createCustomTools(makeHost()), 'ask_user').executionMode).toBe('sequential');
+  });
+
   describe('suggest_next_steps', () => {
     it('shows validated actions and tells the model what it dropped', async () => {
       const shown: unknown[][] = [];
