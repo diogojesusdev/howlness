@@ -30,6 +30,7 @@ import type {
   SessionSkills,
   SessionState,
   SessionContact,
+  SessionRecovery,
   SessionSummary,
   SkillInfo,
   SkillUse,
@@ -40,6 +41,7 @@ import type {
 } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
+import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
@@ -168,6 +170,10 @@ export interface SessionRecord {
   skillUses?: SkillUse[];
   parentId?: string | null;
   launchedBy?: string | null;
+  /** Leads (orchestrator, change master) that hear every failure of this session; set by watch_session, notify_me and message_session. */
+  watchedBy?: string[] | null;
+  /** How often a lead recovered this session (retry_session, resume_session) since the user last wrote to it. */
+  recoveries?: number | null;
   /**
    * Set while a foreground sub-agent blocks the session that started it inside its
    * task call: that session cannot answer a question until the child finishes.
@@ -240,6 +246,9 @@ interface LiveSession {
   thinkingText: string;
   /** Set when the provider failed the turn; the run is reported as an error when PI settles. */
   providerError: string | null;
+  /** Engine-level retries of transient provider errors made in this turn, and the pending backoff timer. */
+  transientAttempts?: number;
+  transientTimer?: ReturnType<typeof setTimeout> | null;
   lastPrompt: string;
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
@@ -397,6 +406,12 @@ export class SessionHost {
   #waits = new WaitGraph();
   /** The `contact` last published per session, so only a change republishes a summary. */
   #contactSeen = new Map<string, string>();
+  /** Sessions that were working when the engine last stopped: their leads hear that they were interrupted. */
+  #bootInterrupted: string[] = [];
+  /** failed session id → the lead its failure was handed to. */
+  #failureLead = new Map<string, string>();
+  /** session id → the lead recovering it right now. */
+  #recovering = new Map<string, string>();
   /** Lead sessions being created, so two callers never make two of the same lead. */
   #leads = new LeadLocks();
   /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
@@ -426,13 +441,42 @@ export class SessionHost {
         const child = this.#records.get(childId);
         await this.message(id, text, [], { from: 'app', sender: child ? this.#senderOf(child) : undefined });
       },
+      failureWatchers: (id) => (this.#records.get(id)?.watchedBy ?? []).filter((lead) => !!this.#records.get(lead)),
+      failureKey: (id) => {
+        const record = this.#records.get(id);
+        return record ? record.lastTurnEndedAt ?? record.updatedAt : '';
+      },
+      failureExtra: (id, leadId, reason) => {
+        const record = this.#records.get(id);
+        if (!record) return '';
+        this.#failureLead.set(id, leadId);
+        this.#refreshContacts();
+        this.#publishSummary(record);
+        return recoveryOptions(reason, record.recoveries ?? 0, this.#resilience().leadRecoveries);
+      },
     });
     this.#hub.subscribe((event) => {
       if (event.type === 'run.end') {
+        this.#recovering.delete(event.sessionId);
+        if (event.reason !== 'error') this.#failureLead.delete(event.sessionId);
         this.#reports.ended(event.sessionId, event.reason, event.error ?? null);
         this.#refreshContacts();
       }
     });
+    // Sessions that were working when the engine stopped came back `interrupted`: tell the leads that care, once the
+    // engine is up (a lead's own turn may be one of those, so give the rest of the start a moment).
+    const boot = setTimeout(() => {
+      for (const id of this.#bootInterrupted) {
+        const record = this.#records.get(id);
+        if (record?.state === 'interrupted') this.#reports.interrupted(id);
+      }
+      this.#bootInterrupted = [];
+    }, 4000);
+    boot.unref?.();
+  }
+
+  #resilience() {
+    return resilienceLimits(this.#settings.get());
   }
 
   // ---------- persistence ----------
@@ -476,6 +520,7 @@ export class SessionHost {
       }
       this.#records.set(record.id, record);
     }
+    this.#bootInterrupted = [...wasLive];
     for (const record of settleDead) {
       const meta = this.#meta(record);
       if (meta.questions.some((item) => !item.answeredAt && !item.dismissedAt) || meta.approvals.some((item) => !item.decision)) {
@@ -700,6 +745,7 @@ export class SessionHost {
       hasQuestions: pendingQuestions + pendingApprovals > 0,
       ...(questionFor ? { questionFor } : {}),
       ...this.#contactField(record),
+      ...this.#recoveryField(record),
       temporary: record.temporary === true,
       subagentsRunning,
       queued: meta.queue.length,
@@ -716,7 +762,7 @@ export class SessionHost {
    * hear its next turn (message_session / notify_me) and that has not happened. Null when none of these remain.
    */
   #contactOf(record: SessionRecord): SessionContact | null {
-    const leads = [record.launchedBy, record.messagedBy]
+    const leads = [record.launchedBy, record.messagedBy, ...(record.watchedBy ?? [])]
       .filter((id, index, all): id is string => !!id && id !== record.id && all.indexOf(id) === index)
       .map((id) => this.#records.get(id))
       .filter((lead): lead is SessionRecord => !!lead && lead.kind === 'orchestrator' && !lead.archivedAt);
@@ -724,6 +770,10 @@ export class SessionHost {
     const queued = (owner: SessionRecord) => (this.#live.get(owner.id)?.meta ?? this.#meta(owner)).queue;
     const meta = this.#live.get(record.id)?.meta ?? this.#meta(record);
     for (const lead of leads) {
+      if (this.#recovering.get(record.id) === lead.id) return { with: lead.id, reason: 'retrying' };
+      if ((record.state === 'error' || record.state === 'interrupted') && this.#failureLead.get(record.id) === lead.id) {
+        return { with: lead.id, reason: 'failed' };
+      }
       if (this.#waits.of(lead.id) === record.id) return { with: lead.id, reason: 'waiting' };
       if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt && question.askedOf?.sessionId === lead.id)) {
         return { with: lead.id, reason: 'question' };
@@ -733,6 +783,20 @@ export class SessionHost {
       if (this.#reports.isAsked(record.id, lead.id)) return { with: lead.id, reason: 'waiting' };
     }
     return null;
+  }
+
+  /** Whether the engine is retrying this session after a temporary error, or a lead was told of its failure or is recovering it. */
+  #recoveryField(record: SessionRecord): { recovery?: SessionRecovery } {
+    const live = this.#live.get(record.id);
+    const limits = this.#resilience();
+    if (live?.transientTimer) return { recovery: { phase: 'retrying', attempt: live.transientAttempts ?? 1, max: limits.transientRetries } };
+    const recovering = this.#recovering.get(record.id);
+    if (recovering) return { recovery: { phase: 'recovering', lead: recovering, recoveries: record.recoveries ?? 0, cap: limits.leadRecoveries } };
+    const notified = this.#failureLead.get(record.id);
+    if (notified && (record.state === 'error' || record.state === 'interrupted')) {
+      return { recovery: { phase: 'notified', lead: notified, recoveries: record.recoveries ?? 0, cap: limits.leadRecoveries } };
+    }
+    return {};
   }
 
   #contactField(record: SessionRecord): { contact?: SessionContact } {
@@ -1143,9 +1207,12 @@ export class SessionHost {
     const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
     const planAllowed = !preset.tools?.length || preset.tools.includes('set_goal') || preset.tools.includes('todo_write');
     const nextStepsAllowed = !preset.tools?.length || preset.tools.includes('suggest_next_steps');
-    const sessionSettings = SettingsManager.inMemory(record.contextLimit == null ? {} : {
-      compaction: { reserveTokens: Math.min(16_384, Math.floor(record.contextLimit / 4)) },
-    });
+    // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
+    const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
+    const sessionSettings = SettingsManager.inMemory({
+      ...(record.contextLimit == null ? {} : { compaction: { reserveTokens: Math.min(16_384, Math.floor(record.contextLimit / 4)) } }),
+      ...(retryBase > 0 ? { retry: { baseDelayMs: retryBase } } : {}),
+    } as never);
 
     const loader = new DefaultResourceLoader({
       cwd: record.cwd,
@@ -1169,6 +1236,7 @@ export class SessionHost {
         ui: uiTools.length > 0,
         notes: notesAllowed,
         artifacts: artifactsAllowed,
+        lead: !!leadRole(record),
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -1180,6 +1248,8 @@ export class SessionHost {
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
           readOnly: readOnlyScope(record),
+          // A command that gives no timeout gets the default, so a hung one ends with a message the agent can act on.
+          shellTimeout: (toolName, input) => shellTimeout(toolName, input, this.#resilience()),
           deny: (toolName) => toolName.startsWith('mcp__')
             ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
             : null,
@@ -1372,7 +1442,11 @@ export class SessionHost {
       throw fail('The folder of this session is gone (its worktree was removed): the chat can be read but not continued. Start a new session.', 409);
     }
     const live = await this.#ensureLive(record);
-    if (!options.from && !options.sender) this.#remember(record);
+    if (!options.from && !options.sender) {
+      this.#remember(record);
+      // The user is involved again: leads get a fresh allowance of recoveries.
+      if (record.recoveries) { record.recoveries = 0; this.#save(); }
+    }
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running || live.starting) {
       if (mode === 'steer' && live.running) {
@@ -1926,7 +2000,7 @@ export class SessionHost {
   }
 
   /** Re-send the last prompt after a failure or an interruption, keeping the same thread. */
-  async retry(sessionId: string): Promise<void> {
+  async retry(sessionId: string, by?: SessionRecord): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (this.#live.get(sessionId)?.running) throw fail('the session is still working', 409);
@@ -1936,11 +2010,56 @@ export class SessionHost {
     // The same message again, with what was attached and quoted to it; the thread already shows it once.
     await this.message(sessionId, text, lastUser?.kind === 'user' ? lastUser.attachments ?? [] : [], {
       quotes: lastUser?.kind === 'user' ? lastUser.quotes : undefined,
-      from: lastUser?.kind === 'user' ? lastUser.from : undefined,
-      sender: lastUser?.kind === 'user' ? lastUser.sender : undefined,
+      // A lead's recovery is not the user writing again: it keeps the user's recovery allowance and says who did it.
+      from: by ? 'app' : lastUser?.kind === 'user' ? lastUser.from : undefined,
+      sender: by ? this.#senderOf(by) : lastUser?.kind === 'user' ? lastUser.sender : undefined,
       note: 'The previous attempt failed or was interrupted. Continue the same task from where it stopped, check what is already done, and do not repeat completed steps.',
       retry: true,
     });
+  }
+
+  /**
+   * retry_session / resume_session of a lead: the Retry button's continue-where-it-stopped, for a session the lead
+   * launched or watches, at most `leadRecoveries` times before the user has to decide. The result is the tool's text.
+   */
+  async #recover(by: SessionRecord, sessionId: string, action: 'retry' | 'resume'): Promise<string> {
+    const target = this.#records.get(sessionId) ?? null;
+    const cap = this.#resilience().leadRecoveries;
+    const refused = recoveryRefusal(
+      { id: by.id, lead: !!leadRole(by) },
+      target && { ...target, running: this.#live.get(target.id)?.running === true },
+      action,
+      cap,
+    );
+    if (refused) throw new Error(`not recovered: ${refused}`.replace(/\.$/, ''));
+    const record = target!;
+    record.recoveries = (record.recoveries ?? 0) + 1;
+    this.#recovering.set(record.id, by.id);
+    this.#save();
+    this.#refreshContacts();
+    this.#publishSummary(record);
+    try {
+      await this.retry(record.id, by);
+    } catch (error) {
+      record.recoveries = Math.max(0, (record.recoveries ?? 1) - 1);
+      this.#recovering.delete(record.id);
+      this.#save();
+      this.#publishSummary(record);
+      throw error;
+    }
+    return `Recovering "${record.title}" (${record.id}): it continues from where it stopped (recovery ${record.recoveries} of ${cap}). `
+      + 'Its result arrives as your next message; if it fails again you hear that too. Do not retry again before then.';
+  }
+
+  /** `lead` hears every failure of `targetId`, whatever turn it is, until it unwatches. */
+  #watchFailures(lead: SessionRecord, targetId: string): void {
+    if (!leadRole(lead)) return;
+    const target = this.#records.get(targetId);
+    if (!target || target.id === lead.id) return;
+    if (!(target.watchedBy ?? []).includes(lead.id)) {
+      target.watchedBy = [...(target.watchedBy ?? []), lead.id];
+      this.#save();
+    }
   }
 
   removeTimelineItem(sessionId: string, itemId: string): boolean {
@@ -2020,6 +2139,7 @@ export class SessionHost {
         notes: mcp,
         plan: mcp,
         nextSteps: mcp,
+        lead: !!leadRole(record),
         contributed: this.#contributedPrompt(record),
       });
       if (record.copilotRecap) {
@@ -2078,6 +2198,7 @@ export class SessionHost {
     live.lastText = '';
     live.thinkingText = '';
     live.providerError = null;
+    live.transientAttempts = 0;
     record.state = 'running';
     record.updatedAt = nowIso();
     this.#save();
@@ -2125,6 +2246,7 @@ export class SessionHost {
 
   #settle(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
+    this.#clearTransient(live);
     live.running = false;
     const runId = live.runId ?? '';
     live.runId = null;
@@ -2154,8 +2276,45 @@ export class SessionHost {
     if (!aborted) setTimeout(() => void this.#drainQueue(live), 0).unref?.();
   }
 
+  /**
+   * A provider error that looks transient (a dropped connection, a 5xx, a 429) is retried inside the same turn after an
+   * exponential backoff with jitter, on top of PI's own retries. Never for authentication, context length or a stop.
+   * Returns whether a retry is now pending; after the last one the caller fails the turn as before.
+   */
+  #retryTransient(live: LiveSession, reason: string): boolean {
+    const max = this.#resilience().transientRetries;
+    const attempt = (live.transientAttempts ?? 0) + 1;
+    if (!live.session || live.record.backend === 'copilot' || !isTransientError(reason) || attempt > max) return false;
+    live.transientAttempts = attempt;
+    const wait = backoffMs(attempt);
+    const sessionId = live.record.id;
+    this.#hub.publish({
+      type: 'notice',
+      sessionId,
+      level: 'warn',
+      text: `Temporary provider error (${oneLine(reason, 140)}). Retrying in ${Math.max(1, Math.round(wait / 1000))} s (attempt ${attempt}/${max}).`,
+    });
+    this.#publishSummary(live.record);
+    live.transientTimer = setTimeout(() => {
+      live.transientTimer = null;
+      if (!live.running || !live.session) return;
+      this.#publishSummary(live.record);
+      live.providerError = null;
+      live.session.prompt(transientNote(reason), { expandPromptTemplates: false, source: 'interactive' })
+        .catch((error: unknown) => this.#failRun(live, error));
+    }, wait);
+    live.transientTimer.unref?.();
+    return true;
+  }
+
+  #clearTransient(live: LiveSession): void {
+    if (live.transientTimer) clearTimeout(live.transientTimer);
+    live.transientTimer = null;
+  }
+
   #failRun(live: LiveSession, error: unknown): void {
     if (!live.running && !live.settleResolve) return;
+    this.#clearTransient(live);
     const message = error instanceof Error ? error.message : String(error);
     const runId = live.runId ?? '';
     live.running = false;
@@ -2208,6 +2367,7 @@ export class SessionHost {
     // Stopping the turn settles everything it was waiting on, so the session stops
     // reading as "needs an answer" and the cards lose their dead answer controls.
     this.#settleWaiting(live.record, live.meta, nowIso());
+    this.#clearTransient(live);
     const wasRunning = live.running;
     const runId = live.runId ?? '';
     const prompt = live.lastPrompt;
@@ -2534,6 +2694,7 @@ export class SessionHost {
         if (live.providerError && !event.aborted) {
           const reason = live.providerError;
           live.providerError = null;
+          if (this.#retryTransient(live, reason)) return;
           this.#failRun(live, new Error(reason));
           return;
         }
@@ -3555,7 +3716,10 @@ export class SessionHost {
       const target = this.#records.get(sessionId)!;
       const subscribe = (notifyMe || record.kind === 'orchestrator')
         && !(leadRole(record) === 'change master' && leadRole(target) === 'orchestrator');
-      if (subscribe) this.#reports.asked(sessionId, record.id);
+      if (subscribe) {
+        this.#reports.asked(sessionId, record.id);
+        this.#watchFailures(record, sessionId);
+      }
       this.#sentBySession.add(sessionId);
       try {
         await this.message(sessionId, text, [], {
@@ -3672,6 +3836,7 @@ export class SessionHost {
           });
           // Orchestrators hear every turn of what they launched; others ask for the first one.
           if (notifyMe && record.kind !== 'orchestrator') this.#reports.asked(created.record.id, record.id);
+          if (notifyMe) this.#watchFailures(record, created.record.id);
           return created.record.id;
         },
         messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
@@ -3726,10 +3891,26 @@ export class SessionHost {
           if (target.id === record.id) throw new Error('that is this session');
           if (target.archivedAt) throw new Error('that session is archived');
           this.#reports.asked(target.id, record.id);
+          this.#watchFailures(record, target.id);
           const running = this.#live.get(target.id)?.running;
           return `Watching "${target.title}" (${target.id}): when it ${running ? 'ends the turn it is working on' : 'ends its next turn'}, its last message `
-            + 'arrives as your next message (after you end your turn).';
+            + 'arrives as your next message (after you end your turn).'
+            + (leadRole(record) ? ' You also hear whenever it fails or is interrupted, until you call unwatch_session.' : '');
         },
+        ...(leadRole(record)
+          ? {
+            unwatchSession: ({ sessionId }: { sessionId: string }) => {
+              const target = this.#records.get(sessionId);
+              if (!target) throw new Error('there is no session with this id');
+              target.watchedBy = (target.watchedBy ?? []).filter((id) => id !== record.id);
+              this.#reports.unask(target.id, record.id);
+              this.#save();
+              return `Stopped watching "${target.title}" (${target.id}).`;
+            },
+            retrySession: ({ sessionId }: { sessionId: string }) => this.#recover(record, sessionId, 'retry'),
+            resumeSession: ({ sessionId }: { sessionId: string }) => this.#recover(record, sessionId, 'resume'),
+          }
+          : {}),
         configureSession: async ({ sessionId, model, effort, mode, approvals, skills }) => {
           const refused = configureRefusal(record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);

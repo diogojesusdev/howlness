@@ -14,12 +14,13 @@ const title = $derived(contactTitle(session, store.app?.sessions ?? []));
 </script>
 
 {#if title}
-  <span class="ct-mark" role="img" aria-label={title} {title}></span>
+  <span class="ct-mark" class:failed={session.contact?.reason === 'failed'} role="img" aria-label={title} {title}></span>
 {/if}
 
 <style>
   .ct-mark { flex: none; display: inline-block; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #d46bd0;
     background: rgba(212, 107, 208, 0.25); animation: ct-pulse 1.6s ease-in-out infinite; }
+  .ct-mark.failed { border-color: var(--error); background: rgba(224, 108, 117, 0.25); animation: none; }
   @keyframes ct-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(212, 107, 208, 0.55); } 60% { box-shadow: 0 0 0 5px transparent; } }
   @media (prefers-reduced-motion: reduce) { .ct-mark { animation: none; } }
 </style>

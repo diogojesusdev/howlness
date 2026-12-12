@@ -2,6 +2,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Requests the [flaky N] tag has failed so far, per conversation. */
+const FLAKY_SEEN = new Map<string, number>();
+
 /**
  * A deterministic OpenAI-compatible provider used when HOWLNESS_FAKE_MODEL=1.
  * It lets the whole app (sessions, tools, questions, approvals, timelines) run
@@ -215,6 +218,20 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const scripted = scriptedCalls[callsDone] ?? null;
   // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
   const systemProbe = /\[system\s+([^\]]+)\]/i.exec(text)?.[1]?.trim() ?? '';
+
+  // [flaky N]: answer with a 503 for the first N requests of the conversation that carries the tag, then work normally
+  // (the engine's own retry of transient errors; the tag stays in the first message, so a retry note does not lose it).
+  const flakyTag = messages.filter((message) => message.role === 'user').map((message) => /\[flaky\s+(\d+)\]/i.exec(textOf(message.content) ?? '')).find(Boolean);
+  if (flakyTag) {
+    const key = `${flakyTag[0]}:${textOf(messages.find((message) => message.role === 'user')?.content) ?? ''}`;
+    const seen = FLAKY_SEEN.get(key) ?? 0;
+    if (seen < Number(flakyTag[1])) {
+      FLAKY_SEEN.set(key, seen + 1);
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ message: 'Service Unavailable: the provider is overloaded', code: 503 }));
+      return;
+    }
+  }
 
   // [fail]: answer with a provider error, the way OpenRouter answers a key it does not accept.
   if (/\[fail\]/i.test(text)) {

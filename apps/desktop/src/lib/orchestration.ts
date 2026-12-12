@@ -179,6 +179,25 @@ export function contactTitle(session: SessionSummary, sessions: SessionSummary[]
   switch (contact.reason) {
     case 'waiting': return `In contact with the ${name}: it is waiting for this session`;
     case 'question': return `In contact with the ${name}: a question is open between them`;
+    case 'failed': return `This session failed and the ${name} was told. It can retry it or ask you.`;
+    case 'retrying': return `The ${name} is retrying this session after a failure`;
     default: return `In contact with the ${name}: a message between them is not read yet`;
+  }
+}
+
+/** What the session header says about a failure being handled: the engine retrying, or a lead told of it or recovering it. */
+export function recoveryLabel(session: SessionSummary, sessions: SessionSummary[]): { label: string; title: string; tone: 'warn' | 'error' } | null {
+  const recovery = session.recovery;
+  if (!recovery) return null;
+  const lead = recovery.lead ? sessions.find((item) => item.id === recovery.lead) : null;
+  const name = lead ? leadRole(lead) ?? lead.title : 'the orchestrator';
+  const used = recovery.cap ? ` (${recovery.recoveries ?? 0} of ${recovery.cap} recoveries used)` : '';
+  switch (recovery.phase) {
+    case 'retrying':
+      return { label: `retrying ${recovery.attempt ?? 1}/${recovery.max ?? 1}`, title: 'A temporary provider error: howlness is retrying this turn by itself after a short wait', tone: 'warn' };
+    case 'recovering':
+      return { label: `${name} retrying`, title: `The ${name} is recovering this session${used}`, tone: 'warn' };
+    default:
+      return { label: `${name} told`, title: `This session ${session.state === 'interrupted' ? 'was interrupted' : 'failed'} and the ${name} was told${used}`, tone: 'error' };
   }
 }

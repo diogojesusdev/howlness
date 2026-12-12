@@ -70,6 +70,9 @@ const INTERNAL_TOOLS = new Set([
   'read_session_artifacts',
   'wait_for_session',
   'watch_session',
+  'unwatch_session',
+  'retry_session',
+  'resume_session',
   'configure_session',
   // Answering a launched session's question: only howlness's own record of the session changes.
   'answer_question',

@@ -79,6 +79,15 @@ export const UI_GUIDANCE = 'You can drive the app in a headless browser with the
  * only, scoped to the final report, so they cannot push the model into skipping the
  * investigation that makes its answers right.
  */
+/** For the orchestrator and the change masters: what to do when a session of theirs fails or is interrupted. */
+export const LEAD_RECOVERY_GUIDANCE = [
+  'When a session you started or watch fails or is interrupted, a message from the app ("howlness:") tells you, with its error and last message.',
+  'Look at the failure first (read_session): a retry only helps when the cause was temporary (a network or provider hiccup, a crash of the app).',
+  'Then retry_session (state error) or resume_session (state interrupted) continues it from where it stopped. Do not loop: each session allows only a few recoveries,',
+  'and after the limit, or when the cause is not temporary (a wrong key, a task that cannot work, a failing command), stop and tell the user what failed and what you suggest.',
+  'A session the user stopped is not a failure: leave it alone. watch_session makes you hear a session\'s failures; unwatch_session stops that.',
+].join(' ');
+
 export const WORKING_PRINCIPLES = [
   'How to work:',
   '- Understand first. Re-read the user\'s message and take it literally. If it can be read two ways, settle it from the code and the conversation; ask only when the answer changes what you do and you cannot find it out.',
@@ -118,6 +127,8 @@ export interface HarnessOptions {
   nextSteps?: boolean;
   /** The session can publish artifacts (PI's tool, or the howlness MCP server of a Copilot session). */
   artifacts?: boolean;
+  /** The session is the orchestrator or a change master: it can recover failed sessions. */
+  lead?: boolean;
   /** Extra instructions contributed by features (OpenSpec and the like). */
   contributed?: string[];
 }
@@ -142,6 +153,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi && options.ui ? UI_GUIDANCE : '',
     options.notes ? NOTES_GUIDANCE : '',
     options.artifacts ? ARTIFACT_GUIDANCE : '',
+    pi && options.lead ? LEAD_RECOVERY_GUIDANCE : '',
     ...(options.contributed ?? []),
   ].filter(Boolean);
 }

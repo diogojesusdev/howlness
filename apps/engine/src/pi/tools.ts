@@ -87,6 +87,12 @@ export interface SessionBridge {
   waitForSession?(input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number }, signal?: AbortSignal): Promise<string>;
   /** Subscribes to the next turn end of a session: its report arrives as this session's next message. */
   watchSession?(input: { sessionId: string }): Promise<string> | string;
+  /** Leads only: stops hearing a watched session's failures. */
+  unwatchSession?(input: { sessionId: string }): Promise<string> | string;
+  /** Leads only: retries a failed session they launched or watch (the Retry button), within a per-session cap. */
+  retrySession?(input: { sessionId: string }): Promise<string>;
+  /** Leads only: continues an interrupted session they launched or watch, within the same cap. */
+  resumeSession?(input: { sessionId: string }): Promise<string>;
   /** Changes model, effort, mode, approvals or skills of another session; the text is the tool result. */
   configureSession?(input: {
     sessionId: string;
@@ -1187,6 +1193,59 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
           return text(await watchSession({ sessionId }));
         } catch (error) {
           return text(`Could not watch that session: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  if (bridge.unwatchSession) {
+    const unwatchSession = bridge.unwatchSession.bind(bridge);
+    tools.push({
+      name: 'unwatch_session',
+      label: 'Stop watching a session',
+      description: 'Stop hearing about the failures of a session you watch (watch_session). Sessions you started are always reported while they are yours.',
+      promptSnippet: 'unwatch_session: stop hearing a watched session\'s failures.',
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not changed: ${noId}.`);
+        try {
+          return text(await unwatchSession({ sessionId }));
+        } catch (error) {
+          return text(`Could not do that: ${failure(error)}.`);
+        }
+      },
+    });
+  }
+
+  for (const [name, label, action, what] of [
+    ['retry_session', 'Retry a failed session', bridge.retrySession, 'a session that ended in an error (state error): continues it from where it stopped, like the Retry button'],
+    ['resume_session', 'Resume an interrupted session', bridge.resumeSession, 'a session that was interrupted by the app stopping (state interrupted): continues it from where it stopped'],
+  ] as const) {
+    if (!action) continue;
+    const run = action.bind(bridge);
+    tools.push({
+      name,
+      label,
+      description:
+        `Recover ${what}. Only for sessions you started or watch, only after you have read why it stopped (read_session), and at most a few times per session `
+        + '(the result says how many are left); after that, tell the user instead. Its result arrives as your next message.',
+      promptSnippet: `${name}: continue a ${name === 'retry_session' ? 'failed' : 'interrupted'} session of yours from where it stopped.`,
+      promptGuidelines: [
+        'Look at the failure before recovering: a retry only helps when the cause was temporary. Do not loop; escalate to the user when the limit is reached or the cause is not temporary.',
+      ],
+      parameters: schema({
+        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+      }, ['session_id']),
+      async execute(_callId: string, params: any) {
+        const sessionId = idOf(params);
+        if (!sessionId) return text(`Not recovered: ${noId}.`);
+        try {
+          return text(await run({ sessionId }));
+        } catch (error) {
+          return text(`${failure(error)}.`.replace(/^not recovered: /, 'Not recovered: '));
         }
       },
     });

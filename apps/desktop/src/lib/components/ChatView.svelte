@@ -17,7 +17,7 @@ import { followAfterScroll, isHistoryPress, mayStick } from '../chatScroll';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
-import { leadRole, parentOf } from '../orchestration';
+import { leadRole, parentOf, recoveryLabel } from '../orchestration';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { DENSITIES, isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import ApprovalCard from './ApprovalCard.svelte';
@@ -108,6 +108,8 @@ let queueBusy = $state<string | null>(null);
 const session = $derived(store.activeSession);
 const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
+/** A failure being handled: the engine retrying a temporary error, or a lead told of it or recovering it. */
+const recovery = $derived(session ? recoveryLabel(session, store.app?.sessions ?? []) : null);
 /**
  * A turn the engine lost (a restart or crash mid-turn) leaves the session interrupted with nothing in the
  * thread to act on: a turn the user stopped has its cancelled message, a failed one its error with Retry.
@@ -820,6 +822,7 @@ const kindLabel = $derived(session && !lead
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title}</h2>
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run"></span> working</Chip>{/if}
+        {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>

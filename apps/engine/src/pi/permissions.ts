@@ -28,6 +28,8 @@ export function permissionExtension(options: {
   readOnly?: ReadOnlyScope | null;
   /** Why a tool may not run whatever the policy (a disabled MCP tool), or null. */
   deny?: (toolName: string, input: Record<string, unknown>) => string | null;
+  /** The timeout in seconds to run a shell command with, or null to leave the call as it is (see resilience.ts). */
+  shellTimeout?: (toolName: string, input: Record<string, unknown>) => number | null;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
@@ -40,6 +42,9 @@ export function permissionExtension(options: {
       if (readOnly) return { block: true, reason: readOnly };
       const denied = options.deny?.(toolName, input);
       if (denied) return { block: true, reason: denied };
+      // The tool takes its timeout from `input`; changing it in place is how a hook changes a call's arguments.
+      const timeout = options.shellTimeout?.(toolName, input);
+      if (timeout != null) input.timeout = timeout;
       const decision = options.classify(toolName, input);
       if (decision !== 'ask') {
         return decision === 'deny'

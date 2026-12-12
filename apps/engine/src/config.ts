@@ -58,6 +58,7 @@ export class SettingsStore {
       approvalPolicy: { ...this.#settings.approvalPolicy, ...(patch.approvalPolicy ?? {}) },
       copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
       lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
+      resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
     };
     // The Copilot-only install has no other backend to choose.
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';

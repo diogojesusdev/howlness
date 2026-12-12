@@ -1183,7 +1183,7 @@ export interface MessageSender {
   emoji?: string | null;
   kind?: SessionKind;
 }
-export type SessionContactReason = 'waiting' | 'question' | 'unread';
+export type SessionContactReason = 'waiting' | 'question' | 'unread' | 'failed' | 'retrying';
 export interface SessionContact {
   /** The lead session it is in contact with. */
   with: string;
@@ -1253,6 +1253,8 @@ export interface SessionSummary {
    * Absent when none remain.
    */
   contact?: SessionContact | null;
+  /** Set while the engine retries this session after a transient error, or after a failure was handed to a lead. */
+  recovery?: SessionRecovery | null;
   temporary?: boolean;
   subagentsRunning?: number;
   /** Messages queued for this session while it works. */
@@ -2036,6 +2038,32 @@ export interface Settings {
   openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; customStages?: CustomStage[] };
   /** Web address of the Jira site (`https://jira.example.com`): lets a bare key in a message link to `/browse/KEY`. */
   jiraBaseUrl?: string | null;
+  /** How the engine copes with failures; every field falls back to its default when missing. */
+  resilience?: ResilienceSettings;
+}
+
+export interface ResilienceSettings {
+  /** Extra attempts after a transient provider error (network, 5xx, 429) before a session fails. 0 turns it off. Default 3. */
+  transientRetries?: number;
+  /** Seconds a shell command may run when the call gives no timeout. 0 means no default. Default 600. */
+  commandTimeoutSeconds?: number;
+  /** The longest timeout a shell command may ask for, in seconds. Default 3600. */
+  commandMaxTimeoutSeconds?: number;
+  /** How often an orchestrator or change master may recover one session before it has to ask the user. Default 3. */
+  leadRecoveries?: number;
+}
+
+/** What a failed or recovering session looks like to its reader: the engine is retrying, or a lead was told or is recovering it. */
+export interface SessionRecovery {
+  phase: 'retrying' | 'notified' | 'recovering';
+  /** The lead that was told, or that is recovering it. */
+  lead?: string;
+  /** Engine retry progress (phase `retrying`). */
+  attempt?: number;
+  max?: number;
+  /** Recoveries a lead already made, of `cap`. */
+  recoveries?: number;
+  cap?: number;
 }
 
 export type ApprovalMode = 'ask' | 'safe' | 'all';

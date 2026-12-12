@@ -321,7 +321,8 @@ export interface ReportContribution {
 export type ReportContributor = (input: { child: SessionSummary; coordinator: SessionSummary }) =>
   ReportContribution | null | undefined | Promise<ReportContribution | null | undefined>;
 
-export type TurnEndReason = 'done' | 'error' | 'aborted';
+/** `interrupted`: the engine stopped while it worked (a crash or a restart), not the user. */
+export type TurnEndReason = 'done' | 'error' | 'aborted' | 'interrupted';
 
 const REPORT_TEXT_MAX = 2500;
 
@@ -335,7 +336,9 @@ export function childReport(input: {
   const { child } = input;
   const how = input.reason === 'done'
     ? (child.hasQuestions ? 'stopped and waits for the user\'s answer' : 'finished its turn')
-    : input.reason === 'aborted' ? 'was stopped by the user' : `failed: ${oneLine(input.error ?? 'unknown error', 300)}`;
+    : input.reason === 'aborted' ? 'was stopped by the user'
+      : input.reason === 'interrupted' ? 'was interrupted: the app stopped while it was working, so its last turn did not finish'
+        : `failed: ${oneLine(input.error ?? 'unknown error', 300)}`;
   const last = input.last ? input.last.slice(0, REPORT_TEXT_MAX) + (input.last.length > REPORT_TEXT_MAX ? '…' : '') : '(it wrote no final message)';
   return [
     `${APP_MESSAGE_PREFIX} ${input.label || 'The session'} "${child.title}" (\`${child.id}\`)${input.context ? ` ${input.context}` : ''} ${how}.`,
@@ -377,6 +380,12 @@ export interface ReporterDeps {
   send(coordinatorId: string, text: string, childId: string): Promise<void>;
   /** How long to wait for the final assistant item after `run.end`. */
   delayMs?: number;
+  /** Leads that hear every failure of this session, whatever turn it is (watch_session, notify_me, message_session by a lead). */
+  failureWatchers?(childId: string): string[];
+  /** Identifies one failure of a session (the end of the turn that failed), so it is reported once however many ways lead to it. */
+  failureKey?(childId: string): string;
+  /** Appended to a failure report for a lead: what it can do about it (retry_session, resume_session, the cap). */
+  failureExtra?(childId: string, leadId: string, reason: 'error' | 'interrupted'): string;
 }
 
 /**
@@ -390,6 +399,8 @@ export class CoordinatorReports {
   /** child id → the sessions that hear its next turn end. */
   #asked = new Map<string, Set<string>>();
   #contributors: ReportContributor[] = [];
+  /** `child|lead|failure` already reported, so one failure is one message. */
+  #reported = new Set<string>();
 
   constructor(deps: ReporterDeps) {
     this.#deps = deps;
@@ -446,6 +457,42 @@ export class CoordinatorReports {
    */
   ended(childId: string, reason: TurnEndReason, error: string | null): void {
     const targets = this.coordinatorsOf(childId);
+    if (reason === 'error') this.#addWatchers(childId, targets);
+    this.#notify(childId, targets, reason, error);
+  }
+
+  /**
+   * A session that was working when the engine stopped (a crash, a restart) came back `interrupted`: the leads that
+   * launched or watch it hear it, as for any failure. No lead is told of a turn the user stopped.
+   */
+  interrupted(childId: string): void {
+    const targets: string[] = [];
+    const child = this.#deps.record(childId);
+    const launcher = child?.launchedBy ? this.#deps.record(child.launchedBy) : null;
+    if (launcher && launcher.id !== childId && launcher.kind === 'orchestrator' && !launcher.archivedAt && launcher.scopeId === child?.scopeId) targets.push(launcher.id);
+    this.#addWatchers(childId, targets);
+    this.#notify(childId, targets, 'interrupted', null);
+  }
+
+  #addWatchers(childId: string, targets: string[]): void {
+    for (const id of this.#deps.failureWatchers?.(childId) ?? []) {
+      if (id === childId || targets.includes(id)) continue;
+      const watcher = this.#deps.record(id);
+      if (watcher && !watcher.archivedAt) targets.push(id);
+    }
+  }
+
+  #notify(childId: string, targets: string[], reason: TurnEndReason, error: string | null): void {
+    const failed = reason === 'error' || reason === 'interrupted';
+    if (failed) {
+      const key = this.#deps.failureKey?.(childId) ?? '';
+      targets = targets.filter((id) => {
+        const mark = `${childId}|${id}|${reason}|${key}`;
+        if (this.#reported.has(mark)) return false;
+        this.#reported.add(mark);
+        return true;
+      });
+    }
     if (!targets.length) return;
     const child = this.#deps.summary(childId);
     if (!child) return;
@@ -470,6 +517,10 @@ export class CoordinatorReports {
         } catch (failure) {
           console.error(`[coordination] report contributor failed: ${failure instanceof Error ? failure.message : String(failure)}`);
         }
+      }
+      if (reason === 'error' || reason === 'interrupted') {
+        const options = this.#deps.failureExtra?.(child.id, id, reason);
+        if (options) added = { ...added, extra: [added.extra, options].filter(Boolean).join('\n\n') };
       }
       await this.#deps.send(id, childReport({ child, reason, error, last, ...added }), child.id);
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, contactTitle, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -139,5 +139,18 @@ describe('contactTitle (in contact with the lead)', () => {
     const master = session('m1', { kind: 'orchestrator', openspec: { change: 'c', stage: null } as never });
     expect(contactTitle(session('b', { launchedBy: 'm1', contact: { with: 'm1', reason: 'question' } }), [master])).toMatch(/change master: a question/);
     expect(contactTitle(session('c', { contact: { with: 'gone', reason: 'unread' } }), [])).toMatch(/its orchestrator: a message/);
+  });
+});
+
+describe('failure visibility', () => {
+  it('names the lead that was told, and the engine retry', () => {
+    const master = session('m1', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
+    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'failed' } }), [master])).toMatch(/failed and the change master was told/);
+    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'retrying' } }), [master])).toMatch(/change master is retrying/);
+    expect(recoveryLabel(session('a'), [])).toBeNull();
+    expect(recoveryLabel(session('a', { recovery: { phase: 'retrying', attempt: 2, max: 3 } }), [])?.label).toBe('retrying 2/3');
+    const told = recoveryLabel(session('a', { state: 'error', recovery: { phase: 'notified', lead: 'm1', recoveries: 1, cap: 3 } }), [master]);
+    expect(told?.label).toBe('change master told');
+    expect(told?.title).toMatch(/1 of 3 recoveries used/);
   });
 });

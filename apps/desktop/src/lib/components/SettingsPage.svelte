@@ -145,6 +145,13 @@ async function patch(patchValue: Record<string, unknown>, label: string) {
   }
 }
 
+/** A failure-handling limit: an empty box goes back to the default. */
+function patchResilience(key: string, raw: string) {
+  const value = raw.trim() === '' ? null : Number(raw);
+  if (value !== null && !Number.isFinite(value)) return;
+  void patch({ resilience: { [key]: value } }, 'resilience');
+}
+
 async function refreshHosts() {
   await loadHosts();
   await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
@@ -320,6 +327,21 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </Field>
     <Field label="Always allowed tools (comma separated)">
       <Input value={(policy.alwaysAllow ?? []).join(', ')} onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
+    </Field>
+  </Card>
+
+  <Card as="section" aria-label="Failure handling" icon="rotate-cw" title="Failure handling">
+    <Field label="Retries after a temporary provider error (network, 5xx, rate limit; 0 turns it off)">
+      <Input type="number" min="0" max="10" placeholder="3" value={settings?.resilience?.transientRetries ?? ''} onchange={(event) => patchResilience('transientRetries', event.currentTarget.value)} />
+    </Field>
+    <Field label="Shell command timeout in seconds when the agent gives none (0 for no limit)">
+      <Input type="number" min="0" placeholder="600" value={settings?.resilience?.commandTimeoutSeconds ?? ''} onchange={(event) => patchResilience('commandTimeoutSeconds', event.currentTarget.value)} />
+    </Field>
+    <Field label="Longest timeout a command may ask for, in seconds">
+      <Input type="number" min="10" placeholder="3600" value={settings?.resilience?.commandMaxTimeoutSeconds ?? ''} onchange={(event) => patchResilience('commandMaxTimeoutSeconds', event.currentTarget.value)} />
+    </Field>
+    <Field label="Recoveries an orchestrator or change master may make per session before it asks you">
+      <Input type="number" min="0" max="10" placeholder="3" value={settings?.resilience?.leadRecoveries ?? ''} onchange={(event) => patchResilience('leadRecoveries', event.currentTarget.value)} />
     </Field>
   </Card>
 
