@@ -16,16 +16,18 @@ import Button from '../ui/Button.svelte';
 
 <script lang="ts">
 import Icon from '../components/Icon.svelte';
+import { floating } from '../ui/floating';
 
 /**
  * A "⋯" button with a small menu under it, as MAI Workstation's step menus:
  * the other actions of a step, each with a hint on its right ("again",
  * "working", why it cannot start). Closes on a click elsewhere or Escape.
+ * The menu is lifted to the body by `floating`: the progress column scrolls, and
+ * its `overflow` would otherwise cut the menu off at the column's edges.
  */
 let { label, items }: { label: string; items: StepMenuItem[] } = $props();
 
 let open = $state(false);
-let root = $state<HTMLElement | null>(null);
 
 function pick(item: StepMenuItem) {
   open = false;
@@ -34,29 +36,36 @@ function pick(item: StepMenuItem) {
 </script>
 
 <svelte:window
-  onclick={(event) => { if (open && root && !root.contains(event.target as Node)) open = false; }}
+  onclick={(event) => {
+    // The menu lives on the body while open (see `floating`), outside this span: test its own class too.
+    if (open && !(event.target as HTMLElement | null)?.closest('.os-step-menu, .os-step-layer')) open = false;
+  }}
   onkeydown={(event) => { if (open && event.key === 'Escape') open = false; }} />
 
-<span class="ws-head-menu os-step-menu" bind:this={root}>
+<span class="ws-head-menu os-step-menu">
   <Button size="sm" class="ws-step-more" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onclick={() => (open = !open)}>
     <Icon name="more" size={14} stroke={2} />
   </Button>
   {#if open}
-    <Menu class="os-step-pop">
-      {#each items as item (item.label)}
-        <MenuItem disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
-          <span class="os-step-ico" aria-hidden="true">{item.icon ?? '▶'}</span>
-          <span>{item.label}</span>
-          {#if item.hint}<span class="grow ws-faint small os-step-hint">{item.hint}</span>{/if}
-        </MenuItem>
-      {/each}
-    </Menu>
+    <div class="os-step-layer" use:floating={{ align: 'end', maxHeight: 320 }}>
+      <Menu class="os-step-pop">
+        {#each items as item (item.label)}
+          <MenuItem disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
+            <span class="os-step-ico" aria-hidden="true">{item.icon ?? '▶'}</span>
+            <span>{item.label}</span>
+            {#if item.hint}<span class="grow ws-faint small os-step-hint">{item.hint}</span>{/if}
+          </MenuItem>
+        {/each}
+      </Menu>
+    </div>
   {/if}
 </span>
 
 <style>
   .os-step-menu { flex: none; }
-  :global(.os-step-pop) { min-width: 210px; padding: 3px; }
+  /* The lifted popup: `floating` sets its fixed position and caps its height here, so this is what scrolls. */
+  .os-step-layer { position: fixed; z-index: 1000; min-width: 210px; max-width: min(340px, calc(100vw - 16px)); overflow-y: auto; }
+  :global(.os-step-layer .os-step-pop) { position: static; right: auto; top: auto; min-width: 0; margin: 0; padding: 3px; }
   :global(.os-step-pop .ws-menu-item) { padding: 6px 9px; font-size: 12.5px; gap: 7px; }
   .os-step-ico { width: 16px; text-align: center; flex: none; }
   .os-step-hint { text-align: right; white-space: nowrap; }
