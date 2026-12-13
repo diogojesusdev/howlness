@@ -36,7 +36,7 @@ const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
 >;
 
 /**
@@ -85,6 +85,7 @@ export function registerOpenSpec(
   const runner = new StageRunner({
     sessions: deps.sessions,
     archive: (id, archived) => { deps.sessions.archive(id, archived, { system: true }); },
+    rebind: (scopeId, from, to) => deps.sessions.rebindChange(scopeId, from, to),
     state,
     settings: deps.settings,
     repos,

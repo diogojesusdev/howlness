@@ -20,7 +20,8 @@ import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
 import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
-import { changeDetail, changeIdFrom, createChangeFolder, removeEmptyChange } from './changes.js';
+import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
+import { pairRenames } from './rename.js';
 import { checkNames, checkStates, orderChecks, readCodeChange } from './checks.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
@@ -64,6 +65,8 @@ export interface RunnerDeps {
   sessions: StageSessionHost;
   /** Archives (or brings back) a session without the lead protection: a change master follows its change. */
   archive?: (sessionId: string, archived: boolean) => void;
+  /** Moves every session of a change to its new name (the change folder was renamed). */
+  rebind?: (scopeId: string, from: string, to: string) => string[];
   state: OpenSpecState;
   settings: Pick<SettingsStore, 'get'>;
   /** Skills visible in a folder (default: the engine's `listSkills`). */
@@ -358,6 +361,9 @@ export class StageRunner {
    * from the prompt contributor. One per change, so two callers at once get the same session.
    */
   async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
+    // The change may have just been renamed: its sessions move first, so this does not open a second change master.
+    const names = changeNames(root);
+    this.reconcileChangeMasters(scope.id, new Set(names.active), new Set(names.archived));
     const files = await changeDetail(root, schema, id);
     const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
     return this.#leads.ensure(
@@ -390,12 +396,49 @@ export class StageRunner {
    * Keeps every change master with its change: one whose change is gone or archived is
    * archived with it (its history stays), and one whose change is active is brought back.
    */
-  reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>): void {
+  reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>, archived: ReadonlySet<string> = new Set()): void {
     if (!this.#deps.archive) return;
-    for (const session of this.#deps.sessions.summaries(scopeId)) {
-      if (leadRole(session) !== 'change master') continue;
-      const wanted = !active.has(session.openspec!.change);
+    this.#followRenames(scopeId, active, archived);
+    const masters = this.#deps.sessions.summaries(scopeId)
+      .filter((session) => leadRole(session) === 'change master')
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    // One change master per change stays: the one the change opens (the oldest that is not archived, else the oldest).
+    const keep = new Set<string>();
+    for (const session of masters) {
+      const same = masters.filter((item) => item.openspec!.change === session.openspec!.change);
+      if (active.has(session.openspec!.change)) keep.add((same.find((item) => !item.archivedAt) ?? same[0]!).id);
+    }
+    for (const session of masters) {
+      const wanted = !keep.has(session.id);
       if (wanted !== Boolean(session.archivedAt)) this.#deps.archive(session.id, wanted);
+    }
+  }
+
+  /**
+   * Sessions follow a renamed change folder. A change whose folder vanished (it is neither active nor archived) while
+   * it had a change master, and a change that has no work yet, are the two halves of a rename: the sessions move to the
+   * new name, and a change master opened meanwhile for the new name with nothing in it is archived, so the one with the
+   * history is the one the change uses.
+   */
+  /** The change names each folder had when it was last read, to tell a change that appeared from one that was always there. */
+  readonly #knownChanges = new Map<string, Set<string>>();
+
+  #followRenames(scopeId: string, active: ReadonlySet<string>, archived: ReadonlySet<string>): void {
+    if (!this.#deps.rebind) return;
+    const before = this.#knownChanges.get(scopeId);
+    this.#knownChanges.set(scopeId, new Set([...active, ...archived]));
+    const all = this.#deps.sessions.summaries(scopeId).filter((session) => session.openspec?.change);
+    const gone = [...new Set(all
+      .filter((session) => leadRole(session) === 'change master' && !active.has(session.openspec!.change) && !archived.has(session.openspec!.change))
+      .map((session) => session.openspec!.change))];
+    if (!gone.length) return;
+    const empty = (session: SessionSummary) => leadRole(session) === 'change master' && !session.lastTurnEndedAt && session.state !== 'running';
+    const fresh = [...active].filter((name) => all.filter((session) => session.openspec!.change === name).every(empty));
+    // Only changes the folder did not have the last time it was read count as new; before that is known, a name has to extend the other.
+    const appeared = before ? fresh.filter((name) => !before.has(name)) : fresh;
+    for (const { from, to } of pairRenames(gone, appeared, !!before)) {
+      for (const session of all.filter((item) => item.openspec!.change === to)) this.#deps.archive?.(session.id, true);
+      this.#deps.rebind(scopeId, from, to);
     }
   }
 

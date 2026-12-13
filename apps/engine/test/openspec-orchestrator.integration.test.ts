@@ -178,4 +178,44 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(review.run.kind === 'stale' && Date.parse(review.run.changedAt)).toBe(seconds * 1000);
     expect(stale.code[0]!.what).toMatch(/^commit /);
   }, 90_000);
+
+  it('keeps a change master, with its history, when the change folder is renamed', async () => {
+    const changes = path.join(store, 'openspec', 'changes');
+    const rename = async (from: string, to: string, open: 'overview' | 'change-master') => {
+      fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, from), { recursive: true });
+      const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/${from}/change-master`, { prompt: 'Remember the word walrus.' });
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant');
+      // What the agent does when asked to shorten the name: move the folder.
+      fs.renameSync(path.join(changes, from), path.join(changes, to));
+      if (open === 'overview') await harness.api('GET', base());
+      const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/${to}/change-master`, {});
+      expect(opened.created).toBe(false);
+      expect(opened.session).toMatchObject({ id: session.id, title: `Change master · ${to}`, openspec: { change: to } });
+      expect(opened.session.archivedAt ?? null).toBeNull();
+      // The history is still there, and nothing is left under the old name.
+      const history = await harness.api<{ items: TimelineLike[] }>('GET', `/api/sessions/${session.id}/chat`);
+      expect(history.items.some((item) => item.kind === 'user' && (item.text ?? '').includes('walrus'))).toBe(true);
+      expect(await sessionsOf(from)).toEqual([]);
+      const masters = (await sessionsOf(to)).filter((item) => item.kind === 'orchestrator' && !item.archivedAt);
+      expect(masters.map((item) => item.id)).toEqual([session.id]);
+    };
+    // The panel loads first, or the change master is opened straight away: both find the same session.
+    await rename('desk-201-show-who-booked-each-desk', 'desk-201', 'overview');
+    await rename('typo-in-the-name', 'fixed-name', 'change-master');
+  }, 120_000);
+
+  it('does not mistake a deleted change for a renamed one when two vanished at once', async () => {
+    const changes = path.join(store, 'openspec', 'changes');
+    for (const name of ['aa-one', 'bb-two']) {
+      fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, name), { recursive: true });
+      await harness.api('POST', `${base()}/changes/${name}/change-master`, {});
+    }
+    fs.rmSync(path.join(changes, 'aa-one'), { recursive: true });
+    fs.rmSync(path.join(changes, 'bb-two'), { recursive: true });
+    fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, 'cc-three'), { recursive: true });
+    await harness.api('GET', base());
+    // Nothing relates them, so both masters are archived with their change instead of one following a guess.
+    for (const name of ['aa-one', 'bb-two']) expect((await sessionsOf(name)).every((item) => item.archivedAt)).toBe(true);
+    expect(await sessionsOf('cc-three')).toEqual([]);
+  }, 90_000);
 });

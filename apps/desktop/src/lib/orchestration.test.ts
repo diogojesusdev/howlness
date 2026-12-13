@@ -34,6 +34,13 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     expect(waitingFor(orchestrator, [orchestrator, resumed]).map((item) => item.id)).toEqual(['stopped']);
   });
 
+  it('keeps a change master out of the orchestrator\'s block, but still waits for it', () => {
+    const master = session('master', { messagedBy: 'orch', messagedAt: at(35), state: 'running', kind: 'orchestrator', openspec: { change: 'desk-201', stage: null } });
+    expect(launchedSessions(orchestrator, [orchestrator, master]).map((item) => item.id)).toEqual([]);
+    expect(launchedSessions(orchestrator, [orchestrator, master], { leads: true }).map((item) => item.id)).toEqual(['master']);
+    expect(waitingFor(orchestrator, [orchestrator, master]).map((item) => item.id)).toEqual(['master']);
+  });
+
   it('lists every session it started or messaged, needs-you first then running, failed and idle', () => {
     expect(launchedSessions(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
     // The OpenSpec panel's narrower view: what still runs or waits, plus what it launched for the last request.
@@ -128,10 +135,6 @@ describe('leads: the workspace orchestrator and a change\'s change master', () =
     expect(findChangeMaster(list, 'scope', 'c3')).toBeNull();
   });
 
-  it('lists a change master under the orchestrator that messaged it', () => {
-    const handed = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, messagedBy: 'orch', messagedAt: at(40), state: 'running' });
-    expect(launchedSessions(orchestrator, [orchestrator, handed]).map((item) => item.id)).toEqual(['master']);
-  });
 });
 
 describe('parentOf (Back to orchestrator)', () => {

@@ -98,7 +98,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const schema = readSchema(root);
       const [lists, specs, cli] = await Promise.all([listChanges(root, schema), listSpecs(root), cliInfo(deps.cli)]);
       const info = deps.detector.info(scope)!;
-      deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)));
+      deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
       return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, ...lists, specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {

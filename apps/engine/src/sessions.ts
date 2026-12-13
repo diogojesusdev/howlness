@@ -4232,6 +4232,26 @@ export class SessionHost {
     this.#publishSummary(record);
   }
 
+  /**
+   * An OpenSpec change folder was renamed: every session of the change follows it (its tag, and its name when that
+   * carries the old one). Returns the sessions that moved.
+   */
+  rebindChange(scopeId: string, from: string, to: string): string[] {
+    const moved: SessionRecord[] = [];
+    for (const record of this.#records.values()) {
+      if (record.scopeId !== scopeId || record.openspec?.change !== from) continue;
+      record.openspec = { ...record.openspec, change: to };
+      if (record.title.includes(from)) record.title = record.title.split(from).join(to);
+      record.updatedAt = nowIso();
+      moved.push(record);
+    }
+    if (moved.length) {
+      this.#save();
+      for (const record of moved) this.#publishSummary(record);
+    }
+    return moved.map((record) => record.id);
+  }
+
   /** Its worktree was removed: the session stays readable, without a checkout to run in. */
   async detachWorktree(sessionId: string): Promise<void> {
     const record = this.#records.get(sessionId);
