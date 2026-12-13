@@ -8,7 +8,7 @@ import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { ConfigChange, Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
+import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
@@ -48,6 +48,7 @@ import PlanPanel from './PlanPanel.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
+import UsageChip from './UsageChip.svelte';
 import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
 import SubagentCard from './SubagentCard.svelte';
@@ -70,38 +71,6 @@ let menu = $state(false);
 let clearOpen = $state(false);
 /** The "Continue on another backend/model…" dialog of the session menu. */
 let handoffOpen = $state(false);
-/** The skills history of the open session: one row per load, newest first. */
-let skillsOpen = $state(false);
-let skillsBusy = $state(false);
-let skillLoads = $state<SkillUse[]>([]);
-
-async function toggleSkills(id: string) {
-  if (skillsOpen) {
-    skillsOpen = false;
-    return;
-  }
-  skillsOpen = true;
-  skillsBusy = true;
-  try {
-    const history = await store.sessionSkills(id);
-    const last = new Map<string, SkillUse>();
-    for (const use of history.uses) {
-      const seen = last.get(use.name);
-      if (!seen || Date.parse(use.at) >= Date.parse(seen.at)) last.set(use.name, use);
-    }
-    skillLoads = [...last.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-    skillsOpen = false;
-  } finally {
-    skillsBusy = false;
-  }
-}
-
-$effect(() => {
-  void store.sessionId;
-  skillsOpen = false;
-});
 let renaming = $state(false);
 let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
@@ -1224,14 +1193,12 @@ const kindLabel = $derived(session && !lead
   onclick={(event) => {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = false;
-    if (skillsOpen && target && !target.closest('.hl-skills-wrap')) skillsOpen = false;
     if (detailsId && target && !target.closest('.hl-msg-details') && !target.closest('.hl-msg-actions')) detailsId = null;
   }}
   onkeydown={(event) => {
     onFindKey(event);
     if (event.key === 'Escape') {
       menu = false;
-      skillsOpen = false;
       detailsId = null;
       if (findOpen && chatRoot?.contains(event.target as Node | null)) closeFind();
     }
@@ -1292,29 +1259,7 @@ const kindLabel = $derived(session && !lead
           {#if session.model}<Chip class="hl-model" tone="info" title={session.model}><Icon name="cpu" size={12} /><span class="hl-chip-text">{shortModel(session.model)}</span></Chip>{/if}
           {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
-          {#if session.skillsUsed?.length}
-            <span class="ws-head-menu hl-skills-wrap">
-              <Button size="sm" title={`Skills this session loaded, and when (${session.skillsUsed.length})`} aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
-                <Icon name="sparkles" size={12} /><span class="hl-skills-count">{session.skillsUsed.length}</span>
-              </Button>
-              {#if skillsOpen}
-                <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
-                  {#if skillsBusy}
-                    <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
-                  {:else if skillLoads.length === 0}
-                    <div class="hl-skills-empty">Nothing recorded yet.</div>
-                  {:else}
-                    {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
-                      <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
-                        <span class="hl-skills-load-name">{use.name}</span>
-                        <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
-                      </div>
-                    {/each}
-                  {/if}
-                </Menu>
-              {/if}
-            </span>
-          {/if}
+          <UsageChip {session} />
         </div>
         <div class="hz-head-actions">
           <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
@@ -1797,11 +1742,6 @@ const kindLabel = $derived(session && !lead
   .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
-  :global(.hl-skills-list) { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }
-  .hl-skills-empty { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--muted); font-size: 12px; }
-  .hl-skills-load { display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; font-size: 12.5px; }
-  .hl-skills-load-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-skills-load-time { flex: none; color: var(--faint); font: 11.5px var(--mono); }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
   .hl-find-item { display: contents; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }

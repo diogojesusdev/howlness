@@ -43,6 +43,7 @@ import type {
   ResourceToggleRequest,
   ResourceToggleResult,
   SessionSkills,
+  SessionUsage,
   SessionMode,
   SessionSummary,
   Settings,
@@ -1205,6 +1206,11 @@ class Store {
   /** A session's skill history: every skill it used, and when. */
   async sessionSkills(id: string): Promise<SessionSkills> {
     return api.get<SessionSkills>(`/api/sessions/${id}/skills`);
+  }
+
+  /** What a session used besides its own tools: skills, CLI tools and MCP servers, each with when and how often. */
+  async sessionUsage(id: string): Promise<SessionUsage> {
+    return api.get<SessionUsage>(`/api/sessions/${id}/usage`);
   }
 
   newSessionDraft(): void {

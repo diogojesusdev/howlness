@@ -5,6 +5,7 @@ import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ConfigField, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
+import { floating } from '../ui/floating';
 import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -136,44 +137,6 @@ function tabKey(event: KeyboardEvent, kind: 'preset' | 'skills') {
   next.focus();
 }
 
-/**
- * Lifts a picker's list out of the page flow: it moves to the document body and is placed with fixed
- * coordinates from its button, so no ancestor's overflow or containment (the question card, the composer) can
- * clip it. It opens upward when there is more room above, downward otherwise, its height is capped to the room
- * it has (it scrolls inside), and it stays inside the window horizontally.
- */
-function fitPicker(node: HTMLElement) {
-  const anchor = node.parentElement;
-  const end = node.classList.contains('hl-picker-pop-end');
-  const MARGIN = 8;
-  const GAP = 4;
-  const MAX = 340;
-  document.body.appendChild(node);
-  node.style.position = 'fixed';
-  function place() {
-    if (!anchor || !anchor.isConnected) return;
-    const rect = anchor.getBoundingClientRect();
-    node.style.maxHeight = 'none';
-    const wanted = Math.min(MAX, node.scrollHeight + 2);
-    const above = rect.top - GAP - MARGIN;
-    const below = window.innerHeight - rect.bottom - GAP - MARGIN;
-    const up = above >= wanted || above >= below;
-    const room = Math.max(80, up ? above : below);
-    node.style.maxHeight = `${Math.min(MAX, room)}px`;
-    if (up) { node.style.bottom = `${window.innerHeight - rect.top + GAP}px`; node.style.top = 'auto'; }
-    else { node.style.top = `${rect.bottom + GAP}px`; node.style.bottom = 'auto'; }
-    const width = node.getBoundingClientRect().width;
-    const wish = end ? rect.right + 8 - width : rect.left;
-    node.style.left = `${Math.max(MARGIN, Math.min(wish, window.innerWidth - width - MARGIN))}px`;
-  }
-  place();
-  const observer = new ResizeObserver(place);
-  observer.observe(node);
-  window.addEventListener('resize', place);
-  window.addEventListener('scroll', place, true);
-  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); node.remove(); } };
-}
-
 async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
   if (!keepOpen) open = null;
   saving = picker;
@@ -236,7 +199,7 @@ async function chooseModel(item: ModelInfo) {
         <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
       </button>
       {#if open === 'preset'}
-        <div class="hl-picker-pop" role="menu" use:fitPicker>
+        <div class="hl-picker-pop" role="menu" use:floating>
           {@render originTabs('preset', presetCounts, presetTabs.current)}
           {#each presetItems as item (item.id)}
             <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
@@ -264,7 +227,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'model'}
-      <div class="hl-picker-pop" role="menu" use:fitPicker>
+      <div class="hl-picker-pop" role="menu" use:floating>
         <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
         {#each models as item (`${item.provider}/${item.id}`)}
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
@@ -286,7 +249,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'thinking'}
-      <div class="hl-picker-pop" role="menu" use:fitPicker>
+      <div class="hl-picker-pop" role="menu" use:floating>
         {#each thinkingLevels as level (level)}
           <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
             onclick={() => apply('thinking', 'thinking', level)}>
@@ -306,7 +269,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'context'}
-      <div class="hl-picker-pop" role="menu" use:fitPicker>
+      <div class="hl-picker-pop" role="menu" use:floating>
         {#if copilot}
           {#each contextOptions as item (item.value)}
             <button type="button" class="hl-picker-item" class:on={item.value === (store.picks.contextTier ?? 'default')} role="menuitem"
@@ -341,7 +304,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'mode'}
-      <div class="hl-picker-pop" role="menu" use:fitPicker>
+      <div class="hl-picker-pop" role="menu" use:floating>
         {#each MODES as item (item.id)}
           <button type="button" class="hl-picker-item" class:on={item.id === mode} role="menuitem" title={item.hint}
             onclick={() => apply('mode', 'mode', item.id)}>
@@ -361,7 +324,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'skills'}
-      <div class="hl-picker-pop" role="menu" use:fitPicker>
+      <div class="hl-picker-pop" role="menu" use:floating>
         {#if store.skills.length > 8}
           <Input placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
         {/if}
@@ -401,7 +364,7 @@ async function chooseModel(item: ModelInfo) {
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'approvals'}
-      <div class="hl-picker-pop hl-picker-pop-end" role="menu" use:fitPicker>
+      <div class="hl-picker-pop hl-picker-pop-end" role="menu" use:floating>
         {#each approvalModes as item (item.mode)}
           <button type="button" class="hl-picker-item" class:on={item.mode === approvals} role="menuitem"
             title={item.hint}

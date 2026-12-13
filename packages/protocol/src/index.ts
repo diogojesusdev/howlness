@@ -1352,6 +1352,10 @@ export interface SessionSummary {
   skills?: string[];
   /** Every skill this session has used, in the order it first used them. */
   skillsUsed?: string[];
+  /** The CLI tools (kubectl, gh, …) this session ran, once each: the chip counts them with the skills and MCP servers. */
+  cliUsed?: string[];
+  /** The MCP servers whose tools this session called, once each. */
+  mcpUsed?: string[];
   costUsd: number;
   tokens: number;
   /** GitHub Copilot AI credits this session has spent, when the backend reports them. */
@@ -1670,6 +1674,33 @@ export interface SkillUse {
   how: 'picked' | 'read';
   /** The skill file the agent opened, when how = read. */
   path?: string;
+}
+
+/**
+ * One kind of thing a session used, summed up: a CLI tool's command group (kubectl get) with the mode that applied and
+ * whether it was allowed or refused, or one MCP server. Calls are folded into one entry, so the record stays small
+ * however long the session runs.
+ */
+export interface UsageEntry {
+  /** `kubectl`, `gh`… for a CLI tool; the server's name for an MCP server. */
+  name: string;
+  /** The command group (`get`, `pr view`) of a CLI tool; the last tool called of an MCP server. */
+  detail: string;
+  /** The CLI tool's mode when the command ran: what decided whether it was allowed. */
+  mode?: import('./cli-tools.js').CliToolMode;
+  /** CLI only: the command passed the tool's mode, or was refused by it. */
+  outcome?: 'allowed' | 'refused';
+  /** The first and the last call, ISO. */
+  first: string;
+  last: string;
+  count: number;
+}
+
+/** What a session used besides its own tools: skills, CLI tools and MCP servers, each with when and how often. */
+export interface SessionUsage {
+  skills: SkillUse[];
+  cli: UsageEntry[];
+  mcp: UsageEntry[];
 }
 
 /** A session's skill history, with the current location of each skill. */

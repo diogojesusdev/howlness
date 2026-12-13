@@ -666,6 +666,7 @@ async function main(): Promise<void> {
     .get('/api/sessions/:id/plan', ({ params }) => sessions.planOf(params.id!))
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
     .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))
+    .get('/api/sessions/:id/usage', ({ params }) => sessions.usage(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
     .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id!) }))
     // A link a session wrote to a file that is not in its folder (a Copilot session's `files/...`): kept as an artifact.

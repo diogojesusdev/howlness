@@ -43,6 +43,8 @@ import type {
   SessionSummary,
   SkillInfo,
   SkillUse,
+  SessionUsage,
+  UsageEntry,
   SubagentInfo,
   TimelineItem,
   TodoStatus,
@@ -132,6 +134,7 @@ import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetTo
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
+import { logUsage, usageOf } from './usage.js';
 import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
@@ -204,6 +207,9 @@ export interface SessionRecord {
   modeAnnounced?: SessionMode;
   /** Every moment this session used a skill, oldest first. */
   skillUses?: SkillUse[];
+  /** The CLI tools this session ran and the MCP servers it called, folded per command group and per server. */
+  cliUses?: UsageEntry[];
+  mcpUses?: UsageEntry[];
   parentId?: string | null;
   launchedBy?: string | null;
   /** Leads (orchestrator, change master) that hear every failure of this session; set by watch_session, notify_me and message_session. */
@@ -927,6 +933,8 @@ export class SessionHost {
       presetName: this.preset(record.presetId, record.cwd).name,
       skills: record.skills,
       skillsUsed: record.skillUses?.length ? [...new Set(record.skillUses.map((use) => use.name))] : undefined,
+      cliUsed: record.cliUses?.length ? [...new Set(record.cliUses.map((use) => use.name))] : undefined,
+      mcpUsed: record.mcpUses?.length ? [...new Set(record.mcpUses.map((use) => use.name))] : undefined,
       emoji: record.emoji,
       costUsd: record.costUsd,
       tokens: record.tokens,
@@ -1050,6 +1058,13 @@ export class SessionHost {
     }
     const found = new Map(available.map((skill) => [skill.name, skill]));
     return { uses, skills: names.map((name) => found.get(name)).filter((skill): skill is SkillInfo => !!skill) };
+  }
+
+  /** Everything the session used besides its own tools: skills, CLI tools and MCP servers, each with when and how often. */
+  usage(sessionId: string): SessionUsage {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    return { skills: record.skillUses ?? [], cli: record.cliUses ?? [], mcp: record.mcpUses ?? [] };
   }
 
   chat(sessionId: string): ChatPayload {
@@ -1479,9 +1494,13 @@ export class SessionHost {
           // A command that gives no timeout gets the default, so a hung one ends with a message the agent can act on.
           shellTimeout: (toolName, input) => shellTimeout(toolName, input, this.#resilience()),
           // The CLI tool settings are read at every call, so a change in Customize binds the running session too.
-          deny: (toolName, input) => toolName.startsWith('mcp__')
-            ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
-            : cliToolDenial(toolName, input, this.#settings.get().cliTools),
+          deny: (toolName, input) => {
+            const denial = toolName.startsWith('mcp__')
+              ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
+              : cliToolDenial(toolName, input, this.#settings.get().cliTools);
+            this.#logUsage(record, toolName, input, !!denial);
+            return denial;
+          },
         }),
         ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [])),
       ],
@@ -3582,6 +3601,7 @@ export class SessionHost {
         toolName === 'tool' ? request.toolCall.title ?? '' : '',
         sessionDisabledMcpTools(live.record.cwd, live.record.mcp ?? []),
       );
+    this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
@@ -5161,6 +5181,21 @@ export class SessionHost {
     for (const name of fresh) uses.push({ at, name, how, ...(file ? { path: file } : {}) });
     record.skillUses = uses.slice(-MAX_SKILL_USES);
     return true;
+  }
+
+  /** Folds one tool call into the session's CLI and MCP usage, and republishes the summary when a new one appeared. */
+  #logUsage(record: SessionRecord, toolName: string, input: Record<string, unknown>, refused: boolean): void {
+    let fresh = false;
+    for (const event of usageOf(toolName, input, this.#settings.get().cliTools, refused)) {
+      const key = event.kind === 'cli' ? 'cliUses' : 'mcpUses';
+      const before = record[key]?.length ?? 0;
+      const names = new Set((record[key] ?? []).map((entry) => entry.name));
+      record[key] = logUsage(record[key], event, nowIso());
+      if ((record[key]?.length ?? 0) !== before && !names.has(event.name)) fresh = true;
+    }
+    if (!fresh) return;
+    this.#save();
+    this.#publishSummary(record);
   }
 
   async dispose(): Promise<void> {

@@ -199,6 +199,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
   const wantsPlan = /\[plan\]/i.test(text);
   const wantsNotes = /\[notes\]/i.test(text) && !hasToolResult;
+  // [cli]: run shell commands of the CLI tools, so the usage chip has CLI entries (some are refused in read-only mode).
+  const wantsCli = /\[cli\]/i.test(text) && !hasToolResult;
   const wantsSub = /\[sub\]/i.test(text) && !hasToolResult;
   const wantsOrch = /\[orch\]/i.test(text) && !hasToolResult;
   // [skill]: open a project skill file, the path a real agent takes when it uses one.
@@ -327,6 +329,13 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   // [notes]: read the user's My Notes, then answer — the reading path sessions use.
   if (wantsNotes) {
     sendToolCall(send, 'read_my_notes', {});
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
+  if (wantsCli) {
+    sendToolCall(send, 'bash', { command: 'kubectl get pods && gh pr view 1 && gh pr create --title x && git status' });
     res.write('data: [DONE]\n\n');
     res.end();
     return;
