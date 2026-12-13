@@ -38,6 +38,9 @@ import type {
   PostedReviewComment,
   RunState,
   Scope,
+  ScopeCapabilities,
+  ScopeCapabilityRequest,
+  ScopeCapabilityResult,
   SessionMetrics,
   SessionPlan,
   ResourceToggleRequest,
@@ -70,7 +73,7 @@ import { nextAppState, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 
 /** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'reviews' | 'retro';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;
@@ -167,6 +170,17 @@ class Store {
   artifactsScope = $state<string | null>(null);
   /** How many notes the scope's agent memory holds (`memoryScope`), for the Memory tab's badge. */
   memoryCount = $state(0);
+  /**
+   * What one workspace switched for itself (`scopeCapabilitiesFor`), read when its Capabilities tab opens: the rows
+   * carry Configure's answer, this workspace's override and the result, so nothing has to be compared by hand.
+   */
+  scopeCapabilities = $state<ScopeCapabilities | null>(null);
+  scopeCapabilitiesFor = $state<string | null>(null);
+  scopeCapabilitiesBusy = $state(false);
+  /** The composer's skills and agents as the active workspace sees them (`scopePickersFor`). */
+  scopeSkills = $state<SkillInfo[]>([]);
+  scopePresets = $state<Preset[]>([]);
+  scopePickersFor = $state<string | null>(null);
   /** The scope `memoryCount` belongs to (null until read). */
   memoryScope = $state<string | null>(null);
   /** Which sessions the user has read, per repo or folder; see `sessionsSeen`. */
@@ -786,6 +800,10 @@ class Store {
         if (event.scopeId === this.memoryScope) void this.loadMemoryCount(event.scopeId, true);
         return;
       }
+      case 'capabilities.changed': {
+        if (event.scopeId === this.scopeCapabilitiesFor) void this.loadScopeCapabilities(event.scopeId, true);
+        return;
+      }
       case 'run.end': {
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
@@ -1045,6 +1063,7 @@ class Store {
     void this.loadAgents(this.cwd);
     void this.loadSkills(this.cwd);
     void this.loadMcp(this.cwd);
+    void this.loadScopePickers(this.cwd, this.scopeId);
     localStorage.setItem('howlness.scope', id);
     this.loading = false;
     this.scopeView = 'sessions';
@@ -1119,6 +1138,7 @@ class Store {
       void this.loadAgents(session.cwd);
       void this.loadSkills(session.cwd);
       void this.loadMcp(session.cwd);
+      void this.loadScopePickers(session.cwd, session.scopeId);
     }
   }
 
@@ -1618,6 +1638,53 @@ class Store {
     return api.get<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
   }
 
+  // ---------- per-workspace capabilities (capability-scope.ts in the engine) ----------
+
+  /** Reads what this workspace switched for itself, against Configure. Its tab calls this when it opens. */
+  async loadScopeCapabilities(scopeId: string, force = false): Promise<void> {
+    if (!scopeId) return;
+    if (!force && this.scopeCapabilitiesFor === scopeId) return;
+    this.scopeCapabilitiesBusy = true;
+    try {
+      const caps = await api.get<ScopeCapabilities>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
+      this.scopeCapabilitiesFor = scopeId;
+      this.scopeCapabilities = caps;
+    } catch (error) {
+      if (this.scopeCapabilitiesFor !== scopeId) this.scopeCapabilities = null;
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      this.scopeCapabilitiesBusy = false;
+    }
+  }
+
+  /** Switches one capability for one workspace, then reads the rows again (and the badge, from the state). */
+  async setScopeCapability(scopeId: string, request: ScopeCapabilityRequest): Promise<ScopeCapabilityResult | null> {
+    try {
+      const result = await api.post<ScopeCapabilityResult>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`, request);
+      await this.loadScopeCapabilities(scopeId, true);
+      await this.loadScopePickers(this.cwd, scopeId);
+      await this.refreshState();
+      return result;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  /** Follow Configure again for everything in this workspace. */
+  async resetScopeCapabilities(scopeId: string): Promise<boolean> {
+    try {
+      await api.del(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
+      await this.loadScopeCapabilities(scopeId, true);
+      await this.loadScopePickers(this.cwd, scopeId);
+      await this.refreshState();
+      return true;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  }
+
   /** The user's edit; the engine refuses a stale `etag` unless `force`. */
   saveArtifact(scopeId: string, id: string, content: string, etag: string, force = false): Promise<ArtifactContent> {
     return api.put<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`, {
@@ -1914,6 +1981,32 @@ class Store {
     }
   }
 
+  /**
+   * The composer's skills and agents as the active workspace sees them: a resource switched off in that workspace is
+   * not offered, exactly as it is not loaded. Configure keeps its own app-wide lists (`skills`, `presets`).
+   */
+  async loadScopePickers(cwd: string, scopeId: string | null | undefined): Promise<void> {
+    if (!scopeId) {
+      this.scopeSkills = [];
+      this.scopePresets = [];
+      this.scopePickersFor = null;
+      return;
+    }
+    const query = `cwd=${encodeURIComponent(cwd)}&scopeId=${encodeURIComponent(scopeId)}`;
+    try {
+      const [skills, agents] = await Promise.all([
+        api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?${query}`),
+        api.cachedGet<{ agents: Preset[] }>(`/api/agents?${query}`),
+      ]);
+      if (this.scopeId !== scopeId) return;
+      this.scopeSkills = skills.skills;
+      this.scopePresets = agents.agents;
+      this.scopePickersFor = scopeId;
+    } catch {
+      // Keep the app-wide lists: the picker still works, it just cannot show this workspace's switches.
+    }
+  }
+
   async loadMcp(cwd: string): Promise<void> {
     void this.loadMcpPresets();
     try {
@@ -1961,6 +2054,7 @@ class Store {
       this.loadAgents(this.cwd),
       this.loadSkills(this.cwd),
       this.loadMcp(this.cwd),
+      this.loadScopePickers(this.cwd, this.scopeId),
       this.loadCopilotResources(),
       this.backend === 'copilot' ? this.loadCopilotCli() : Promise.resolve(),
     ]);

@@ -2222,6 +2222,8 @@ export type EngineEvent =
   | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
+  /** One workspace switched a capability: a window showing its Capabilities tab reloads it. */
+  | { type: 'capabilities.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
   | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; };
 
 export interface RunState {
@@ -2260,6 +2262,11 @@ export interface AppState {
   /** Models of the selected backend. */
   models: ModelInfo[];
   presets: Preset[];
+  /**
+   * How many capabilities each workspace keeps for itself, against Configure: its Capabilities tab badge. Absent on
+   * an engine that predates per-workspace capabilities.
+   */
+  capabilityOverrides?: Record<string, number>;
   settings: Settings;
 }
 

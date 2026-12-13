@@ -78,7 +78,7 @@ onMount(() => {
 <div class="hl-scroll configure" style="padding:12px;display:grid;gap:12px;max-width:980px;margin:0 auto;align-content:start">
   <header class="configure-head">
     <h2><Icon name="wrench" size={16} /> Configure</h2>
-    <span class="ws-faint small">Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions.</span>
+    <span class="ws-faint small">Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its own Capabilities tab.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}
       <Chip tone="ok" title="As listed by the Copilot CLI">

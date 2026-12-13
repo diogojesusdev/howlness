@@ -4,6 +4,7 @@
  * shows a card whose wording comes from here (not from the agent), and a click by the user applies it.
  */
 import type { CliToolMode } from './cli-tools.js';
+import type { AssetOrigin, ResourceKind } from './index.js';
 
 export type CapabilityTarget = 'cli' | 'skill' | 'mcp';
 
@@ -37,8 +38,18 @@ export function capabilityWidens(change: CapabilityChange): boolean {
   return true;
 }
 
-/** What the click does, in plain words, for the card and the confirmation. Written here so an agent cannot dress it up. */
-export function describeCapabilityChange(change: CapabilityChange): string {
+/**
+ * What the click does, in plain words, for the card and the confirmation. Written here so an agent cannot dress it up.
+ * `level` is where the change lands: `workspace` is one workspace's override, which is why the sentence says so.
+ */
+export function describeCapabilityChange(change: CapabilityChange, level: CapabilityLevel = 'app'): string {
+  return `${describeChange(change)}${level === 'workspace' ? ' Only this workspace is affected; every other workspace keeps Configure\'s setting.' : ''}`;
+}
+
+/** Which level a capability change lands on. */
+export type CapabilityLevel = 'app' | 'workspace';
+
+function describeChange(change: CapabilityChange): string {
   const { target, name, state } = change;
   if (target === 'cli') {
     switch (state as CliToolMode | 'installed') {
@@ -65,6 +76,80 @@ export function capabilityLabel(change: CapabilityChange): string {
 
 /** Whether the change reaches a session that is already running, or only the ones started after it. */
 export const capabilityLiveNow = (change: CapabilityChange): boolean => change.target === 'cli';
+
+// ---------- one workspace's overrides (apps/engine/src/capability-scope.ts) ----------
+
+/** What a workspace stores for one resource: on where Configure has it off, or off where Configure has it on. */
+export type ScopeCapabilityValue = 'on' | 'off';
+
+/**
+ * A CLI tool's per-workspace setting. Only the mode: installing a program is a machine fact, and the identity
+ * (kube context, AWS profile, gh account) is still one app-wide pick.
+ */
+export interface ScopeCliSetting {
+  mode?: CliToolMode;
+}
+
+/** What one workspace keeps for itself: only its differences from Configure, keyed `<origin>:<id>` (CLI: tool id). */
+export interface ScopeCapabilityOverrides {
+  skills: Record<string, ScopeCapabilityValue>;
+  agents: Record<string, ScopeCapabilityValue>;
+  mcp: Record<string, ScopeCapabilityValue>;
+  cli: Record<string, ScopeCliSetting>;
+}
+
+/** One resource as one workspace sees it: what Configure says, what this workspace says, and what that comes to. */
+export interface ScopeCapabilityRow {
+  kind: ResourceKind;
+  /** The resource's name: a skill or agent id, or an MCP server's name. */
+  id: string;
+  origin: AssetOrigin;
+  /** Configure's answer. For an MCP server whose file sets `enabled: false`, this is `off`. */
+  inherited: ScopeCapabilityValue;
+  /** What this workspace stores, or null when it inherits. */
+  override: ScopeCapabilityValue | null;
+  effective: ScopeCapabilityValue;
+  /** A project MCP server runs only once it is trusted: an override alone never starts it. */
+  trusted?: boolean;
+  description?: string;
+}
+
+/** One CLI tool as one workspace sees it. */
+export interface ScopeCliCapabilityRow {
+  id: string;
+  name: string;
+  installed: boolean;
+  defaultMode: CliToolMode;
+  inheritedMode: CliToolMode;
+  /** What this workspace pins, or null when it inherits. */
+  overrideMode: CliToolMode | null;
+  mode: CliToolMode;
+  identityNoun: string;
+  /** The identity sessions are told to use: one app-wide pick, shown here so the row is complete. */
+  selected: string | null;
+}
+
+/** `GET /api/scopes/:scopeId/capabilities`. */
+export interface ScopeCapabilities {
+  scopeId: string;
+  skills: ScopeCapabilityRow[];
+  agents: ScopeCapabilityRow[];
+  mcp: ScopeCapabilityRow[];
+  cli: ScopeCliCapabilityRow[];
+}
+
+/** `POST /api/scopes/:scopeId/capabilities`: `value: null` drops the override and inherits Configure again. */
+export interface ScopeCapabilityRequest {
+  kind: ResourceKind | 'cli';
+  ids: string[];
+  value: ScopeCapabilityValue | CliToolMode | null;
+}
+
+export interface ScopeCapabilityResult {
+  changed: string[];
+  /** Ids that are not a resource of this workspace, or that cannot be switched there. */
+  skipped: string[];
+}
 
 export function isCapabilityChange(value: unknown): value is CapabilityChange {
   if (!value || typeof value !== 'object') return false;

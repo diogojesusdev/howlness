@@ -252,6 +252,12 @@ $effect(() => {
 $effect(() => {
   if (tab === 'retro' && scope && !scope.openspec) store.scopeView = 'sessions';
 });
+// "No workspace" has no capabilities of its own: its sessions follow Configure.
+$effect(() => {
+  if (tab === 'capabilities' && scope?.internal) store.scopeView = 'sessions';
+});
+/** How many capabilities this workspace switched for itself: the Capabilities tab's badge. */
+const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.id] ?? 0 : 0);
 </script>
 
 <div class="hz-main">
@@ -375,6 +381,12 @@ $effect(() => {
       <Icon name="sparkles" size={14} />Memory
       {#if memoryCount > 0}<span class="ws-tab-badge">{memoryCount}</span>{/if}
     </Tab>
+    {#if !scope?.internal}
+      <Tab selected={tab === 'capabilities'} title="What sessions in this workspace may use, and what it switched for itself against Configure" onclick={() => (store.scopeView = 'capabilities')}>
+        <Icon name="shield-check" size={14} />Capabilities
+        {#if capabilityBadge > 0}<span class="ws-tab-badge">{capabilityBadge}</span>{/if}
+      </Tab>
+    {/if}
   </nav>
 
   <div class="ws-panes">
@@ -428,6 +440,8 @@ $effect(() => {
       <Lazy load={screens.notes} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'memory'}
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
+    {:else if tab === 'capabilities'}
+      <Lazy load={screens.capabilities} props={{ scopeId: scope?.id ?? '' }} />
     {:else}
       <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,
         onOpenChange: (id: string) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; } }} />

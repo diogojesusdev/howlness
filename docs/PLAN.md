@@ -513,6 +513,15 @@ Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 | C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 | C7 | Questions from a launched session | `ask_user` takes `ask`: `user` (default) or `parent`, the session that started it (`parentId` for a sub-agent, `launchedBy` for `start_session`). The question stays on the asking session with `askedOf`, and the parent hears it as an app message it answers with `answer_question`; that answer is the asking session's tool result, and the card shows who answered. A parent that cannot answer (archived, removed, waiting on an answer itself, or blocked inside a foreground `task` call) is skipped and the user is asked; `messageRefusal` and every waiting text name who holds the answer. The user is not notified for a question aimed at another session, and can still answer it in the card. Copilot sessions can answer (`answer_question` is on the MCP tool list) but cannot ask a parent. |
 
+Capabilities per workspace (Phase 5, after the capability tools):
+
+| # | Question | Decision |
+|---|---|---|
+| P1 | Is a capability switch app-wide or per workspace? | Both, in two levels. **Configure** stays the app-wide default; a workspace keeps only its differences from it in `<dataDir>/capabilities/<scopeId>.json` (app-owned, never in the repository: a cloned repo must not be able to grant itself `kubectl` or `aws`). Resolution is `scope overrides ?? Configure`, keyed by the session's `scopeId` and never its folder, because a session works in a worktree. A row is `on`, `off`, or "use Configure's setting". |
+| P2 | What does a workspace switch? | Skills, agents, MCP servers and CLI modes — the same set Configure switches. A CLI mode applies at the session's next command (`cliToolDenial` reads it per call); skills, agents and MCP servers bind at session start, so they apply to new sessions in that workspace. Approvals are not per workspace: they are per session and preset, and a workspace cap would silently weaken stages that rely on their mode. |
+| P3 | Where does an agent's `request_capability` click land? | On the asking session's workspace, worded as such on the card; installing a program stays app-wide (a machine fact), and a session with no workspace uses Configure. Builtins are overridable per workspace (hide an always-on one, turn on one that ships off); Configure keeps its own rule for them. An MCP override never grants trust: turning a project server on trusts it first, exactly as Configure does. |
+| P4 | Where does the UI put it? | A **Capabilities** tab on the workspace page, with a type tab per kind and the source sub-tabs Configure already groups by (This workspace / Your library / Copilot / Howlness). Rows only switch and reset; authoring (upload, edit, delete, install) stays in Configure, reachable from the tab. The Copilot CLI's own list stays app-wide and is shown read-only there, because howlness cannot scope a setting the CLI reads for itself. |
+
 Leads: one orchestrator per workspace, one change master per active change:
 
 | # | Question | Decision |
@@ -562,6 +571,7 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Sessions: create/resume/rename/archive/delete, streaming, tool cards, thinking, stop, steering, follow-ups | shipped |
 | Questions (`ask_user`, blocking) and tool approvals (once/session/always/deny, deny list) | shipped |
 | Presets (Default, Code reviewer, Developer, Explorer, Orchestrator) + editor, skills, model/effort pickers | shipped |
+| Capabilities: Configure (app-wide skills, agents, MCP servers, CLI modes) and a Capabilities tab per workspace that overrides it | shipped |
 | Scopes (repo/folder, plus the app's own private folder for sessions with no workspace), app clones, worktrees, push guard, git state | shipped |
 | Orchestrator tools (start/message/rename/archive/list/link) + digest | shipped |
 | Sub-agents (`task`) as child sessions with cards and usage | shipped |

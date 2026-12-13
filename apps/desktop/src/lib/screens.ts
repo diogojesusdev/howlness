@@ -15,6 +15,7 @@ export const screens = {
   repoArtifacts: () => import('./components/RepoArtifacts.svelte'),
   notes: () => import('./components/Notes.svelte'),
   memory: () => import('./components/Memory.svelte'),
+  capabilities: () => import('./components/ScopeCapabilities.svelte'),
   artifacts: () => import('./components/Artifacts.svelte'),
 };
 

@@ -1,0 +1,215 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { CliToolSetting, CliToolStatus, Settings } from '@howlness/protocol';
+import { tempDir } from './helpers/tmp.js';
+import { invalidateAgents, listAgents } from '../src/agents.js';
+import { applyScopeCapability, scopeCapabilitiesView } from '../src/capabilities.js';
+import {
+  onCapabilityScopeChange,
+  removeScopeCapabilities,
+  resourceOn,
+  scopeCapabilitiesFile,
+  scopeOverrideCount,
+  setScopeCapability,
+  setScopeCliMode,
+} from '../src/capability-scope.js';
+import { cliToolDenial, cliToolMode } from '../src/cli-tools.js';
+import { listMcpServers } from '../src/mcp.js';
+import { setDisabled } from '../src/resource-state.js';
+import { invalidateSkills, listSkills } from '../src/skills.js';
+
+let root = '';
+let cwd = '';
+let data = '';
+
+function write(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content, 'utf8');
+}
+
+const skill = (name: string) => `---\nname: ${name}\ndescription: does ${name}\n---\n\n# ${name}\n`;
+
+const settingsWith = (cliTools: Record<string, CliToolSetting> = {}, backend = 'openrouter'): Settings => ({ backend, cliTools }) as unknown as Settings;
+
+const awsTool = { id: 'aws', name: 'AWS CLI', installed: true, defaultMode: 'read-only', identityNoun: 'profile', selected: null } as unknown as CliToolStatus;
+
+/** The tests' scope ids look like the store's (`f-…`, `repo-…`): letters, digits, dashes. */
+const A = 'f-scope-a';
+const B = 'f-scope-b';
+
+beforeEach(() => {
+  root = tempDir('capability-scope-');
+  cwd = path.join(root, 'repo');
+  data = path.join(root, 'data');
+  fs.mkdirSync(cwd, { recursive: true });
+  process.env.HOWLNESS_DATA_DIR = data;
+  process.env.COPILOT_HOME = path.join(root, 'no-copilot-home');
+  write(path.join(cwd, '.github', 'skills', 'only-here', 'SKILL.md'), skill('only-here'));
+  invalidateSkills();
+  invalidateAgents();
+  // As the engine does: a write is visible at once, not when a cache expires.
+  onCapabilityScopeChange(() => { invalidateSkills(); invalidateAgents(); });
+});
+
+afterEach(() => {
+  delete process.env.HOWLNESS_DATA_DIR;
+  fs.rmSync(root, { recursive: true, force: true });
+  invalidateSkills();
+  invalidateAgents();
+});
+
+describe('a workspace override', () => {
+  it('lives in the app data folder, never in the workspace', () => {
+    expect(setScopeCapability(A, 'skill', 'project', 'only-here', 'off')).toBe(true);
+    expect(fs.existsSync(scopeCapabilitiesFile(A))).toBe(true);
+    expect(scopeCapabilitiesFile(A).startsWith(path.resolve(data))).toBe(true);
+    // The repository is untouched: a cloned repo must never be able to grant itself access.
+    expect(fs.readdirSync(cwd).sort()).toEqual(['.github']);
+  });
+
+  it('overrides Configure both ways, for its own workspace only', () => {
+    setDisabled('skill', 'project', ['only-here'], true);
+    invalidateSkills();
+    expect(listSkills(cwd, A).find((entry) => entry.name === 'only-here')?.disabled ?? false).toBe(true);
+    setScopeCapability(A, 'skill', 'project', 'only-here', 'on');
+    expect(listSkills(cwd, A).find((entry) => entry.name === 'only-here')?.disabled ?? false).toBe(false);
+    // The other workspace still follows Configure, from the same folder: the cache is keyed by scope too.
+    expect(listSkills(cwd, B).find((entry) => entry.name === 'only-here')?.disabled ?? false).toBe(true);
+    expect(listSkills(cwd).find((entry) => entry.name === 'only-here')?.disabled ?? false).toBe(true);
+  });
+
+  it('hides a builtin skill Configure refuses to switch', () => {
+    expect(resourceOn('skill', 'builtin', 'pr-review')).toBe(true);
+    setScopeCapability(A, 'skill', 'builtin', 'pr-review', 'off');
+    expect(listSkills(cwd, A).find((entry) => entry.name === 'pr-review')?.disabled ?? false).toBe(true);
+    expect(listSkills(cwd, B).find((entry) => entry.name === 'pr-review')?.disabled ?? false).toBe(false);
+  });
+
+  it('turns on a builtin that ships off, without changing Configure', () => {
+    expect(resourceOn('skill', 'builtin', 'kubernetes')).toBe(false);
+    setScopeCapability(A, 'skill', 'builtin', 'kubernetes', 'on');
+    expect(resourceOn('skill', 'builtin', 'kubernetes', A)).toBe(true);
+    expect(resourceOn('skill', 'builtin', 'kubernetes', B)).toBe(false);
+  });
+
+  it('drops the override again on reset', () => {
+    setScopeCapability(A, 'skill', 'project', 'only-here', 'off');
+    expect(scopeOverrideCount(A)).toBe(1);
+    setScopeCapability(A, 'skill', 'project', 'only-here', null);
+    expect(scopeOverrideCount(A)).toBe(0);
+    expect(fs.existsSync(scopeCapabilitiesFile(A))).toBe(false);
+  });
+
+  it('goes away with its workspace', () => {
+    setScopeCapability(A, 'skill', 'project', 'only-here', 'off');
+    removeScopeCapabilities(A);
+    expect(fs.existsSync(scopeCapabilitiesFile(A))).toBe(false);
+    expect(resourceOn('skill', 'project', 'only-here', A)).toBe(true);
+  });
+});
+
+describe('CLI modes per workspace', () => {
+  it('overrides Configure and falls back to it on reset', () => {
+    const settings = { aws: { mode: 'read-only' } } as Record<string, CliToolSetting>;
+    expect(cliToolMode(settings, 'aws')).toBe('read-only');
+    expect(setScopeCliMode(A, 'aws', 'disabled')).toBe(true);
+    expect(cliToolMode(settings, 'aws', A)).toBe('disabled');
+    expect(cliToolMode(settings, 'aws', B)).toBe('read-only');
+    setScopeCliMode(A, 'aws', null);
+    expect(cliToolMode(settings, 'aws', A)).toBe('read-only');
+  });
+
+  it('is what the shell gate enforces for that workspace', () => {
+    const settings = { aws: { mode: 'read-write' } } as Record<string, CliToolSetting>;
+    setScopeCliMode(A, 'aws', 'read-only');
+    const call = { command: 'aws s3 rm s3://bucket/key' };
+    expect(cliToolDenial('bash', call, settings)).toBeNull();
+    expect(cliToolDenial('bash', call, settings, A)).toContain('read-only');
+    expect(cliToolDenial('bash', call, settings, B)).toBeNull();
+  });
+});
+
+describe('MCP servers per workspace', () => {
+  beforeEach(() => {
+    write(path.join(cwd, '.mcp.json'), JSON.stringify({ mcpServers: { jira: { command: 'node', args: ['jira.js'] } } }));
+  });
+
+  it('never runs a project server an override switched on but nobody trusted', () => {
+    setScopeCapability(A, 'mcp', 'project', 'jira', 'on');
+    const server = listMcpServers(cwd, A).find((entry) => entry.name === 'jira');
+    expect(server?.trusted).toBe(false);
+    expect(server?.enabled).toBe(false);
+  });
+
+  it('trusts and switches it on through the route it comes from', () => {
+    const result = applyScopeCapability({
+      scopeId: A,
+      scopePath: cwd,
+      settings: settingsWith(),
+      request: { kind: 'mcp', ids: ['jira'], value: 'on' },
+    });
+    expect(result.changed).toEqual(['jira']);
+    const server = listMcpServers(cwd, A).find((entry) => entry.name === 'jira');
+    expect(server?.trusted).toBe(true);
+    expect(server?.enabled).toBe(true);
+  });
+
+  it('switches one workspace off while another keeps it', () => {
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'mcp', ids: ['jira'], value: 'on' } });
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'mcp', ids: ['jira'], value: 'off' } });
+    expect(listMcpServers(cwd, A).find((entry) => entry.name === 'jira')?.enabled).toBe(false);
+    expect(listMcpServers(cwd).find((entry) => entry.name === 'jira')?.enabled).toBe(true);
+  });
+});
+
+describe('the workspace view', () => {
+  it('shows what Configure says, what this workspace says, and the result', () => {
+    setDisabled('skill', 'project', ['only-here'], true);
+    setScopeCapability(A, 'skill', 'project', 'only-here', 'on');
+    setScopeCliMode(A, 'aws', 'disabled');
+    invalidateSkills();
+    const view = scopeCapabilitiesView(cwd, settingsWith({ aws: { mode: 'read-only' } }).cliTools, A, [awsTool]);
+    const row = view.skills.find((entry) => entry.id === 'only-here');
+    expect(row).toMatchObject({ inherited: 'off', override: 'on', effective: 'on' });
+    expect(view.cli[0]).toMatchObject({ inheritedMode: 'read-only', overrideMode: 'disabled', mode: 'disabled' });
+  });
+
+  it('lists agents with their workspace answer', () => {
+    invalidateAgents();
+    setScopeCapability(A, 'agent', 'builtin', 'developer', 'off');
+    const view = scopeCapabilitiesView(cwd, {}, A, []);
+    const developer = view.agents.find((entry) => entry.id === 'developer');
+    expect(developer).toMatchObject({ inherited: 'on', override: 'off', effective: 'off' });
+    expect(listAgents(cwd, A).find((entry) => entry.id === 'developer')?.disabled ?? false).toBe(true);
+    expect(listAgents(cwd, B).find((entry) => entry.id === 'developer')?.disabled ?? false).toBe(false);
+  });
+});
+
+describe('the workspace route', () => {
+  it('skips what this workspace does not have and keeps what it changed', () => {
+    const result = applyScopeCapability({
+      scopeId: A,
+      scopePath: cwd,
+      settings: settingsWith(),
+      request: { kind: 'skill', ids: ['only-here', 'not-a-skill'], value: 'off' },
+    });
+    expect(result).toEqual({ changed: ['only-here'], skipped: ['not-a-skill'] });
+    expect(resourceOn('skill', 'project', 'only-here', A)).toBe(false);
+  });
+
+  it('refuses an empty or wrongly typed request', () => {
+    expect(() => applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'skill', ids: [], value: 'off' } }))
+      .toThrow(/at least one/);
+    expect(() => applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'cli', ids: ['aws'], value: 'on' as never } }))
+      .toThrow(/off, read-only or read\/write/);
+  });
+
+  it('prunes an override whose resource is gone', () => {
+    setScopeCapability(A, 'skill', 'project', 'deleted-skill', 'off');
+    expect(scopeOverrideCount(A)).toBe(1);
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'skill', ids: ['only-here'], value: 'off' } });
+    expect(scopeOverrideCount(A)).toBe(1);
+    expect(resourceOn('skill', 'project', 'deleted-skill', A)).toBe(true);
+  });
+});

@@ -77,19 +77,22 @@ const models = $derived.by(() => {
   return list.slice(0, 80);
 });
 
-const listedPresets = $derived(store.presets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)));
+/** The active workspace's lists when they are loaded: a skill or agent it switched off is not offered. */
+const sourcePresets = $derived(store.scopePickersFor === store.scopeId ? store.scopePresets : store.presets);
+const sourceSkills = $derived(store.scopePickersFor === store.scopeId ? store.scopeSkills : store.skills);
+const listedPresets = $derived(sourcePresets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)));
 const presetCounts = $derived(countByTab(listedPresets));
 const presetItems = $derived(listedPresets.filter((item) => tabOfOrigin(item.origin) === presetTabs.current));
 
 const listedSkills = $derived.by(() => {
   const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, builtin: 3 };
-  return store.skills
+  return sourceSkills
     .filter((skill) => !skill.disabled)
     .sort((a, b) => (rank[a.origin] - rank[b.origin]) || a.name.localeCompare(b.name));
 });
 const skillCounts = $derived(countByTab(listedSkills));
 /** The first picked skill's source is the tab the skills picker opens on. */
-const pickedSkillOrigin = $derived(store.skills.find((skill) => skill.name === store.picks.skills[0])?.origin ?? null);
+const pickedSkillOrigin = $derived(sourceSkills.find((skill) => skill.name === store.picks.skills[0])?.origin ?? null);
 const skills = $derived.by(() => {
   const query = search.trim().toLowerCase();
   return listedSkills

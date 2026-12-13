@@ -6,9 +6,10 @@ import { AssetError, assertAssetName } from './assets.js';
 import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './builtin.js';
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
+import { resourceOn } from './capability-scope.js';
 import { copilotSkillRoot } from './copilot/resources.js';
 import { paths } from './paths.js';
-import { forget, isDisabled } from './resource-state.js';
+import { forget } from './resource-state.js';
 
 interface SkillRoot {
   origin: AssetOrigin;
@@ -18,7 +19,7 @@ interface SkillRoot {
 
 const MAX_SCAN_DEPTH = 4;
 const CACHE_TTL_MS = 1200;
-let skillCache: { cwd: string; at: number; skills: SkillInfo[] } | null = null;
+let skillCache: { cwd: string; scopeId: string; at: number; skills: SkillInfo[] } | null = null;
 let builtinsReadyFor: string | null = null;
 
 export function invalidateSkills(): void {
@@ -131,10 +132,12 @@ export function ensureBuiltinSkills(): void {
   }
 }
 
-/** The effective skill inventory: project wins over user, user wins over howlness. */
-export function listSkills(cwd: string): SkillInfo[] {
+/** The effective skill inventory: project wins over user, user wins over howlness. `scopeId` adds that workspace's
+ * overrides on top of Configure, so two workspaces with the same folder can see different lists. */
+export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
+  const scope = scopeId ?? '';
   const now = Date.now();
-  if (skillCache && skillCache.cwd === cwd && now - skillCache.at < CACHE_TTL_MS) return skillCache.skills;
+  if (skillCache && skillCache.cwd === cwd && skillCache.scopeId === scope && now - skillCache.at < CACHE_TTL_MS) return skillCache.skills;
   ensureBuiltinSkills();
   const roots = [...projectSkillRoots(cwd), userSkillRoot(), ...sharedUserSkillRoots(), builtinSkillRoot()];
   const skills: SkillInfo[] = [];
@@ -145,7 +148,7 @@ export function listSkills(cwd: string): SkillInfo[] {
       const skill = readSkillFile(file, root.origin, root.label, fallback);
       if (!skill || seen.has(skill.name)) continue;
       seen.add(skill.name);
-      if (isDisabled('skill', skill.origin, skill.name)) skill.disabled = true;
+      if (!resourceOn('skill', skill.origin, skill.name, scopeId)) skill.disabled = true;
       if (skill.origin === 'builtin' && OPT_IN_SKILL_NAMES.has(skill.name)) skill.optIn = true;
       skills.push(skill);
     }
@@ -156,13 +159,13 @@ export function listSkills(cwd: string): SkillInfo[] {
     if (managed && BUILTIN_SKILL_NAMES.has(skill.name)) skill.overridesBuiltin = true;
   }
   const sorted = skills.sort((a, b) => a.name.localeCompare(b.name));
-  skillCache = { cwd, at: now, skills: sorted };
+  skillCache = { cwd, scopeId: scope, at: now, skills: sorted };
   return sorted;
 }
 
 /** Kept for callers that only need names and descriptions (session digest, tools). */
-export function scanSkills(cwd: string): SkillInfo[] {
-  return listSkills(cwd);
+export function scanSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
+  return listSkills(cwd, scopeId);
 }
 
 /**
@@ -229,9 +232,9 @@ export function skillPaths(cwd: string): string[] {
  * resource loader drops these afterwards (`skillsOverride`) instead of us
  * rebuilding folders per session.
  */
-export function disabledSkillFiles(cwd: string): Set<string> {
+export function disabledSkillFiles(cwd: string, scopeId?: string | null): Set<string> {
   const files = new Set<string>();
-  for (const skill of listSkills(cwd)) {
+  for (const skill of listSkills(cwd, scopeId)) {
     if (skill.disabled) files.add(path.resolve(skill.path));
   }
   return files;

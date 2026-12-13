@@ -850,12 +850,12 @@ export class SessionHost {
     return this.#live.get(id)?.session?.getActiveToolNames() ?? [];
   }
 
-  preset(id: string | null | undefined, cwd = ''): Preset {
-    return getAgent(id, cwd);
+  preset(id: string | null | undefined, cwd = '', scopeId?: string | null): Preset {
+    return getAgent(id, cwd, scopeId);
   }
 
-  presets(cwd = ''): Preset[] {
-    return listAgents(cwd);
+  presets(cwd = '', scopeId?: string | null): Preset[] {
+    return listAgents(cwd, scopeId);
   }
 
   /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
@@ -877,7 +877,7 @@ export class SessionHost {
       contextTier: record.contextTier ?? null,
       mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId ?? null,
-      presetName: this.preset(record.presetId, record.cwd).name,
+      presetName: this.preset(record.presetId, record.cwd, record.scopeId).name,
       skills: [...record.skills],
       approvals: record.approvals ?? null,
     };
@@ -930,7 +930,7 @@ export class SessionHost {
       contextOptions: record.contextOptions ?? [],
       mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
       presetId: record.presetId,
-      presetName: this.preset(record.presetId, record.cwd).name,
+      presetName: this.preset(record.presetId, record.cwd, record.scopeId).name,
       skills: record.skills,
       skillsUsed: record.skillUses?.length ? [...new Set(record.skillUses.map((use) => use.name))] : undefined,
       cliUsed: record.cliUses?.length ? [...new Set(record.cliUses.map((use) => use.name))] : undefined,
@@ -1052,7 +1052,7 @@ export class SessionHost {
     const names = [...new Set(uses.map((use) => use.name))];
     let available: SkillInfo[] = [];
     try {
-      available = listSkills(record.cwd);
+      available = listSkills(record.cwd, record.scopeId);
     } catch {
       // A folder that is gone still keeps its history; the skills just have no home.
     }
@@ -1179,7 +1179,7 @@ export class SessionHost {
       }
     }
 
-    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId, cwd);
+    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId, cwd, scope.id);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
     const modelRef = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
@@ -1336,7 +1336,7 @@ export class SessionHost {
   }): SessionSummary {
     const { scope, data } = input;
     const settings = this.#settings.get();
-    const preset = this.preset(settings.defaultPresetId, scope.path);
+    const preset = this.preset(settings.defaultPresetId, scope.path, scope.id);
     const thinkingRaw = settings.defaultThinking ?? preset.thinking ?? 'medium';
     const createdAt = data.createdAt ?? nowIso();
     const record: SessionRecord = {
@@ -1453,7 +1453,7 @@ export class SessionHost {
       noExtensions: true,
       additionalSkillPaths: skillPaths(record.cwd),
       skillsOverride: (base) => {
-        const off = disabledSkillFiles(record.cwd);
+        const off = disabledSkillFiles(record.cwd, record.scopeId);
         if (off.size === 0) return base;
         return { ...base, skills: base.skills.filter((skill) => !off.has(path.resolve(skill.filePath))) };
       },
@@ -1470,7 +1470,7 @@ export class SessionHost {
         artifacts: artifactsAllowed,
         lead: !!leadRole(record),
         untrusted: true,
-        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools), !preset.tools?.length || preset.tools.includes('request_capability')),
+        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), !preset.tools?.length || preset.tools.includes('request_capability')),
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -1496,13 +1496,13 @@ export class SessionHost {
           // The CLI tool settings are read at every call, so a change in Customize binds the running session too.
           deny: (toolName, input) => {
             const denial = toolName.startsWith('mcp__')
-              ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
-              : cliToolDenial(toolName, input, this.#settings.get().cliTools);
+              ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? [], record.scopeId))
+              : cliToolDenial(toolName, input, this.#settings.get().cliTools, record.scopeId);
             this.#logUsage(record, toolName, input, !!denial);
             return denial;
           },
         }),
-        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [])),
+        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
       ],
     });
     await loader.reload();
@@ -1590,7 +1590,7 @@ export class SessionHost {
       model: model?.id ?? null,
       thinking: record.thinking,
       contextTier: record.contextTier,
-      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? []), ...this.#howlnessMcp(record)],
+      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -1663,7 +1663,7 @@ export class SessionHost {
     const model = record.backend === 'copilot'
       ? this.#copilotModel(record.model)
       : this.#models.find(record.model);
-    const live = await this.#open(record, this.preset(record.presetId, record.cwd), model);
+    const live = await this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model);
     this.#live.set(record.id, live);
     return live;
   }
@@ -2471,7 +2471,7 @@ export class SessionHost {
       const mcp = this.#engineUrl() !== null;
       const sections = harnessSections({
         backend: 'copilot',
-        presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
+        presetPrompt: this.preset(record.presetId, record.cwd, record.scopeId).systemPromptAppend,
         artifacts: mcp,
         rename: mcp,
         emoji: mcp && !leadRole(record),
@@ -2480,7 +2480,7 @@ export class SessionHost {
         nextSteps: mcp,
         lead: !!leadRole(record),
         untrusted: true,
-        capabilities: mcp ? capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools)) : undefined,
+        capabilities: mcp ? capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
       if (record.copilotRecap) {
@@ -3593,13 +3593,13 @@ export class SessionHost {
     const denial = notesWriteDenial(toolName, args, paths.notes())
       ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '')
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
-      ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd), toolName)
-      ?? cliToolDenial(toolName, args, this.#settings.get().cliTools)
+      ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)
+      ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
         request.toolCall.name ?? '',
         toolName === 'tool' ? request.toolCall.title ?? '' : '',
-        sessionDisabledMcpTools(live.record.cwd, live.record.mcp ?? []),
+        sessionDisabledMcpTools(live.record.cwd, live.record.mcp ?? [], live.record.scopeId),
       );
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
@@ -4599,9 +4599,9 @@ export class SessionHost {
       // not a git folder
     }
     // What the coordinator can hand work to: the agents and skills of this scope.
-    const presets = listAgents(record.cwd).filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
+    const presets = listAgents(record.cwd, record.scopeId).filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
     if (presets.length) lines.push(`Presets: ${presets.join(', ')}`);
-    const skills = listSkills(record.cwd).map((skill) => skill.name);
+    const skills = listSkills(record.cwd, record.scopeId).map((skill) => skill.name);
     if (skills.length) lines.push(`Skills: ${skills.join(', ')}`);
     return lines.join('\n');
   }
@@ -4683,9 +4683,9 @@ export class SessionHost {
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       capabilities: {
-        list: (kind) => capabilityDetail(capabilitySnapshot(record.cwd, this.#settings.get().cliTools), kind),
+        list: (kind) => capabilityDetail(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), kind),
         request: (input) => {
-          const result = capabilityRequest(input, capabilitySnapshot(record.cwd, this.#settings.get().cliTools));
+          const result = capabilityRequest(input, capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId));
           if (!result.ok) return `Not requested: ${result.error}`;
           this.#showNextSteps(record.id, [result.step]);
           return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;
@@ -4731,15 +4731,15 @@ export class SessionHost {
           if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), copilot`);
           if (wantedBackend === 'openrouter' && COPILOT_ONLY) throw new Error(PI_UNAVAILABLE);
           const choices = this.validChoices({ model, effort, mode }, wantedBackend);
-          const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd).some((skill) => skill.name === name));
+          const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd, record.scopeId).some((skill) => skill.name === name));
           if (unknownSkills.length) {
-            throw new Error(`unknown skill${unknownSkills.length === 1 ? '' : 's'} ${unknownSkills.join(', ')}; available skills: ${listSkills(record.cwd).map((skill) => skill.name).join(', ') || 'none'}`);
+            throw new Error(`unknown skill${unknownSkills.length === 1 ? '' : 's'} ${unknownSkills.join(', ')}; available skills: ${listSkills(record.cwd, record.scopeId).map((skill) => skill.name).join(', ') || 'none'}`);
           }
           const wanted = preset?.trim();
           if (wanted) {
-            const known = listAgents(record.cwd).find((item) => item.id === wanted && !item.hidden);
+            const known = listAgents(record.cwd, record.scopeId).find((item) => item.id === wanted && !item.hidden);
             if (!known) {
-              const available = listAgents(record.cwd).filter((item) => !item.hidden).map((item) => item.id).join(', ');
+              const available = listAgents(record.cwd, record.scopeId).filter((item) => !item.hidden).map((item) => item.id).join(', ');
               throw new Error(`unknown preset "${wanted}"; available presets: ${available}`);
             }
           }
@@ -4856,7 +4856,7 @@ export class SessionHost {
               + `and an agent may only make that stricter (${approvals} is looser). Ask the user to change it in that session's perm picker`);
           }
           if (skills) {
-            const known = listSkills(target.cwd).map((skill) => skill.name);
+            const known = listSkills(target.cwd, target.scopeId).map((skill) => skill.name);
             const unknown = skills.filter((name) => !known.includes(name));
             if (unknown.length) throw new Error(`unknown skill ${unknown.join(', ')}; available skills: ${known.join(', ') || 'none'}`);
           }
@@ -4898,10 +4898,10 @@ export class SessionHost {
     const backends: string[] = COPILOT_ONLY ? [] : ['openrouter'];
     if (this.#copilot.cachedModels().length) backends.push('copilot');
     return {
-      presets: listAgents(record.cwd)
+      presets: listAgents(record.cwd, record.scopeId)
         .filter((item) => !item.hidden)
         .map((item) => ({ id: item.id, name: item.name, description: item.description })),
-      skills: listSkills(record.cwd).map((skill) => ({ name: skill.name, description: skill.description })),
+      skills: listSkills(record.cwd, record.scopeId).map((skill) => ({ name: skill.name, description: skill.description })),
       models: this.#modelRefs('all'),
       efforts: [...THINKING],
       modes: [...SESSION_MODES],
@@ -5230,9 +5230,9 @@ const secretsGuidance = (names: string[]): string =>
  * ones start the servers for the session. On-request servers come only when
  * `requested` names them (see sessionMcpConfig).
  */
-export function copilotMcpServers(cwd: string, requested: string[] = []): Array<Record<string, unknown>> {
+export function copilotMcpServers(cwd: string, requested: string[] = [], scopeId?: string | null): Array<Record<string, unknown>> {
   try {
-    const { servers } = sessionMcpConfig(cwd, requested);
+    const { servers } = sessionMcpConfig(cwd, requested, scopeId);
     const out: Array<Record<string, unknown>> = [];
     for (const server of servers.filter((entry) => entry.enabled)) {
       const config = server.config as Record<string, unknown>;

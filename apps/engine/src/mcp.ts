@@ -11,6 +11,7 @@ import type {
   McpTransport,
 } from '@howlness/protocol';
 import { AssetError } from './assets.js';
+import { scopeOverrideValue } from './capability-scope.js';
 import { copilotMcpFile } from './copilot/resources.js';
 import { paths } from './paths.js';
 import { forget, isDisabled, setDisabled } from './resource-state.js';
@@ -266,10 +267,14 @@ function isTrusted(entry: RawEntry): boolean {
   return readTrust()[trustKey(entry.source, entry.name)] === configHash(entry.config);
 }
 
-function infoFor(entry: RawEntry): McpServerInfo {
+function infoFor(entry: RawEntry, scopeId?: string | null): McpServerInfo {
   const trusted = isTrusted(entry);
   const config = entry.config;
-  const switchedOff = isDisabled('mcp', entry.origin, entry.name);
+  // Configure's answer is the server's own file plus the app-wide switch; this workspace may override either way.
+  const inheritedOn = config.enabled !== false && !isDisabled('mcp', entry.origin, entry.name);
+  const override = scopeOverrideValue('mcp', entry.origin, entry.name, scopeId);
+  const on = override ? override === 'on' : inheritedOn;
+  const switchedOff = !on;
   const transport: McpTransport = config.command ? 'stdio' : 'http';
   const tools = config.tools ?? ['*'];
   const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure).exposure;
@@ -277,7 +282,7 @@ function infoFor(entry: RawEntry): McpServerInfo {
     name: entry.name,
     origin: entry.origin,
     source: entry.source,
-    enabled: config.enabled !== false && !switchedOff && (entry.origin === 'user' || trusted),
+    enabled: on && (entry.origin === 'user' || trusted),
     trusted,
     transport,
     summary: transport === 'stdio'
@@ -294,9 +299,9 @@ function infoFor(entry: RawEntry): McpServerInfo {
 
 const ORIGIN_ORDER: Record<McpOrigin, number> = { project: 0, user: 1, copilot: 2 };
 
-export function listMcpServers(cwd: string): McpServerInfo[] {
+export function listMcpServers(cwd: string, scopeId?: string | null): McpServerInfo[] {
   const loaded = loadEntries(cwd);
-  return loaded.entries.map(infoFor).sort((a, b) => {
+  return loaded.entries.map((entry) => infoFor(entry, scopeId)).sort((a, b) => {
     if (a.origin !== b.origin) return ORIGIN_ORDER[a.origin] - ORIGIN_ORDER[b.origin];
     return a.name.localeCompare(b.name);
   });
@@ -306,8 +311,8 @@ export function mcpConfigErrors(cwd: string): string[] {
   return loadEntries(cwd).errors;
 }
 
-export function getMcpServer(cwd: string, name: string): McpServerInfo {
-  const server = listMcpServers(cwd).find((entry) => entry.name === name);
+export function getMcpServer(cwd: string, name: string, scopeId?: string | null): McpServerInfo {
+  const server = listMcpServers(cwd, scopeId).find((entry) => entry.name === name);
   if (!server) throw new AssetError(`No MCP server named "${name}" is configured here.`, 404);
   return server;
 }
@@ -331,7 +336,7 @@ export function cleanMcpRequest(value: unknown): string[] {
  * `disabledTools` become `toolExposure: { <tool>: 'hidden' }`, so PI never
  * registers them, and are returned as `disabledTools` for the tool gate.
  */
-export function sessionMcpConfig(cwd: string, requested: string[] = []): {
+export function sessionMcpConfig(cwd: string, requested: string[] = [], scopeId?: string | null): {
   servers: Array<{
     name: string;
     source: string;
@@ -345,7 +350,7 @@ export function sessionMcpConfig(cwd: string, requested: string[] = []): {
   const loaded = loadEntries(cwd);
   const wanted = new Set(requested);
   const servers = loaded.entries.filter((entry) => !entry.config.onRequest || wanted.has(entry.name)).map((entry) => {
-    const info = infoFor(entry);
+    const info = infoFor(entry, scopeId);
     const config = info.config;
     const tools = config.tools ?? ['*'];
     const exposure = exposureFor(tools, validExposure(config.exposure), config.toolExposure);
@@ -386,9 +391,9 @@ export function sessionMcpConfig(cwd: string, requested: string[] = []): {
 }
 
 /** The disabled tools of the enabled servers a session connects (see `sessionMcpConfig`). */
-export function sessionDisabledMcpTools(cwd: string, requested: string[] = []): Array<{ name: string; disabledTools: string[] }> {
+export function sessionDisabledMcpTools(cwd: string, requested: string[] = [], scopeId?: string | null): Array<{ name: string; disabledTools: string[] }> {
   try {
-    return sessionMcpConfig(cwd, requested).servers
+    return sessionMcpConfig(cwd, requested, scopeId).servers
       .filter((server) => server.enabled && server.disabledTools.length)
       .map((server) => ({ name: server.name, disabledTools: server.disabledTools }));
   } catch {

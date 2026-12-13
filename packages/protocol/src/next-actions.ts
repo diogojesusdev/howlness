@@ -151,6 +151,7 @@ export const NEXT_ACTION_SPECS = {
       target: { type: 'enum', required: true, values: CAPABILITY_TARGETS, description: 'cli, skill or mcp.' },
       name: { type: 'string', required: true, max: 120, description: 'The tool, skill or server.' },
       state: { type: 'string', required: true, max: 20, description: 'The state asked for.' },
+      scope_id: { type: 'string', required: false, max: 80, description: 'The workspace this change is for; omit for the app-wide setting.' },
     },
   },
   open_url: {
@@ -177,7 +178,7 @@ export type NextAction =
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
   | { kind: OpenSpecStageActionKind | 'openspec_open_change'; change?: string }
-  | { kind: 'capability'; target: CapabilityTarget; name: string; state: string }
+  | { kind: 'capability'; target: CapabilityTarget; name: string; state: string; scope_id?: string }
   | { kind: 'open_url'; url: string };
 
 /** Whether a kind only makes sense inside an OpenSpec folder (it needs the OpenSpec panel and a change). */
@@ -256,7 +257,7 @@ export type NextEffect =
   | { type: 'open_change'; change?: string }
   | { type: 'open_session'; sessionId: string }
   | { type: 'message_session'; sessionId: string; text: string }
-  | { type: 'capability'; target: CapabilityTarget; name: string; state: string }
+  | { type: 'capability'; target: CapabilityTarget; name: string; state: string; scopeId?: string }
   | { type: 'open_url'; url: string };
 
 const CHECK_PROMPT: Record<NextActionCheck, string> = {
@@ -316,7 +317,7 @@ export function resolveNextAction(action: NextAction): NextEffect {
     case 'send_message':
       return { type: 'message_session', sessionId: action.session_id, text: action.text };
     case 'capability':
-      return { type: 'capability', target: action.target, name: action.name, state: action.state };
+      return { type: 'capability', target: action.target, name: action.name, state: action.state, ...(action.scope_id ? { scopeId: action.scope_id } : {}) };
     case 'open_url':
       return { type: 'open_url', url: action.url };
   }

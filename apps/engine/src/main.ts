@@ -2,7 +2,7 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, isCliToolMode, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
@@ -19,8 +19,7 @@ import { LocalEnvs } from './env/localenv.js';
 import { registerWorkspaceEnvRoutes } from './env/routes.js';
 import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
-import { CopilotHost } from './copilot/host.js';
-import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
+import { CopilotHost } from './copilot/host.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager } from './pty.js';
@@ -33,6 +32,8 @@ import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { GitHubHosts } from './hosts.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
+import { applyScopeCapability, clearScopeCapabilities, scopeCapabilitiesView } from './capabilities.js';
+import { removeScopeCapabilities, scopeOverrideCount } from './capability-scope.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
@@ -84,6 +85,8 @@ async function main(): Promise<void> {
     if (event.type === 'run.start') memoryTurns.started(event.sessionId, event.runId);
   });
   scopes.use({ removed: (id) => memory.remove(id) });
+  // A workspace's capability overrides die with it, like its memory and artifacts.
+  scopes.use({ removed: (id) => removeScopeCapabilities(id) });
   scopes.use({ cloneChanged: (id, clone) => hub.publish({ type: 'scope.clone', sessionId: '', scopeId: id, clone }) });
   const attachments = new AttachmentStore();
   const timeline = new TimelineStore();
@@ -180,6 +183,8 @@ async function main(): Promise<void> {
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
     models: settings.get().backend === 'copilot' ? copilot.cachedModels() : models.cached(),
     presets: sessions.presets(),
+    // Read from small per-scope files: cheap enough for the Capabilities tab's badge on every state read.
+    capabilityOverrides: Object.fromEntries(scopes.list().map((scope) => [scope.id, scopeOverrideCount(scope.id)])),
     settings: settings.get(),
   });
 
@@ -192,7 +197,8 @@ async function main(): Promise<void> {
       return { models: wanted === 'copilot' ? await copilot.listModels() : await models.list() };
     })
     .get('/api/copilot/status', async () => copilot.status(true))
-    .get('/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '') }))
+    // `scopeId` asks for one workspace's answer (its overrides on top of Configure); the Configure page leaves it out.
+    .get('/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')) }))
     .get('/api/skills/:name/content', ({ params, url }) => readSkill(url.searchParams.get('cwd') ?? '', params.name))
     .put('/api/skills/:name/content', ({ params, body }) => {
       const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
@@ -226,7 +232,7 @@ async function main(): Promise<void> {
     })
     .post('/api/skills/bulk', ({ body }) => bulkInstallSkills(jsonBody<BulkInstallRequest>(body)))
     .post('/api/skills/install', async ({ body }) => installSkillFromGithub(installInput(jsonBody<AssetInstallRequest>(body))))
-    .get('/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '') }))
+    .get('/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')) }))
     .get('/api/agents/:id/content', ({ params, url }) => readAgent(url.searchParams.get('cwd') ?? '', params.id))
     .put('/api/agents/:id/content', ({ params, body }) => {
       const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
@@ -438,6 +444,31 @@ async function main(): Promise<void> {
       return scopes.get(params.id);
     })
     .post('/api/scopes/scratch', () => scopes.scratch())
+    // What this workspace switched for itself, and the app-wide answer each row inherits.
+    .get('/api/scopes/:id/capabilities', async ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return scopeCapabilitiesView(scope.path, settings.get().cliTools, scope.id, await detectTools(settings.get().cliTools));
+    })
+    .post('/api/scopes/:id/capabilities', ({ params, body }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const result = applyScopeCapability({
+        scopeId: scope.id,
+        scopePath: scope.path,
+        settings: settings.get(),
+        request: jsonBody<ScopeCapabilityRequest>(body),
+      });
+      hub.publish({ type: 'capabilities.changed', sessionId: '', scopeId: scope.id });
+      return result;
+    })
+    .delete('/api/scopes/:id/capabilities', ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      clearScopeCapabilities(scope.id);
+      hub.publish({ type: 'capabilities.changed', sessionId: '', scopeId: scope.id });
+      return { ok: true };
+    })
     .post('/api/scopes/order', ({ body }) => scopes.reorder(jsonBody<{ ids: string[] }>(body).ids))
     .post('/api/scopes/:id/rename', ({ params, body }) => {
       const scope = scopes.rename(params.id, jsonBody<{ label: string }>(body).label);

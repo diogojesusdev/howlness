@@ -7,6 +7,7 @@ import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } 
 import { fetchGithubAgent } from './asset-github.js';
 import { copilotAgentDir } from './copilot/resources.js';
 import { paths } from './paths.js';
+import { resourceOn } from './capability-scope.js';
 import { forget, isDisabled } from './resource-state.js';
 import { readJson } from './store.js';
 
@@ -181,9 +182,11 @@ function projectAgentDir(cwd: string): string {
 }
 
 /** The effective agent inventory: project files are separate, a user file shadows a builtin id. */
-export function listAgents(cwd: string): Preset[] {
+export function listAgents(cwd: string, scopeId?: string | null): Preset[] {
+  const scope = scopeId ?? '';
+  const cacheKey = `${cwd}\u0000${scope}`;
   const now = Date.now();
-  const cached = agentCaches.get(cwd);
+  const cached = agentCaches.get(cacheKey);
   if (cached && now - cached.at < CACHE_TTL_MS) return cached.agents;
   // Folders come and go with worktrees: drop the entries nothing asks for any more instead of growing forever.
   for (const [key, entry] of agentCaches) if (now - entry.at >= CACHE_TTL_MS) agentCaches.delete(key);
@@ -225,14 +228,14 @@ export function listAgents(cwd: string): Preset[] {
   for (const preset of project) result.push(preset);
   for (const preset of copilot) result.push(preset);
   for (const preset of result) {
-    if (preset.origin && preset.origin !== 'builtin' && isDisabled('agent', preset.origin, preset.id)) preset.disabled = true;
+    if (preset.origin && !resourceOn('agent', preset.origin, preset.id, scopeId)) preset.disabled = true;
   }
-  agentCaches.set(cwd, { at: now, agents: result });
+  agentCaches.set(cacheKey, { at: now, agents: result });
   return result;
 }
 
-export function getAgent(id: string | null | undefined, cwd: string): Preset {
-  const agents = listAgents(cwd);
+export function getAgent(id: string | null | undefined, cwd: string, scopeId?: string | null): Preset {
+  const agents = listAgents(cwd, scopeId);
   return agents.find((agent) => agent.id === id)
     ?? agents.find((agent) => agent.id === 'default')
     ?? BUILTIN_PRESETS[0]!;

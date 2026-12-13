@@ -5,17 +5,17 @@ import { normalizeNextSteps } from '../src/next-steps.js';
 
 const snapshot: CapabilitySnapshot = {
   cli: [
-    { id: 'kubectl', name: 'kubectl', mode: 'read-only', defaultMode: 'read-only', installed: true, selected: 'prod-eu', identityNoun: 'context' },
-    { id: 'aws', name: 'AWS CLI', mode: 'disabled', defaultMode: 'read-only', installed: false, selected: null, identityNoun: 'profile' },
-    { id: 'git', name: 'Git', mode: 'read-write', defaultMode: 'read-write', installed: true, selected: null, identityNoun: '' },
+    { id: 'kubectl', name: 'kubectl', mode: 'read-only', defaultMode: 'read-only', installed: true, selected: 'prod-eu', identityNoun: 'context', overridden: false },
+    { id: 'aws', name: 'AWS CLI', mode: 'disabled', defaultMode: 'read-only', installed: false, selected: null, identityNoun: 'profile', overridden: false },
+    { id: 'git', name: 'Git', mode: 'read-write', defaultMode: 'read-write', installed: true, selected: null, identityNoun: '', overridden: false },
   ],
   skills: [
-    { name: 'ui-check', origin: 'builtin', enabled: true, optIn: false, description: 'Verify a change.', path: '/x/ui-check/SKILL.md' },
-    { name: 'kubernetes', origin: 'builtin', enabled: false, optIn: true, description: 'Explore a cluster.', path: '/x/kubernetes/SKILL.md' },
+    { name: 'ui-check', origin: 'builtin', enabled: true, optIn: false, overridden: false, description: 'Verify a change.', path: '/x/ui-check/SKILL.md' },
+    { name: 'kubernetes', origin: 'builtin', enabled: false, optIn: true, overridden: false, description: 'Explore a cluster.', path: '/x/kubernetes/SKILL.md' },
   ],
   mcp: [
-    { name: 'jira', origin: 'user', enabled: true, transport: 'stdio', tools: 12, disabledTools: 2, onRequest: false },
-    { name: 'kubernetes', origin: 'user', enabled: false, transport: 'stdio', tools: 40, disabledTools: 0, onRequest: true },
+    { name: 'jira', origin: 'user', enabled: true, overridden: false, transport: 'stdio', tools: 12, disabledTools: 2, onRequest: false },
+    { name: 'kubernetes', origin: 'user', enabled: false, overridden: false, transport: 'stdio', tools: 40, disabledTools: 0, onRequest: true },
   ],
   agents: [{ id: 'reviewer', name: 'Reviewer', origin: 'builtin', description: 'Reviews code.' }],
 };
@@ -76,6 +76,26 @@ describe('request_capability', () => {
     expect(error({ kind: 'cli', name: 'kubectl', state: 'root' })).toContain('must be one of');
     expect(error({ kind: 'secret', name: 'x', state: 'on' })).toContain('kind must be');
     expect(error({ kind: 'cli', name: 'kubectl', state: 'read-write', reason: '' })).toContain('reason is required');
+  });
+});
+
+describe('the capability card of a session with a workspace', () => {
+  const scoped: CapabilitySnapshot = { ...snapshot, scopeId: 'f-scope-a' };
+
+  it('says the change is for this workspace only, and carries the scope id in its action', () => {
+    const result = capabilityRequest({ reason: 'I need to read the pods.', kind: 'cli', name: 'kubectl', state: 'read-write' }, scoped);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.step.hint).toContain('Only this workspace is affected');
+    expect(result.step.action).toEqual({ kind: 'capability', target: 'cli', name: 'kubectl', state: 'read-write', scope_id: 'f-scope-a' });
+  });
+
+  it('resolves that action to an effect the UI applies to the workspace', () => {
+    const parsed = parseNextAction({ kind: 'capability', target: 'skill', name: 'kubernetes', state: 'on', scope_id: 'f-scope-a' });
+    expect(parsed.ok && resolveNextAction(parsed.action)).toEqual({ type: 'capability', target: 'skill', name: 'kubernetes', state: 'on', scopeId: 'f-scope-a' });
+    // A card without a scope stays the app-wide setting.
+    const plain = parseNextAction({ kind: 'capability', target: 'skill', name: 'kubernetes', state: 'on' });
+    expect(plain.ok && resolveNextAction(plain.action)).toEqual({ type: 'capability', target: 'skill', name: 'kubernetes', state: 'on' });
   });
 });
 

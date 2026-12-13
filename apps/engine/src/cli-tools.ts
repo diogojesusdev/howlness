@@ -10,6 +10,7 @@
  * the verbs a session would realistically run; it cannot see a command built from a variable or fetched from a file.
  */
 import { CLI_TOOL_MODES, type CliToolMode, type CliToolSetting } from '@howlness/protocol';
+import { scopeCliMode } from './capability-scope.js';
 
 export type CliAccess = 'read' | 'write' | 'secret';
 
@@ -46,8 +47,13 @@ export function cliToolDef(id: string): CliToolDef | undefined {
   return CLI_TOOLS.find((tool) => tool.id === id);
 }
 
-/** The mode of a tool: what the user set, else the tool's default. */
-export function cliToolMode(settings: Record<string, CliToolSetting> | undefined, id: string): CliToolMode {
+/**
+ * The mode of a tool: the workspace's override (when one is named), else what the user set in Configure, else the
+ * tool's default.
+ */
+export function cliToolMode(settings: Record<string, CliToolSetting> | undefined, id: string, scopeId?: string | null): CliToolMode {
+  const pinned = scopeCliMode(scopeId, id);
+  if (pinned) return pinned;
   const chosen = settings?.[id]?.mode;
   if (chosen && (CLI_TOOL_MODES as readonly string[]).includes(chosen)) return chosen;
   return cliToolDef(id)?.defaultMode ?? 'read-write';
@@ -457,7 +463,7 @@ const CLASSIFIERS: Record<string, (args: string[]) => Verdict> = { kubectl, aws,
 const SHELL_TOOLS = new Set(['bash', 'powershell']);
 
 /** What a refusal tells the agent to do instead of retrying another way. */
-const HOW_TO_ENABLE = 'Do not try to get around this (another tool, another spelling of the command). Tell the user what you need and why; they can change it in Customize → CLI tools.';
+const HOW_TO_ENABLE = 'Do not try to get around this (another tool, another spelling of the command). Tell the user what you need and why; they can change it in Configure → CLI tools, or for this workspace only in its Capabilities tab.';
 
 /**
  * Why this shell call may not run under the user's CLI tool settings, or null when it may. `read-write` tools pass
@@ -468,13 +474,14 @@ export function cliToolDenial(
   toolName: string,
   input: Record<string, unknown>,
   settings: Record<string, CliToolSetting> | undefined,
+  scopeId?: string | null,
 ): string | null {
   if (!SHELL_TOOLS.has(toolName)) return null;
   const command = typeof input.command === 'string' ? input.command : '';
   if (!command) return null;
   for (const call of cliInvocations(command)) {
     const def = cliToolDef(call.tool);
-    const mode = cliToolMode(settings, call.tool);
+    const mode = cliToolMode(settings, call.tool, scopeId);
     if (mode === 'read-write') continue;
     if (mode === 'disabled') return `${def?.name ?? call.tool} is disabled for sessions. ${HOW_TO_ENABLE}`;
     if (call.access === 'write') return `${def?.name ?? call.tool} is set to read-only for sessions and \`${call.command}\` is not a read: ${call.reason}. ${HOW_TO_ENABLE}`;

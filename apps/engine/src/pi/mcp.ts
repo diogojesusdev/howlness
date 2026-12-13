@@ -9,7 +9,7 @@ import { paths, VERSION } from '../paths.js';
  * do not, so every session that should see MCP tools gets these factories.
  * `requested` names the on-request servers this session asked for (see `sessionMcpConfig`).
  */
-export async function mcpExtensionFactories(cwd: string, requested: string[] = []): Promise<ExtensionFactory[]> {
+export async function mcpExtensionFactories(cwd: string, requested: string[] = [], scopeId?: string | null): Promise<ExtensionFactory[]> {
   // Loaded here, not at the top of the file: the Copilot-only install does not have these packages.
   const { createCodemodeExtension, createMcpExtension, createToolSearchExtension } = await import('@earendil-works/pi-coding-agent');
   return [
@@ -17,7 +17,7 @@ export async function mcpExtensionFactories(cwd: string, requested: string[] = [
     createToolSearchExtension(),
     createMcpExtension({
       loadConfig: (): LoadedMcpConfig => {
-        const loaded = sessionMcpConfig(cwd, requested);
+        const loaded = sessionMcpConfig(cwd, requested, scopeId);
         return {
           servers: loaded.servers.map((server) => ({
             name: server.name,

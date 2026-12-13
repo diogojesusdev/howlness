@@ -1,54 +1,89 @@
 import {
   CAPABILITY_SECTION,
   CAPABILITY_STATES,
+  CLI_TOOL_MODES,
   capabilityLabel,
   capabilityLiveNow,
   describeCapabilityChange,
   isCapabilityTarget,
   type CapabilityChange,
   type CapabilityTarget,
+  type CliToolMode,
+  type CliToolStatus,
   type NextStepItem,
+  type ScopeCapabilities,
+  type ScopeCapabilityRequest,
+  type ScopeCapabilityResult,
+  type ScopeCapabilityRow,
+  type ScopeCliCapabilityRow,
   type Settings,
 } from '@howlness/protocol';
-import { listAgents } from './agents.js';
-import { CLI_TOOLS, cliToolMode } from './cli-tools.js';
+import { invalidateAgents, listAgents } from './agents.js';
+import { AssetError } from './assets.js';
+import {
+  configuredOn,
+  overrideKey,
+  pruneScopeOverrides,
+  resetScopeCapabilities,
+  scopeCliMode,
+  scopeOverrideValue,
+  setScopeCapability,
+  setScopeCliMode,
+} from './capability-scope.js';
+import { CLI_TOOLS, cliToolDef, cliToolMode } from './cli-tools.js';
 import { findBinary } from './cli-tools-detect.js';
-import { listMcpServers } from './mcp.js';
-import { listSkills } from './skills.js';
+import { listMcpServers, trustMcpServer } from './mcp.js';
+import { invalidateSkills, listSkills } from './skills.js';
 
 /**
  * What a session can lean on and whether it is on: the skills, MCP servers, agents and CLI tools the user switches in
- * Customize. Names, states and modes only: never an environment value, a header, a token or a path into a credential.
+ * Configure (app-wide) and, for anything a workspace overrides, in that workspace's Capabilities tab. `scopeId` is the
+ * session's own scope, never its folder: a session works in a worktree, so only the scope can answer this.
+ * Names, states and modes only: never an environment value, a header, a token or a path into a credential.
  */
 export interface CapabilitySnapshot {
-  cli: Array<{ id: string; name: string; mode: string; defaultMode: string; installed: boolean; selected: string | null; identityNoun: string }>;
-  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; description: string; path: string }>;
-  mcp: Array<{ name: string; origin: string; enabled: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean }>;
+  /** The workspace these answers are for; absent when there is none, so only Configure applies. */
+  scopeId?: string;
+  cli: Array<{ id: string; name: string; mode: string; defaultMode: string; installed: boolean; selected: string | null; identityNoun: string; overridden: boolean }>;
+  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string }>;
+  mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean }>;
   agents: Array<{ id: string; name: string; origin: string; description: string }>;
 }
 
-export function capabilitySnapshot(cwd: string, cliTools: Settings['cliTools']): CapabilitySnapshot {
+export function capabilitySnapshot(cwd: string, cliTools: Settings['cliTools'], scopeId?: string | null): CapabilitySnapshot {
+  const scope = scopeId ?? null;
   return {
+    ...(scope ? { scopeId: scope } : {}),
     cli: CLI_TOOLS.map((tool) => ({
       id: tool.id,
       name: tool.name,
-      mode: cliToolMode(cliTools, tool.id),
+      mode: cliToolMode(cliTools, tool.id, scope),
       defaultMode: tool.defaultMode,
       installed: findBinary(tool.binary) !== null,
       selected: cliTools?.[tool.id]?.selected ?? null,
       identityNoun: tool.identityNoun,
+      overridden: scopeCliMode(scope, tool.id) !== null,
     })),
-    skills: listSkills(cwd).map((skill) => ({ name: skill.name, origin: skill.origin, enabled: !skill.disabled, optIn: Boolean(skill.optIn), description: skill.description, path: skill.path })),
-    mcp: listMcpServers(cwd).map((server) => ({
+    skills: listSkills(cwd, scope).map((skill) => ({
+      name: skill.name,
+      origin: skill.origin,
+      enabled: !skill.disabled,
+      optIn: Boolean(skill.optIn),
+      overridden: scopeOverrideValue('skill', skill.origin, skill.name, scope) !== null,
+      description: skill.description,
+      path: skill.path,
+    })),
+    mcp: listMcpServers(cwd, scope).map((server) => ({
       name: server.name,
       origin: server.origin,
       enabled: server.enabled,
+      overridden: scopeOverrideValue('mcp', server.origin, server.name, scope) !== null,
       transport: server.transport,
       tools: server.tools.length,
       disabledTools: server.disabledTools?.length ?? 0,
       onRequest: Boolean(server.onRequest),
     })),
-    agents: listAgents(cwd).filter((agent) => !agent.hidden && !(agent as { disabled?: boolean }).disabled)
+    agents: listAgents(cwd, scope).filter((agent) => !agent.hidden && !(agent as { disabled?: boolean }).disabled)
       .map((agent) => ({ id: agent.id, name: agent.name, origin: agent.origin ?? 'builtin', description: agent.description })),
   };
 }
@@ -64,39 +99,43 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   const off = snapshot.skills.filter((skill) => !skill.enabled).map((skill) => skill.name);
   const on = snapshot.skills.length - off.length;
   const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
+  const where = snapshot.scopeId
+    ? 'the user can change them in Configure (app-wide) or in this workspace\'s Capabilities tab at any time'
+    : 'the user can change them in Configure at any time';
   return [
-    'Capabilities when this session started (call list_capabilities for the current state; the user can change them in Customize at any time):',
+    `Capabilities when this session started (call list_capabilities for the current state; ${where}):`,
     `- CLI tools in your shell: ${cli}. Off refuses the command, read-only refuses any command that changes something.`,
     `- Skills: ${on} on${off.length ? `; off: ${off.join(', ')}` : ''}.`,
     `- MCP servers: ${mcp || 'none'}.`,
     `- Agents: ${snapshot.agents.length}.`,
     canRequest
       ? 'You cannot change these yourself. When a task needs something that is off, call request_capability: the user gets a card with the exact switch and decides.'
-      : 'You cannot change these yourself: when a task needs something that is off, tell the user which setting in Customize to switch.',
+      : 'You cannot change these yourself: when a task needs something that is off, tell the user which setting in Configure to switch.',
   ].join('\n');
 }
 
 /** The answer of `list_capabilities`: the detail of one kind, or of all. */
 export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): string {
   const want = (name: string) => !kind || kind === 'all' || kind === name;
+  const here = snapshot.scopeId ? ' (this workspace)' : '';
   const lines: string[] = [];
   if (want('cli')) {
     lines.push('CLI tools (mode is enforced on every shell command, whatever the session approval mode):');
     for (const tool of snapshot.cli) {
-      const parts = [`${tool.id}: ${modeWord(tool.mode)}${tool.mode === tool.defaultMode ? ' (default)' : ''}`, tool.installed ? 'installed' : 'NOT installed'];
+      const parts = [`${tool.id}: ${modeWord(tool.mode)}${tool.mode === tool.defaultMode ? ' (default)' : ''}${tool.overridden ? here : ''}`, tool.installed ? 'installed' : 'NOT installed'];
       if (tool.selected) parts.push(`${tool.identityNoun} ${tool.selected}`);
       lines.push(`- ${parts.join(', ')}`);
     }
   }
   if (want('skills')) {
     lines.push('Skills (on = loaded into sessions; read a skill\'s SKILL.md to use it):');
-    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)}${skill.enabled ? '' : ` [file: ${skill.path}]`}`);
+    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.overridden ? here : ''}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)}${skill.enabled ? '' : ` [file: ${skill.path}]`}`);
   }
   if (want('mcp')) {
     lines.push('MCP servers:');
     if (!snapshot.mcp.length) lines.push('- none configured');
     for (const server of snapshot.mcp) {
-      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}, ${server.tools} tools${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}`);
+      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}${server.overridden ? here : ''}, ${server.tools} tools${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}`);
     }
   }
   if (want('agents')) {
@@ -115,6 +154,9 @@ export type CapabilityRequestResult =
  * Checks an agent's request against what exists and what it is now, and makes the card. The wording on the card is
  * the app's (`describeCapabilityChange`); the agent's reason is shown as the reason. A request for what is already
  * so, for something that does not exist, or for a state outside the closed list is refused with the reason.
+ *
+ * The click lands on the workspace the session belongs to (`snapshot.scopeId`), not on Configure: a session asking
+ * for access is asking for its own work, and a click must never change every workspace at once.
  */
 export function capabilityRequest(raw: unknown, snapshot: CapabilitySnapshot): CapabilityRequestResult {
   const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -132,31 +174,152 @@ export function capabilityRequest(raw: unknown, snapshot: CapabilitySnapshot): C
     const tool = snapshot.cli.find((item) => item.id === name.toLowerCase());
     if (!tool) return { ok: false, error: `no CLI tool called ${name}; they are: ${snapshot.cli.map((item) => item.id).join(', ')}.` };
     if (state === 'installed' ? tool.installed : tool.mode === state) return { ok: false, error: `${tool.id} is already ${state === 'installed' ? 'installed' : modeWord(state)}.` };
-    return card({ target, name: tool.id, state }, reason);
+    return card({ target, name: tool.id, state }, reason, snapshot.scopeId);
   }
   if (target === 'skill') {
     const skill = snapshot.skills.find((item) => item.name === name);
     if (!skill) return { ok: false, error: `no skill called ${name}; call list_capabilities to see them.` };
     if (skill.enabled) return { ok: false, error: `the ${name} skill is already on.` };
-    return card({ target, name, state }, reason);
+    return card({ target, name, state }, reason, snapshot.scopeId);
   }
   const server = snapshot.mcp.find((item) => item.name === name);
   if (!server) return { ok: false, error: `no MCP server called ${name}; call list_capabilities to see them.` };
   if (server.enabled) return { ok: false, error: `the ${name} MCP server is already on.` };
-  return card({ target, name, state }, reason);
+  return card({ target, name, state }, reason, snapshot.scopeId);
 }
 
-function card(change: CapabilityChange, reason: string): CapabilityRequestResult {
+function card(change: CapabilityChange, reason: string, scopeId?: string): CapabilityRequestResult {
   const section = CAPABILITY_SECTION[change.target];
+  const level = scopeId ? 'workspace' : 'app';
   return {
     ok: true,
     change,
     live: capabilityLiveNow(change),
     step: {
       label: capabilityLabel(change),
-      hint: `${describeCapabilityChange(change)}${capabilityLiveNow(change) ? '' : ' Applies to new sessions.'}`,
-      prompt: `Asked by the agent: ${reason} (Customize → ${section === 'cli' ? 'CLI tools' : section === 'skills' ? 'Skills' : 'MCP servers'})`,
-      action: { kind: 'capability', ...change },
+      hint: `${describeCapabilityChange(change, level)}${capabilityLiveNow(change) ? '' : ' Applies to new sessions.'}`,
+      prompt: `Asked by the agent: ${reason} (Capabilities → ${section === 'cli' ? 'CLI tools' : section === 'skills' ? 'Skills' : 'MCP servers'}${scopeId ? ', this workspace' : ', app-wide'})`,
+      action: { kind: 'capability', ...change, ...(scopeId ? { scope_id: scopeId } : {}) },
     },
   };
+}
+
+/** What one row of a workspace's Capabilities tab says: Configure's answer, this workspace's, and the result. */
+function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin'], id: string, scopeId: string, extra: Partial<ScopeCapabilityRow> = {}): ScopeCapabilityRow {
+  const inherited = configuredOn(kind, origin, id) ? 'on' : 'off';
+  const override = scopeOverrideValue(kind, origin, id, scopeId);
+  return { kind, id, origin, inherited, override, effective: override ?? inherited, ...extra };
+}
+
+/**
+ * The workspace's own view of its capabilities (`GET /api/scopes/:scopeId/capabilities`), built from the same lists a
+ * session gets so a row can never claim something the session does not see.
+ */
+export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'], scopeId: string, tools: CliToolStatus[]): ScopeCapabilities {
+  return {
+    scopeId,
+    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description })),
+    agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description })),
+    mcp: listMcpServers(cwd).map((server) => row('mcp', server.origin, server.name, scopeId, {
+      // A project server runs only once it is trusted; an override alone starts nothing.
+      trusted: server.trusted,
+      description: server.transport === 'stdio' ? server.summary : `${server.transport} ${server.summary}`,
+    })),
+    cli: tools.map((tool): ScopeCliCapabilityRow => {
+      const inherited = cliToolMode(settings, tool.id);
+      const override = scopeCliMode(scopeId, tool.id);
+      return {
+        id: tool.id,
+        name: tool.name,
+        installed: tool.installed,
+        defaultMode: tool.defaultMode,
+        inheritedMode: inherited,
+        overrideMode: override,
+        mode: override ?? inherited,
+        identityNoun: tool.identityNoun,
+        selected: tool.selected ?? null,
+      };
+    }),
+  };
+}
+
+/**
+ * Switches capabilities for one workspace (`POST /api/scopes/:id/capabilities`). `value: null` drops the override and
+ * follows Configure again. Howlness's own list of a Copilot CLI resource is theirs, not ours, so on the Copilot
+ * backend a `copilot`-origin row is skipped instead of storing an override the CLI would ignore.
+ */
+export function applyScopeCapability(input: {
+  scopeId: string;
+  scopePath: string;
+  settings: Settings;
+  request: ScopeCapabilityRequest;
+}): ScopeCapabilityResult {
+  const { scopeId, scopePath, settings, request } = input;
+  const ids = Array.isArray(request.ids)
+    ? [...new Set(request.ids.filter((id): id is string => typeof id === 'string' && !!id.trim()))]
+    : [];
+  if (ids.length === 0) throw new AssetError('Pick at least one capability.');
+  const changed: string[] = [];
+  const skipped: string[] = [];
+  const value = request.value;
+
+  if (request.kind === 'cli') {
+    if (value !== null && !(CLI_TOOL_MODES as readonly string[]).includes(value)) throw new AssetError('A CLI tool is off, read-only or read/write.');
+    for (const id of ids) {
+      if (!cliToolDef(id)) {
+        skipped.push(id);
+        continue;
+      }
+      if (setScopeCliMode(scopeId, id, (value as CliToolMode | null) ?? null)) changed.push(id);
+    }
+    return { changed, skipped };
+  }
+
+  if (request.kind !== 'skill' && request.kind !== 'agent' && request.kind !== 'mcp') throw new AssetError('Unknown resource kind.');
+  if (value !== null && value !== 'on' && value !== 'off') throw new AssetError('Say whether to switch it on or off.');
+  const kind = request.kind;
+  const known = new Map<string, ScopeCapabilityRow['origin']>();
+  if (kind === 'skill') for (const skill of listSkills(scopePath)) known.set(skill.name, skill.origin);
+  else if (kind === 'agent') for (const agent of listAgents(scopePath)) known.set(agent.id, agent.origin ?? 'builtin');
+  else for (const server of listMcpServers(scopePath)) known.set(server.name, server.origin);
+
+  for (const id of ids) {
+    const origin = known.get(id);
+    if (!origin) {
+      skipped.push(id);
+      continue;
+    }
+    if (origin === 'copilot' && settings.backend === 'copilot') {
+      skipped.push(id);
+      continue;
+    }
+    if (kind === 'mcp' && value === 'on') {
+      // The same go-ahead Configure gives: a project server runs only after it is trusted, and an override alone never
+      // starts a program the user has not seen.
+      try {
+        trustMcpServer(scopePath, id);
+      } catch {
+        skipped.push(id);
+        continue;
+      }
+    }
+    if (setScopeCapability(scopeId, kind, origin, id, value as 'on' | 'off' | null)) changed.push(id);
+  }
+
+  if (kind === 'skill') invalidateSkills();
+  if (kind === 'agent') invalidateAgents();
+  pruneScopeOverrides(scopeId, {
+    skills: new Set(listSkills(scopePath).map((skill) => overrideKey(skill.origin, skill.name))),
+    agents: new Set(listAgents(scopePath).map((agent) => overrideKey(agent.origin ?? 'builtin', agent.id))),
+    mcp: new Set(listMcpServers(scopePath).map((server) => overrideKey(server.origin, server.name))),
+    cli: new Set(CLI_TOOLS.map((tool) => tool.id)),
+  });
+  return { changed, skipped };
+}
+
+/** `DELETE /api/scopes/:id/capabilities`: follow Configure again for everything in this workspace. */
+export function clearScopeCapabilities(scopeId: string): void {
+  resetScopeCapabilities(scopeId);
+  invalidateSkills();
+  invalidateAgents();
 }
