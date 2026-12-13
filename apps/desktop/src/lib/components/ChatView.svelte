@@ -791,6 +791,12 @@ async function removeQueued(item: { id: string }) {
 
 /** The queue shows at most this many rows; the rest scrolls, so it cannot cover the conversation. */
 const QUEUE_ROWS = 4;
+/** The queue shows only the message that runs next until the reader opens it: a long queue is context, not a list. */
+let queueOpen = $state(false);
+// A burst of new queued messages starts folded again, even if the last one was left open.
+$effect(() => {
+  if (store.queueItems.length === 0) queueOpen = false;
+});
 let queueList = $state<HTMLDivElement | undefined>();
 /** One rendered row's height: the max height is four of them, so the row's own padding and wrapping decide it. */
 let queueRowHeight = $state(0);
@@ -1600,14 +1606,22 @@ const kindLabel = $derived(session && !lead
     {#if store.queueItems.length > 0 && !draft}
       <div class="hl-queue" aria-label="Queued messages">
         <div class="hl-queue-head">
-          <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
+          <button type="button" class="hl-queue-toggle" aria-expanded={queueOpen} aria-controls="hl-queue-list"
+            title={queueOpen ? 'Show only the message that runs next' : `Show all ${store.queueItems.length} queued messages`}
+            onclick={() => (queueOpen = !queueOpen)}>
+            <Icon name={queueOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+            <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
+            {#if !queueOpen && store.queueItems.length > 1}
+              <span class="hl-queue-more">· {store.queueItems.length - 1} more</span>
+            {/if}
+          </button>
           <span class="ws-faint">runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
         </div>
-        <div class="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
-          class:scrolling={queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
-          style={queueRowHeight ? `max-height:${queueRowHeight * QUEUE_ROWS}px` : ''}
+        <div class="hl-queue-list" id="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
+          class:scrolling={queueOpen && queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
+          style={queueOpen && queueRowHeight ? `max-height:${queueRowHeight * QUEUE_ROWS}px` : ''}
           onscroll={updateQueueStick} ondragover={(event) => setQueueEdge(queueEdgeAt(event))} ondragleave={leaveQueueList}>
-        {#each store.queueItems as item, index (item.clientId ?? item.id)}
+        {#each (queueOpen ? store.queueItems : store.queueItems.slice(0, 1)) as item, index (item.clientId ?? item.id)}
           <div class="hl-queue-item" role="listitem" class:dragging={queueDrag === item.id}
             class:drop-before={queueMark(item.id) === 'before'} class:drop-after={queueMark(item.id) === 'after'}
             ondragover={(event) => overQueue(event, item.id)}
@@ -1787,6 +1801,10 @@ const kindLabel = $derived(session && !lead
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
   .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .hl-queue-toggle { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+  .hl-queue-toggle:hover { color: var(--text); }
+  .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+  .hl-queue-more { color: var(--faint); text-transform: none; letter-spacing: 0; }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
   .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
   .hl-queue-item:first-of-type { border-top: 0; }
