@@ -345,6 +345,8 @@ $effect(() => {
   // keep the thread pinned to the bottom while following it
   if (follow && scroller) {
     void store.timeline.length;
+    // A refreshed payload replaces the whole list: pin again after it, so a replace never leaves the reader behind.
+    void store.chat;
     void liveText.length;
     void store.questions.length;
     void store.approvals.length;
@@ -498,6 +500,13 @@ let layoutTick = $state(0);
 const markGeometry = $derived(`${promptMarks.map((mark) => mark.id).join('\u0000')}|${density}|${JSON.stringify(foldOverride)}|${resized}|${running}|${clearedAt ?? ''}|${layoutTick}`);
 /** The geometry `markOffsets` was measured for; `''` means a session switch cleared it. */
 let measuredGeometry = '';
+
+/**
+ * What a thread row is keyed by. A prompt sent from this page keeps its `clientId` when the engine's row replaces the
+ * drawn one, so the row is patched in place: swapping the key would recreate the node, and recreating the newest row
+ * removes it for a frame, which lets the scroller clamp and the follow flag read that as the reader scrolling up.
+ */
+const rowKey = (item: TimelineItem): string => (item.kind === 'user' && item.clientId ? item.clientId : item.id);
 
 /** How close to the bottom (px) still counts as reading the newest prompt. */
 const BOTTOM_SLACK = 24;
@@ -1384,7 +1393,7 @@ const kindLabel = $derived(session && !lead
           </div>
         {/snippet}
 
-        {#each entries as entry (entry.kind === 'item' ? entry.item.id : `process:${entry.id}`)}
+        {#each entries as entry (entry.kind === 'item' ? rowKey(entry.item) : `process:${entry.id}`)}
           {#if entry.kind === 'item' && entry.answer}
             <div class="hl-answer" data-answer>
               {#if entry.answer.label}<div class="hl-answer-label">Answer</div>{/if}
@@ -1492,7 +1501,7 @@ const kindLabel = $derived(session && !lead
           class:scrolling={queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
           style={queueRowHeight ? `max-height:${queueRowHeight * QUEUE_ROWS}px` : ''}
           onscroll={updateQueueStick} ondragover={(event) => setQueueEdge(queueEdgeAt(event))} ondragleave={leaveQueueList}>
-        {#each store.queueItems as item, index (item.id)}
+        {#each store.queueItems as item, index (item.clientId ?? item.id)}
           <div class="hl-queue-item" role="listitem" class:dragging={queueDrag === item.id}
             class:drop-before={queueMark(item.id) === 'before'} class:drop-after={queueMark(item.id) === 'after'}
             ondragover={(event) => overQueue(event, item.id)}

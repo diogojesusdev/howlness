@@ -56,6 +56,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
+import { keepPending, optimisticRowId, pendingClientId } from './pendingRows';
 import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
@@ -768,9 +769,7 @@ class Store {
       }
       case 'message.user': {
         if (isSelected) {
-          // The engine's row takes the place of the one this page drew while the send was in flight.
-          if (event.clientId) this.#settlePending(event.clientId);
-          this.appendItem({
+          const row: TimelineItem = {
             kind: 'user',
             id: `u_${event.seq}`,
             at: event.at,
@@ -779,7 +778,17 @@ class Store {
             from: isOrigin(event.from) ? event.from : undefined,
             sender: event.sender ?? undefined,
             clientId: event.clientId ?? undefined,
-          });
+          };
+          // The engine's row takes the place of the one this page drew while the send was in flight. It replaces that
+          // item in place (the thread keys the row by its clientId), so no node is removed and the view cannot clamp.
+          const drawn = event.clientId ? this.timeline.findIndex((item) => item.id === optimisticRowId(event.clientId!)) : -1;
+          if (drawn >= 0) {
+            this.#pending.delete(event.clientId!);
+            this.timeline = this.timeline.map((item, index) => (index === drawn ? row : item));
+          } else {
+            if (event.clientId) this.#pending.delete(event.clientId);
+            this.appendItem(row);
+          }
         }
         const session = this.session(event.sessionId);
         if (session) session.state = 'running';
@@ -1102,12 +1111,16 @@ class Store {
       const data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
       if (this.sessionId !== id) return;
       this.chat = data;
-      this.timeline = data.items;
+      // A prompt sent while this payload was in flight is not in it yet: keep the drawn row so a refresh never makes
+      // the prompt vanish (and the thread shrink under the reader) just because the confirmation is slower.
+      const drawn = this.timeline.filter((item) => pendingClientId(item) !== null && this.#pending.get(pendingClientId(item)!) === 'history');
+      const drawnQueue = this.queueItems.filter((item) => pendingClientId(item) !== null && this.#pending.get(pendingClientId(item)!) === 'queue');
+      this.timeline = keepPending(data.items, drawn);
       this.metrics = data.metrics;
       this.questions = data.questions;
       this.approvals = data.approvals;
       this.subagents = data.subagents;
-      this.queueItems = data.queue ?? [];
+      this.queueItems = keepPending(data.queue ?? [], drawnQueue);
       this.steering = data.steering ?? [];
       this.plan = data.plan ?? { goal: null, todos: [] };
       // Keep the cache in step with what the engine just said about this session.
@@ -1303,7 +1316,7 @@ class Store {
     // when a turn is running (the engine queues it). The engine echoes `clientId` on the row it writes and that row
     // takes the place of this one.
     const clientId = clientMessageId();
-    const rowId = optimisticId(clientId);
+    const rowId = optimisticRowId(clientId);
     const queued = session.state === 'running';
     const at = new Date().toISOString();
     this.#pending.set(clientId, queued ? 'queue' : 'history');
@@ -1341,7 +1354,7 @@ class Store {
   /** Drops the row drawn for a prompt that stopped being pending: the engine confirmed it, or the send failed. */
   #settlePending(clientId: string): void {
     this.#pending.delete(clientId);
-    const rowId = optimisticId(clientId);
+    const rowId = optimisticRowId(clientId);
     if (this.timeline.some((item) => item.id === rowId)) this.timeline = this.timeline.filter((item) => item.id !== rowId);
     if (this.queueItems.some((item) => item.id === rowId)) this.queueItems = this.queueItems.filter((item) => item.id !== rowId);
   }
@@ -2001,11 +2014,6 @@ const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'se
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
 function clientMessageId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/** The id of the row a pending prompt draws: the `opt_` prefix keeps it apart from every id the engine generates. */
-function optimisticId(clientId: string): string {
-  return `opt_${clientId}`;
 }
 
 /** `message.user` carries the origin as a plain string; only the known ones reach the transcript. */
