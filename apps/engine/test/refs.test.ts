@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, plainPrompt, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
+import { QUOTE_LIMIT, QUOTE_TRUNCATED, clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, parseQuote, plainPrompt, quoteRef, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
 import { insideFolder, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
 
 describe('reference tokens', () => {
@@ -34,6 +34,44 @@ describe('reference tokens', () => {
     // A swap happens at once: 1 to 3 and 3 to 1, not 1 to 3 to 1.
     const swapped = mapRefs(text, (ref) => (ref.kind === 'att' ? { kind: 'att', id: ref.id === '1' ? '3' : '1' } : null));
     expect(extractRefs(swapped)).toEqual([{ kind: 'att', id: '3' }, { kind: 'file', id: 'a' }, { kind: 'att', id: '1' }]);
+  });
+
+  it('keeps a multi-line quote in one token and gives it back unchanged', () => {
+    const quote = { author: 'agent' as const, source: 'msg_12', text: 'First line\n\n  indented \\ back⟧slash\nlast' };
+    const ref = quoteRef(quote);
+    const token = refToken(ref);
+    expect(token).not.toContain('\n');
+    const parsed = parsePrompt(`before ${token} after`);
+    expect(parsed).toHaveLength(3);
+    const back = parsed[1]!.type === 'ref' ? parseQuote(parsed[1]!.ref.id) : null;
+    expect(back).toEqual(quote);
+    expect(serializePrompt(parsed)).toBe(`before ${token} after`);
+    expect(parseQuote('plain text without a head')).toEqual({ author: 'agent', text: 'plain text without a head' });
+  });
+
+  it('cuts a long quote with a visible marker', () => {
+    const ref = quoteRef({ author: 'you', text: 'x'.repeat(QUOTE_LIMIT + 500) });
+    const text = parseQuote(ref.id).text;
+    expect(text.endsWith(QUOTE_TRUNCATED)).toBe(true);
+    expect(text.length).toBeLessThan(QUOTE_LIMIT + 20);
+  });
+
+  it('shows the agent each quote once, as a > block, under a [quote N] marker', async () => {
+    const one = refToken(quoteRef({ author: 'agent', text: 'Use the cache.\nIt is faster.' }));
+    const two = refToken(quoteRef({ author: 'you', text: 'Make it so' }));
+    const out = await withReferenceTable(`Why ${one}? Also ${two}, and again ${one}.`, fake(os.tmpdir()));
+    expect(out).toContain('Why [quote 1]? Also [quote 2], and again [quote 1].');
+    expect(out).not.toContain('⟦quote');
+    expect(out).toContain('- [quote 1] · quote · written by you, the agent, earlier in this conversation:\n  > Use the cache.\n  > It is faster.');
+    expect(out).toContain('written by you, the user');
+    expect(out).toContain('  > Make it so');
+    expect(out.match(/Use the cache/g)).toHaveLength(1);
+    // Long quotes are capped in the table too, with the marker.
+    const huge = refToken(quoteRef({ author: 'agent', text: 'y'.repeat(QUOTE_LIMIT * 4) }));
+    const capped = await withReferenceTable(huge, fake(os.tmpdir()));
+    expect(capped).toContain(QUOTE_TRUNCATED);
+    expect(capped.length).toBeLessThan(QUOTE_LIMIT + 1500);
+    expect(plainPrompt(`see ${one}`)).toBe('see “Use the cache. It is faster.”');
   });
 
   it('writes a prompt the way a title or a one-line preview should read it', () => {

@@ -14,9 +14,15 @@ import {
   REF_GROUPS,
   REF_KIND_INFO,
   extractRefs,
+  QUOTE_LIMIT,
+  QUOTE_TRUNCATED,
   fuzzyScore,
+  parsePrompt,
+  parseQuote,
+  quotePreview,
   refFallbackLabel,
   refToken,
+  serializePrompt,
   type PromptRef,
   type RefCandidate,
   type RefGroupId,
@@ -150,6 +156,10 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
       return sources.openspec.specs().includes(ref.id)
         ? { ref, ok: true, label: ref.id, detail: `OpenSpec spec · openspec/specs/${ref.id}/spec.md` }
         : broken(ref, 'there is no such OpenSpec spec');
+    case 'quote': {
+      const quote = parseQuote(ref.id);
+      return { ref, ok: true, label: `“${quotePreview(quote.text, 40)}”`, detail: `${quote.author === 'you' ? 'you' : 'the agent'}: ${quote.text}` };
+    }
     case 'step': {
       const slash = ref.id.indexOf('/');
       const change = slash > 0 ? ref.id.slice(0, slash) : '';
@@ -175,8 +185,8 @@ const MAX_TABLE_REFS = 40;
  * Attachments say which picture of the message they are, because the pictures travel as separate image blocks in
  * the order they were attached.
  */
-export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], mentioned = true): string {
-  if (infos.length === 0) return '';
+export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], mentioned = true, quotes: string[] = []): string {
+  if (infos.length === 0 && quotes.length === 0) return '';
   const pictures = current.filter((item) => item.kind === 'image');
   const lines = infos.slice(0, MAX_TABLE_REFS).map((info) => {
     const token = refToken(info.ref);
@@ -196,23 +206,58 @@ export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], 
   const more = infos.length > MAX_TABLE_REFS ? `\n- … and ${infos.length - MAX_TABLE_REFS} more` : '';
   return [
     '<references>',
-    mentioned
-      ? 'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them.'
-      : 'The attachments of this message, numbered in this session (#1, #2, …; a later message can name an earlier one by its number).',
+    ...(infos.length === 0
+      ? []
+      : [mentioned
+        ? 'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them.'
+        : 'The attachments of this message, numbered in this session (#1, #2, …; a later message can name an earlier one by its number).']),
+    ...(quotes.length ? ['[quote N] in the prompt stands for text the user quoted from the conversation; the quoted text is listed below, indented under a >.'] : []),
     ...lines,
+    ...quotes,
     '</references>',
   ].join('\n') + more;
 }
 
 /** The text the agent reads: the user's prompt with the table of what its references mean. */
-export async function withReferenceTable(text: string, sources: RefSources, attachments: RefAttachment[] = []): Promise<string> {
+/** Quotes beyond this many characters in total are cut, so a pile of long quotes cannot fill the context. */
+const QUOTES_TOTAL_LIMIT = 24_000;
+
+/**
+ * Quote tokens carry the whole quoted text. The agent reads them as `[quote N]` where the user put them, and the text
+ * itself once, as a `>` block in the table; the same quote used twice keeps its number.
+ */
+export function pullQuotes(text: string): { text: string; quotes: string[] } {
+  const numbers = new Map<string, number>();
+  const blocks: string[] = [];
+  let budget = QUOTES_TOTAL_LIMIT;
+  const segments = parsePrompt(text).map((segment): ReturnType<typeof parsePrompt>[number] => {
+    if (segment.type !== 'ref' || segment.ref.kind !== 'quote') return segment;
+    let number = numbers.get(segment.ref.id);
+    if (!number) {
+      number = numbers.size + 1;
+      numbers.set(segment.ref.id, number);
+      const quote = parseQuote(segment.ref.id);
+      let body = quote.text;
+      const cap = Math.min(QUOTE_LIMIT + QUOTE_TRUNCATED.length + 1, Math.max(budget, 0));
+      if (body.length > cap) body = `${body.slice(0, cap).trimEnd()}\n${QUOTE_TRUNCATED}`;
+      budget -= body.length;
+      const who = quote.author === 'you' ? 'you, the user, earlier in this conversation' : 'you, the agent, earlier in this conversation';
+      blocks.push(`- [quote ${number}] · quote · written by ${who}:\n${body.split('\n').map((line) => `  > ${line}`).join('\n')}`);
+    }
+    return { type: 'text', text: `[quote ${number}]` };
+  });
+  return { text: blocks.length ? serializePrompt(segments) : text, quotes: blocks };
+}
+
+export async function withReferenceTable(input: string, sources: RefSources, attachments: RefAttachment[] = []): Promise<string> {
+  const { text, quotes } = pullQuotes(input);
   const refs = extractRefs(text);
   const mentioned = refs.length > 0;
   // Attachments the text does not point at are listed too, so the agent knows every picture and file by its number.
   const named = new Set(refs.filter((ref) => ref.kind === 'att').map((ref) => ref.id));
   for (const item of [...attachments].sort((a, b) => a.number - b.number)) if (!named.has(String(item.number))) refs.push({ kind: 'att', id: String(item.number) });
-  if (refs.length === 0) return text;
-  return `${text}\n\n${referenceTable(await resolveRefs(refs, sources), attachments, mentioned)}`;
+  if (refs.length === 0 && quotes.length === 0) return text;
+  return `${text}\n\n${referenceTable(await resolveRefs(refs, sources), attachments, mentioned, quotes)}`;
 }
 
 // ---------- the menu ----------

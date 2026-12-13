@@ -9,7 +9,8 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
-import { plainPrompt } from '@howlness/protocol';
+import { inlineQuotes, plainPrompt, quoteRef, refToken, type Quote } from '@howlness/protocol';
+import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
@@ -48,7 +49,7 @@ import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
-import { appendQuote, foldCancelled } from '../messageActions';
+import { foldCancelled } from '../messageActions';
 import FindBar from './FindBar.svelte';
 import { findMatches, stepIndex } from '../sessionFind';
 import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../findDom';
@@ -98,7 +99,8 @@ $effect(() => {
 let renaming = $state(false);
 let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
-let pendingQuote = '';
+let pendingQuote: Quote | null = null;
+let composerBox = $state<ReturnType<typeof Composer> | undefined>();
 /** A header action (archive, delete, copy a link) that is waiting on the engine. */
 let actionBusy = $state<'archive' | 'delete' | null>(null);
 let copied = $state(false);
@@ -643,12 +645,51 @@ async function deleteCancelled(promptId: string, cancelledId: string) {
   }
 }
 
-/** Quote a whole message into the composer draft (appended, never replacing what is typed). */
-function quoteInPrompt(text: string) {
-  const draftState = messageDraft(store.sessionId, store.scopeId);
-  draftState.text = appendQuote(draftState.text, text);
-  focusComposer();
+/**
+ * Quote a whole message into the prompt as one chip at the caret (the end when the box was never used). The chip holds
+ * the text; the prompt stays readable and the agent still gets all of it.
+ */
+function quoteInPrompt(text: string, author: Quote['author'], source?: string) {
+  if (!text.trim()) return;
+  putQuote({ author, text: inlineQuotes(text), source });
 }
+
+function putQuote(quote: Quote) {
+  const ref = quoteRef(quote);
+  if (composerBox) composerBox.insertRef(ref);
+  else {
+    const draftState = messageDraft(store.sessionId, store.scopeId);
+    draftState.text = insertToken(draftState.text, draftState.text.length, refToken(ref)).text;
+    focusComposer();
+  }
+}
+
+/** Who wrote the text a selection starts in, and which message it is in, read from the thread's own markup. */
+function quoteOrigin(node: Node | null): Pick<Quote, 'author' | 'source'> {
+  const element = node instanceof Element ? node : node?.parentElement ?? null;
+  const item = element?.closest<HTMLElement>('[data-find-id]');
+  const mine = !!element?.closest('.ws-msg-user') && !element?.closest('.ws-bubble-agent, .ws-bubble-orchestrator, .ws-bubble-report');
+  return { author: mine ? 'you' : 'agent', source: item?.dataset.findId };
+}
+
+/** A quote chip was clicked: scroll the thread to the message it came from and flash it. */
+function gotoItem(event: Event) {
+  const id = (event as CustomEvent<{ id: string }>).detail?.id;
+  const node = id ? scroller?.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(id)}"]`) : null;
+  if (!scroller || !node) {
+    store.toast('info', 'That message is not in this conversation any more.');
+    return;
+  }
+  pauseFollow();
+  node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  node.classList.add('hl-flash');
+  setTimeout(() => node.classList.remove('hl-flash'), 1400);
+}
+
+$effect(() => {
+  window.addEventListener('howl-goto-item', gotoItem);
+  return () => window.removeEventListener('howl-goto-item', gotoItem);
+});
 
 async function retry() {
   retrying = true;
@@ -673,15 +714,15 @@ function captureSelection() {
     quotePos = null;
     return;
   }
-  pendingQuote = text;
+  pendingQuote = { text, ...quoteOrigin(selection.anchorNode) };
   quotePos = { x: rect.left + rect.width / 2, y: rect.top - 6 };
 }
 
 function takeQuote() {
-  if (pendingQuote && !store.addQuote(pendingQuote)) store.toast('error', 'This message already carries 10 quotes: remove one first.');
+  if (pendingQuote) putQuote(pendingQuote);
   window.getSelection()?.removeAllRanges();
   quotePos = null;
-  pendingQuote = '';
+  pendingQuote = null;
 }
 
 $effect(() => {
@@ -1345,7 +1386,7 @@ const kindLabel = $derived(session && !lead
                   </div>
                 {/if}
               </div>
-              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
+              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text, item.from ? 'agent' : 'you', item.id)}><Icon name="quote" size={13} /></button>
               {#if !item.from && !cancelledId && canRewind}
                 <button type="button" class="hl-msg-quote" title="Edit this prompt and rewind the session to it" aria-label="Edit this prompt and rewind" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }}><Icon name="pencil" size={13} /></button>
               {/if}
@@ -1353,7 +1394,7 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'assistant'}
             <div class="hl-msg hl-msg-copilot hl-has-actions">
               <RichMessage text={item.text} sessionId={store.sessionId} />
-              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
+              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text, 'agent', item.id)}><Icon name="quote" size={13} /></button>
             </div>
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
@@ -1620,7 +1661,7 @@ const kindLabel = $derived(session && !lead
          only tell the reader to answer elsewhere is not drawn. -->
     {#if !pendingAsk}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
-        <Composer busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
+        <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
           placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
           controls={composerControls}

@@ -5,7 +5,7 @@
  * prompt text; the thread draws the same chip for what the user sent. Clicking opens the target where that makes sense.
  */
 import type { PromptRef } from '@howlness/protocol';
-import { refFallbackLabel } from '@howlness/protocol';
+import { parseQuote, refFallbackLabel } from '@howlness/protocol';
 import { api } from '../api';
 import { iconOf } from '../refIcons';
 import { refInfo, type RefScope } from '../refInfo.svelte';
@@ -20,7 +20,8 @@ const label = $derived(info?.label ?? refFallbackLabel(ref));
 const broken = $derived(info ? !info.ok : false);
 const attachment = $derived(ref.kind === 'att' ? scope.attachments.find((item) => String(item.number) === ref.id) ?? null : null);
 const icon = $derived(iconOf(ref, info?.attachment?.kind ?? attachment?.kind));
-const clickable = $derived(!broken && (['file', 'session', 'artifact', 'change'].includes(ref.kind) || attachment?.kind === 'image'));
+const quote = $derived(ref.kind === 'quote' ? parseQuote(ref.id) : null);
+const clickable = $derived(!broken && (['file', 'session', 'artifact', 'change'].includes(ref.kind) || attachment?.kind === 'image' || !!quote?.source));
 
 let el = $state<HTMLElement | undefined>();
 let card = $state<{ left: number; top: number } | null>(null);
@@ -41,14 +42,30 @@ function leave() {
   card = null;
 }
 
+/** A quote's card can be scrolled, so it stays while the pointer moves from the chip onto it. */
+function leaveSoon() {
+  if (!quote) return leave();
+  clearTimeout(timer);
+  timer = setTimeout(() => (card = null), 160);
+}
+
+function keepCard() {
+  clearTimeout(timer);
+}
+
 // A card that is open closes when the reader types or scrolls: it only answers a hover.
 $effect(() => {
   if (!card) return;
+  const onScroll = (event: Event) => {
+    // The card's own text scrolls without closing it.
+    if (event.target instanceof Element && event.target.closest('.hl-pref-card')) return;
+    leave();
+  };
   window.addEventListener('keydown', leave, true);
-  window.addEventListener('scroll', leave, true);
+  window.addEventListener('scroll', onScroll, true);
   return () => {
     window.removeEventListener('keydown', leave, true);
-    window.removeEventListener('scroll', leave, true);
+    window.removeEventListener('scroll', onScroll, true);
   };
 });
 
@@ -62,22 +79,28 @@ function open(event: MouseEvent) {
   else if (ref.kind === 'session') openInternal({ kind: 'session', id: ref.id });
   else if (ref.kind === 'artifact') openInternal({ kind: 'artifact', id: ref.id });
   else if (ref.kind === 'change') openInternal({ kind: 'change', id: ref.id });
+  else if (quote?.source) window.dispatchEvent(new CustomEvent('howl-goto-item', { detail: { id: quote.source } }));
 }
 </script>
 
 <span bind:this={el} class="hl-pref" class:is-broken={broken} class:is-open={clickable} data-ref-kind={ref.kind}
-  role="presentation" onmouseenter={enter} onmouseleave={leave} onmousedown={leave} onclick={open}>
+  role="presentation" onmouseenter={enter} onmouseleave={leaveSoon} onmousedown={leave} onclick={open}>
   <Icon name={broken ? 'triangle-alert' : icon} size={12} />
   <span class="hl-pref-label">{label}</span>
 </span>
 
 {#if card}
-  <div class="hl-pref-card" role="tooltip" style={`left:${card.left}px;top:${card.top}px;${card.top < (el?.getBoundingClientRect().top ?? 0) ? 'transform:translateY(-100%)' : ''}`}>
+  <div class="hl-pref-card" class:is-quote={!!quote} role="tooltip" onmouseenter={keepCard} onmouseleave={leave} style={`left:${card.left}px;top:${card.top}px;${card.top < (el?.getBoundingClientRect().top ?? 0) ? 'transform:translateY(-100%)' : ''}`}>
     {#if ref.kind === 'att' && attachment?.kind === 'image'}
       <img class="hl-pref-thumb" src={api.attachmentUrl(attachment.id)} alt={attachment.name} />
     {/if}
+    {#if quote}
+      <div class="hl-pref-title"><Icon name="quote" size={12} /> {quote.author === 'you' ? 'You wrote' : 'The agent wrote'}{#if quote.source}<span class="hl-pref-hint">click to find it</span>{/if}</div>
+      <div class="hl-pref-quote">{quote.text}</div>
+    {:else}
     <div class="hl-pref-title"><Icon name={broken ? 'triangle-alert' : icon} size={12} /> {label}</div>
     {#if info?.detail}<div class="hl-pref-detail">{info.detail}</div>{/if}
+    {/if}
     {#if broken}<div class="hl-pref-problem">Broken: {info?.problem ?? 'it no longer resolves'}.</div>{/if}
     {#if !info}<div class="hl-pref-detail">{ref.kind}: {ref.id}</div>{/if}
   </div>
@@ -96,6 +119,7 @@ function open(event: MouseEvent) {
     color: var(--text); font: 12px/1.45 var(--mono); border-radius: 4px;
     white-space: nowrap; user-select: all; cursor: default;
   }
+  .hl-pref[data-ref-kind="quote"] { max-width: 46ch; }
   .hl-pref.is-open { cursor: pointer; }
   .hl-pref.is-open:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); }
   .hl-pref :global(svg) { flex: none; color: var(--primary); }
@@ -108,6 +132,9 @@ function open(event: MouseEvent) {
     background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     font: 12px/1.45 var(--chat); color: var(--text); pointer-events: none;
   }
+  .hl-pref-card.is-quote { pointer-events: auto; width: 380px; }
+  .hl-pref-quote { margin-top: 5px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text); border-left: 2px solid var(--primary); padding-left: 8px; }
+  .hl-pref-hint { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 11px; }
   .hl-pref-title { display: flex; gap: 6px; align-items: center; font-weight: 600; word-break: break-all; }
   .hl-pref-detail { color: var(--muted); margin-top: 3px; word-break: break-all; }
   .hl-pref-problem { color: var(--warn, #d9a441); margin-top: 3px; }

@@ -437,13 +437,15 @@ test('quotes a selected passage into the next message', async ({ page }) => {
     document.querySelector('.ws-messages')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
   await page.locator('.hl-quote-btn').click();
-  await expect(page.locator('.hl-quote')).toContainText('Summary');
+  // The selection becomes one chip at the caret, and the same chip is in the sent message.
+  const quoteChip = page.locator('.ws-composer [data-prompt-editor] .hl-pref[data-ref-kind="quote"]');
+  await expect(quoteChip).toContainText('Summary');
 
-  await page.getByRole('textbox', { name: 'Message' }).fill('What does that mean?');
+  await page.keyboard.type(' What does that mean?');
   await page.getByRole('button', { name: 'Send' }).click();
   const bubble = page.locator('.ws-bubble').last();
   await expect(bubble).toContainText('What does that mean?');
-  await expect(bubble.locator('.hl-chip')).toContainText('Summary');
+  await expect(bubble.locator('.hl-pref[data-ref-kind="quote"]')).toContainText('Summary');
 });
 
 test('writes My Notes in one editor that is also the rendered note', async ({ page }) => {
@@ -636,6 +638,30 @@ test('references files and numbered attachments inline in the prompt', async ({ 
   await editor.fill('See ⟦file:missing-file.txt⟧ please.');
   await expect(editor.locator('[data-token="⟦file:missing-file.txt⟧"]')).toHaveCount(1);
   await expect(editor.locator('.hl-pref.is-broken')).toHaveCount(1);
+});
+
+test('quotes a message as one chip in the prompt and sends its text to the agent', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  const editor = page.locator('.ws-composer [data-prompt-editor]');
+  await editor.click();
+  await page.keyboard.type('[echo] About ');
+  await page.locator('.hl-msg-copilot .hl-msg-quote').first().click();
+  const chip = editor.locator('.hl-pref[data-ref-kind="quote"]');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toContainText('agent');
+  // One chip, not the whole message pasted in as > lines.
+  await expect(editor).not.toContainText('> ');
+
+  // Hovering shows the quoted text; Backspace turns the chip back into its token text.
+  await chip.hover();
+  await expect(page.locator('.hl-pref-card.is-quote')).toContainText('You said');
+  await page.keyboard.type(' is that right?');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('[quote 1]', { timeout: 30_000 });
+  await expect(page.locator('.hl-msg-copilot').last()).toContainText('> You said');
 });
 
 test('keeps message drafts separate across sessions and tabs', async ({ page }) => {

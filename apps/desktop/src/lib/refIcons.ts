@@ -15,6 +15,7 @@ export const REF_ICONS: Record<RefKind, IconName> = {
   change: 'blocks',
   spec: 'file-text',
   step: 'list-checks',
+  quote: 'quote',
 };
 
 export const GROUP_ICONS: Record<RefGroupId, IconName> = {

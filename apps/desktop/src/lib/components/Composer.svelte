@@ -2,7 +2,7 @@
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
-import type { AttachmentRef } from '@howlness/protocol';
+import type { AttachmentRef, PromptRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
 import { dropAttachmentRefs } from '../promptRefs';
 import type { RefScope } from '../refInfo.svelte';
@@ -43,6 +43,12 @@ let {
 let dragOver = $state(false);
 let area = $state<HTMLElement | undefined>();
 let editor = $state<ReturnType<typeof PromptEditor> | undefined>();
+
+/** Puts a reference (a quote, usually) into the prompt at the caret, and returns the caret to the box. */
+export function insertRef(ref: PromptRef): void {
+  editor?.insertRef(ref);
+  editor?.focus();
+}
 let fileInput = $state<HTMLInputElement | undefined>();
 let sending = $state(false);
 let stopping = $state(false);

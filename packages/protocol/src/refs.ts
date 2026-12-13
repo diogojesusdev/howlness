@@ -12,7 +12,7 @@
  * A reference is never a command: nothing is executed because a token is in a prompt.
  */
 
-export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step'] as const;
+export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step', 'quote'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 
 /** What a reference points at: its kind, and an id that is meaningful for that kind (see `REF_KIND_INFO`). */
@@ -24,7 +24,8 @@ export interface PromptRef {
 export type RefGroupId = 'openspec' | 'scm' | 'files' | 'artifacts' | 'sessions' | 'workspaces' | 'attachments';
 
 export interface RefKindInfo {
-  group: RefGroupId;
+  /** The menu group that offers it; null for a kind the menu never lists (a quote is made by the quote action). */
+  group: RefGroupId | null;
   /** The word shown next to the reference: "branch", "image". */
   noun: string;
   /** What `id` holds, for the table and the docs. */
@@ -44,6 +45,7 @@ export const REF_KIND_INFO: Record<RefKind, RefKindInfo> = {
   change: { group: 'openspec', noun: 'OpenSpec change', id: 'change name' },
   spec: { group: 'openspec', noun: 'OpenSpec spec', id: 'capability name' },
   step: { group: 'openspec', noun: 'OpenSpec step', id: '`change/step` (for example `add-login/2.1`)' },
+  quote: { group: null, noun: 'quote', id: '`author|text` or `author#message|text`: who said it and the quoted text' },
 };
 
 /** The groups of the reference menu, in the order the menu shows them. */
@@ -64,8 +66,13 @@ export function isRefKind(value: unknown): value is RefKind {
   return typeof value === 'string' && (REF_KINDS as readonly string[]).includes(value);
 }
 
+/** A line break is written `\n` and a backslash `\\`, so a quote of several lines is still one token on one line. */
 function escapeId(id: string): string {
-  return id.replace(/\r?\n/g, ' ').replace(/[\\⟧]/g, (char) => `\\${char}`);
+  return id.replace(/\r\n?/g, '\n').replace(/[\\⟧]/g, (char) => `\\${char}`).replace(/\n/g, '\\n');
+}
+
+function unescapeId(raw: string): string {
+  return raw.replace(/\\([\\⟧n])/g, (_, char: string) => (char === 'n' ? '\n' : char));
 }
 
 /** The token for a reference: `⟦file:src/a.ts⟧`. */
@@ -86,7 +93,7 @@ export function parsePrompt(text: string): PromptSegment[] {
   let last = 0;
   for (const match of text.matchAll(TOKEN)) {
     const kind = match[1]!;
-    const id = match[2]!.replace(/\\([\\⟧])/g, '$1').trim();
+    const id = unescapeId(match[2]!).trim();
     if (!isRefKind(kind) || !id) continue;
     const at = match.index ?? 0;
     if (at > last) segments.push({ type: 'text', text: text.slice(last, at) });
@@ -125,6 +132,50 @@ export function mapRefs(text: string, change: (ref: PromptRef) => PromptRef | nu
   }));
 }
 
+/** The longest quote the composer keeps; the engine applies its own cap again before the agent reads it. */
+export const QUOTE_LIMIT = 8000;
+export const QUOTE_TRUNCATED = '[truncated]';
+
+export interface Quote {
+  /** Who wrote the quoted text: the user or the agent. */
+  author: 'you' | 'agent';
+  /** The timeline item it came from, when the quote was taken from the thread, so a click can scroll back to it. */
+  source?: string;
+  text: string;
+}
+
+/** The reference for a quote. A text over `QUOTE_LIMIT` is cut with a visible marker, never silently. */
+export function quoteRef(quote: Quote): PromptRef {
+  const text = quote.text.trim();
+  const kept = text.length > QUOTE_LIMIT ? `${text.slice(0, QUOTE_LIMIT).trimEnd()}\n${QUOTE_TRUNCATED}` : text;
+  const head = quote.source ? `${quote.author}#${quote.source.replace(/[|\s]/g, '')}` : quote.author;
+  return { kind: 'quote', id: `${head}|${kept}` };
+}
+
+/** The parts of a quote reference's id; an id that does not parse reads as a quote by the agent. */
+export function parseQuote(id: string): Quote {
+  const bar = id.indexOf('|');
+  const head = bar > 0 ? id.slice(0, bar) : '';
+  const text = bar > 0 ? id.slice(bar + 1) : id;
+  const [who, source] = head.split('#');
+  return { author: who === 'you' ? 'you' : 'agent', ...(source ? { source } : {}), text };
+}
+
+/** The text with every quote token written out as the `> ` lines it stands for, so quoting a message that holds a quote does not nest tokens. */
+export function inlineQuotes(text: string): string {
+  return parsePrompt(text)
+    .map((segment) => (segment.type === 'ref' && segment.ref.kind === 'quote'
+      ? parseQuote(segment.ref.id).text.split('\n').map((line) => `> ${line}`).join('\n')
+      : segment.type === 'text' ? segment.text : segment.token))
+    .join('');
+}
+
+/** One line of a quote for a chip or a title: line breaks and runs of spaces become single spaces, cut at `max`. */
+export function quotePreview(text: string, max = 48): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
 /** The words a person reads for a reference when nothing better is known: the file name, the branch, `#2`. */
 export function refFallbackLabel(ref: PromptRef): string {
   switch (ref.kind) {
@@ -139,6 +190,10 @@ export function refFallbackLabel(ref: PromptRef): string {
       return ref.id === 'working' ? 'working changes' : ref.id === 'branch' ? 'branch changes' : `diff ${ref.id.slice(0, 7)}`;
     case 'step':
       return ref.id.includes('/') ? ref.id.slice(ref.id.indexOf('/') + 1) : ref.id;
+    case 'quote': {
+      const quote = parseQuote(ref.id);
+      return `“${quotePreview(quote.text, 40)}”`;
+    }
     default:
       return ref.id;
   }
