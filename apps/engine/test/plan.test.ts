@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, SHORT_TITLE_MAX } from '../src/plan.js';
+import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, staleTodoNote, SHORT_TITLE_MAX } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -129,6 +129,27 @@ describe('progress and the model-facing summary', () => {
     expect(text).toContain('- [x] Read the code');
     expect(text).toContain('- [>] Make the change');
     expect(text).toContain('- [ ] Verify');
+  });
+});
+
+describe('a goal changed under a todo list', () => {
+  const goal = (objective: string, status: 'active' | 'done' | 'blocked' = 'active') => setGoal(null, { objective, status });
+  const todos = (...states: Array<'pending' | 'in_progress' | 'completed'>) => states.map((status, index) => ({ id: `td${index}`, content: `step ${index}`, status }));
+
+  it('tells the agent to rewrite a list that belongs to the old goal', () => {
+    expect(staleTodoNote(goal('Old'), goal('New'), todos('completed', 'pending'))).toMatch(/call todo_write now to rewrite it/);
+    expect(staleTodoNote(null, goal('First'), todos('pending'))).toMatch(/1 todo step is still open/);
+  });
+
+  it('stays quiet when the list has nothing open, the goal is the same, or it was cleared', () => {
+    expect(staleTodoNote(goal('Old'), goal('New'), todos('completed'))).toBe('');
+    expect(staleTodoNote(goal('Old'), goal('Old'), todos('pending'))).toBe('');
+    expect(staleTodoNote(goal('Old'), null, todos('pending'))).toBe('');
+    expect(staleTodoNote(goal('Old'), goal('New'), [])).toBe('');
+  });
+
+  it('asks for the open steps to be closed when the goal ends with some left', () => {
+    expect(staleTodoNote(goal('Same'), goal('Same', 'done'), todos('completed', 'in_progress', 'pending'))).toMatch(/now done, but 2 todo steps are still open/);
   });
 });
 

@@ -107,7 +107,7 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
-import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle } from './plan.js';
+import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, staleTodoNote } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -1819,7 +1819,8 @@ export class SessionHost {
     input: { objective?: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string },
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
-    const goal = applyGoal(meta.plan.goal, input);
+    const previous = meta.plan.goal;
+    const goal = applyGoal(previous, input);
     meta.plan = { ...meta.plan, goal };
     this.#saveMeta(record, meta);
     // The session is named after what it is doing, unless the user chose its name themselves.
@@ -1831,7 +1832,8 @@ export class SessionHost {
       this.#publishSummary(record);
     }
     this.#publishPlan(record, meta.plan);
-    return { plan: meta.plan, text: goal ? 'Goal set.' : 'Goal cleared.' };
+    const stale = staleTodoNote(previous, goal, meta.plan.todos);
+    return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
   }
 
   /** Replaces the todo list; the agent rewrites it as the work moves. */

@@ -40,6 +40,7 @@ export const PLAN_GUIDANCE = 'Give every session a goal, on your first turn: cal
   + 'not obvious, and set the status to done or blocked when that is the truth. For multi-step work call todo_write with the ordered '
   + 'steps, keep exactly one in_progress, and rewrite the list as you go, marking finished items completed instead of deleting them. '
   + 'Redefine the goal or the list when the task changes: the user is watching it, so keep it accurate rather than optimistic. '
+  + 'A new goal comes with a new list in the same turn (set_goal, then todo_write): the old steps would otherwise be shown as its plan. '
   + 'Titles are shown in a narrow strip: write the goal as a short title (about 8 words) and each todo as a 3-6 word imperative, '
   + 'and keep explanations out of them.';
 

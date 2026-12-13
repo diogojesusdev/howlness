@@ -114,6 +114,23 @@ export function setTodos(previous: TodoItem[], input: unknown): TodoItem[] {
   return todos;
 }
 
+/**
+ * What the agent is told after it changes the goal while the todo list still stands: the list is drawn in the
+ * session header, so a list written for the old goal is shown as this one's plan until the agent rewrites it.
+ * Nothing when the goal is cleared, when it did not change, or when no step is left open.
+ */
+export function staleTodoNote(previous: SessionGoal | null, goal: SessionGoal | null, todos: TodoItem[]): string {
+  if (!goal) return '';
+  const open = todos.filter((item) => item.status !== 'completed').length;
+  if (open === 0) return '';
+  if (previous && previous.objective === goal.objective) {
+    return goal.status === 'active'
+      ? ''
+      : `The goal is now ${goal.status}, but ${open} todo step${open === 1 ? ' is' : 's are'} still open: call todo_write to complete or drop ${open === 1 ? 'it' : 'them'}.`;
+  }
+  return `The goal changed while ${open} todo step${open === 1 ? ' is' : 's are'} still open, and the todo list is shown in the session header as this goal's plan: call todo_write now to rewrite it for the new goal.`;
+}
+
 export const SHORT_TITLE_MAX = 40;
 
 const FILLER = /^(?:please|kindly|let'?s|we need to|i want to|i need to|make sure(?: that)?|ensure(?: that)?|the|a|an)\s+/i;
