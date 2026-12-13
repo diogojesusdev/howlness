@@ -221,6 +221,21 @@ export function leadBlockWorkerIds(lead: SessionSummary, sessions: SessionSummar
 }
 
 /**
+ * The sub-agents every lead of a scope draws in its own block (the workspace's orchestrator, each change master):
+ * what the rail's session lists must leave out wherever they are listed, a change's group or "Other", because the
+ * lead's card already draws them. A worker whose spawner is an ordinary session stays in the list: it is nested
+ * under that session there.
+ */
+export function leadWorkerIds(sessions: SessionSummary[], scopeId: string): string[] {
+  const workers = new Set<string>();
+  for (const lead of sessions) {
+    if (lead.scopeId !== scopeId || !leadRole(lead)) continue;
+    for (const id of leadBlockWorkerIds(lead, sessions)) workers.add(id);
+  }
+  return [...workers];
+}
+
+/**
  * Whether a session is an orchestrator: one opened as such (`kind`), or a work session that runs the
  * Orchestrator agent preset.
  */

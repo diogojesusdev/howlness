@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -248,6 +248,21 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
   it('leaves an orphan worker to the list, and an archived one out of the block', () => {
     expect(leadBlockWorkerIds(lead, [lead, session('orphan', { parentId: 'gone' })])).toEqual([]);
     expect(leadBlockWorkerIds(lead, [lead, session('gone-worker', { parentId: 'orch', archivedAt: at(20) })])).toEqual([]);
+  });
+});
+
+describe('leadWorkerIds (the workers every lead draws, in any list)', () => {
+  const orch = session('orch', { kind: 'orchestrator' });
+  const master = session('master', { kind: 'orchestrator', openspec: { change: 'demo', stage: null } });
+  it('collects the workers of the orchestrator and of a change master alike', () => {
+    const list = [orch, master, session('w-orch', { parentId: 'orch' }), session('w-master', { parentId: 'master' }), session('mine')];
+    expect(leadWorkerIds(list, 'scope').sort()).toEqual(['w-master', 'w-orch']);
+  });
+  it('leaves an ordinary session\'s worker, a stage session\'s worker and another scope\'s lead out', () => {
+    const stage = session('stage', { openspec: { change: 'demo', stage: 'apply' } });
+    const otherLead = session('other-orch', { kind: 'orchestrator', scopeId: 'other' });
+    const list = [master, stage, otherLead, session('plain'), session('w-plain', { parentId: 'plain' }), session('w-stage', { parentId: 'stage' }), session('w-other', { parentId: 'other-orch', scopeId: 'other' })];
+    expect(leadWorkerIds(list, 'scope')).toEqual([]);
   });
 });
 

@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, leadWorkerIds, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -878,7 +878,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const spend = totals.spend}
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
-      {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
+      <!-- A sub-agent of a lead (the orchestrator, a change master) is drawn inside its spawner's card, in whatever
+           group the spawner sits, so it is never a row of a list here: not of a change's group, and not of "Other". -->
+      {@const inLeadBlock = new Set(leadWorkerIds(store.app?.sessions ?? [], scope.id))}
+      {@const sessions = (query.trim() ? all.filter((session) => matches(session.title)) : all).filter((session) => !inLeadBlock.has(session.id))}
       {@const groups = railGroups(scope, sessions)}
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
       {@const archivedAll = (archivedByScope.get(scope.id) ?? []).filter((session) => !inGroups.has(session.id))}
@@ -889,7 +892,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
       {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
-      {@const inLeadBlock = new Set(orchestrator ? leadBlockWorkerIds(orchestrator, store.app?.sessions ?? []) : [])}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" aria-label={scope.label}
@@ -1018,6 +1020,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupLead = Lead ? findChangeMaster(store.app?.sessions ?? [], scope.id, group.key) : null}
                   {@const inGroupBlock = new Set(groupLead ? leadBlockRows(groupLead, store.app?.sessions ?? []).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
+                  {@const groupRows = group.sessions.filter((session) => !inGroupBlock.has(session.id))}
                   {@const groupDone = groupArchived(group)}
                   {@const doneKey = `${groupKey}\narchived`}
                   <li class="hz-group">
@@ -1042,15 +1045,17 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                           </li>
                         {/if}
                         <!-- A sub-agent is a worker of a session, so it is a nested row even here, never a card of its own.
-                             The ones the orchestrator card draws in its own block are left out: they are listed once, there. -->
-                        {#each nestLaunched(group.sessions.filter((session) => !inLeadBlock.has(session.id) && !inGroupBlock.has(session.id))) as row (row.session.id)}
+                             The ones the group's lead draws in its own block are left out: they are listed once, there. -->
+                        {#each nestLaunched(groupRows) as row (row.session.id)}
                           {#if describe && !row.worker}
                             {@render sessionCard(scope.id, row.session, describe(row.session))}
                           {:else}
                             {@render sessionRow(scope.id, row.session, false, row.nested, row.worker)}
                           {/if}
                         {/each}
-                        {#if describe && group.sessions.length === 0 && !query.trim()}
+                        <!-- Only with nothing of its own to list: what the lead's card draws (a worker of a change master
+                             with no session of the change yet) is already on screen above this line. -->
+                        {#if describe && groupRows.length === 0 && inGroupBlock.size === 0 && !query.trim()}
                           <li class="ws-faint small hz-group-empty">
                             {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the change master, or start a stage.'}
                           </li>
@@ -1087,7 +1092,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {/each}
             {:else}
               <!-- A row and the ones it launched are one block: dragging moves them together (see railBlocks). -->
-              {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id) && !inLeadBlock.has(session.id))))}
+              {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))))}
               {#each blocks as block (block.rootId)}
                 {#each block.rows as row (row.session.id)}
                   {@render sessionRow(scope.id, row.session, false, row.nested, row.worker, rowDrag(scope.id, blocks, block, row))}
