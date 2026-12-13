@@ -442,6 +442,13 @@ export class SessionHost {
   #leads = new LeadLocks();
   /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
   #spawning = new Map<string, number>();
+  /**
+   * Where this host keeps its files, fixed when it is created. The index is written from a timer, so reading
+   * `paths` again at write time would follow a data directory that changed in between (a test restoring
+   * `HOWLNESS_DATA_DIR`) and put this host's few sessions over the real index.
+   */
+  readonly #indexFile = paths.sessionIndex();
+  readonly #sessionsDir = paths.sessionsDir();
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
@@ -508,7 +515,15 @@ export class SessionHost {
   // ---------- persistence ----------
 
   #load(): void {
-    const list = readJson<SessionRecord[]>(paths.sessionIndex(), []);
+    const list = readJson<SessionRecord[]>(this.#indexFile, []);
+    // One copy of the index as it was at start, so a bad write by anything can be undone by hand.
+    if (list.length) {
+      try {
+        fs.copyFileSync(this.#indexFile, `${this.#indexFile}.bak`);
+      } catch {
+        // a backup that cannot be written must not stop the boot
+      }
+    }
     let changed = false;
     const settleDead: SessionRecord[] = [];
     const wasLive = new Set<string>();
@@ -577,7 +592,7 @@ export class SessionHost {
   #flush(): void {
     if (!this.#dirty) return;
     this.#dirty = false;
-    writeJson(paths.sessionIndex(), [...this.#records.values()], false);
+    writeJson(this.#indexFile, [...this.#records.values()], false);
   }
 
   #meta(record: SessionRecord): SessionMeta {
@@ -589,7 +604,7 @@ export class SessionHost {
       if (!Array.isArray(cached.artifacts)) cached.artifacts = [];
       return cached;
     }
-    const stored = readJson<Partial<SessionMeta>>(paths.sessionMeta(record.id), {});
+    const stored = readJson<Partial<SessionMeta>>(this.#metaFile(record.id), {});
     const meta: SessionMeta = {
       questions: stored.questions ?? [],
       approvals: stored.approvals ?? [],
@@ -605,7 +620,11 @@ export class SessionHost {
 
   #saveMeta(record: SessionRecord, meta: SessionMeta): void {
     this.#metas.set(record.id, meta);
-    writeJson(paths.sessionMeta(record.id), meta);
+    writeJson(this.#metaFile(record.id), meta);
+  }
+
+  #metaFile(id: string): string {
+    return path.join(this.#sessionsDir, `${id}.meta.json`);
   }
 
   // ---------- hooks ----------
@@ -3886,7 +3905,7 @@ export class SessionHost {
     this.#save();
     this.#flush();
     void this.#ui?.closeSession(sessionId);
-    fs.rmSync(paths.sessionMeta(sessionId), { force: true });
+    fs.rmSync(this.#metaFile(sessionId), { force: true });
     fs.rmSync(paths.sessionArtifacts(sessionId), { recursive: true, force: true });
     this.#artifacts.announce(record.scopeId);
     this.#timeline.remove(sessionId);
