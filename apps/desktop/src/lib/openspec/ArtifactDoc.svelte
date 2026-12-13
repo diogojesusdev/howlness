@@ -145,7 +145,7 @@ async function save(force = false) {
     {#if children}
       <div class="ws-seg" role="group" aria-label="View">
         <button type="button" aria-pressed={view === 'diff'} onclick={() => (view = 'diff')}>Diff</button>
-        <button type="button" aria-pressed={view === 'doc'} onclick={() => (view = 'doc')}>Document</button>
+        <button type="button" aria-pressed={view === 'doc'} onclick={() => (view = 'doc')}>Editor</button>
       </div>
     {/if}
     <span class="grow"></span>
