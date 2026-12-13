@@ -5,7 +5,7 @@ import { fmtDuration } from '../format';
 import { api } from '../api';
 import { toolSessions } from '../related';
 import { toolFolds } from '../foldState.svelte';
-import { toolArgText, toolDisplayName, toolRowText, toolRowTitle } from '../toolText';
+import { planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
@@ -41,7 +41,12 @@ const argText = $derived(toolArgText(item.args));
 
 /** The whole line, for the tooltip; the row shows it without the root and with long paths cut through the middle. */
 const fullTitle = $derived(toolRowTitle(item.title, item.args));
-const shownTitle = $derived(toolRowText(item.title, item.args, root));
+const planText = $derived(planToolText(item.name, item.args));
+const shownTitle = $derived(planText ?? toolRowText(item.title, item.args, root));
+/** What the call came to, at the end of its row. */
+const outcome = $derived(toolOutcome(item.name, item.ok, item.resultText));
+/** A todo_write call's steps, drawn as the checklist the agent wrote instead of its raw arguments. */
+const steps = $derived(item.name === 'todo_write' ? todoLines(item.args) : []);
 const displayName = $derived(toolDisplayName(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
@@ -65,6 +70,7 @@ const elapsedMs = $derived.by(() => {
   <summary title={fullTitle || undefined}>
     <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
     <span class="hl-tool-title">{shownTitle}</span>
+    {#if outcome}<span class={`hl-tool-outcome ${item.ok === false ? 'bad' : ''}`} title={item.ok === false ? 'Why it failed' : 'What it came to'}>{outcome}</span>{/if}
     {#if item.images?.length}<span class="hl-tool-shot" title="screenshot"><Icon name="image" size={12} /></span>{/if}
     {#if pending}<Spinner size={11} />
     {:else if item.ok === true}<span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
@@ -73,7 +79,14 @@ const elapsedMs = $derived.by(() => {
     {:else if item.durationMs}<span class="ws-faint small">{fmtDuration(item.durationMs)}</span>{/if}
   </summary>
   <div class="hl-tool-body">
-    {#if argText}
+    {#if steps.length > 0}
+      <div class="ws-block-label">Todo list</div>
+      <ul class="hl-tool-steps">
+        {#each steps as step, index (index)}
+          <li class={step.status}><span class="hl-tool-step-mark" aria-hidden="true">{step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '▸' : '○'}</span>{step.content}</li>
+        {/each}
+      </ul>
+    {:else if argText}
       <div class="ws-block-label">Call</div>
       <pre class="hl-tool-args">{argText}</pre>
     {/if}
@@ -106,6 +119,13 @@ const elapsedMs = $derived.by(() => {
   .hl-tool-sessions { margin: -2px 0 4px 14px; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
+  .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
+  .hl-tool-outcome.bad { color: var(--error); }
+  .hl-tool-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; font-size: 12px; }
+  .hl-tool-steps li { display: flex; gap: 6px; color: var(--muted); }
+  .hl-tool-steps li.in_progress { color: var(--accent); }
+  .hl-tool-steps li.completed { color: var(--faint); text-decoration: line-through; }
+  .hl-tool-step-mark { flex: none; width: 10px; text-align: center; }
   .hl-tool-running { display: inline-flex; align-items: center; gap: 6px; }
   .hl-tool-elapsed { font-variant-numeric: tabular-nums; }
   .hl-tool-shot { display: inline-flex; align-items: center; color: var(--muted); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutPaths, midPath, relativeToRoot, rootLabel, shortPath, stripRootCd, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
+import { cutPaths, midPath, planToolText, relativeToRoot, rootLabel, shortPath, stripRootCd, todoLines, toolOutcome, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
 
 const ROOT = 'C:/Users/dijes/Desktop/Current/PG/_Self/AI Research/howlness';
 const WORKTREE = `${ROOT}/.worktrees/tool-rows`;
@@ -142,5 +142,68 @@ describe('midPath', () => {
     expect(midPath('C:\\Users\\dijes\\Desktop\\Current\\proj')).toBe('C:\\…\\Current\\proj');
     expect(midPath('C:\\Users\\dijes\\proj\\')).toBe('C:\\Users\\dijes\\proj');
     expect(midPath('')).toBe('');
+  });
+});
+
+describe('toolOutcome', () => {
+  it('says why a call failed, by the first line of what it printed', () => {
+    expect(toolOutcome('bash', false, '\nError: ENOENT: no such file\n  at open')).toBe('Error: ENOENT: no such file');
+    expect(toolOutcome('read', false, '')).toBe('failed');
+  });
+
+  it('counts what a read, a search and a command brought back', () => {
+    expect(toolOutcome('read', true, 'a\nb\nc')).toBe('3 lines');
+    expect(toolOutcome('read', true, 'one')).toBe('1 line');
+    expect(toolOutcome('grep', true, 'a.ts:1: x\nb.ts:2: y')).toBe('2 results');
+    expect(toolOutcome('grep', true, '')).toBe('nothing found');
+    expect(toolOutcome('find', true, 'No matches found')).toBe('nothing found');
+    expect(toolOutcome('bash', true, '')).toBe('no output');
+    expect(toolOutcome('bash', true, 'done')).toBe('done');
+    expect(toolOutcome('bash', true, 'a\nb\nc\n')).toBe('3 lines of output');
+  });
+
+  it('has nothing to say for a running call or a tool whose tick is enough', () => {
+    expect(toolOutcome('bash', undefined, undefined)).toBe('');
+    expect(toolOutcome('edit', true, 'Edited file')).toBe('');
+    expect(toolOutcome('todo_write', true, 'Todo list updated.')).toBe('');
+    expect(toolOutcome('start_session', true, 'Started')).toBe('');
+  });
+
+  it('cuts a long line', () => {
+    expect(toolOutcome('bash', false, 'x'.repeat(200))).toHaveLength(70);
+  });
+});
+
+describe('the plan tools', () => {
+  const todos = [
+    { content: 'Read the code', status: 'completed' },
+    { content: 'Write the fix', status: 'in_progress' },
+    { content: 'Land it', status: 'pending' },
+    { content: '   ' },
+  ];
+
+  it('reads the steps of a todo_write call, dropping blank ones', () => {
+    expect(todoLines({ todos })).toEqual([
+      { content: 'Read the code', status: 'completed' },
+      { content: 'Write the fix', status: 'in_progress' },
+      { content: 'Land it', status: 'pending' },
+    ]);
+    expect(todoLines({})).toEqual([]);
+    expect(todoLines(null)).toEqual([]);
+  });
+
+  it('summarises a todo_write as progress and the step in hand', () => {
+    expect(planToolText('todo_write', { todos })).toBe('1/3 done · ▸ Write the fix');
+    expect(planToolText('todo_write', { todos: [] })).toBe('todo list cleared');
+  });
+
+  it('summarises set_goal as the objective, with a status that is not active', () => {
+    expect(planToolText('set_goal', { objective: 'Ship it' })).toBe('Ship it');
+    expect(planToolText('set_goal', { objective: 'Ship it', status: 'done' })).toBe('Ship it (done)');
+    expect(planToolText('set_goal', { objective: '' })).toBe('goal cleared');
+  });
+
+  it('leaves every other tool to its call line', () => {
+    expect(planToolText('bash', { command: 'ls' })).toBeNull();
   });
 });

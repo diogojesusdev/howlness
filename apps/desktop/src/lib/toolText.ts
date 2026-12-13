@@ -132,3 +132,74 @@ export function toolShowsRoot(title: string, args: unknown, root: string): boole
 export function rootLabel(root: string): string {
   return rootBase(root).split('/').pop() || root;
 }
+
+const OUTCOME_MAX = 70;
+
+const firstLine = (text: string): string => text.split('\n').map((line) => line.trim()).find(Boolean) ?? '';
+const nonEmptyLines = (text: string): number => text.split('\n').filter((line) => line.trim()).length;
+const clipLine = (text: string, max = OUTCOME_MAX): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What a finished call came to, in a few words for the end of its row, so a reader scanning a group does not open every
+ * row to learn whether it found anything: a failure says why, a read how long it was, a search how many hits, a command
+ * how much it printed. A call that is still running, or whose result says nothing worth a row, has none.
+ */
+export function toolOutcome(name: string, ok: boolean | undefined, resultText: string | undefined): string {
+  if (ok === undefined && !resultText) return '';
+  const text = (resultText ?? '').trim();
+  if (ok === false) return clipLine(firstLine(text) || 'failed');
+  const tool = name.toLowerCase();
+  if (tool.includes('todo_write') || tool.startsWith('set_') || tool.includes('edit') || tool.includes('write')) return '';
+  if (tool.includes('read')) return text ? plural(text.split('\n').length, 'line') : 'empty';
+  if (tool.includes('grep') || tool.includes('find') || tool.includes('glob') || tool === 'ls') {
+    const count = nonEmptyLines(text);
+    return count === 0 || /^no (matches|files|results)/i.test(text) ? 'nothing found' : plural(count, 'result');
+  }
+  if (tool.includes('bash') || tool.includes('shell') || tool.includes('power')) {
+    const lines = nonEmptyLines(text);
+    if (lines === 0) return 'no output';
+    return lines === 1 ? clipLine(firstLine(text)) : `${plural(lines, 'line')} of output`;
+  }
+  return '';
+}
+
+export interface TodoLine {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+/** The steps a `todo_write` call carries, as the plan tool would store them; anything else in the list is dropped. */
+export function todoLines(args: unknown): TodoLine[] {
+  const list = (args as { todos?: unknown } | null | undefined)?.todos;
+  if (!Array.isArray(list)) return [];
+  const lines: TodoLine[] = [];
+  for (const entry of list) {
+    const content = typeof (entry as { content?: unknown })?.content === 'string' ? (entry as { content: string }).content.trim() : '';
+    if (!content) continue;
+    const status = (entry as { status?: unknown }).status;
+    lines.push({ content, status: status === 'completed' || status === 'in_progress' ? status : 'pending' });
+  }
+  return lines;
+}
+
+/**
+ * The row text of the plan tools, which say more than their raw arguments: the list as "3/7 done" with the step in
+ * progress, the goal as its objective and status. Null for any other tool, which uses the call line.
+ */
+export function planToolText(name: string, args: unknown): string | null {
+  if (name === 'todo_write') {
+    const lines = todoLines(args);
+    if (lines.length === 0) return 'todo list cleared';
+    const done = lines.filter((line) => line.status === 'completed').length;
+    const current = lines.find((line) => line.status === 'in_progress');
+    return `${done}/${lines.length} done${current ? ` · ▸ ${current.content}` : ''}`;
+  }
+  if (name === 'set_goal') {
+    const value = (args ?? {}) as { objective?: unknown; status?: unknown };
+    const objective = typeof value.objective === 'string' ? value.objective.trim() : '';
+    if (!objective) return 'goal cleared';
+    return `${objective}${typeof value.status === 'string' && value.status !== 'active' ? ` (${value.status})` : ''}`;
+  }
+  return null;
+}
