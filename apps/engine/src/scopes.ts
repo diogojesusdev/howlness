@@ -276,12 +276,13 @@ export class ScopeStore {
     }
     await fetchOrigin(dir).catch(() => false);
     if (await isClean(dir)) {
-      const status = await repoStatus(dir);
+      // Fresh: the answer decides a checkout, and the previous line may already be stale after `fetch`.
+      const status = await repoStatus(dir, { fresh: true });
       const base = status.defaultBranch;
       if (base && status.branch !== base) {
         await exec('git', ['checkout', '-q', base], { cwd: dir });
       }
-      const current = await repoStatus(dir);
+      const current = await repoStatus(dir, { fresh: true });
       if (current.branch && current.defaultBranch && current.branch === current.defaultBranch) {
         await exec('git', ['merge', '--ff-only', `origin/${current.defaultBranch}`], { cwd: dir });
       }
@@ -323,8 +324,9 @@ export class ScopeStore {
     const startedAt = performance.now();
     const cloneDir = await this.ensureCwd(scope);
     // One status read gives the base branch; passing it down avoids three more
-    // git discovery rounds (each spawn costs 300-600ms on Windows).
-    const status = await repoStatus(cloneDir);
+    // git discovery rounds (each spawn costs 300-600ms on Windows). Fresh: a worktree cut from a stale branch would
+    // be cut from the wrong base.
+    const status = await repoStatus(cloneDir, { fresh: true });
     const base = status.defaultBranch ?? 'main';
     if (status.branch && status.branch !== base) {
       throw fail(`The clone is not on its default branch (${status.branch}); it cannot cut a worktree now`, 409);

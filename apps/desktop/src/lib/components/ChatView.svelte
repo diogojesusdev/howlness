@@ -341,6 +341,9 @@ const strip = $derived.by(() => {
 });
 const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 
+/** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
+let pinFrame = 0;
+
 $effect(() => {
   // keep the thread pinned to the bottom while following it
   if (follow && scroller) {
@@ -350,7 +353,12 @@ $effect(() => {
     void liveText.length;
     void store.questions.length;
     void store.approvals.length;
-    requestAnimationFrame(() => {
+    // One pin per frame, not one per update: `scrollHeight` forces a layout of the whole thread, and a streaming line
+    // can update several times before the browser paints (the live text, the tool line, the metrics), which measured
+    // as repeated layouts on a long thread while several sessions ran.
+    if (pinFrame) return;
+    pinFrame = requestAnimationFrame(() => {
+      pinFrame = 0;
       if (scroller && mayStick(follow, selectionInThread)) scroller.scrollTop = scroller.scrollHeight;
     });
   }

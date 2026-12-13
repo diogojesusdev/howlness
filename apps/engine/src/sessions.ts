@@ -2567,10 +2567,13 @@ export class SessionHost {
   }
 
   /** The text of every non-image attachment, formatted for the model. */
-  /** Branch and dirtiness of the session folder; null when it is not a git checkout. */
+  /**
+   * Branch and dirtiness of the session folder; null when it is not a git checkout. The default branch is not asked
+   * for: this is one git process per turn already, and the line says nothing about it.
+   */
   async #repoContext(record: SessionRecord): Promise<RepoContext | null> {
     try {
-      const status = await repoStatus(record.cwd);
+      const status = await repoStatus(record.cwd, { defaultBranch: null });
       if (!status.branch) return null;
       return { branch: status.branch, changed: status.changed, detached: status.detached, worktree: record.worktree ?? null };
     } catch {
@@ -3872,7 +3875,7 @@ export class SessionHost {
       );
     }
     try {
-      const status = await repoStatus(record.cwd);
+      const status = await repoStatus(record.cwd, { defaultBranch: null });
       lines.push(`Working folder: ${record.cwd}${status.branch ? ` on ${status.branch}` : ''}${status.changed ? `, ${status.changed} uncommitted` : ''}`);
     } catch {
       // not a git folder

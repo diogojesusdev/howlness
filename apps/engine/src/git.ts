@@ -28,42 +28,97 @@ export async function detectDefaultBranch(dir: string): Promise<string | null> {
   return null;
 }
 
-export async function repoStatus(dir: string, options: { defaultBranch?: string | null } = {}): Promise<RepoStatus> {
+/**
+ * How long an answer is reused. Every `repoStatus` is a git process, and a session asks for its folder's status on
+ * every turn (the branch line at the top of the prompt) while the source control panel asks per checkout: with
+ * several sessions streaming that was a burst of processes competing with the turns themselves. A couple of seconds
+ * is invisible in a branch line and lets one answer serve every session in the folder.
+ */
+const STATUS_TTL_MS = 2000;
+/** A repository's default branch changes when someone creates one by hand: a minute of staleness is plenty. */
+const DEFAULT_BRANCH_TTL_MS = 60_000;
+const STATUS_CACHE_LIMIT = 200;
+
+interface CacheEntry<T> { at: number; value: Promise<T> }
+
+const statusCache = new Map<string, CacheEntry<RepoStatus>>();
+const defaultBranchCache = new Map<string, CacheEntry<string | null>>();
+const remoteCache = new Map<string, CacheEntry<{ host: string; repo: string } | null>>();
+
+/** Drops the oldest half when a cache grows past its limit, so a long-running engine cannot collect folders forever. */
+function prune(map: Map<string, { at: number }>): void {
+  if (map.size <= STATUS_CACHE_LIMIT) return;
+  const entries = [...map.entries()].sort((a, b) => a[1].at - b[1].at);
+  for (const [key] of entries.slice(0, Math.floor(entries.length / 2))) map.delete(key);
+}
+
+/**
+ * One value per key, reused for `ttlMs`. The promise is what is kept, so callers that ask in the same tick share the
+ * single git process instead of starting one each.
+ */
+function memo<T>(cache: Map<string, CacheEntry<T>>, ttlMs: number, key: string, read: () => Promise<T>): Promise<T> {
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.at < ttlMs) return cached.value;
+  const value = read();
+  cache.set(key, { at: Date.now(), value });
+  value.catch(() => {
+    if (cache.get(key)?.value === value) cache.delete(key);
+  });
+  prune(cache);
+  return value;
+}
+
+/** `detectDefaultBranch` behind a short cache: it is asked for by anything that shows a repository's branch. */
+export function detectDefaultBranchCached(dir: string): Promise<string | null> {
+  return memo(defaultBranchCache, DEFAULT_BRANCH_TTL_MS, dir, () => detectDefaultBranch(dir));
+}
+
+/**
+ * The checkout's branch, upstream, ahead/behind and uncommitted file count.
+ *
+ * `fresh` reads the disk now instead of reusing an answer up to `STATUS_TTL_MS` old: it is for a caller that has just
+ * changed the checkout (a checkout, a merge, a landing) and would act on the answer. `defaultBranch` passes a known
+ * answer (or null to skip the question); otherwise the cached detection fills it in.
+ */
+export function repoStatus(dir: string, options: { defaultBranch?: string | null; fresh?: boolean } = {}): Promise<RepoStatus> {
+  const key = `${dir}\u0000${'defaultBranch' in options ? String(options.defaultBranch) : ''}`;
+  if (options.fresh) return memo(statusCache, 0, key, () => readRepoStatus(dir, options.defaultBranch));
+  return memo(statusCache, STATUS_TTL_MS, key, () => readRepoStatus(dir, options.defaultBranch));
+}
+
+async function readRepoStatus(dir: string, defaultBranch?: string | null): Promise<RepoStatus> {
   const empty: RepoStatus = {
     branch: null, upstream: null, defaultBranch: null, ahead: 0, behind: 0, changed: 0, detached: false, unpublished: false,
   };
-  if (!fs.existsSync(path.join(dir, '.git')) && !fs.existsSync(path.join(dir, 'HEAD'))) {
+  // One process for the branch, the upstream, ahead/behind and the changed files: it used to be four, one after the
+  // other, on every turn of every session.
+  const status = await exec('git', ['status', '--porcelain=v2', '--branch'], { cwd: dir });
+  if (status.code !== 0) {
     const inside = await exec('git', ['rev-parse', '--is-inside-work-tree'], { cwd: dir });
     if (inside.code !== 0 || inside.stdout.trim() !== 'true') return { ...empty, error: 'not a git repository' };
+    return { ...empty, error: status.stderr.trim() || 'git status failed' };
   }
-  const branchResult = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir });
-  const branch = branchResult.code === 0 ? branchResult.stdout.trim() : null;
-  if (!branch || branch === 'HEAD') {
+  const lines = status.stdout.split('\n');
+  const field = (name: string): string => {
+    const prefix = `# ${name} `;
+    const line = lines.find((entry) => entry.startsWith(prefix));
+    return line ? line.slice(prefix.length).trim() : '';
+  };
+  const head = field('branch.head');
+  const changed = lines.filter((line) => line.trim().length > 0 && !line.startsWith('#')).length;
+  if (!head || head === '(detached)') {
+    // `--short` is the only thing the porcelain header does not carry, and a detached HEAD is rare.
     const sha = await exec('git', ['rev-parse', '--short', 'HEAD'], { cwd: dir });
     return { ...empty, detached: true, branch: sha.code === 0 ? `detached@${sha.stdout.trim()}` : null };
   }
-  const upstreamResult = await exec('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], { cwd: dir });
-  const upstream = upstreamResult.code === 0 ? upstreamResult.stdout.trim() : null;
-  let ahead = 0;
-  let behind = 0;
-  if (upstream) {
-    const counts = await exec('git', ['rev-list', '--left-right', '--count', '@{u}...HEAD'], { cwd: dir });
-    if (counts.code === 0) {
-      const [behindText, aheadText] = counts.stdout.trim().split(/\s+/);
-      behind = Number(behindText) || 0;
-      ahead = Number(aheadText) || 0;
-    }
-  }
-  const statusResult = await exec('git', ['status', '--porcelain'], { cwd: dir });
-  const changed = statusResult.code === 0
-    ? statusResult.stdout.split('\n').filter((line) => line.trim().length > 0).length
-    : 0;
+  const upstream = field('branch.upstream') || null;
+  const counts = /^# branch\.ab \+(\d+) -(\d+)$/m.exec(status.stdout);
   return {
-    branch,
+    branch: head,
     upstream,
-    defaultBranch: 'defaultBranch' in options ? options.defaultBranch ?? null : await detectDefaultBranch(dir),
-    ahead,
-    behind,
+    defaultBranch: defaultBranch !== undefined ? defaultBranch ?? null : await detectDefaultBranchCached(dir),
+    ahead: counts ? Number(counts[1]) || 0 : 0,
+    behind: counts ? Number(counts[2]) || 0 : 0,
     changed,
     detached: false,
     unpublished: !upstream,
@@ -116,6 +171,14 @@ export function parseRemoteUrl(url: string): { host: string; repo: string } | nu
 export async function remoteRepo(dir: string): Promise<{ host: string; repo: string } | null> {
   const result = await exec('git', ['remote', 'get-url', 'origin'], { cwd: dir });
   return result.code === 0 ? parseRemoteUrl(result.stdout) : null;
+}
+
+/**
+ * `remoteRepo` behind a cache of the same length as the default branch's: a remote URL is set once, and the source
+ * control panel asks for every checkout it lists (one git process each, on every poll).
+ */
+export function remoteRepoCached(dir: string): Promise<{ host: string; repo: string } | null> {
+  return memo(remoteCache, DEFAULT_BRANCH_TTL_MS, dir, () => remoteRepo(dir).catch(() => null));
 }
 
 export async function branchExists(dir: string, branch: string): Promise<boolean> {

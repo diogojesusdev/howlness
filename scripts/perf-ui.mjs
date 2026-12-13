@@ -1,6 +1,12 @@
 /**
  * UI performance probe: serves the built SPA, drives it in headless Chromium and
- * reports startup timings plus CPU cost while sessions stream.
+ * reports startup timings, CPU cost while sessions stream, and the composer's
+ * input latency (keypress to the frame that shows it) while idle and while
+ * several sessions stream at once.
+ *
+ * The input latency is what a person feels when the rail gets busy: it is
+ * measured with real key events through CDP, one character and one Backspace
+ * per sample, never Enter.
  *
  * The engine must already be running with the mock provider on the port/token the
  * SPA was built with (8787 / dev-token by default):
@@ -93,7 +99,8 @@ const server = createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
 
-const browser = await chromium.launch({ headless: true });
+// E2E uses the system Chrome (no downloaded browser is kept in this repo).
+const browser = await chromium.launch({ headless: true, channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1320, height: 840 } });
 const cdp = await page.context().newCDPSession(page);
 await cdp.send('Performance.enable');
@@ -117,6 +124,9 @@ await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => !document.body.textContent?.includes('Starting the engine'), null, { timeout: 60000 });
 await page.waitForSelector('.ws-chat', { timeout: 60000 });
 const readyMs = Date.now() - navigationStarted;
+// Open the session under test: the window comes up with nothing selected.
+await page.locator('.hz-sess-open').filter({ hasText: session.title ?? '' }).first().click();
+await page.waitForSelector('.ws-composer textarea', { timeout: 60000 });
 await page.waitForSelector('.hl-thread, .ws-chat', { timeout: 60000 });
 const firstPaint = await page.evaluate(() => {
   const entry = performance.getEntriesByType('paint').find((item) => item.name === 'first-contentful-paint');
@@ -129,6 +139,32 @@ const trim = (value) => Number(value.toFixed(3));
 const boot = await metrics();
 await sleep(3000);
 const idle = await metrics();
+
+/** Types a character and a Backspace, and reads the keypress→frame latency the page recorded. */
+async function typeSamples(count) {
+  await page.evaluate(() => {
+    window.__typing = [];
+    const composer = document.querySelector('.ws-composer textarea');
+    if (!composer || composer.dataset.typingProbe) return;
+    composer.dataset.typingProbe = '1';
+    composer.addEventListener('keydown', () => {
+      const startedAt = performance.now();
+      requestAnimationFrame(() => window.__typing.push(performance.now() - startedAt));
+    });
+  });
+  await page.click('.ws-composer textarea');
+  for (let index = 0; index < count; index += 1) {
+    await page.keyboard.type('x');
+    await page.keyboard.press('Backspace');
+    await sleep(70);
+  }
+  const samples = await page.evaluate(() => window.__typing ?? []);
+  const sorted = [...samples].sort((a, b) => a - b);
+  const at = (q) => (sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))].toFixed(1)) : null);
+  return { n: sorted.length, p50: at(0.5), p95: at(0.95), max: at(1) };
+}
+
+const typingIdle = await typeSamples(10);
 
 // Start `streams` concurrent turns; the UI shows the first one.
 const all = [session, ...extra];
@@ -148,12 +184,30 @@ await page.evaluate(() => {
   };
   requestAnimationFrame(tick);
 });
-await sleep(seconds * 1000);
+// A CPU profile of the page for the streaming window: it says which rendering work the streams actually cost.
+const profileFile = path.join(root, '.tmp-perf', 'runs', `ui-${streams}.cpuprofile`);
+if (valueOf('--profile', '1') === '1') {
+  fs.mkdirSync(path.dirname(profileFile), { recursive: true });
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+  await cdp.send('Profiler.start');
+}
+
+// Type while every session streams, then let the rest of the window run undisturbed.
+const typingStarted = Date.now();
+const typingStreaming = await typeSamples(10);
+await sleep(Math.max(0, seconds * 1000 - (Date.now() - typingStarted)));
 const streaming = await metrics();
 const perf = await page.evaluate(() => window.__perf);
+let pageProfile = null;
+if (valueOf('--profile', '1') === '1') {
+  pageProfile = (await cdp.send('Profiler.stop')).profile;
+  fs.writeFileSync(profileFile, JSON.stringify(pageProfile));
+}
 
 const report = {
   engine: engineBase,
+  typing: { idle: typingIdle, streaming: typingStreaming },
   sessionsStreaming: all.length,
   startup: {
     navigationToChatMs: readyMs,
@@ -176,6 +230,7 @@ const report = {
     frames: perf.frames,
     maxFrameGapMs: trim(perf.maxFrameGap),
     jsHeapMbEnd: trim((streaming.JSHeapUsedSize ?? 0) / 1048576),
+    profile: pageProfile ? path.relative(root, profileFile) : null,
   },
 };
 console.log(JSON.stringify(report, null, 2));

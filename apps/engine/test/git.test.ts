@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { installPushGuard, parseRemoteUrl, remoteRepo, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
+import { detectDefaultBranchCached, installPushGuard, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
 import { tempDir } from './helpers/tmp.js';
 
 describe('remote URLs', () => {
@@ -76,6 +76,72 @@ describe('safe worktree removal', () => {
   it('reads the GitHub repository of a folder from its origin', async () => {
     git(clone, 'remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
     expect(await remoteRepo(clone)).toEqual({ host: 'github.com', repo: 'acme/widgets' });
+  });
+});
+
+/**
+ * The checkout's status: one `git status --porcelain=v2 --branch` answers branch, upstream, ahead/behind and the
+ * changed files, and the answer is reused for a couple of seconds because every session asks on every turn.
+ */
+describe('repository status', () => {
+  let root = '';
+  let clone = '';
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const commit = (cwd: string, file: string, text: string) => {
+    fs.writeFileSync(path.join(cwd, file), text);
+    git(cwd, 'add', '-A');
+    git(cwd, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', `change ${file}`);
+  };
+
+  beforeAll(() => {
+    root = tempDir('git-status-');
+    const origin = path.join(root, 'origin.git');
+    git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+    clone = path.join(root, 'clone');
+    git(root, 'clone', '-q', origin, clone);
+    git(clone, 'checkout', '-q', '-b', 'main');
+    commit(clone, 'README.md', '# demo\n');
+    git(clone, 'push', '-q', 'origin', 'main');
+    git(clone, 'branch', '--set-upstream-to=origin/main', 'main');
+  });
+
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  it('reads the branch, its upstream, ahead/behind and the changed files', async () => {
+    expect(await repoStatus(clone, { fresh: true })).toMatchObject({
+      branch: 'main', upstream: 'origin/main', ahead: 0, behind: 0, changed: 0, detached: false, unpublished: false,
+    });
+    commit(clone, 'a.ts', 'const a = 1;\n');
+    fs.writeFileSync(path.join(clone, 'draft.txt'), 'wip\n');
+    expect(await repoStatus(clone, { fresh: true })).toMatchObject({ branch: 'main', ahead: 1, behind: 0, changed: 1 });
+  });
+
+  it('names a detached HEAD by its commit', async () => {
+    const head = git(clone, 'rev-parse', '--short', 'HEAD').trim();
+    git(clone, 'checkout', '-q', '--detach');
+    expect(await repoStatus(clone, { fresh: true })).toMatchObject({ detached: true, branch: `detached@${head}` });
+    git(clone, 'checkout', '-q', 'main');
+  });
+
+  it('fills the default branch in from the cached detection, unless the caller passes one', async () => {
+    expect(await detectDefaultBranchCached(clone)).toBe('main');
+    expect(await repoStatus(clone, { fresh: true })).toMatchObject({ defaultBranch: 'main' });
+    expect(await repoStatus(clone, { defaultBranch: null, fresh: true })).toMatchObject({ defaultBranch: null });
+  });
+
+  it('reuses an answer for a moment, and reads the disk again when asked to', async () => {
+    const first = await repoStatus(clone, { fresh: true });
+    expect(first.changed).toBe(1);
+    fs.rmSync(path.join(clone, 'draft.txt'));
+    // The disk changed, the answer has not: eight sessions asking at once share one git process instead of eight.
+    expect((await repoStatus(clone)).changed).toBe(first.changed);
+    expect((await repoStatus(clone, { fresh: true })).changed).toBe(first.changed - 1);
+  });
+
+  it('answers for a folder inside a repository, not only its root', async () => {
+    const nested = path.join(clone, 'nested', 'deeper');
+    fs.mkdirSync(nested, { recursive: true });
+    expect(await repoStatus(nested, { fresh: true })).toMatchObject({ branch: 'main', detached: false });
   });
 });
 

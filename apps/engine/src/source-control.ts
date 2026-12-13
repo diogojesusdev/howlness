@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { remoteRepo, repoStatus, worktreeRemovalBlock } from './git.js';
+import { remoteRepoCached, repoStatus, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -248,7 +248,7 @@ function checkoutsOf(deps: SourceControlDeps, scope: Scope): Checkout[] {
 /** A folder scope has no repo of its own: its `origin` tells which GitHub repository it is. */
 async function withRemote(checkout: Checkout): Promise<Checkout> {
   if (checkout.host && checkout.repo) return checkout;
-  const remote = await remoteRepo(checkout.path).catch(() => null);
+  const remote = await remoteRepoCached(checkout.path);
   return remote ? { ...checkout, host: remote.host, repo: remote.repo } : checkout;
 }
 
@@ -382,7 +382,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       if (given) {
         candidates.add(given);
       } else {
-        const own = scope.host ?? (await remoteRepo(scope.path).catch(() => null))?.host;
+        const own = scope.host ?? (await remoteRepoCached(scope.path))?.host;
         if (own) candidates.add(own);
         for (const host of deps.hosts.available().hosts) candidates.add(host);
         if (candidates.size === 0) candidates.add('github.com');
