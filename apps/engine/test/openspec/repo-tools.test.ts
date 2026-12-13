@@ -90,6 +90,19 @@ describe('the openspec_repos tool', () => {
     expect(text).toContain('The workspace has no code repos set up yet');
   });
 
+  it('works on the workspace repos until the change picks its own', async () => {
+    const api = { kind: 'repo', host: 'github.com', repo: 'acme/api' } as const;
+    const web = { kind: 'repo', host: 'github.com', repo: 'acme/web' } as const;
+    settings.setRepos('f-store', [api, web]);
+    const text = await bridge().repos!({ action: 'list' });
+    expect(text).toContain('Change harden-auth works in:');
+    expect(text).toContain('- acme/api');
+    expect(text).toContain('- acme/web');
+    // Removing one starts the change's own pick from what it showed.
+    await bridge().repos!({ action: 'remove', repos: ['github.com/acme/web'] });
+    expect(settings.changeRepos('f-store', 'harden-auth').map(repoTargetKey)).toEqual([repoTargetKey(api)]);
+  });
+
   it('records a folder and a remote repo for the change, adding the workspaces they need', async () => {
     const app = tempDir('repos-tool-app-');
     try {

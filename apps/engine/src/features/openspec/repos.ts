@@ -576,9 +576,13 @@ export class TargetRepos {
 
   // ---------- a change's repos ----------
 
-  /** The repos a change targets right now (empty for a store until someone picks them). */
+  /**
+   * The repos a change targets right now: its own pick, else the store's workspace repos (the setup the user already
+   * gave, e.g. from REPOS.md), so a new change works on them without being told again. Empty only when neither is set.
+   */
   selected(scope: Scope, change: string): RepoTarget[] {
-    return this.#deps.settings.changeRepos(scope.id, change);
+    const own = this.#deps.settings.changeRepos(scope.id, change);
+    return own.length ? own : this.#deps.settings.repos(scope.id);
   }
 
   /** Why a store's change cannot work yet, or null: nothing picked, or the store itself only. */
