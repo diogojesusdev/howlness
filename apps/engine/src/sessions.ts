@@ -4305,11 +4305,14 @@ export class SessionHost {
       const live = this.#live.get(sessionId);
       // PI reads the level when it builds each request, so the running turn takes it too: the snapshot follows.
       if (live?.settings) live.settings.thinking = thinking;
+      // The `auto` model picks its own effort: the choice is recorded, and the CLI is not asked to apply it.
       if (live?.copilot) {
-        try {
-          await live.copilot.setEffort(effortFromThinking(thinking) ?? thinking);
-        } catch (error) {
-          throw fail(`The Copilot model does not accept that reasoning effort: ${messageOf(error)}`, 400);
+        if (live.copilot.currentModelId() !== 'auto') {
+          try {
+            await live.copilot.setEffort(effortFromThinking(thinking) ?? thinking);
+          } catch (error) {
+            throw fail(`The Copilot model does not accept that reasoning effort: ${messageOf(error)}`, 400);
+          }
         }
       } else if (live?.session) {
         live.session.setThinkingLevel(thinking as never);

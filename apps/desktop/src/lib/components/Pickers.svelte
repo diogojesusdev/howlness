@@ -56,6 +56,8 @@ function pickTitle(field: ConfigField, base: string): string {
 
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
+/** Copilot's `auto` picks the model and its effort itself, and a model without reasoning has no effort to choose. */
+const noEffort = $derived(model?.provider === 'copilot' && (model.id === 'auto' || model.reasoning === false));
 const mode = $derived(store.picks.mode || 'normal');
 const copilot = $derived((store.activeSession?.backend ?? store.backend) === 'copilot');
 const contextOptions = $derived(store.activeSession
@@ -249,9 +251,9 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker hl-picker-effort">
-    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} class:pending={waits('effort')} title={pickTitle('effort', 'Reasoning effort')} onclick={() => toggle('thinking')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} class:pending={waits('effort')} disabled={noEffort} title={noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : pickTitle('effort', 'Reasoning effort')} onclick={() => toggle('thinking')}>
       {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
-      <span class="hl-picker-label">effort</span><span class="hl-picker-value">{thinking}</span>
+      <span class="hl-picker-label">effort</span><span class="hl-picker-value">{noEffort ? 'auto' : thinking}</span>
       {@render pendingMark('effort')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>

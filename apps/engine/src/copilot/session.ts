@@ -166,9 +166,9 @@ export class CopilotSession {
     if (this.contextSelection().contextTier !== tier) throw new Error('Copilot did not apply the selected context size.');
   }
 
-  /** Is the current model able to take a reasoning effort? */
+  /** Is the current model able to take a reasoning effort? `auto` never is: it picks the model, and the effort, itself. */
   supportsEffort(): boolean {
-    return this.#configOptions.some((option) => option.id === EFFORT_OPTION);
+    return this.currentModelId() !== 'auto' && this.#configOptions.some((option) => option.id === EFFORT_OPTION);
   }
 
   async setModel(model: string): Promise<void> {
@@ -433,7 +433,8 @@ export class CopilotSession {
       }
     }
     const effort = effortFromThinking(thinking);
-    if (!effort) return;
+    // `auto` has no effort to set: nothing to apply, and nothing to warn about.
+    if (!effort || this.currentModelId() === 'auto') return;
     const option = this.#configOptions.find((candidate) => candidate.id === EFFORT_OPTION);
     if (!option) {
       // Most models have no effort setting; the engine's default "medium" is not a
