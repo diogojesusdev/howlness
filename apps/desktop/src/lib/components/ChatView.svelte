@@ -1270,6 +1270,7 @@ const kindLabel = $derived(session && !lead
             </Button>
           {/if}
           {#if session.branch}<Chip class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
+          {#if session.taintedBy?.length}<Chip class="hl-taint" tone="" title={`This session read untrusted content (${session.taintedBy.join(', ')}). Sending data out, reading secrets, writing outside the folder and changing permissions ask you first, whatever the approval mode.`}><Icon name="shield-alert" size={12} /><span class="hl-chip-text">untrusted input</span></Chip>{/if}
           {#if session.model}<Chip class="hl-model" tone="info" title={session.model}><Icon name="cpu" size={12} /><span class="hl-chip-text">{shortModel(session.model)}</span></Chip>{/if}
           {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}

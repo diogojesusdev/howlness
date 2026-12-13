@@ -69,6 +69,7 @@ import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
+import { hostsIn, markTainted, newTaint, noteHosts, taintReason, type TaintState } from './taint.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
   createCustomTools,
@@ -145,6 +146,8 @@ import {
 
 export interface SessionRecord {
   id: string;
+  /** Where untrusted content entered this session (web pages, files, tool output): see taint.ts. Absent when none did. */
+  taintedBy?: string[];
   scopeId: string;
   title: string;
   /** The user typed this name: the goal of the plan no longer renames the session. */
@@ -307,6 +310,8 @@ interface LiveSession {
   lastAttachments: AttachmentRef[];
   lastQuotes: string[];
   sessionAllowed: Set<string>;
+  /** Injection containment state (taint.ts): untrusted sources seen, and the hosts the session may reach unasked. */
+  taint: TaintState;
   /**
    * The questions waiting for an answer, by question id. The questions of one ask_user call
    * (a batch) share `resolve`, so the tool call settles once when the batch is submitted.
@@ -857,6 +862,7 @@ export class SessionHost {
       tokens: record.tokens,
       ...(record.credits == null ? {} : { credits: record.credits }),
       ...(record.approvals ? { approvals: record.approvals } : {}),
+      ...(record.taintedBy?.length ? { taintedBy: record.taintedBy } : {}),
       parentId: record.parentId ?? null,
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
@@ -1331,6 +1337,9 @@ export class SessionHost {
     // list and "Always allow" can all change while the session stays open.
     const permissionPolicy = () => this.#policyFor(record);
     const sessionAllowed = new Set<string>();
+    // Injection containment: what this session has read from outside, and the hosts it has legitimately used.
+    const taint = newTaint();
+    for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
@@ -1374,6 +1383,7 @@ export class SessionHost {
         notes: notesAllowed,
         artifacts: artifactsAllowed,
         lead: !!leadRole(record),
+        untrusted: true,
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -1381,6 +1391,15 @@ export class SessionHost {
           runId: () => liveRef.current?.runId ?? '',
           policy: permissionPolicy(),
           classify: (toolName, input) => classify(toolName, input, permissionPolicy(), sessionAllowed),
+          taintReason: (toolName, input) => taintReason(toolName, input, taint, { cwd: record.cwd, writableDirs: [...(record.writableDirs ?? []), ...(record.worktree ? [record.worktree] : [])] }),
+          onApproved: (toolName, input) => noteHosts(taint, toolName, input),
+          onUntrusted: (source) => {
+            markTainted(taint, source);
+            if ((record.taintedBy?.length ?? 0) === taint.sources.length) return;
+            record.taintedBy = [...taint.sources];
+            this.#save();
+            this.#publishSummary(record);
+          },
           request: (request) => this.#requestApproval(liveRef.current, request),
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
@@ -1440,6 +1459,7 @@ export class SessionHost {
       lastAttachments: [],
       lastQuotes: [],
       sessionAllowed,
+      taint,
       questions: new Map(),
       approvals: new Map(),
       unsubscribe: () => undefined,
@@ -1507,6 +1527,7 @@ export class SessionHost {
       lastAttachments: [],
       lastQuotes: [],
       sessionAllowed: new Set(),
+      taint: newTaint(),
       questions: new Map(),
       approvals: new Map(),
       unsubscribe: () => undefined,
@@ -2316,6 +2337,8 @@ export class SessionHost {
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     live.turnStart = { at: Date.now(), from, queuedMs: live.queuedMs };
+    // A host the user names in their own message is one they mean the session to reach.
+    if (!from || from === 'resend') for (const host of hostsIn(text)) live.taint.hosts.add(host);
     live.queuedMs = undefined;
     // PI can still be finishing the last turn (its settle hooks, an automatic compaction) when the engine
     // already counts it as over: prompting then fails with "Agent is already processing". Wait for it.
@@ -3781,6 +3804,7 @@ export class SessionHost {
       toolName: request.toolName,
       title: request.title,
       args: request.input,
+      ...(request.reason ? { reason: request.reason } : {}),
       createdAt: nowIso(),
       decision: null,
     };

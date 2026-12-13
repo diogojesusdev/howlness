@@ -14,6 +14,8 @@ export interface PermissionRequest {
   title: string;
   runId: string;
   callId: string;
+  /** Set when the call asks because untrusted content is in the session, not because of the mode: the card says so. */
+  reason?: string;
 }
 
 export type PermissionDecision = 'allow' | 'deny' | 'ask';

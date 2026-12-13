@@ -1,3 +1,4 @@
+import { UNTRUSTED_GUIDANCE } from './untrusted.js';
 /** Harness instructions shared by every backend. */
 
 export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the ask_user tool (it is available): put the question and its '
@@ -138,6 +139,8 @@ export interface HarnessOptions {
   artifacts?: boolean;
   /** The session is the orchestrator or a change master: it can recover failed sessions. */
   lead?: boolean;
+  /** Tool results arrive in the untrusted-data envelope (PI sessions only: the Copilot CLI's results cannot be wrapped). */
+  untrusted?: boolean;
   /** Extra instructions contributed by features (OpenSpec and the like). */
   contributed?: string[];
 }
@@ -165,6 +168,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     options.notes ? NOTES_GUIDANCE : '',
     options.artifacts ? ARTIFACT_GUIDANCE : '',
     pi && options.lead ? LEAD_RECOVERY_GUIDANCE : '',
+    pi && options.untrusted ? UNTRUSTED_GUIDANCE : '',
     ...(options.contributed ?? []),
   ].filter(Boolean);
 }

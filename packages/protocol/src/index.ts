@@ -1254,6 +1254,8 @@ export interface SessionSummary {
   credits?: number | null;
   /** This session's tool-approval mode; absent means the global setting decides. */
   approvals?: ApprovalMode | null;
+  /** Where untrusted content entered this session; the header shows a quiet marker while it is set. */
+  taintedBy?: string[];
   parentId?: string | null;
   /** For orchestrator-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;

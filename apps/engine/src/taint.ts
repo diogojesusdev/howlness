@@ -1,0 +1,128 @@
+import path from 'node:path';
+
+/**
+ * Prompt-injection containment, part two: once untrusted content has entered a session's context, the operations an
+ * injected instruction would want (sending data out, reading secrets, writing outside the work folder, leaving
+ * something behind, loosening permissions) always need the user, whatever the approval mode. Deterministic pattern
+ * rules, deliberately conservative: a false alarm costs a click, a miss costs the machine.
+ *
+ * This is the one place the rules live; `sessions.ts` calls `taintReason` from the same gate as `classify`.
+ */
+
+export interface TaintState {
+  /** Where untrusted content came from, oldest first, without repeats ("web_fetch https://…"). */
+  sources: string[];
+  /** Hosts the session has legitimately talked to: named by the user, or approved already. */
+  hosts: Set<string>;
+}
+
+export const newTaint = (): TaintState => ({ sources: [], hosts: new Set() });
+
+const MAX_SOURCES = 8;
+
+/** Records that untrusted content entered the context. */
+export function markTainted(state: TaintState, source: string): void {
+  if (!state.sources.includes(source) && state.sources.length < MAX_SOURCES) state.sources.push(source);
+}
+
+const URL_HOST = /\b(?:https?|ftp|ssh|wss?):\/\/(?:[^/\s@'"]*@)?(\[[0-9a-f:]+\]|[a-z0-9._-]+)/gi;
+const BARE_HOST = /(?:^|[\s'"=])((?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:\/|\s|$|['"])/gi;
+
+/** Every host a piece of text names (URLs first, then bare `example.com`), lower-case. */
+export function hostsIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const match of String(text ?? '').matchAll(URL_HOST)) out.add(match[1]!.toLowerCase());
+  for (const match of String(text ?? '').matchAll(BARE_HOST)) out.add(match[1]!.toLowerCase());
+  return [...out];
+}
+
+const sameSite = (host: string, known: Iterable<string>) => [...known].some((entry) => host === entry || host.endsWith(`.${entry}`));
+
+const NETWORK_COMMAND = /(?:^|[\s;&|(`])(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|nc|ncat|netcat|telnet|scp|sftp|ftp|ssh|rsync|Start-BitsTransfer|certutil\s+-urlcache|bitsadmin|git\s+(?:push|clone|fetch|pull|remote\s+add)|npm\s+publish)\b/i;
+const FETCHERS = /(?:^|[\s;&|(`])(?:curl|wget|nc|ncat|netcat|telnet|scp|sftp|ftp|ssh|rsync|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i;
+
+const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app|\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
+
+const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
+
+const PERMISSION_TOOLS = new Set(['configure_session']);
+const WRITE_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
+const SHELL = new Set(['bash', 'powershell']);
+
+const norm = (value: string) => path.resolve(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+/** Whether `target` is inside one of the folders the session may write (its work folder and extra writable ones). */
+export function insideWritable(target: string, cwd: string, writableDirs: readonly string[] = []): boolean {
+  const resolved = norm(path.isAbsolute(target) ? target : path.join(cwd, target));
+  return [cwd, ...writableDirs].filter(Boolean).some((dir) => {
+    const root = norm(dir);
+    return resolved === root || resolved.startsWith(`${root}/`);
+  });
+}
+
+/** Paths a command redirects into: a best effort for the write-outside-the-folder rule. */
+const REDIRECT_TARGET = /(?<![=\-<])>>?\s*["']?((?:[a-z]:)?[\\/][^\s"'|;&<>]+|~[\\/][^\s"'|;&<>]+|\.\.[\\/][^\s"'|;&<>]+)/gi;
+
+export interface TaintContext {
+  cwd: string;
+  writableDirs?: readonly string[];
+}
+
+/**
+ * Why this call needs the user because untrusted content is in the session's context, or null. Always null for a
+ * clean session. `state.hosts` is what the session has already legitimately used; callers add to it on approval.
+ */
+export function taintReason(toolName: string, input: Record<string, unknown>, state: TaintState, context: TaintContext): string | null {
+  if (state.sources.length === 0) return null;
+  const why = `this session read untrusted content from ${state.sources[state.sources.length - 1]}${state.sources.length > 1 ? ` (and ${state.sources.length - 1} more)` : ''}`;
+  const command = typeof input.command === 'string' ? input.command : '';
+  const target = typeof input.path === 'string' ? input.path : typeof input.file_path === 'string' ? input.file_path : '';
+
+  if (toolName === 'web_fetch') {
+    const hosts = hostsIn(String(input.url ?? ''));
+    const fresh = hosts.find((host) => !sameSite(host, state.hosts));
+    if (fresh || hosts.length === 0) return `${why}; fetching ${fresh ?? 'an unreadable address'} would send data to a host this session has not used`;
+    return null;
+  }
+  if (PERMISSION_TOOLS.has(toolName)) return `${why}; changing a session's permissions or settings needs you`;
+  if (toolName.startsWith('mcp__')) {
+    const blob = JSON.stringify(input);
+    if (SECRET_FILES.test(blob)) return `${why}; this call mentions a secret or credential file`;
+    const fresh = hostsIn(blob).find((host) => !sameSite(host, state.hosts));
+    return fresh ? `${why}; this call names ${fresh}, a host this session has not used` : null;
+  }
+
+  if (SHELL.has(toolName) && command) {
+    if (SECRET_FILES.test(command)) return `${why}; the command reads a likely secret or credential`;
+    if (PERSISTENCE.test(command)) return `${why}; the command would leave something behind (shell profile, hook, scheduled task, startup entry)`;
+    if (NETWORK_COMMAND.test(command)) {
+      const hosts = hostsIn(command);
+      const fresh = hosts.find((host) => !sameSite(host, state.hosts));
+      if (fresh) return `${why}; the command talks to ${fresh}, a host this session has not used`;
+      if (hosts.length === 0 && FETCHERS.test(command)) return `${why}; the command opens a network connection to an address that cannot be read from it`;
+    }
+    for (const match of command.matchAll(REDIRECT_TARGET)) {
+      if (!insideWritable(match[1]!.replace(/^~/, '/home'), context.cwd, context.writableDirs)) {
+        return `${why}; the command writes outside the session's folder (${match[1]})`;
+      }
+    }
+    return null;
+  }
+
+  if (WRITE_TOOLS.has(toolName) && target) {
+    if (PERSISTENCE.test(target)) return `${why}; the edit would leave something behind (${target})`;
+    if (SECRET_FILES.test(target)) return `${why}; the edit targets a secret or credential file`;
+    if (!insideWritable(target, context.cwd, context.writableDirs)) return `${why}; the edit is outside the session's folder (${target})`;
+    return null;
+  }
+  if (toolName === 'read' && target && SECRET_FILES.test(target)) return `${why}; reading ${target} would expose a likely secret`;
+  return null;
+}
+
+/** After a call was allowed or approved: the hosts a network call names are ones the session may keep using. */
+export function noteHosts(state: TaintState, toolName: string, input: Record<string, unknown>): void {
+  const url = typeof input.url === 'string' ? input.url : '';
+  const command = typeof input.command === 'string' && NETWORK_COMMAND.test(input.command) ? input.command : '';
+  for (const host of hostsIn(`${url} ${command}`)) state.hosts.add(host);
+  void toolName;
+}

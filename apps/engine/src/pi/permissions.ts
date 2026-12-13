@@ -9,6 +9,7 @@ import {
   type PermissionRequest,
   type ReadOnlyScope,
 } from '../policy.js';
+import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from '../untrusted.js';
 
 export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, policyFor, readOnlyDenial } from '../policy.js';
 export type { ApprovalAnswer, PermissionDecision, PermissionRequest, ReadOnlyScope } from '../policy.js';
@@ -30,6 +31,12 @@ export function permissionExtension(options: {
   deny?: (toolName: string, input: Record<string, unknown>) => string | null;
   /** The timeout in seconds to run a shell command with, or null to leave the call as it is (see resilience.ts). */
   shellTimeout?: (toolName: string, input: Record<string, unknown>) => number | null;
+  /** Injection containment: why a call needs the user because untrusted content is in context, or null. */
+  taintReason?: (toolName: string, input: Record<string, unknown>) => string | null;
+  /** Called with a call the user approved (or that ran), so a host it reached counts as known afterwards. */
+  onApproved?: (toolName: string, input: Record<string, unknown>) => void;
+  /** Called when a tool result from outside entered the context: the session is tainted from then on. */
+  onUntrusted?: (source: string) => void;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
@@ -45,11 +52,13 @@ export function permissionExtension(options: {
       // The tool takes its timeout from `input`; changing it in place is how a hook changes a call's arguments.
       const timeout = options.shellTimeout?.(toolName, input);
       if (timeout != null) input.timeout = timeout;
-      const decision = options.classify(toolName, input);
-      if (decision !== 'ask') {
-        return decision === 'deny'
-          ? { block: true, reason: `The user's policy blocks this tool (${toolName}).` }
-          : undefined;
+      const classified = options.classify(toolName, input);
+      if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}).` };
+      // A tainted session asks even where the policy would allow: "allow all" and "always allow" do not cover it.
+      const taint = options.taintReason?.(toolName, input) ?? null;
+      if (classified !== 'ask' && !taint) {
+        options.onApproved?.(toolName, input);
+        return undefined;
       }
       const title = describeTool(toolName, input);
       const answer = await options.request({
@@ -58,6 +67,7 @@ export function permissionExtension(options: {
         title,
         runId: options.runId(),
         callId,
+        ...(taint ? { reason: taint } : {}),
       });
       if (answer === 'deny') {
         return {
@@ -65,7 +75,23 @@ export function permissionExtension(options: {
           reason: 'The user denied this tool call. Do not retry it; explain what you would need or ask another way.',
         };
       }
+      options.onApproved?.(toolName, input);
       return undefined;
+    });
+    // Whatever came from outside is wrapped in a per-run envelope the model is told is data, never instructions.
+    pi.on('tool_result', async (event) => {
+      const toolName = (event as { toolName?: string }).toolName ?? '';
+      if (!resultIsUntrusted(toolName)) return undefined;
+      const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
+      const content = (event as { content?: Array<{ type: string; text?: string }> }).content ?? [];
+      const source = sourceOf(toolName, input);
+      const nonce = nonceFor(options.runId());
+      options.onUntrusted?.(source);
+      return {
+        content: content.map((part) => part.type === 'text' && typeof part.text === 'string'
+          ? { ...part, text: wrapUntrusted(part.text, source, nonce) }
+          : part) as never,
+      };
     });
   };
 }
