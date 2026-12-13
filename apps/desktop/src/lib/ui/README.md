@@ -7,7 +7,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | Primitive | Use it for | Never hand-roll |
 |---|---|---|
 | `Button` | a text button, optional leading icon | `<button class="ws-btn-small/tiny/new">` |
-| `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label | `<button class="ws-btn-icon">`, `.icon-btn` |
+| `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label (`bare` for a boxless action that belongs to the row beside it) | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
 | `SideDock` / `DockPanel` | the column of side panels beside the chat; each panel is a `DockPanel` | a side `<aside>` with its own width, handle and strip |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
@@ -25,7 +25,7 @@ Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `sa
 ```
 
 ## IconButton
-Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `onclick`.
+Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `bare` (no box at rest, for an action revealed with its row), `onclick`.
 Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, delete) are icon-only with the tooltip saying what they do. Use the shared icons `open-explorer`, `open-vscode`, `external-link`.
 ```svelte
 <IconButton icon="open-vscode" label="Open the folder in VS Code" busy={opening === 'vscode'} onclick={openVscode} />

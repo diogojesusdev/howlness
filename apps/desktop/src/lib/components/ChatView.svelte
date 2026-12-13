@@ -37,6 +37,7 @@ import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
+import MessageDetails from './MessageDetails.svelte';
 import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import RewindDialog from './RewindDialog.svelte';
@@ -116,6 +117,10 @@ const toggleConfig = (id: string) => {
   layoutTick += 1;
 };
 const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; layoutTick += 1; };
+/** The one reply whose "what this ran with" panel is open (both of its action rows open the same one). */
+let detailsId = $state<string | null>(null);
+/** Which action row opened it: the panel hangs off that side, so it stays beside the button that was pressed. */
+let detailsFrom = $state<'top' | 'bottom'>('top');
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The queued message being edited inline, and the one the engine is acting on. */
 let editingId = $state<string | null>(null);
@@ -131,10 +136,12 @@ const running = $derived(session?.state === 'running');
 const recovery = $derived(session ? recoveryLabel(session, store.app?.sessions ?? []) : null);
 /**
  * A turn the engine lost (a restart or crash mid-turn) leaves the session interrupted with nothing in the
- * thread to act on: a turn the user stopped has its cancelled message, a failed one its error with Retry.
+ * thread to act on: a turn the user stopped has its cancelled message, a failed one its error with Retry. Apply
+ * now's own stop is not one of these — it continues at once, and the app did it on purpose (`stoppedBy`).
  */
 const resumable = $derived.by(() => {
   if (session?.state !== 'interrupted') return false;
+  if (session.stoppedBy === 'apply-now') return false;
   const last = store.timeline.at(-1);
   return !!last && last.kind !== 'cancelled' && last.kind !== 'error';
 });
@@ -1210,12 +1217,14 @@ const kindLabel = $derived(session && !lead
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = false;
     if (skillsOpen && target && !target.closest('.hl-skills-wrap')) skillsOpen = false;
+    if (detailsId && target && !target.closest('.hl-msg-details') && !target.closest('.hl-msg-actions')) detailsId = null;
   }}
   onkeydown={(event) => {
     onFindKey(event);
     if (event.key === 'Escape') {
       menu = false;
       skillsOpen = false;
+      detailsId = null;
       if (findOpen && chatRoot?.contains(event.target as Node | null)) closeFind();
     }
     if (event.key === 'F3' && findOpen && !(event.target as HTMLElement | null)?.closest('.hl-find')) {
@@ -1261,7 +1270,7 @@ const kindLabel = $derived(session && !lead
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
-        {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
+        {#if session.state === 'interrupted' && session.stoppedBy !== 'apply-now'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
           {#if continuedFrom}
@@ -1430,15 +1439,31 @@ const kindLabel = $derived(session && !lead
                   </div>
                 {/if}
               </div>
-              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text, item.from ? 'agent' : 'you', item.id)}><Icon name="quote" size={13} /></button>
+              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(item.text, item.from ? 'agent' : 'you', item.id)} />
               {#if !item.from && !cancelledId && canRewind}
-                <button type="button" class="hl-msg-quote" title="Edit this prompt and rewind the session to it" aria-label="Edit this prompt and rewind" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }}><Icon name="pencil" size={13} /></button>
+                <IconButton bare icon="pencil" label="Edit this prompt and rewind the session to it" class="hl-msg-quote" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }} />
               {/if}
             </div>
           {:else if item.kind === 'assistant'}
+            {@const detailsOpen = detailsId === item.id}
+            <!-- The same pair top and bottom: a long reply is far from its first line, and both ends are a place to
+                 quote it or ask what it ran with. Both rows are the one control. -->
+            {#snippet replyActions(row: 'top' | 'bottom')}
+              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(item.text, 'agent', item.id)} />
+              <IconButton bare icon="info" label={detailsOpen ? 'Hide what this reply ran with and cost' : 'What this reply ran with, and what it cost'}
+                class="hl-msg-quote" expanded={detailsOpen}
+                onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
+            {/snippet}
             <div class="hl-msg hl-msg-copilot hl-has-actions">
               <RichMessage text={item.text} sessionId={store.sessionId} />
-              <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text, 'agent', item.id)}><Icon name="quote" size={13} /></button>
+              <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
+                {@render replyActions('top')}
+                {#if detailsOpen && detailsFrom === 'top'}<MessageDetails {item} from="top" />{/if}
+              </div>
+              <div class="hl-msg-actions hl-msg-actions-bottom" class:panel-open={detailsOpen && detailsFrom === 'bottom'}>
+                {@render replyActions('bottom')}
+                {#if detailsOpen && detailsFrom === 'bottom'}<MessageDetails {item} from="bottom" />{/if}
+              </div>
             </div>
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
@@ -1475,7 +1500,7 @@ const kindLabel = $derived(session && !lead
                 </div>
               </div>
             </div>
-          {:else if item.kind === 'config' && item.changes[0]}
+          {:else if item.kind === 'config' && item.reason === 'apply-now' && item.changes[0]}
             {@const first = item.changes[0]}
             {@const openConfig = configOpen.has(item.id)}
             {@const waiting = item.changes.some((change) => !change.applied)}
@@ -1883,14 +1908,18 @@ const kindLabel = $derived(session && !lead
   .hl-quote-btn:hover { background: #38301a; }
   .hl-has-actions { position: relative; }
   .ws-msg-user.hl-has-actions { align-items: flex-start; gap: 4px; }
-  .ws-msg-user.hl-has-actions .hl-msg-quote { order: -1; }
-  .hl-msg-quote {
-    opacity: 0; flex: none; align-self: flex-start; display: inline-flex; padding: 3px 5px;
-    background: transparent; border: 1px solid transparent; color: var(--faint); cursor: pointer;
-  }
-  .hl-msg-copilot.hl-has-actions .hl-msg-quote { position: absolute; top: 0; right: 0; }
-  .hl-has-actions:hover .hl-msg-quote, .hl-msg-quote:focus-visible { opacity: 1; }
-  .hl-msg-quote:hover { color: var(--accent); border-color: var(--border-strong); background: #2a2413; }
+  /* The message's own actions: the look is the kit's bare IconButton, the reveal is this row's. */
+  .ws-msg-user.hl-has-actions :global(.hl-msg-quote) { order: -1; }
+  :global(.hl-msg-quote) { opacity: 0; flex: none; align-self: flex-start; }
+  /* A reply carries the same pair (quote, what it ran with) at its top and its bottom: both ends of a long reply are
+     a place to reach for it. They sit on the text instead of beside it, so they never move it when they appear. */
+  .hl-msg-actions { position: absolute; right: 0; display: flex; gap: 2px; opacity: 0; z-index: 2; transition: opacity .1s; }
+  .hl-msg-actions-top { top: 0; }
+  .hl-msg-actions-bottom { bottom: 0; }
+  .hl-has-actions:hover :global(.hl-msg-quote), .hl-has-actions:hover .hl-msg-actions,
+  :global(.hl-msg-quote:focus-visible), .hl-msg-actions:focus-within { opacity: 1; }
+  /* An open panel keeps the row it hangs off visible, however the pointer wanders. */
+  .hl-msg-actions.panel-open { opacity: 1; }
   .hl-struck { text-decoration: line-through; }
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
   .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

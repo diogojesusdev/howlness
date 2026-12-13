@@ -155,6 +155,9 @@ export interface TimelineLike {
   resultText?: string;
   ok?: boolean;
   images?: Array<{ id: string; name: string }>;
+  /** What a reply's request ran with, and what it cost: the thread's "what this ran with" panel reads them. */
+  settings?: { model?: string | null; thinking?: string | null; contextLimit?: number | null; contextTier?: string | null; mode?: string | null; presetName?: string | null; skills?: string[]; approvals?: string | null };
+  usage?: { costUsd?: number; credits?: number; tokensIn?: number; tokensOut?: number };
   steps?: Array<{ label: string; prompt: string; kind?: string }>;
   question?: { id: string; question: string; answeredAt?: string | null; dismissedAt?: string | null; answer?: string | null };
   sessionIds?: string[];

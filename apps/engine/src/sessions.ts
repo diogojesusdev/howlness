@@ -27,6 +27,8 @@ import type {
   QueuedMessage,
   Question,
   QuestionAnswer,
+  RequestSettings,
+  RequestUsage,
   Scope,
   SessionKind,
   SessionMetrics,
@@ -183,6 +185,11 @@ export interface SessionRecord {
    */
   pendingConfig?: ConfigChange[] | null;
   pendingSince?: string | null;
+  /**
+   * Who stopped the last run on purpose, while it never finished: `user` for Stop, `apply-now` for the pill that
+   * stopped the turn to put the picks in force. Absent on an interrupted turn the engine itself lost.
+   */
+  stoppedBy?: 'user' | 'apply-now' | null;
   thinking: string;
   contextLimit?: number | null;
   contextTier?: ContextTier | null;
@@ -337,6 +344,12 @@ interface LiveSession {
   turnLagOff?: (() => void) | null;
   /** Set just before a turn starts: when the request began, who wrote the prompt, how long it queued. */
   turnStart?: { at: number; from?: string; queuedMs?: number } | null;
+  /** The settings the running turn's requests run with, snapshotted as each one is put in force. */
+  settings?: RequestSettings;
+  /** AI credits of the Copilot log already attributed to a message, so a call's share is the delta the CLI wrote. */
+  creditsSeen?: number;
+  /** Who stops the turn: set by `abort` before it settles, so a deliberate stop is not read as a lost turn. */
+  stopBy?: 'user' | 'apply-now';
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -817,6 +830,33 @@ export class SessionHost {
     if (credits != null) record.credits = credits;
   }
 
+  /**
+   * The settings one request runs with right now: the record (what is in force, not what waits), with the preset's
+   * name so the thread can name it instead of showing an id.
+   */
+  #requestSettings(record: SessionRecord): RequestSettings {
+    return {
+      model: record.model ?? null,
+      thinking: record.thinking ?? null,
+      contextLimit: record.contextLimit ?? null,
+      contextTier: record.contextTier ?? null,
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
+      presetId: record.presetId ?? null,
+      presetName: this.preset(record.presetId, record.cwd).name,
+      skills: [...record.skills],
+      approvals: record.approvals ?? null,
+    };
+  }
+
+  /**
+   * The settings a reply records, as its own copy: `live.settings` follows the turn (a mid-turn effort or model pick
+   * reaches the next request), so handing it out by reference would rewrite the settings of replies already written.
+   */
+  #requestSnapshot(live: LiveSession, record: SessionRecord): RequestSettings {
+    const settings = live.settings ?? this.#requestSettings(record);
+    return { ...settings, skills: [...(settings.skills ?? [])] };
+  }
+
   /** `subagentsRunning` is passed in when a whole list is built (see `summaries`); one summary counts it itself. */
   summary(record: SessionRecord, runningSubagents?: number): SessionSummary {
     this.#refreshCredits(record);
@@ -845,6 +885,7 @@ export class SessionHost {
       backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
       ...(record.pendingModel ? { pendingModel: record.pendingModel } : {}),
+      ...(record.stoppedBy ? { stoppedBy: record.stoppedBy } : {}),
       ...(record.pendingConfig?.length
         ? { pendingConfig: [...new Set(record.pendingConfig.map((change) => change.field as PendingConfigField))], pendingSince: record.pendingSince ?? record.updatedAt }
         : {}),
@@ -1775,11 +1816,17 @@ export class SessionHost {
     }
   }
 
-  /** Records, in the thread and for whoever is watching it, that a setting of the session changed. */
-  #appendConfig(sessionId: string, changes: ConfigChange[]): void {
+  /**
+   * Records, in the thread and for whoever is watching it, that a setting of the session changed. Only a deliberate
+   * Apply now is kept — the pill that stops a running turn so the picks take effect — because that is the one
+   * setting change that altered what the running work was told to do. A pick made while a turn runs, or while the
+   * session is idle, lives in `pendingConfig` and the summary, where the marks on the pickers read it; putting it in
+   * the transcript as well filled the thread of a session where nothing happened with lines about it.
+   */
+  #appendConfig(sessionId: string, changes: ConfigChange[], reason: 'apply-now'): void {
     if (changes.length === 0) return;
-    this.#timeline.append(sessionId, { kind: 'config', id: timelineItemId('cf'), at: nowIso(), changes });
-    this.#hub.publish({ type: 'config', sessionId, changes });
+    this.#timeline.append(sessionId, { kind: 'config', id: timelineItemId('cf'), at: nowIso(), changes, reason });
+    this.#hub.publish({ type: 'config', sessionId, changes, reason });
   }
 
   #appendLinks(sessionId: string, sessionIds: string[], note: string): void {
@@ -2416,6 +2463,11 @@ export class SessionHost {
       live.settleResolve = resolve;
       live.settleReject = reject;
     });
+    // The settings this turn's requests run with, as they are in force now (pending picks were applied above): the
+    // thread records them on each reply, so a reader can see what a message was actually produced with.
+    live.settings = this.#requestSettings(record);
+    live.creditsSeen = record.credits ?? 0;
+    record.stoppedBy = null;
     await this.#promptNow(live, prompt, images);
     return { settled };
   }
@@ -2515,6 +2567,10 @@ export class SessionHost {
     }
     this.#settleWaiting(live.record, live.meta, nowIso());
     live.record.state = aborted ? 'interrupted' : 'idle';
+    // Who stopped it, so the thread can tell a deliberate interruption (a Stop, Apply now's stop-and-continue) from a
+    // turn the engine itself lost. Cleared whenever a turn ends on its own or a new one starts.
+    live.record.stoppedBy = aborted ? (live.stopBy ?? 'user') : null;
+    live.stopBy = undefined;
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;
     if (!aborted) live.record.lastResult = oneLine(live.lastText, 240) || null;
@@ -2624,7 +2680,12 @@ export class SessionHost {
     reject?.(error);
   }
 
-  async abort(sessionId: string): Promise<void> {
+  /**
+   * Stops the running turn. `by` says who asked: a Stop the user pressed, or the Apply now pill, which stops the turn
+   * only to put the settings picked during it in force and continue the work at once. The session records which, so
+   * the thread draws a deliberate interruption as exactly that and a turn the engine lost as itself.
+   */
+  async abort(sessionId: string, by: 'user' | 'apply-now' = 'user'): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) return;
     const live = this.#live.get(sessionId);
@@ -2634,11 +2695,13 @@ export class SessionHost {
       this.#settleWaiting(record, this.#meta(record), nowIso());
       if (record.state === 'needs') {
         record.state = 'interrupted';
+        record.stoppedBy = by;
         this.#save();
       }
       this.#publishSummary(record);
       return;
     }
+    live.stopBy = by;
     for (const [, pending] of live.questions) {
       pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });
     }
@@ -2721,7 +2784,7 @@ export class SessionHost {
    * Applies a model the user deferred from inside a running turn. Failure is reported but
    * never blocks the new prompt: the session keeps its current model.
    */
-  async #applyPendingModel(live: LiveSession): Promise<void> {
+  async #applyPendingModel(live: LiveSession, reason?: 'apply-now'): Promise<void> {
     const record = live.record;
     const reference = record.pendingModel;
     if (!reference) return;
@@ -2741,7 +2804,8 @@ export class SessionHost {
       }
       const previous = record.model;
       record.model = reference;
-      if (previous !== reference) this.#appendConfig(record.id, [{ field: 'model', from: previous ?? null, to: reference, applied: true }]);
+      if (live.settings) live.settings.model = reference;
+      if (previous !== reference && reason) this.#appendConfig(record.id, [{ field: 'model', from: previous ?? null, to: reference, applied: true }], reason);
     } catch (error) {
       this.#hub.publish({
         type: 'notice',
@@ -2764,7 +2828,7 @@ export class SessionHost {
    * session, and the thread records each pick as applied now. Mode, skills and approvals are
    * read when the prompt composes, so they need nothing here.
    */
-  async #applyPendingConfig(live: LiveSession | undefined): Promise<void> {
+  async #applyPendingConfig(live: LiveSession | undefined, reason?: 'apply-now'): Promise<void> {
     if (!live) return;
     const record = live.record;
     const pending = record.pendingConfig ?? [];
@@ -2777,7 +2841,8 @@ export class SessionHost {
     }
     record.pendingConfig = null;
     record.pendingSince = null;
-    this.#appendConfig(record.id, pending.map((change) => ({ ...change, applied: true })));
+    // Only a deliberate Apply now shows in the thread; at a prompt start the picks simply take effect.
+    if (reason) this.#appendConfig(record.id, pending.map((change) => ({ ...change, applied: true })), reason);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
@@ -2802,6 +2867,10 @@ export class SessionHost {
       }
     } catch (error) {
       return messageOf(error);
+    }
+    if (live.settings) {
+      live.settings.contextLimit = record.contextLimit ?? null;
+      live.settings.contextTier = record.contextTier ?? null;
     }
     return null;
   }
@@ -3024,10 +3093,20 @@ export class SessionHost {
           // (a later good message, after PI's own retry, clears it).
           const failure = providerFailure(message);
           live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
+          const usage = requestUsage(message.usage);
+          const settings = this.#requestSnapshot(live, record);
           if (text.trim()) {
-            this.#timeline.append(sessionId, { kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text, model: record.model ?? undefined });
+            this.#timeline.append(sessionId, {
+              kind: 'assistant',
+              id: timelineItemId('a'),
+              at: nowIso(),
+              text,
+              model: record.model ?? undefined,
+              settings,
+              usage,
+            });
           }
-          this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text });
+          this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text, settings, usage });
           this.#usage(live, message.usage);
         }
         return;
@@ -3193,6 +3272,8 @@ export class SessionHost {
         this.#appendThinking(live, live.thinkingText);
         live.thinkingText = '';
         live.lastText = event.text;
+        const usage = this.#copilotCallUsage(live);
+        const settings = this.#requestSnapshot(live, record);
         if (event.text.trim()) {
           this.#timeline.append(sessionId, {
             kind: 'assistant',
@@ -3200,9 +3281,11 @@ export class SessionHost {
             at: nowIso(),
             text: event.text,
             model: record.model ?? undefined,
+            settings,
+            usage,
           });
         }
-        this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text: event.text });
+        this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text: event.text, settings, usage });
         return;
       }
       case 'tool.start': {
@@ -3287,6 +3370,21 @@ export class SessionHost {
     this.#save();
     this.#hub.publish({ type: 'context', sessionId: record.id, used, size: size || null });
     this.#publishSummary(record);
+  }
+
+  /**
+   * The AI credits one Copilot model call cost: the CLI writes a usage record per call to its own log, so a call's
+   * share is the difference against what was already attributed. Its tokens arrive once per turn (ACP reports one
+   * usage figure when the whole prompt resolves), so a message reports credits and no token counts.
+   */
+  #copilotCallUsage(live: LiveSession): RequestUsage | undefined {
+    const record = live.record;
+    const credits = readSessionCredits(record.copilotSessionId);
+    if (credits == null) return undefined;
+    const seen = live.creditsSeen ?? record.credits ?? 0;
+    live.creditsSeen = credits;
+    const delta = Math.round((credits - seen) * 1000) / 1000;
+    return delta > 0 ? { credits: delta } : undefined;
   }
 
   /**
@@ -3883,11 +3981,11 @@ export class SessionHost {
     if (patch.applyNow) {
       // Apply now: stop the turn first, so its picks do not wait for the prompt after it;
       // the work resumes at the end of this call, on the new settings.
-      if (wasRunning) await this.abort(sessionId);
+      if (wasRunning) await this.abort(sessionId, 'apply-now');
       const stopped = this.#live.get(sessionId);
       if (stopped) {
-        await this.#applyPendingModel(stopped);
-        await this.#applyPendingConfig(stopped);
+        await this.#applyPendingModel(stopped, 'apply-now');
+        await this.#applyPendingConfig(stopped, 'apply-now');
       }
     }
     // Settings picked while a turn runs are recorded now but only in force on the next prompt.
@@ -3984,6 +4082,8 @@ export class SessionHost {
       const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
       record.thinking = thinking;
       const live = this.#live.get(sessionId);
+      // PI reads the level when it builds each request, so the running turn takes it too: the snapshot follows.
+      if (live?.settings) live.settings.thinking = thinking;
       if (live?.copilot) {
         try {
           await live.copilot.setEffort(effortFromThinking(thinking) ?? thinking);
@@ -4026,6 +4126,7 @@ export class SessionHost {
           await live.session.setModel(capped as never);
         }
         record.model = reference;
+        if (live.settings) live.settings.model = reference;
         record.contextWindow = record.backend === 'copilot'
           ? contextWindow ?? record.contextWindow ?? null
           : record.contextLimit ?? contextWindow ?? record.contextWindow ?? null;
@@ -4054,7 +4155,10 @@ export class SessionHost {
       record.pendingConfig = [...(record.pendingConfig ?? []), ...picked];
       record.pendingSince = record.pendingSince ?? nowIso();
     }
-    this.#appendConfig(sessionId, changes);
+    // The thread keeps one trace: the deliberate Apply now that stopped the turn to put these picks in force. Every
+    // other change is already said by the pickers, their marks and the pill, and says nothing about the work — and an
+    // Apply now with nothing running stopped nothing, so it writes no line either.
+    if (patch.applyNow && wasRunning && changes.length) this.#appendConfig(sessionId, changes, 'apply-now');
     if (patch.model || patch.thinking || patch.contextLimit !== undefined || patch.contextTier !== undefined) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();
@@ -4064,6 +4168,11 @@ export class SessionHost {
       try {
         await this.retry(sessionId);
       } catch (error) {
+        // The stop was deliberate but the work did not continue: report it as the user's own stop, so the thread
+        // offers Resume instead of pretending nothing happened.
+        record.stoppedBy = 'user';
+        this.#save();
+        this.#publishSummary(record);
         this.#hub.publish({
           type: 'notice',
           sessionId,
@@ -4972,6 +5081,23 @@ interface UsageLike {
   cacheWrite?: number;
   totalTokens?: number;
   cost?: { total?: number; input?: number; output?: number };
+}
+
+/**
+ * One PI model call's cost and tokens, as the provider reported them. A figure it did not send stays absent rather
+ * than becoming a zero the thread would read as "this request was free".
+ */
+function requestUsage(usage: UsageLike | undefined): RequestUsage | undefined {
+  if (!usage) return undefined;
+  const cost = Number(usage.cost?.total);
+  const input = Number(usage.input);
+  const output = Number(usage.output);
+  const result: RequestUsage = {
+    ...(Number.isFinite(cost) && cost > 0 ? { costUsd: cost } : {}),
+    ...(Number.isFinite(input) && input > 0 ? { tokensIn: input } : {}),
+    ...(Number.isFinite(output) && output > 0 ? { tokensOut: output } : {}),
+  };
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function toolTitle(name: string, args: unknown): string {

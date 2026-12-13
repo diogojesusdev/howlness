@@ -1220,6 +1220,12 @@ export interface SessionSummary {
   emoji?: string;
   kind: SessionKind;
   state: SessionState;
+  /**
+   * Set while a run of this session was stopped on purpose and never finished: `user` for Stop, `apply-now` for the
+   * Apply now pill, whose stop is the app's own and continues at once — a deliberate stop must not read as a crash.
+   * Absent on an interrupted session the engine itself lost (a restart or a crash mid-turn).
+   */
+  stoppedBy?: 'user' | 'apply-now' | null;
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
@@ -1806,9 +1812,50 @@ export interface ConfigChange {
 /** A field picked during a running turn: recorded, but only in force from the next prompt. */
 export type PendingConfigField = 'mode' | 'preset' | 'skills' | 'approvals' | 'context';
 
+/** The settings one request actually ran with, as the engine had them when it sent it. */
+export interface RequestSettings {
+  /** The model that answered, as `provider/id`. */
+  model?: string | null;
+  /** PI's reasoning effort (or the effort the Copilot CLI resolved to). */
+  thinking?: string | null;
+  /** PI's token cap in force; null means the model's full window. */
+  contextLimit?: number | null;
+  /** Copilot's context tier in force, when the backend has tiers instead of a token cap. */
+  contextTier?: ContextTier | null;
+  mode?: SessionMode | null;
+  presetId?: string | null;
+  presetName?: string | null;
+  /** The skills the prompt carried; empty means the agent picked its own. */
+  skills?: string[];
+  approvals?: ApprovalMode | null;
+}
+
+/**
+ * What one request cost, as the backend reported it for that call. A figure the backend did not report is absent,
+ * never a guess: PI reports dollars and tokens, the Copilot CLI reports AI credits and no per-call tokens.
+ */
+export interface RequestUsage {
+  /** Dollars, on OpenRouter/PI. */
+  costUsd?: number;
+  /** GitHub Copilot AI credits spent on this call, from the CLI's own usage log. */
+  credits?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+}
+
 export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }
-  | { kind: 'assistant'; id: string; at: string; text: string; model?: string; }
+  | {
+      kind: 'assistant';
+      id: string;
+      at: string;
+      text: string;
+      model?: string;
+      /** What that one request ran with. Absent on items written before the engine recorded it. */
+      settings?: RequestSettings;
+      /** What that one request cost. Absent on items written before the engine recorded it. */
+      usage?: RequestUsage;
+    }
   | { kind: 'thinking'; id: string; at: string; text: string; }
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
   | { kind: 'question'; id: string; at: string; question: Question; }
@@ -1819,7 +1866,11 @@ export type TimelineItem =
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
   | { kind: 'error'; id: string; at: string; text: string; }
   | { kind: 'compaction'; id: string; at: string; summary?: string; }
-  | { kind: 'config'; id: string; at: string; changes: ConfigChange[]; };
+  /**
+   * A setting change the thread keeps. Only a deliberate Apply now that stopped a running turn to put the picks in
+   * force is recorded here (`reason: 'apply-now'`); a pick made while a turn runs or while the session is idle lives
+   * in the session's pending settings and summary, not in the transcript. */
+  | { kind: 'config'; id: string; at: string; changes: ConfigChange[]; reason?: 'apply-now'; };
 
 export interface SessionMetrics {
   contextTokens: number;
@@ -2005,7 +2056,7 @@ export type EngineEvent =
   | { type: 'run.end'; sessionId: string; seq: number; at: string; runId: string; reason: 'done' | 'aborted' | 'error'; error?: string; }
   | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
-  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; }
+  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; settings?: RequestSettings; usage?: RequestUsage; }
   | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }
@@ -2028,7 +2079,7 @@ export type EngineEvent =
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
-  | { type: 'config'; sessionId: string; seq: number; at: string; changes: ConfigChange[]; }
+  | { type: 'config'; sessionId: string; seq: number; at: string; changes: ConfigChange[]; reason?: 'apply-now'; }
   /** The thread was cut back to before one of its prompts: a window showing it reloads the thread. */
   | { type: 'rewound'; sessionId: string; seq: number; at: string; itemId: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }

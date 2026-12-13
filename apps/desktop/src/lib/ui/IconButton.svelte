@@ -18,6 +18,7 @@ let {
   disabled = false,
   busy = false,
   active,
+  bare = false,
   pressed,
   expanded,
   class: extra = '',
@@ -37,6 +38,11 @@ let {
   busy?: boolean;
   /** Highlighted "on" state (a toggle that is on). */
   active?: boolean;
+  /**
+   * No box: a muted glyph that only takes its hover look, for an action that belongs to the thing beside it (a
+   * message's quote and details, revealed by the row's own hover). Keep the label: it is still the tooltip.
+   */
+  bare?: boolean;
   /** Sets aria-pressed for toggle buttons. */
   pressed?: boolean;
   expanded?: boolean;
@@ -48,7 +54,7 @@ let {
   [key: string]: unknown;
 } = $props();
 
-const cls = $derived(`${size === 'md' ? 'ws-btn-small' : 'ws-btn-tiny'} ws-btn-icon ${active ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim());
+const cls = $derived(`${size === 'md' ? 'ws-btn-small' : 'ws-btn-tiny'} ws-btn-icon ${active ? 'on' : ''} ${bare ? 'ws-btn-bare' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim());
 const px = $derived(size === 'md' ? 14 : 13);
 </script>
 

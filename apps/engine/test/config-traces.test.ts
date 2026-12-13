@@ -4,9 +4,10 @@ import type { Scope, TimelineItem } from '@howlness/protocol';
 import { tempDir } from './helpers/tmp.js';
 
 /**
- * Settings changed during a session: the thread keeps a trace of each one, and a pick made
- * while a turn is running is recorded as pending until the next prompt (or Apply now, which
- * stops the turn, puts it in force and lets the work continue).
+ * Settings changed during a session. The thread keeps exactly one trace: the deliberate Apply now that stopped a
+ * running turn to put picks in force. A pick made while a turn runs waits (marked on the pickers, listed in the
+ * session summary as pending); a pick made while the session is idle simply takes effect. Neither says anything
+ * about the work, so neither writes a line into the transcript.
  */
 let dataDir = '';
 let previous: string | undefined;
@@ -39,6 +40,7 @@ async function harness() {
   const tiers: string[] = [];
   const efforts: string[] = [];
   let release: (() => void) | null = null;
+  let cancelled = false;
   const fakeSession = {
     id: 'copilot-session-1',
     currentModelId: () => 'model-a',
@@ -49,9 +51,11 @@ async function harness() {
     setEffort: async (effort: string) => void efforts.push(effort),
     prompt: (text: string) => {
       prompts.push(text);
-      return new Promise((resolve) => { release = () => resolve({ stopReason: 'end_turn' }); });
+      cancelled = false;
+      // A cancelled turn settles as cancelled, as the real CLI does when its wire turn is stopped.
+      return new Promise((resolve) => { release = () => resolve({ stopReason: cancelled ? 'cancelled' : 'end_turn' }); });
     },
-    cancel: () => release?.(),
+    cancel: () => { cancelled = true; release?.(); },
     whenIdle: async () => undefined,
     close: () => undefined,
     dispose: () => undefined,
@@ -90,45 +94,40 @@ async function harness() {
 }
 
 const traces = (appended: TimelineItem[]) => appended
-  .filter((item) => item.kind === 'config')
-  .map((item) => (item.kind === 'config' ? item.changes : []));
+  .filter((item): item is Extract<TimelineItem, { kind: 'config' }> => item.kind === 'config')
+  .map((item) => ({ changes: item.changes, reason: item.reason }));
 
-describe('the trace of a setting change', () => {
-  it('records one item per call, with every field the call changed', async () => {
+const changes = (appended: TimelineItem[]) => traces(appended).map((trace) => trace.changes);
+
+describe('a setting picked with no turn running', () => {
+  it('takes effect and writes nothing into the thread', async () => {
     const { host, scope, appended } = await harness();
-    const created = await host.create({ scope, title: 'trace', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    const created = await host.create({ scope, title: 'idle', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
-    await host.configure(created.record.id, { mode: 'autopilot', skills: ['ui-check'], approvals: 'all' });
-    expect(traces(appended)).toEqual([[
-      { field: 'mode', from: 'normal', to: 'autopilot', applied: true },
-      { field: 'approvals', from: 'settings', to: 'all', applied: true },
-      { field: 'skills', from: null, to: 'ui-check', applied: true },
-    ]]);
+    const configured = await host.configure(created.record.id, { mode: 'autopilot', skills: ['ui-check'], approvals: 'all' });
+    expect(configured.mode).toBe('autopilot');
+    expect(configured.approvals).toBe('all');
+    expect(configured.skills).toEqual(['ui-check']);
+    expect(changes(appended)).toEqual([]);
     await host.dispose();
   }, 60_000);
 
-  it('records nothing when the call changes nothing the session did not already have', async () => {
-    const { host, scope, appended } = await harness();
-    const created = await host.create({ scope, title: 'same', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
-
-    // The defaults the session was created with, and a skills list equal to the one it has.
-    await host.configure(created.record.id, { mode: 'normal', skills: [] });
-    expect(traces(appended)).toEqual([]);
-    await host.dispose();
-  }, 60_000);
-
-  it('records an effort change as applied now, because effort reaches the running session', async () => {
-    const { host, scope, appended } = await harness();
+  it('says nothing for an effort that is in force at once, or for a call that changed nothing', async () => {
+    const { host, scope, appended, efforts } = await harness();
     const created = await host.create({ scope, title: 'effort', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
-    await host.configure(created.record.id, { thinking: 'max' });
-    expect(traces(appended)).toEqual([[{ field: 'effort', from: 'medium', to: 'max', applied: true }]]);
+    const configured = await host.configure(created.record.id, { thinking: 'max' });
+    expect(configured.thinking).toBe('max');
+    expect(efforts).toEqual(['max']);
+    // The defaults the session was created with: a call that changes nothing has nothing to record either.
+    await host.configure(created.record.id, { mode: 'normal', skills: [] });
+    expect(changes(appended)).toEqual([]);
     await host.dispose();
   }, 60_000);
 });
 
-describe('settings picked during a running turn', () => {
-  it('waits for the next prompt, then puts the pick in force there', async () => {
+describe('a setting picked while a turn runs', () => {
+  it('waits as pending, and still writes nothing into the thread', async () => {
     const { host, scope, appended } = await harness();
     const created = await host.create({ scope, title: 'pending', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
@@ -138,48 +137,21 @@ describe('settings picked during a running turn', () => {
     expect(picked.pendingConfig).toEqual(['mode', 'skills']);
     expect(picked.pendingSince).toBeTruthy();
     expect(picked.mode).toBe('autopilot');
-    expect(traces(appended).at(-1)).toEqual([
-      { field: 'mode', from: 'normal', to: 'autopilot', applied: false },
-      { field: 'skills', from: null, to: 'ui-check', applied: false },
-    ]);
+    expect(changes(appended)).toEqual([]);
 
-    // The turn ends and the next prompt puts both in force, saying so in the thread.
+    // The turn ends and the next prompt puts both in force; the picks are no longer pending, and nothing was traced.
     await host.abort(created.record.id);
     expect(host.summary(host.record(created.record.id)!).pendingConfig).toEqual(['mode', 'skills']);
     await host.message(created.record.id, 'Go on.');
     const after = host.summary(host.record(created.record.id)!);
     expect(after.pendingConfig).toBeUndefined();
     expect(after.pendingSince).toBeUndefined();
-    expect(traces(appended).at(-1)).toEqual([
-      { field: 'mode', from: 'normal', to: 'autopilot', applied: true },
-      { field: 'skills', from: null, to: 'ui-check', applied: true },
-    ]);
+    expect(after.mode).toBe('autopilot');
+    expect(changes(appended)).toEqual([]);
     await host.dispose();
   }, 60_000);
 
-  it('records a context size as pending while a turn runs, and applies it with Apply now', async () => {
-    const { host, scope, appended, tiers, prompts } = await harness();
-    const created = await host.create({ scope, title: 'context', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
-
-    await host.message(created.record.id, 'Work.');
-    const picked = await host.configure(created.record.id, { contextTier: 'long_context' });
-    expect(picked.pendingConfig).toEqual(['context']);
-    expect(picked.contextTier).toBe('long_context');
-    expect(tiers).toEqual([]);
-    expect(traces(appended).at(-1)).toEqual([{ field: 'context', from: 'model maximum', to: 'long_context', applied: false }]);
-
-    await host.configure(created.record.id, { applyNow: true });
-    const after = host.summary(host.record(created.record.id)!);
-    expect(after.pendingConfig).toBeUndefined();
-    expect(tiers).toEqual(['long_context']);
-    // The stopped turn was picked up again, and the trace says the size is in force.
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain('Continue the same task from where it stopped');
-    expect(traces(appended).at(-1)).toEqual([{ field: 'context', from: 'model maximum', to: 'long_context', applied: true }]);
-    await host.dispose();
-  }, 60_000);
-
-  it('records an effort picked mid-turn as applied now, and only the fields that really wait as pending', async () => {
+  it('keeps an effort picked mid-turn out of both the thread and the pending list', async () => {
     const { host, scope, appended, efforts } = await harness();
     const created = await host.create({ scope, title: 'mid-turn effort', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
@@ -189,24 +161,13 @@ describe('settings picked during a running turn', () => {
     expect(efforts).toEqual(['max']);
     expect(picked.thinking).toBe('max');
     expect(picked.pendingConfig).toEqual(['mode']);
-    expect(traces(appended).at(-1)).toEqual([
-      { field: 'mode', from: 'normal', to: 'autopilot', applied: false },
-      { field: 'effort', from: 'medium', to: 'max', applied: true },
-    ]);
-
-    // The waiting field is in force with the next prompt, and the trace says so.
-    await host.abort(created.record.id);
-    await host.message(created.record.id, 'Go on.');
-    const after = host.summary(host.record(created.record.id)!);
-    expect(after.pendingConfig).toBeUndefined();
-    expect(traces(appended).filter((changes) => changes.some((change) => change.field === 'mode')).at(-1))
-      .toEqual([{ field: 'mode', from: 'normal', to: 'autopilot', applied: true }]);
+    expect(changes(appended)).toEqual([]);
     await host.dispose();
   }, 60_000);
 });
 
 describe('Apply now', () => {
-  it('stops the running turn, applies the pick and continues where it stopped', async () => {
+  it('is the one setting change the thread keeps, marked as the deliberate stop it made', async () => {
     const { host, scope, appended, prompts } = await harness();
     const created = await host.create({ scope, title: 'apply', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
@@ -220,8 +181,36 @@ describe('Apply now', () => {
     expect(applied.state).toBe('running');
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('Long job.');
-    expect(traces(appended).filter((changes) => changes.some((change) => change.field === 'mode')).at(-1))
-      .toEqual([{ field: 'mode', from: 'normal', to: 'grill', applied: true }]);
+    // One trace for the whole apply, and it says why it is there.
+    expect(traces(appended)).toEqual([{
+      changes: [{ field: 'mode', from: 'normal', to: 'grill', applied: true }],
+      reason: 'apply-now',
+    }]);
+    await host.dispose();
+  }, 60_000);
+
+  it('applies a context size the same way, with the same single trace', async () => {
+    const { host, scope, appended, tiers, prompts } = await harness();
+    const created = await host.create({ scope, title: 'context', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+
+    await host.message(created.record.id, 'Work.');
+    const picked = await host.configure(created.record.id, { contextTier: 'long_context' });
+    expect(picked.pendingConfig).toEqual(['context']);
+    expect(picked.contextTier).toBe('long_context');
+    expect(tiers).toEqual([]);
+    expect(changes(appended)).toEqual([]);
+
+    await host.configure(created.record.id, { applyNow: true });
+    const after = host.summary(host.record(created.record.id)!);
+    expect(after.pendingConfig).toBeUndefined();
+    expect(tiers).toEqual(['long_context']);
+    // The stopped turn was picked up again, and the one trace says the size is in force.
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('Continue the same task from where it stopped');
+    expect(traces(appended)).toEqual([{
+      changes: [{ field: 'context', from: 'model maximum', to: 'long_context', applied: true }],
+      reason: 'apply-now',
+    }]);
     await host.dispose();
   }, 60_000);
 
@@ -233,7 +222,35 @@ describe('Apply now', () => {
     expect(applied.mode).toBe('autopilot');
     expect(applied.pendingConfig).toBeUndefined();
     expect(prompts).toEqual([]);
-    expect(traces(appended)).toEqual([[{ field: 'mode', from: 'normal', to: 'autopilot', applied: true }]]);
+    expect(changes(appended)).toEqual([]);
+    await host.dispose();
+  }, 60_000);
+});
+
+describe('a stop', () => {
+  it('says who stopped the turn: a Stop is the user\'s, Apply now\'s stop is the app\'s own', async () => {
+    const { host, scope, release } = await harness();
+    const created = await host.create({ scope, title: 'stop', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    const summary = () => host.summary(host.record(created.record.id)!);
+
+    // Apply now stops the turn to put the picks in force; the stop is marked as the app's own doing.
+    await host.message(created.record.id, 'Work.');
+    await host.abort(created.record.id, 'apply-now');
+    expect(summary()).toMatchObject({ state: 'interrupted', stoppedBy: 'apply-now' });
+
+    // The user's Stop is unmistakably theirs.
+    await host.message(created.record.id, 'Work again.');
+    await host.abort(created.record.id);
+    expect(summary()).toMatchObject({ state: 'interrupted', stoppedBy: 'user' });
+
+    // And a turn that runs to its end carries no stop at all, so nothing is drawn as interrupted.
+    await host.message(created.record.id, 'Work a last time.');
+    release();
+    for (let attempt = 0; attempt < 100 && summary().state !== 'idle'; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(summary()).toMatchObject({ state: 'idle' });
+    expect(summary().stoppedBy).toBeUndefined();
     await host.dispose();
   }, 60_000);
 });

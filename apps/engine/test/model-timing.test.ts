@@ -73,22 +73,24 @@ async function harness() {
 }
 
 describe('the trace of a setting change', () => {
-  const traces = (appended: unknown[]) => appended.filter((item) => (item as { kind?: string }).kind === 'config').map((item) => (item as { changes: unknown[] }).changes);
+  const traces = (appended: unknown[]) => appended.filter((item) => (item as { kind?: string }).kind === 'config');
 
-  it('records a model change that applies at once, and one that waits for the next prompt', async () => {
+  it('keeps no trace of a model pick, whether it applies at once or waits for the next prompt', async () => {
     const { host, scope, appended } = await harness();
     const created = await host.create({ scope, title: 'trace', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
     await host.configure(created.record.id, { model: 'copilot/model-b' });
-    expect(traces(appended)).toEqual([[{ field: 'model', from: 'copilot/model-a', to: 'copilot/model-b', applied: true }]]);
+    expect(traces(appended)).toEqual([]);
 
-    await host.configure(created.record.id, { model: 'copilot/model-a', modelTiming: 'defer' });
-    expect(traces(appended).at(-1)).toEqual([{ field: 'model', from: 'copilot/model-b', to: 'copilot/model-a', applied: false }]);
+    // A deferred pick waits for the next prompt: still no line, in either place.
+    const deferred = await host.configure(created.record.id, { model: 'copilot/model-a', modelTiming: 'defer' });
+    expect(deferred).toMatchObject({ model: 'copilot/model-b', pendingModel: 'copilot/model-a' });
+    expect(traces(appended)).toEqual([]);
 
-    // The next prompt applies it, and the thread says so.
     await host.message(created.record.id, 'Go on.');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(traces(appended).at(-1)).toEqual([{ field: 'model', from: 'copilot/model-b', to: 'copilot/model-a', applied: true }]);
+    expect(host.summary(host.record(created.record.id)!).model).toBe('copilot/model-a');
+    expect(traces(appended)).toEqual([]);
     await host.dispose();
   }, 60_000);
 

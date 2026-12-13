@@ -551,7 +551,9 @@ class Store {
               id: `m_${event.seq}`,
               at: event.at,
               text: event.text,
-              model: this.session(event.sessionId)?.model ?? undefined,
+              model: event.settings?.model ?? this.session(event.sessionId)?.model ?? undefined,
+              ...(event.settings ? { settings: event.settings } : {}),
+              ...(event.usage ? { usage: event.usage } : {}),
             });
           }
         }
@@ -860,7 +862,7 @@ class Store {
         return;
       }
       case 'config': {
-        if (isSelected) this.appendItem({ kind: 'config', id: `cf_${event.seq}`, at: event.at, changes: event.changes });
+        if (isSelected) this.appendItem({ kind: 'config', id: `cf_${event.seq}`, at: event.at, changes: event.changes, ...(event.reason ? { reason: event.reason } : {}) });
         return;
       }
       case 'links': {

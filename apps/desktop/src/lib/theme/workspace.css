@@ -37,6 +37,10 @@
 /* an icon with no label still gets a square, comfortable target */
 .ws-btn-icon { padding: 0; width: 30px; min-width: 30px; height: 30px; }
 .ws-btn-tiny.ws-btn-icon { width: 26px; min-width: 26px; height: 26px; }
+/* A bare icon action belongs to the thing beside it: no box at rest, muted, and the hover look of the row it sits in.
+   The caller decides when it is revealed (a message's actions show on its hover). */
+.ws-btn-tiny.ws-btn-icon.ws-btn-bare { width: auto; min-width: 0; height: auto; min-height: 0; padding: 3px 5px; background: transparent; border-color: transparent; color: var(--faint); }
+.ws-btn-tiny.ws-btn-icon.ws-btn-bare:hover:not(:disabled), .ws-btn-tiny.ws-btn-icon.ws-btn-bare:focus-visible { color: var(--accent); border-color: var(--border-strong); background: #2a2413; }
 .ws-btn-save, .ws-btn-send { color: #201c19; background: var(--primary); border: 1px solid var(--primary); font-weight: 600; }
 .ws-btn-send { padding: 8px 18px; min-height: 36px; gap: 7px; border-radius: 0; font-size: 13.5px; cursor: pointer; font-family: inherit; white-space: nowrap; transition: background .14s, border-color .14s; }
 .ws-btn-send:hover:not(:disabled) { background: #e8cfa4; border-color: #e8cfa4; }
