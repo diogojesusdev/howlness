@@ -143,6 +143,8 @@ class Store {
   steering = $state<string[]>([]);
   /** The goal and todo list the agent keeps visible for this session. */
   plan = $state<SessionPlan>({ goal: null, todos: [] });
+  /** The plans of sessions a card has expanded (a lead's launched list), read once and then kept live by the plan events. */
+  watchedPlans = $state<Record<string, SessionPlan>>({});
   /** The repo's Artifacts collection (`artifactsScope`), newest update first; every session of the repo shares it. */
   repoArtifacts = $state<RepoArtifact[]>([]);
   /** Artifacts deleted from it, so an old link says "deleted" rather than "not found". */
@@ -737,6 +739,7 @@ class Store {
       }
       case 'plan': {
         if (isSelected) this.plan = event.plan;
+        if (event.sessionId in this.watchedPlans) this.watchedPlans[event.sessionId] = event.plan;
         // Keep the rail/card badges in step without a full state refresh.
         const session = this.session(event.sessionId);
         if (session) {
@@ -1018,6 +1021,17 @@ class Store {
    * a click in the tree loads the chat once instead of picking a session and
    * replacing it a moment later.
    */
+  /** Starts keeping a session's plan in `watchedPlans`, which its card draws; a session that is gone just has none. */
+  async watchPlan(sessionId: string): Promise<void> {
+    if (sessionId in this.watchedPlans) return;
+    this.watchedPlans[sessionId] = { goal: null, todos: [] };
+    try {
+      this.watchedPlans[sessionId] = await api.get<SessionPlan>(`/api/sessions/${encodeURIComponent(sessionId)}/plan`);
+    } catch {
+      delete this.watchedPlans[sessionId];
+    }
+  }
+
   async openSession(scopeId: string, sessionId: string): Promise<void> {
     this.scopeView = 'sessions';
     if (this.scopeId !== scopeId) {
