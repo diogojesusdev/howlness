@@ -15,7 +15,6 @@ import { githubNames } from '../githubNames.svelte';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
-import { readAnimations, setAnimations, type Animations } from '../animations';
 import Icon from './Icon.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
@@ -27,19 +26,6 @@ let keyBusy = $state(false);
 let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 let viewPreference = $state<ViewPreference | null>(null);
-/** The window's animation choice: a localStorage preference, so it applies the moment it is picked. */
-let animations = $state<Animations>(readAnimations());
-const ANIMATION_OPTIONS = [
-  { value: 'on', label: 'Always on' },
-  { value: 'system', label: 'Follow the system' },
-  { value: 'off', label: 'Off' },
-];
-
-function chooseAnimations(next: string) {
-  const value: Animations = next === 'system' || next === 'off' ? next : 'on';
-  animations = value;
-  setAnimations(value);
-}
 
 const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'copilot');
@@ -196,8 +182,8 @@ async function applyBackend(): Promise<void> {
 const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
 </script>
 
-<div class="hl-scroll" style="padding:12px;display:grid;gap:14px;max-width:980px;margin:0 auto">
-  <header class="hl-row" style="justify-content:space-between">
+<div class="hl-scroll settings-page">
+  <header class="hl-row settings-head">
     <h2>Settings</h2>
     <span class="hl-row hl-settings-meta">
       {#if saving || keyBusy}
@@ -207,7 +193,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </span>
   </header>
 
-  <div class="hl-row" role="tablist" aria-label="Settings sections">
+  <div class="hl-row settings-tabs" role="tablist" aria-label="Settings sections">
     <Tab variant="top" selected={section === 'setup'} role="tab" aria-selected={section === 'setup'} onclick={() => (section = 'setup')}>
       <Icon name="bot" size={14} /> Setup
     </Tab>
@@ -341,15 +327,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
 
   {:else}
-  <Card as="section" aria-label="Appearance" icon="sparkles" title="Appearance">
-    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <Field label="Animations">
-        <Select options={ANIMATION_OPTIONS} value={animations} onchange={chooseAnimations} ariaLabel="Animations" />
-      </Field>
-    </div>
-    <small class="ws-faint">Windows' "Animation effects" setting is what usually stills the running dot's pulse and the other small animations. "Always on" keeps them going anyway; "Follow the system" is the behaviour from before.</small>
-  </Card>
-
   {#if viewPreference}
     <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
       <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
@@ -433,9 +410,24 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 </div>
 
 <style>
-  :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: #2a2413; }
+  /* A compact page. The rows start at the top: this is a `display: grid` that fills the scroll area, and with the
+     default `align-content` its rows stretched with the window height, so one 14px gap turned into 100px of dead space
+     between the header, the tab strip and each card. Everything below is what is left of the space. */
+  .settings-page { display: grid; align-content: start; gap: 6px; padding: 8px 10px 16px; max-width: 980px; margin: 0 auto; }
+  .settings-head { align-items: baseline; justify-content: space-between; gap: 10px; }
+  .settings-head h2 { font-size: 13px; }
+  .settings-tabs { gap: 2px; }
+  .settings-page :global(.settings-tabs .hl-tab) { padding: 3px 10px; font-size: 12px; }
+  /* These two have always applied to every `section` card in the app (a bare `:global`), not only to this page's; they
+     stay as they were so the other screens that render one keep the spacing they have now. */
   :global(section.ws-group) { padding: 10px; }
   :global(section.ws-group .ws-group-head) { padding: 2px 0 4px; }
+  /* This page's own cards are tighter: the kit is untouched, the rules above only win outside `.settings-page`. */
+  .settings-page :global(section.ws-group) { padding: 7px 9px; gap: 3px; }
+  .settings-page :global(section.ws-group .ws-group-head) { padding: 0 0 1px; }
+  .settings-page :global(section.ws-group .hl-field) { gap: 3px; }
+  .settings-page :global(section.ws-group small.ws-faint) { line-height: 1.35; }
+  :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: #2a2413; }
   .hl-settings-meta { justify-content: flex-end; gap: 10px; }
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }

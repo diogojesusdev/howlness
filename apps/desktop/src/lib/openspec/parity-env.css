@@ -24,7 +24,6 @@
 .os-env-pair select, .os-env-note { font: inherit; font-size: 12px; background: transparent; color: var(--text); border: 1px solid var(--border-strong); padding: 1px 4px; min-width: 0; }
 .os-env-note { flex: 1 1 140px; }
 @keyframes os-env-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { :root:not([data-animations='on']) .os-env-dot.starting { animation: none; } }
 
 .os-prc-list { list-style: none; margin: 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
 .os-prc-item { display: flex; flex-direction: column; gap: 1px; font-size: 12px; border-left: 2px solid var(--border); padding-left: 6px; }

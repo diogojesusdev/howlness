@@ -760,21 +760,8 @@ table.clickable tbody tr.group-row { cursor: default; }
   .cards { grid-template-columns: 1fr; }
 }
 
-/* Animations: a window preference (see lib/animations.ts) that forces ours on, follows the system, or stops them.
-   `on` is the default, because Windows' "Animation effects: off" otherwise hides the running pulse; with it the system
-   preference is ignored. `system` (or no choice yet) behaves exactly as before. */
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-animations='on']) *, :root:not([data-animations='on']) *::before, :root:not([data-animations='on']) *::after { animation: none !important; transition: none !important; }
-  /* A spinner is the only sign that work is running, so it keeps turning (a frozen ring reads as a hang). */
-  :root:not([data-animations='on']) .ws-spinner { animation: spin 0.8s linear infinite !important; }
-  :root:not([data-animations='on']) .spin { animation: spin 1s linear infinite !important; }
-  :root:not([data-animations='on']) .nav-icon.spinning { animation: spin 2s linear infinite !important; }
-}
-/* Forced off: the same quiet page, whatever the system says. Spinners keep turning for the reason above. */
-:root[data-animations='off'] *, :root[data-animations='off'] *::before, :root[data-animations='off'] *::after { animation: none !important; transition: none !important; }
-:root[data-animations='off'] .ws-spinner { animation: spin 0.8s linear infinite !important; }
-:root[data-animations='off'] .spin { animation: spin 1s linear infinite !important; }
-:root[data-animations='off'] .nav-icon.spinning { animation: spin 2s linear infinite !important; }
+/* Our animations always run: the app does not honour `prefers-reduced-motion` for its own marks (Windows' "Animation
+   effects: off" is the default on many machines and would hide the running pulse). Only these two guards apply. */
 
 /* Many sessions working: the rail's marks stay lit but stop pulsing (see PULSE_LIMIT in lib/animations.ts). */
 :root[data-pulse='limited'] .ws-status.running { animation: none; }
