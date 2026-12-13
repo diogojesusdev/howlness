@@ -77,6 +77,13 @@ describe('groupTimeline', () => {
     expect(shape(entries)).toEqual(['user', 'process:1', 'error', 'process:2', 'assistant']);
   });
 
+  it('spins only on the newest group of a running turn: groups a row ended are done', () => {
+    const entries = groupTimeline([user(), tool(), error(), tool()], true);
+    const groups = entries.filter((entry) => entry.kind === 'process');
+    expect(groups.map((entry) => entry.kind === 'process' && entry.active)).toEqual([false, true]);
+    expect(groups.every((entry) => entry.kind === 'process' && entry.live)).toBe(true);
+  });
+
   it('folds all work of a turn that has no answer yet or stopped on a tool', () => {
     expect(shape(groupTimeline([user(), think(), tool()]))).toEqual(['user', 'process:2']);
     expect(shape(groupTimeline([user(), say('x'), tool()]))).toEqual(['user', 'process:2']);

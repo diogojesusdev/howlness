@@ -13,6 +13,8 @@ export type TimelineEntry =
     ms: number;
     /** The turn is still running, so this group is open and its header says "Working". */
     live: boolean;
+    /** Still being worked on: the newest group of a running turn. Earlier groups of that turn are done. */
+    active: boolean;
   };
 
 /** Which step groups the reader folded, by group id. Only their clicks write here. */
@@ -150,9 +152,11 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
         notes,
         ms: runMs(run, next),
         live,
+        active: live,
       });
       run = [];
     };
+    const turnFirst = entries.length;
     turnItems.forEach((item, index) => {
       const inAnswer = index >= answerStart;
       if (!inAnswer && isProcess(item)) {
@@ -166,6 +170,14 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
       } else entries.push({ kind: 'item', item });
     });
     flush();
+    // Only the work still going is live: a group that a question, an approval or a note ended is finished, so it says
+    // "Worked for …" rather than spinning on under its answered question.
+    if (live) {
+      for (let index = turnFirst; index < entries.length - 1; index += 1) {
+        const entry = entries[index];
+        if (entry.kind === 'process') entries[index] = { ...entry, active: false };
+      }
+    }
   });
   return entries;
 }
@@ -203,8 +215,8 @@ export function toolMix(entry: Extract<TimelineEntry, { kind: 'process' }>): str
 /** "Worked for 2m 14s · 12 steps" once the turn is over, "Working · 12 steps" while it runs. */
 export function processHeader(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
   const steps = entry.tools === 0 ? '' : `${entry.tools} step${entry.tools === 1 ? '' : 's'}`;
-  const time = entry.live ? '' : fmtDuration(entry.ms);
-  const head = entry.live ? 'Working' : time ? `Worked for ${time}` : 'Worked';
+  const time = entry.active ? '' : fmtDuration(entry.ms);
+  const head = entry.active ? 'Working' : time ? `Worked for ${time}` : 'Worked';
   return [head, steps].filter(Boolean).join(' · ');
 }
 

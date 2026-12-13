@@ -1536,10 +1536,10 @@ const kindLabel = $derived(session && !lead
           {:else}
             {@const folded = isFolded(entry)}
             {@const entryRoot = groupRoot(entry)}
-            <div class="hl-process" class:folded class:live={entry.live}>
+            <div class="hl-process" class:folded class:live={entry.active}>
               <button type="button" class="hl-process-head" aria-expanded={!folded} onclick={() => toggleFold(entry)}>
                 <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
-                {#if entry.live}<Spinner size={10} />{/if}
+                {#if entry.active}<Spinner size={10} />{/if}
                 <span class="hl-process-label" title={processSummary(entry)}>{processHeader(entry)}</span>
                 {#if entryRoot}<span class="hl-process-root" title={`These ran in ${entryRoot}`}><Icon name="folder" size={11} />{rootLabel(entryRoot)}</span>{/if}
                 {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
