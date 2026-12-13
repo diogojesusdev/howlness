@@ -18,6 +18,8 @@ import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChangeLog, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
+import { readPanelCollapsed, writePanelCollapsed } from './panelState';
+import { untrack } from 'svelte';
 import './openspec.css';
 
 /**
@@ -26,16 +28,17 @@ import './openspec.css';
  * tabs. The step rail with Next, then a Code row (per repo: its checkout,
  * environment and what its pull request asks), a Checks row, the change's files folded in one row and the task
  * bar. The column can be resized and hidden to a strip; both are remembered
- * per folder. The change follows the active session's tag, else the last
+ * per folder. It is open until the user collapses it in that workspace, and from then on the
+ * workspace keeps their choice (see `panelState`). The change follows the active session's tag, else the last
  * pick for this folder, else the newest change.
  */
 let { scopeId }: { scopeId: string } = $props();
 
-const collapsedKey = (id: string) => `howlness.openspec.panel.collapsed.${id}`;
-
 let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
-let collapsed = $state(false);
+// Read for the initial state rather than only in the effect below: a workspace the user collapsed renders collapsed
+// on the first paint, and one they did not must not flash open and then fold.
+let collapsed = $state(untrack(() => readPanelCollapsed(scopeId)));
 let artifact = $state<string | null>(null);
 let log = $state<ChangeLog | null>(null);
 /** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
@@ -56,7 +59,7 @@ async function loadOverview(id: string) {
 $effect(() => {
   const id = scopeId;
   overview = null;
-  collapsed = localStorage.getItem(collapsedKey(id)) === '1';
+  collapsed = readPanelCollapsed(id);
   void loadOverview(id);
   return onOpenSpecChanged(id, () => void loadOverview(id), 250);
 });
@@ -123,7 +126,7 @@ $effect(() => {
 
 function setCollapsed(value: boolean) {
   collapsed = value;
-  localStorage.setItem(collapsedKey(scopeId), value ? '1' : '0');
+  writePanelCollapsed(scopeId, value);
 }
 
 const tasksOpen = $derived(!!detail?.artifacts.some((item) => item.id === 'tasks' && item.present));
