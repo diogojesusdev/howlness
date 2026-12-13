@@ -45,7 +45,7 @@ const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.py
 
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 
-const PERMISSION_TOOLS = new Set(['configure_session']);
+const PERMISSION_TOOLS = new Set(['configure_session', 'request_capability']);
 const WRITE_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 const SHELL = new Set(['bash', 'powershell']);
 
@@ -84,7 +84,7 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
     if (fresh || hosts.length === 0) return `${why}; fetching ${fresh ?? 'an unreadable address'} would send data to a host this session has not used`;
     return null;
   }
-  if (PERMISSION_TOOLS.has(toolName)) return `${why}; changing a session's permissions or settings needs you`;
+  if (PERMISSION_TOOLS.has(toolName)) return `${why}; changing a session's permissions or settings, or asking for one to be changed, needs you`;
   if (toolName.startsWith('mcp__')) {
     const blob = JSON.stringify(input);
     if (SECRET_FILES.test(blob)) return `${why}; this call mentions a secret or credential file`;

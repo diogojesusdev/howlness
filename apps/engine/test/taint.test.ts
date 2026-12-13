@@ -59,6 +59,10 @@ describe('taint rules', () => {
     expect(taintReason('read', { path: '.env' }, state, ctx)).toMatch(/secret/);
     expect(taintReason('read', { path: 'src/a.ts' }, state, ctx)).toBeNull();
     expect(taintReason('configure_session', { mode: 'all' }, state, ctx)).toMatch(/permissions/);
+    // An injected instruction could ask for a card too: in a tainted session even the request needs the user.
+    expect(taintReason('request_capability', { kind: 'cli', name: 'kubectl', state: 'read-write' }, state, ctx)).toMatch(/asking for one to be changed/);
+    expect(taintReason('request_capability', { kind: 'cli', name: 'kubectl', state: 'read-write' }, newTaint(), ctx)).toBeNull();
+    expect(taintReason('list_capabilities', {}, state, ctx)).toBeNull();
   });
 
   it('treats MCP calls that name a new host or a secret as sensitive', () => {
