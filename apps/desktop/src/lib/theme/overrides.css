@@ -317,6 +317,7 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-tabs { margin-top: 0; }
 .ws-tab { padding: 4px 16px; background: #241f1b; border: 1px solid var(--border); border-bottom: 2px solid transparent; }
 .ws-tab + .ws-tab { margin-left: 2px; }
+.ws-tabs > .ws-tab { padding: 4px 9px; gap: 6px; }
 .ws-tab.active { background: #2a2413; border-color: var(--border-strong); border-bottom-color: var(--primary); color: var(--accent); }
 .ws-tab-badge { margin-left: 4px; }
 

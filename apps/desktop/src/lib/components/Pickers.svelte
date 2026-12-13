@@ -399,7 +399,7 @@ async function chooseModel(item: ModelInfo) {
   .hl-pickers.inline { min-width: 0; }
   /* Pickers keep their natural width (never stretched to fill the row) and shrink or wrap only when the panel is narrow. */
   .hl-pickers.inline .hl-picker { min-width: 0; flex: 0 1 auto; }
-  .hl-pickers.inline .hl-picker-btn { min-width: 100px; max-width: 220px; }
+  .hl-pickers.inline .hl-picker-btn { min-width: 80px; max-width: 136px; }
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; padding: 3px 7px; }

@@ -239,16 +239,16 @@ function stored(name: string) {
   .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 92px; min-height: 34px; padding-inline: 14px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
-    box-sizing: border-box; height: 34px; min-height: 34px; min-width: 34px;
+    box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
   }
   /* The model name is the one long value: it ellipsises instead of widening its picker. */
-  .hl-composer-pickers :global(.hl-picker-model .hl-picker-btn) { max-width: 150px; }
+  .hl-composer-pickers :global(.hl-picker-model .hl-picker-btn) { max-width: 116px; }
   /* Effort, mode and skills hold short values (medium, normal, auto) and get a width of their own instead of the
      shared 100-220px rule, so the row fits one window; a value too long for it ellipsises instead of widening
      the row (autopilot and minimal fit, a long skills list does not). */
   .hl-composer-pickers :global(.hl-picker-effort .hl-picker-btn) { width: 84px; min-width: 84px; max-width: 84px; }
   .hl-composer-pickers :global(.hl-picker-mode .hl-picker-btn) { width: 96px; min-width: 96px; max-width: 96px; }
-  .hl-composer-pickers :global(.hl-picker-skills .hl-picker-btn) { width: 120px; min-width: 120px; max-width: 120px; }
+  .hl-composer-pickers :global(.hl-picker-skills .hl-picker-btn) { width: 84px; min-width: 84px; max-width: 84px; }
   .ws-composer.drag { border-color: var(--primary); }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {
