@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { contextHeader, harnessBlock, harnessSections, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -132,5 +132,20 @@ describe('contextHeader', () => {
     expect(contextHeader({ branch: 'main', changed: 0 })).toBe('<session_context>branch main; clean tree</session_context>');
     expect(contextHeader({ branch: 'x', changed: 1, worktree: '/w' }))
       .toBe('<session_context>branch x; 1 uncommitted file; worktree /w</session_context>');
+  });
+});
+
+describe('next steps guidance', () => {
+  it('limits the buttons to real choices and keeps the full answer', () => {
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/real choice/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/genuine alternatives/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/already says what you will do next/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/restate your own plan/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/question to the user/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/full answer as usual/);
+  });
+
+  it('reaches the final prompt of a PI session', () => {
+    expect(harnessSections({ backend: 'pi', presetPrompt: 'x' }).join('\n')).toContain(NEXT_STEPS_GUIDANCE);
   });
 });
