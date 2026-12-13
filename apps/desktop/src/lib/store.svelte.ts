@@ -1997,12 +1997,6 @@ class Store {
     return this.runs.find((run) => run.scopeId === scopeId) ?? null;
   }
 
-  async startRun(): Promise<void> {
-    if (!this.scopeId) return;
-    await api.post(`/api/scopes/${this.scopeId}/run`, {});
-    await this.refreshState();
-  }
-
   async stopRun(): Promise<void> {
     if (!this.scopeId) return;
     await api.post(`/api/scopes/${this.scopeId}/run/stop`, {});

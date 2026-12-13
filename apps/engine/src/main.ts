@@ -15,6 +15,8 @@ import { TimelineStore } from './timeline.js';
 import { NO_ORCHESTRATOR, SessionHost } from './sessions.js';
 import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
+import { LocalEnvs } from './env/localenv.js';
+import { registerWorkspaceEnvRoutes } from './env/routes.js';
 import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
@@ -136,7 +138,9 @@ async function main(): Promise<void> {
     };
   });
 
-  const runs = new RunManager(scopes, sessions);
+  // The one environment store: a workspace's Run and an OpenSpec change's env use the same code.
+  const envs = new LocalEnvs();
+  const runs = new RunManager(scopes, sessions, envs);
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions));
   const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
@@ -500,20 +504,12 @@ async function main(): Promise<void> {
         contextLimit: input.contextLimit, contextTier: input.contextTier,
       });
     })
+    // The workspace environment: the same env.json/RUNBOOK.md code as a change's env,
+    // plus the Run routes the header and the run dialog use.
     .get('/api/scopes/:id/run', async ({ params }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
       return runs.state(scope);
-    })
-    .post('/api/scopes/:id/run', async ({ params }) => {
-      const scope = scopes.get(params.id);
-      if (!scope) throw new HttpError(404, 'scope not found');
-      return runs.start(scope);
-    })
-    .post('/api/scopes/:id/run/stop', async ({ params }) => {
-      const scope = scopes.get(params.id);
-      if (!scope) throw new HttpError(404, 'scope not found');
-      return runs.stop(scope);
     })
     .get('/api/scopes/:id/files', ({ params, url }) => {
       const scope = scopes.get(params.id);
@@ -889,12 +885,15 @@ async function main(): Promise<void> {
     });
 
   registerSourceControl(server, { scopes, sessions, hosts });
+  registerWorkspaceEnvRoutes(server, { scopes, envs, runs });
+
   registerOpenSpec(server, {
     scopes,
     hub,
     settings,
     sessions,
     memory,
+    envs,
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
     prComments: prCommentsService({ hosts, sessions }),
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),

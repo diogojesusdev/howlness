@@ -660,7 +660,11 @@ export interface LocalEnvLink {
   checkFailed: boolean;
 }
 
-/** `GET …/changes/:change/env`: the change's environment as env.json describes it, probed now. */
+/**
+ * `GET …/changes/:change/env` and `GET /api/scopes/:id/env`: an environment as
+ * env.json describes it, probed now. A workspace environment has no change: its
+ * `change` is the workspace's label and its `dir` is `<data dir>/env/<scopeId>`.
+ */
 export interface LocalEnvStatus {
   change: string;
   /** `{env folder}`: env.json, RUNBOOK.md, the start scripts and the logs live here. */
@@ -694,6 +698,34 @@ export interface LocalEnvActionResult {
   /** The service to restart so it reads a changed link. */
   restart: string | null;
   status: LocalEnvStatus;
+}
+
+/**
+ * `GET /api/scopes/:id/env/runbook`: the runbook of a workspace environment.
+ * While the agent has not written one it answers the template, with
+ * `exists: false` and an empty `etag`: saving it then creates the file.
+ */
+export interface WorkspaceEnvRunbook {
+  text: string;
+  /** When the file was last written; empty while there is none. */
+  at: string;
+  path: string;
+  etag: string;
+  exists: boolean;
+}
+
+/** `GET /api/scopes/:id/env/log?service=`: the end of one service's log. */
+export interface WorkspaceEnvLog {
+  text: string;
+  path: string;
+}
+
+/** The body of `POST /api/scopes/:id/run` and `…/run/rediscover`. */
+export interface WorkspaceRunInput {
+  /** The exact start commands the run dialog showed; the engine refuses env.json that says something else (409). */
+  confirm?: string[];
+  /** What the user asked a rediscovery to look at again. */
+  note?: string;
 }
 
 /**
@@ -2093,9 +2125,11 @@ export interface RunState {
   scopeId: string;
   state: 'stopped' | 'starting' | 'running' | 'exited';
   url?: string | null;
+  /** The legacy run.json pids; empty for an environment, which is probed by port and health instead. */
   pids: number[];
   ports: number[];
   sessionId?: string | null;
+  /** The workspace environment has an env.json (its runbook and logs live next to it). */
   hasProfile?: boolean;
   error?: string | null;
 }

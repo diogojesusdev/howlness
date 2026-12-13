@@ -21,6 +21,7 @@ import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
+import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
@@ -172,15 +173,8 @@ async function openIn(target: 'folder' | 'vscode') {
   }
 }
 
-async function startRun() {
-  if (!scope) return;
-  try {
-    await store.startRun();
-    await store.refreshState();
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  }
-}
+// The run dialog is where a workspace starts: the header keeps only its state.
+let runDialog = $state(false);
 
 async function stopRun() {
   try {
@@ -207,6 +201,22 @@ async function openOrchestrator() {
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
+
+// The header's run state comes with /api/state: while something is starting, catch up on its own.
+$effect(() => {
+  if (run?.state !== 'starting') return;
+  let inFlight = false;
+  const timer = setInterval(async () => {
+    if (document.hidden || inFlight) return;
+    inFlight = true;
+    try {
+      await store.refreshState();
+    } finally {
+      inFlight = false;
+    }
+  }, 2500);
+  return () => clearInterval(timer);
+});
 
 const tab = $derived(store.scopeView);
 const artifactCount = $derived(scope && store.artifactsScope === scope.id ? store.repoArtifacts.length : 0);
@@ -263,7 +273,7 @@ $effect(() => {
       <StoreVersion scopeId={scope.id} compact />
     {/if}
     <span class="hz-state">
-      <RunControl {run} onRun={startRun} onStop={stopRun} onOpen={openSession} />
+      <RunControl {run} onDialog={() => (runDialog = true)} onStop={stopRun} onOpen={openSession} />
       {#if needing.length > 0}
         <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>
           <Icon name="message-circle-question" size={13} />{needing.length} question{needing.length === 1 ? '' : 's'} for you
@@ -424,6 +434,10 @@ $effect(() => {
     {/if}
   </div>
 </div>
+
+{#if runDialog && scope}
+  <RunDialog scopeId={scope.id} label={scope.label} {run} onClose={() => (runDialog = false)} />
+{/if}
 
 <style>
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

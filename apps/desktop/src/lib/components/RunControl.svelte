@@ -5,55 +5,40 @@ import type { RunState } from '@howlness/protocol';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
+/**
+ * The Run state of the workspace header. Run opens the run dialog (the
+ * runbook, the services env.json describes and their logs), which is where the
+ * project actually starts; the header keeps only the state, the URL and Stop.
+ */
 let {
   run,
-  onRun,
+  onDialog,
   onStop,
   onOpen,
 }: {
   run: RunState | null;
-  onRun: () => void | Promise<void>;
+  onDialog: () => void;
   onStop: () => void | Promise<void>;
   onOpen: (sessionId: string) => void;
 } = $props();
 
 let busy = $state(false);
-let starting = $state(false);
 
 async function stop() {
   busy = true;
   try {
     await onStop();
   } finally {
-    // Stopping ends the run, even while the start request is still waiting on the agent.
-    starting = false;
     busy = false;
   }
 }
 
-async function start() {
-  // The agent has to work out how to run the project: that is never instant.
-  starting = true;
-  try {
-    await onRun();
-  } finally {
-    starting = false;
-  }
-}
-
 const phase = $derived(run?.state ?? 'stopped');
-
-// The run ended on its own (its session was stopped or finished): the loader must not outlive it.
-let lastPhase = 'stopped';
-$effect(() => {
-  if ((lastPhase === 'starting' || lastPhase === 'running') && (phase === 'exited' || phase === 'stopped')) starting = false;
-  lastPhase = phase;
-});
 </script>
 
 <span class="hz-run" aria-live="polite">
-  {#if phase === 'starting' || starting}
-    <button type="button" class="hz-run-state starting" disabled={!run?.sessionId} onclick={() => run?.sessionId && onOpen(run.sessionId)} title="The agent is setting the project up">
+  {#if phase === 'starting'}
+    <button type="button" class="hz-run-state starting" disabled={!run?.sessionId} onclick={() => run?.sessionId && onOpen(run.sessionId)} title="The project is starting, or the agent is working out how to run it">
       <Spinner size={10} /> Starting…
     </button>
   {:else if phase === 'running'}
@@ -65,23 +50,26 @@ $effect(() => {
       </Button>
     {/if}
   {:else if phase === 'exited'}
-    <button type="button" class="hz-run-state exited" disabled={!run?.sessionId} onclick={() => run?.sessionId && onOpen(run.sessionId)} title="The project stopped on its own">
+    <button type="button" class="hz-run-state exited" disabled={!run?.sessionId} onclick={() => run?.sessionId && onOpen(run.sessionId)} title="The run stopped on its own">
       <Icon name="circle-alert" size={12} />Exited
     </button>
   {/if}
 
-  {#if phase === 'starting' || phase === 'running' || starting}
-    <Button class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the project and remove its temporary session">
+  {#if phase === 'starting' || phase === 'running'}
+    <IconButton size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
+    <Button class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the services env.json describes and remove the temporary session">
       {#if busy}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
       Stop
     </Button>
-  {:else}
-    <Button class={`hz-play ${starting ? 'is-busy' : ''}`} disabled={starting} onclick={start} title="The agent works out how to run this project and starts it">
-      {#if starting}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}
-      Run
-    </Button>
-  {/if}
-  {#if phase === 'exited' && run?.sessionId}
+  {:else if phase === 'exited'}
+    <IconButton size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
     <IconButton icon="x" label="Remove the temporary session" disabled={busy} onclick={stop} busy={busy} />
+  {:else}
+    {#if run?.sessionId}
+      <IconButton size="sm" icon="message-square" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
+    {/if}
+    <Button class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
+      <Icon name="play" size={12} />Run
+    </Button>
   {/if}
 </span>
