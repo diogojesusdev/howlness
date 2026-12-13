@@ -1227,8 +1227,8 @@ const kindLabel = $derived(session && !lead
             <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
           {/if}
           {#if launcher}
-            <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
-              <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">of {launcher.title}</span>
+            <Button size="sm" variant="ghost" class="hl-launcher" title={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
+              <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">go to parent</span>
             </Button>
           {/if}
         </div>
@@ -1734,8 +1734,8 @@ const kindLabel = $derived(session && !lead
   .hl-back-btn:hover { border-color: var(--primary); }
   /* A sub-agent's page says whose worker it is beside its title and goes back there: breadcrumb context, not another
      toolbar button (the toolbar's actions sit at the end of the row). */
-  .hl-kind-stack { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
-  :global(.hl-launcher) { flex: none; max-width: 28ch; overflow: hidden; color: var(--muted); padding: 0 2px; min-height: 0; height: auto; font-size: 10.5px; line-height: 14px; }
+  .hl-kind-stack { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; }
+  :global(.hl-launcher) { flex: none; max-width: 28ch; overflow: hidden; color: var(--muted); padding: 0 2px; min-height: 0; height: auto; font-size: 10.5px; line-height: 14px; border: 0; justify-content: center; }
   :global(.hl-launcher):hover { color: var(--text); }
   .hl-worker-key { background: var(--info); }
   .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
