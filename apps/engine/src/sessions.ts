@@ -1291,7 +1291,12 @@ export class SessionHost {
     let settled: Promise<void> | undefined;
     if (input.prompt) {
       const numbered = this.numberAttachments(record.id, input.attachments ?? [], input.prompt);
-      const started = await this.#startRun(live, numbered.text, numbered.attachments, input.from, input.quotes, undefined, input.sender);
+      // A prompt another session wrote (a change master starting a stage, say) is marked as that session's message even when
+      // the caller did not say so, so the chat folds it like every other message between sessions.
+      const launcher = !input.from && input.launchedBy ? this.#records.get(input.launchedBy) : undefined;
+      const from = input.from ?? (launcher ? (launcher.kind === 'orchestrator' ? 'orchestrator' : 'session') : undefined);
+      const sender = input.sender ?? (launcher ? this.#senderOf(launcher) : undefined);
+      const started = await this.#startRun(live, numbered.text, numbered.attachments, from, input.quotes, undefined, sender);
       settled = started.settled;
       if (!input.wait) settled.catch((error) => this.#failRun(live, error));
     }
