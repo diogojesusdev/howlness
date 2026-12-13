@@ -212,6 +212,12 @@ const artifactCount = $derived(scope && store.artifactsScope === scope.id ? stor
 $effect(() => {
   if (scope?.id) void store.loadArtifacts(scope.id);
 });
+// The Memory tab's badge: how many notes this folder's memory holds, read without opening the tab.
+const memoryCount = $derived(scope && store.memoryScope === scope.id ? store.memoryCount : 0);
+$effect(() => {
+  const id = scope?.id;
+  if (id) untrack(() => void store.loadMemoryCount(id));
+});
 /** The session's Artifacts tab: only for a session whose backend can publish them. */
 const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
 
@@ -356,8 +362,9 @@ $effect(() => {
       <Icon name="terminal" size={14} />Terminal
       {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
     </Tab>
-    <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')}>
+    <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')} title="What every session of this folder is shown when it opens">
       <Icon name="sparkles" size={14} />Memory
+      {#if memoryCount > 0}<span class="ws-tab-badge">{memoryCount}</span>{/if}
     </Tab>
   </nav>
 

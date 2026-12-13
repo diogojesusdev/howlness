@@ -6,6 +6,7 @@ import type {
   Approval,
   ApprovalDecision,
   ApprovalMode,
+  AgentMemoryState,
   AttachmentRef,
   BackendId,
   ArtifactContent,
@@ -156,6 +157,10 @@ class Store {
   deletedArtifacts = $state<DeletedArtifact[]>([]);
   /** The scope `repoArtifacts` belongs to (null until loaded). */
   artifactsScope = $state<string | null>(null);
+  /** How many notes the scope's agent memory holds (`memoryScope`), for the Memory tab's badge. */
+  memoryCount = $state(0);
+  /** The scope `memoryCount` belongs to (null until read). */
+  memoryScope = $state<string | null>(null);
   /** Which sessions the user has read, per repo or folder; see `sessionsSeen`. */
   sessionsSeen = $state<Record<string, SessionsSeen>>({});
   /** An artifact a link asked for: the Artifacts views select it, then clear this. */
@@ -759,6 +764,11 @@ class Store {
           this.repoArtifacts = event.artifacts;
           this.deletedArtifacts = event.deleted;
         }
+        return;
+      }
+      case 'memory.changed': {
+        // The Memory tab keeps the count it shows in step without opening the tab.
+        if (event.scopeId === this.memoryScope) void this.loadMemoryCount(event.scopeId, true);
         return;
       }
       case 'run.end': {
@@ -1570,6 +1580,25 @@ class Store {
     } catch (error) {
       if (this.artifactsScope === scopeId) this.artifactsScope = null;
       this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  // ---------- agent memory (memory.ts in the engine) ----------
+
+  /** Reads the folder's agent memory for its note count; later writes arrive as `memory.changed` events. */
+  async loadMemoryCount(scopeId: string, force = false): Promise<void> {
+    if (!force && this.memoryScope === scopeId) return;
+    if (this.memoryScope !== scopeId) this.memoryCount = 0;
+    this.memoryScope = scopeId;
+    try {
+      const data = await api.get<AgentMemoryState>(`/api/scopes/${encodeURIComponent(scopeId)}/memory`);
+      if (this.memoryScope !== scopeId) return;
+      this.memoryCount = data.memories.length;
+    } catch {
+      // A folder whose memory cannot be read shows no badge; the Memory tab itself says what went wrong.
+      if (this.memoryScope !== scopeId) return;
+      this.memoryScope = null;
+      this.memoryCount = 0;
     }
   }
 
