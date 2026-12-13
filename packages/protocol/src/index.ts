@@ -2007,6 +2007,8 @@ export type EngineEvent =
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'config'; sessionId: string; seq: number; at: string; changes: ConfigChange[]; }
+  /** The thread was cut back to before one of its prompts: a window showing it reloads the thread. */
+  | { type: 'rewound'; sessionId: string; seq: number; at: string; itemId: string; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }

@@ -1845,6 +1845,44 @@ export class SessionHost {
     return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
   }
 
+  /**
+   * Cuts a PI session back to just before one of the prompts the user wrote: the thread loses that prompt and
+   * everything after it, and the model's own history moves to the same point (PI keeps the abandoned branch in its
+   * file, so nothing there is destroyed). The caller then sends the edited prompt as a new message. The files the
+   * agent changed are not touched.
+   */
+  async rewind(sessionId: string, itemId: string): Promise<{ removed: number }> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (record.backend === 'copilot') throw fail('A Copilot session cannot be rewound: the CLI keeps its own history.', 409);
+    const running = this.#live.get(sessionId);
+    if (running?.running || running?.starting) throw fail('Stop the running turn before rewinding.', 409);
+    const { meta } = this.#metaOf(sessionId);
+    if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt) || meta.approvals.some((approval) => !approval.decision)) {
+      throw fail('Answer or dismiss the pending question or approval before rewinding.', 409);
+    }
+    const items = this.#timeline.list(sessionId);
+    const index = items.findIndex((item) => item.id === itemId);
+    const target = items[index];
+    if (!target || target.kind !== 'user' || target.from) throw fail('Only a prompt you wrote can be rewound to.', 400);
+    const live = await this.#ensureLive(record);
+    if (!live.session) throw fail('the PI session is not open', 409);
+    // Which of the model's prompts this is: the same text can be sent twice, so the nth sender of it is the nth match.
+    const same = items.slice(0, index + 1).filter((item) => item.kind === 'user' && !item.from && item.text === target.text).length;
+    const candidates = live.session.getUserMessagesForForking().filter((entry) => entry.text.includes(target.text));
+    const entry = candidates[same - 1];
+    if (!entry) throw fail("This prompt is not in the model's history any more (it was compacted away), so the session cannot be rewound to it.", 409);
+    const result = await live.session.navigateTree(entry.entryId, { summarize: false });
+    if (result.cancelled) throw fail('The model history could not be rewound.', 409);
+    const removed = this.#timeline.truncateAt(sessionId, itemId);
+    live.lastText = '';
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+    this.#hub.publish({ type: 'rewound', sessionId, itemId });
+    return { removed };
+  }
+
   /** Replaces the todo list; the agent rewrites it as the work moves. */
   writeTodos(
     sessionId: string,

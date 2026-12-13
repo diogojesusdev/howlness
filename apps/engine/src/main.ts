@@ -715,6 +715,10 @@ async function main(): Promise<void> {
     .post('/api/sessions/:id/queue/order', ({ params, body }) => ({
       queue: sessions.reorderQueue(params.id, jsonBody<{ ids: string[] }>(body).ids),
     }))
+    .post('/api/sessions/:id/rewind', async ({ params, body }) => {
+      const input = jsonBody<{ itemId?: unknown }>(body);
+      return sessions.rewind(params.id!, String(input.itemId ?? ''));
+    })
     .post('/api/sessions/:id/retry', async ({ params }) => {
       await sessions.retry(params.id);
       return { ok: true };

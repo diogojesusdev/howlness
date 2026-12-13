@@ -35,6 +35,7 @@ import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
 import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
+import RewindDialog from './RewindDialog.svelte';
 import Pickers from './Pickers.svelte';
 import NextSteps from './NextSteps.svelte';
 import PlanPanel from './PlanPanel.svelte';
@@ -467,6 +468,11 @@ const firstPrompt = $derived.by(() => {
   const item = store.timeline.find((entry): entry is Extract<TimelineItem, { kind: 'user' }> => entry.kind === 'user');
   return item ? item.text.trim() : '';
 });
+
+/** The prompt being edited for a rewind. */
+let rewindText = $state('');
+/** Only a PI session that is not working can be taken back to an earlier prompt. */
+const canRewind = $derived(!!session && session.backend !== 'copilot' && session.state !== 'running');
 
 /** A setting's value as the thread's trace row says it: a model by its short name. */
 const configLabel = (field: string, value: string) => (field === 'model' ? shortModel(value) : value);
@@ -1284,6 +1290,17 @@ const kindLabel = $derived(session && !lead
                   {#if !folded}
                     <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
                   {/if}
+                {:else if store.rewindEditing === item.id}
+                  <div class="hl-rewind-edit">
+                    <Textarea bind:value={rewindText} autosize minRows={2} aria-label="Edit this prompt"
+                      onkeydown={(event) => { if (event.key === 'Escape') store.cancelRewindEdit(); }} />
+                    <Pickers compact inline />
+                    <div class="hl-rewind-bar">
+                      <span class="ws-faint small">Sending rewinds the session to before this prompt.</span>
+                      <Button size="sm" onclick={() => store.cancelRewindEdit()}>Cancel</Button>
+                      <Button size="sm" variant="primary" icon="rotate-cw" disabled={!rewindText.trim()} onclick={() => store.askRewind(item.id, rewindText, item.attachments ?? [], item.quotes ?? [])}>Rewind…</Button>
+                    </div>
+                  </div>
                 {:else}
                   <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
                 {/if}
@@ -1309,6 +1326,9 @@ const kindLabel = $derived(session && !lead
                 {/if}
               </div>
               <button type="button" class="hl-msg-quote" title="Quote in prompt" aria-label="Quote in prompt" onclick={() => quoteInPrompt(item.text)}><Icon name="quote" size={13} /></button>
+              {#if !item.from && !cancelledId && canRewind}
+                <button type="button" class="hl-msg-quote" title="Edit this prompt and rewind the session to it" aria-label="Edit this prompt and rewind" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }}><Icon name="pencil" size={13} /></button>
+              {/if}
             </div>
           {:else if item.kind === 'assistant'}
             <div class="hl-msg hl-msg-copilot hl-has-actions">
@@ -1548,6 +1568,7 @@ const kindLabel = $derived(session && !lead
       </div>
     {/if}
     <ModelSwitchDialog />
+    <RewindDialog />
     {#if session}
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
         onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
@@ -1699,6 +1720,9 @@ const kindLabel = $derived(session && !lead
   :global(.hl-queue-send) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
   :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
   :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
+  .hl-rewind-edit { display: grid; gap: 6px; min-width: min(560px, 100%); }
+  .hl-rewind-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .hl-rewind-bar > span { margin-right: auto; }
   .hl-compaction { text-align: center; padding: 4px; }
   .hl-config-trace { text-align: center; padding: 4px; }
   .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }

@@ -143,6 +143,10 @@ class Store {
   steering = $state<string[]>([]);
   /** The goal and todo list the agent keeps visible for this session. */
   plan = $state<SessionPlan>({ goal: null, todos: [] });
+  /** The prompt of this session being edited for a rewind, by its thread item id. */
+  rewindEditing = $state<string | null>(null);
+  /** An edited prompt waiting for the user's yes: what the rewind would remove and what it would send. */
+  rewindPending = $state<{ itemId: string; text: string; attachments: AttachmentRef[]; quotes: string[]; messages: number; tools: number } | null>(null);
   /** The plans of sessions a card has expanded (a lead's launched list), read once and then kept live by the plan events. */
   watchedPlans = $state<Record<string, SessionPlan>>({});
   /** The repo's Artifacts collection (`artifactsScope`), newest update first; every session of the repo shares it. */
@@ -835,6 +839,10 @@ class Store {
         }
         return;
       }
+      case 'rewound': {
+        if (isSelected) void this.refreshChat();
+        return;
+      }
       case 'config': {
         if (isSelected) this.appendItem({ kind: 'config', id: `cf_${event.seq}`, at: event.at, changes: event.changes });
         return;
@@ -1247,6 +1255,52 @@ class Store {
       this.picks = { ...this.picks, [kind]: options.from !== undefined ? options.from : before };
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /** Opens a prompt of the thread for editing: sending it rewinds the session to before it. */
+  startRewindEdit(itemId: string): void {
+    this.rewindEditing = itemId;
+  }
+
+  cancelRewindEdit(): void {
+    this.rewindEditing = null;
+    this.rewindPending = null;
+  }
+
+  /** The edited prompt is ready: counts what the rewind would remove and asks the user to confirm it. */
+  askRewind(itemId: string, text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): void {
+    const from = this.timeline.findIndex((item) => item.id === itemId);
+    if (from < 0 || !text.trim()) return;
+    const after = this.timeline.slice(from);
+    this.rewindPending = {
+      itemId,
+      text: text.trim(),
+      attachments,
+      quotes,
+      messages: after.filter((item) => item.kind === 'user' || item.kind === 'assistant').length,
+      tools: after.filter((item) => item.kind === 'tool').length,
+    };
+  }
+
+  cancelRewind(): void {
+    this.rewindPending = null;
+  }
+
+  /** Rewinds the engine's session to before the prompt, then sends the edited one as the next message. */
+  async confirmRewind(): Promise<void> {
+    const pending = this.rewindPending;
+    const id = this.sessionId;
+    this.rewindPending = null;
+    if (!pending || !id) return;
+    try {
+      await api.post(`/api/sessions/${id}/rewind`, { itemId: pending.itemId });
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    this.rewindEditing = null;
+    await this.refreshChat();
+    await this.sendMessage(pending.text, pending.attachments, pending.quotes);
   }
 
   /**

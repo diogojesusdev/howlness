@@ -453,6 +453,41 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForAssistant(session.id);
   });
 
+  it('rewinds a session to before one of its prompts and carries on from there', async () => {
+    const session = await createSession('First prompt of a rewind');
+    await waitForAssistant(session.id);
+    const answered = (count: number) => async () => {
+      const data = await chat(session.id);
+      return data.items.filter((item) => item.kind === 'assistant').length >= count && !data.queue.length ? data : null;
+    };
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Second prompt of a rewind' });
+    await harness.waitFor(answered(2), 30_000);
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Third prompt of a rewind' });
+    await harness.waitFor(answered(3), 30_000);
+
+    const before = await chat(session.id);
+    const second = before.items.find((item) => item.kind === 'user' && item.text === 'Second prompt of a rewind')!;
+    const first = before.items.find((item) => item.kind === 'user' && item.text === 'First prompt of a rewind')!;
+    const assistant = before.items.find((item) => item.kind === 'assistant')!;
+
+    await expect(harness.api('POST', `/api/sessions/${session.id}/rewind`, { itemId: assistant.id })).rejects.toThrow(/Only a prompt you wrote/);
+    await expect(harness.api('POST', `/api/sessions/${session.id}/rewind`, { itemId: 'nope' })).rejects.toThrow(/Only a prompt you wrote/);
+
+    const result = await harness.api<{ removed: number }>('POST', `/api/sessions/${session.id}/rewind`, { itemId: second.id });
+    expect(result.removed).toBeGreaterThan(2);
+    const after = await chat(session.id);
+    const texts = after.items.filter((item) => item.kind === 'user').map((item) => item.text);
+    expect(texts).toEqual(['First prompt of a rewind']);
+    expect(after.items.some((item) => item.id === first.id)).toBe(true);
+    expect(after.items.filter((item) => item.kind === 'assistant')).toHaveLength(1);
+
+    // The model carries on from the first exchange, and the edited prompt is the second one now.
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Second prompt, edited' });
+    await harness.waitFor(answered(2), 30_000);
+    const final = await chat(session.id);
+    expect(final.items.filter((item) => item.kind === 'user').map((item) => item.text)).toEqual(['First prompt of a rewind', 'Second prompt, edited']);
+  }, 120_000);
+
   it('queues messages while a turn runs, and edits, reorders, removes and sends them', async () => {
     const session = await createSession('[ask] Queue a follow-up for me');
     await waitForQuestion(session.id);

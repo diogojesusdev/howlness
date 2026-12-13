@@ -105,6 +105,17 @@ export class TimelineStore {
     return true;
   }
 
+  /** Drops an item and everything after it (a rewind), returning how many items went; 0 when the item is not there. */
+  truncateAt(id: string, itemId: string): number {
+    const items = this.list(id);
+    const index = items.findIndex((item) => item.id === itemId);
+    if (index < 0) return 0;
+    const kept = items.slice(0, index);
+    this.#cache.set(id, kept);
+    this.#write(id, kept);
+    return items.length - index;
+  }
+
   #write(id: string, items: TimelineItem[]): void {
     try {
       fs.writeFileSync(this.file(id), `${dedupe(items).map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
