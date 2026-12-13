@@ -105,31 +105,37 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
 
 <div class="hl-scroll scope-caps" style="padding:12px;display:grid;gap:12px;max-width:980px;margin:0 auto;align-content:start">
   <header class="caps-head">
-    <h2><Icon name="shield-check" size={16} /> Capabilities</h2>
+    <div class="caps-title">
+      <h2><Icon name="shield-check" size={16} /> Capabilities</h2>
+      {#if caps && overrideCount > 0}
+        <Chip tone="info" title={`${overrideCount} setting${overrideCount === 1 ? '' : 's'} differ from Configure`}>{overrideCount} changed here</Chip>
+      {/if}
+    </div>
     <span class="ws-faint small">
       What sessions in {scope?.label ?? 'this workspace'} may use. Each row follows <strong>Configure</strong> unless you
       change it here, and changing it here affects this workspace only. CLI modes are enforced on every command; skills,
       agents and MCP servers are what sessions here load or start.
     </span>
-    <span class="caps-spacer"></span>
-    {#if caps && overrideCount > 0}
-      <Chip tone="info" title={`${overrideCount} setting${overrideCount === 1 ? '' : 's'} differ from Configure`}>{overrideCount} changed here</Chip>
-    {/if}
-    <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section === 'cli' ? 'cli' : section === 'mcp' ? 'mcp' : section === 'agents' ? 'agents' : 'skills')}>Manage in Configure</Button>
-    {#if caps && overrideCount > 0}
-      <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow Configure again for every capability in this workspace">Reset all</Button>
-    {/if}
   </header>
 
-  <div class="caps-tabs" role="tablist" aria-label="Capability type">
-    {#each SECTIONS as tab (tab.id)}
-      <Button size="sm" variant={section === tab.id ? 'primary' : 'default'} pressed={section === tab.id} role="tab" aria-selected={section === tab.id}
-        onclick={() => (section = tab.id)} title={tab.note}>
-        <Icon name={tab.icon} size={13} /> {tab.label}
-        {#if caps}<span class="caps-count">{countFor(tab.id)}</span>{/if}
-        {#if caps && offFor(tab.id) > 0}<span class="caps-off">{offFor(tab.id)} off</span>{/if}
-      </Button>
-    {/each}
+  <!-- One bar for everything you can press: the type tabs, then the page's own actions on the right. -->
+  <div class="caps-bar">
+    <div class="caps-tabs" role="tablist" aria-label="Capability type">
+      {#each SECTIONS as tab (tab.id)}
+        <Button size="sm" class={section === tab.id ? 'caps-selected' : ''} pressed={section === tab.id} role="tab" aria-selected={section === tab.id}
+          onclick={() => (section = tab.id)} title={tab.note}>
+          <Icon name={tab.icon} size={13} /> {tab.label}
+          {#if caps}<span class="caps-count">{countFor(tab.id)}</span>{/if}
+          {#if caps && offFor(tab.id) > 0}<span class="caps-off">{offFor(tab.id)} off</span>{/if}
+        </Button>
+      {/each}
+    </div>
+    <span class="caps-actions">
+      <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section === 'cli' ? 'cli' : section === 'mcp' ? 'mcp' : section === 'agents' ? 'agents' : 'skills')}>Manage in Configure</Button>
+      {#if caps && overrideCount > 0}
+        <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow Configure again for every capability in this workspace">Reset all</Button>
+      {/if}
+    </span>
   </div>
 
   {#if !caps}
@@ -146,13 +152,13 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
           </div>
           <div class="caps-controls">
             {#each MODES as item (item.id)}
-              <Button size="sm" variant={tool.mode === item.id ? 'primary' : 'default'} pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id}
+              <Button size="sm" class={tool.mode === item.id ? 'caps-selected' : ''} pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id}
                 title={`${item.hint}. Applies to this workspace's sessions at their next command.`}
                 onclick={() => void setMode(tool, item.id)}>{item.label}</Button>
             {/each}
             <span class="caps-from" class:own={!!tool.overrideMode}>{tool.overrideMode ? 'set here' : 'from Configure'}</span>
             {#if tool.overrideMode}
-              <Button size="sm" variant="ghost" onclick={() => void setMode(tool, null)} title="Follow Configure again">Use Configure's setting</Button>
+              <Button size="sm" class="caps-quiet" onclick={() => void setMode(tool, null)} title="Follow Configure again">Use Configure's setting</Button>
             {/if}
           </div>
         </div>
@@ -163,7 +169,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
     {#if groups.length > 1}
       <div class="caps-subtabs" role="tablist" aria-label="Where these come from">
         {#each groups as entry (entry.id)}
-          <Button size="sm" variant={group?.id === entry.id ? 'primary' : 'default'} pressed={group?.id === entry.id} role="tab" aria-selected={group?.id === entry.id}
+          <Button size="sm" class={group?.id === entry.id ? 'caps-selected' : ''} pressed={group?.id === entry.id} role="tab" aria-selected={group?.id === entry.id}
             onclick={() => (origin = entry.id)}>{entry.label} <span class="caps-count">{entry.rows.length}</span></Button>
         {/each}
       </div>
@@ -184,17 +190,17 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
               {#if fixed(row)}<span class="ws-faint small">The Copilot CLI's own list: its switch is app-wide (Configure → {row.kind === 'mcp' ? 'MCP servers' : 'Skills'}).</span>{/if}
             </div>
             <div class="caps-controls">
-              <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} pressed={row.effective === 'on'} disabled={fixed(row)}
+              <Button size="sm" class={row.effective === 'on' ? 'caps-selected' : ''} pressed={row.effective === 'on'} disabled={fixed(row)}
                 title="Sessions in this workspace load or start it"
                 onclick={() => void setRow(row, 'on')}>On</Button>
-              <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} pressed={row.effective === 'off'} disabled={fixed(row)}
+              <Button size="sm" class={row.effective === 'off' ? 'caps-selected' : ''} pressed={row.effective === 'off'} disabled={fixed(row)}
                 title="Sessions in this workspace do not load or start it"
                 onclick={() => void setRow(row, 'off')}>Off</Button>
               <span class="caps-from" class:own={!!row.override}>
                 {row.override ? `set here (Configure: ${row.inherited})` : `from Configure (${row.inherited})`}
               </span>
               {#if row.override}
-                <Button size="sm" variant="ghost" onclick={() => void setRow(row, null)} title="Follow Configure again">Use Configure's setting</Button>
+                <Button size="sm" class="caps-quiet" onclick={() => void setRow(row, null)} title="Follow Configure again">Use Configure's setting</Button>
               {/if}
             </div>
           </div>
@@ -208,11 +214,18 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
 </div>
 
 <style>
-  .caps-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .caps-head { display: grid; gap: 4px; }
+  .caps-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .caps-head h2 { margin: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 15px; }
-  .caps-spacer { flex: 1; }
+  /* The tabs take the line; the page's own actions stay at its right end, and only the tabs wrap on a narrow window. */
+  .caps-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .caps-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
   .caps-tabs, .caps-subtabs { display: flex; gap: 4px; flex-wrap: wrap; }
-  .caps-tabs { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  /* Selected and quiet only change colour: every control keeps the one small-button height (24px), so a row never
+     shifts when the choice moves. */
+  .scope-caps :global(.caps-selected) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.15); }
+  .scope-caps :global(.caps-quiet) { color: var(--muted); border-color: var(--border); }
+  .scope-caps :global(.caps-quiet:hover:not(:disabled)) { color: var(--text); }
   .caps-count { opacity: .6; font-size: 11px; margin-left: 2px; }
   .caps-off { color: var(--warn); font-size: 11px; margin-left: 6px; }
   .caps-list { display: grid; gap: 6px; }
