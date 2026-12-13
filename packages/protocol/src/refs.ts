@@ -144,6 +144,11 @@ export function refFallbackLabel(ref: PromptRef): string {
   }
 }
 
+/** The prompt as a person would read it in a title or a one-line preview: each reference written as its short name. */
+export function plainPrompt(text: string): string {
+  return parsePrompt(text).map((segment) => (segment.type === 'text' ? segment.text : refFallbackLabel(segment.ref))).join('');
+}
+
 /** One resolved reference: what it is now, or why it no longer resolves. */
 export interface RefInfo {
   ref: PromptRef;

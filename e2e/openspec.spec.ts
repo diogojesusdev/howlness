@@ -128,7 +128,7 @@ test('the rail\'s Change selector replaces the old button: "+ New change…" han
   const row = changeRow(page);
   await row.locator('.hz-change-btn').click();
   await row.getByRole('button', { name: '+ New change…' }).click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Create a new OpenSpec change: ');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Create a new OpenSpec change: ');
 });
 
 test('Next starts the right stage in the Sessions tab, and a closed review gate says why', async ({ page }) => {

@@ -184,7 +184,7 @@ test('session draft survives tab navigation in the desktop window', async ({}, t
   await composer.fill('Keep this desktop draft');
   await page.getByRole('button', { name: 'Source control', exact: true }).click();
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
-  await expect(composer).toHaveValue('Keep this desktop draft');
+  await expect(composer).toHaveText('Keep this desktop draft');
   await page.screenshot({ path: testInfo.outputPath('desktop-session-draft.png') });
 });
 
@@ -576,7 +576,7 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await page.screenshot({ path: narrowScreenshot });
   await test.info().attach('Compact desktop 700', { path: narrowScreenshot, contentType: 'image/png' });
   await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line\nThird line');
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('First line\nSecond line\nThird line');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('First line\nSecond line\nThird line');
   expect(errors).toEqual([]);
 });
 

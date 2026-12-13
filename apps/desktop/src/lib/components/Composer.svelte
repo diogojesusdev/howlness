@@ -1,16 +1,18 @@
 <script lang="ts">
-import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import type { AttachmentRef } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
+import { dropAttachmentRefs } from '../promptRefs';
+import type { RefScope } from '../refInfo.svelte';
 import type { InputDraft } from '../drafts.svelte';
 import type { Snippet } from 'svelte';
 import { quoteLabel } from '../fileQuote';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
+import PromptEditor from './PromptEditor.svelte';
 import Icon from './Icon.svelte';
 import SecretsButton from './SecretsButton.svelte';
 import SecretWarning from './SecretWarning.svelte';
@@ -20,6 +22,9 @@ let {
   placeholder = 'Message the agent…',
   busy = false,
   draft,
+  /** The repo or folder the prompt is for, and the session when it exists: references are looked up there. */
+  scopeId = null,
+  sessionId = null,
   /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
   controls,
   onSend,
@@ -28,13 +33,16 @@ let {
   placeholder?: string;
   busy?: boolean;
   draft: InputDraft;
+  scopeId?: string | null;
+  sessionId?: string | null;
   controls?: Snippet;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
 
 let dragOver = $state(false);
-let area = $state<HTMLTextAreaElement | undefined>();
+let area = $state<HTMLElement | undefined>();
+let editor = $state<ReturnType<typeof PromptEditor> | undefined>();
 let fileInput = $state<HTMLInputElement | undefined>();
 let sending = $state(false);
 let stopping = $state(false);
@@ -46,42 +54,51 @@ let notSecret = $state<string | null>(null);
 const found = $derived(findSecret(draft.text));
 const leak = $derived(found && found.value !== notSecret ? found : null);
 
-/** Fit the box to its text: all of it shows, up to 70% of the window, and only then does it scroll. */
-function fit() {
-  if (!area) return;
-  area.style.height = 'auto';
-  const cap = Math.round(window.innerHeight * 0.7);
-  area.style.height = `${Math.min(area.scrollHeight, cap)}px`;
-  area.style.overflowY = area.scrollHeight > cap ? 'auto' : 'hidden';
-}
-
-// Reading `text` re-runs this when the text changes: typing, paste, edit-and-resend, clearing on send.
-$effect(() => {
-  void draft.text;
-  fit();
-});
-
-// A new width re-wraps the text, so the height has to follow the window and panel size too.
-$effect(() => {
-  if (!area) return;
-  let width = area.clientWidth;
-  const observer = new ResizeObserver(() => {
-    if (area && area.clientWidth !== width) {
-      width = area.clientWidth;
-      fit();
+/**
+ * Every attachment the prompt may point at: this draft's, and the ones sent earlier in the session (their numbers stay
+ * the same, so a later prompt can still say "see image #1").
+ */
+const known = $derived.by(() => {
+  const seen = new Map<string, AttachmentRef>();
+  for (const file of draft.attachments) seen.set(file.id, file);
+  if (sessionId) {
+    for (const item of store.timeline) {
+      if (item.kind !== 'user') continue;
+      for (const file of item.attachments ?? []) if (file.number && !seen.has(file.id)) seen.set(file.id, file);
     }
-  });
-  observer.observe(area);
-  return () => observer.disconnect();
+  }
+  return [...seen.values()];
 });
+const refScope: RefScope = {
+  get scopeId() { return scopeId; },
+  get sessionId() { return sessionId; },
+  get attachments() { return known; },
+};
 
-async function upload(list: FileList | File[] | null): Promise<void> {
+/**
+ * Uploads pictures and files. Each one gets a spot in the prompt text right away, at the caret (or where it was dropped),
+ * and the spot turns into the attachment's chip, `#1`, `#2`, …, when its upload is done.
+ */
+async function upload(list: FileList | File[] | null, point?: { x: number; y: number }): Promise<void> {
   const current = draft;
+  const files = list ? [...list] : [];
+  if (files.length === 0) return;
+  // Reserved from the last file to the first: each one lands in front of the one before, so they read in order.
+  const spots: string[] = [];
+  for (let index = files.length - 1; index >= 0; index -= 1) spots[index] = editor?.reserveSpot(point) ?? '';
   try {
-    await current.addFiles(list);
+    await current.addFiles(files, {
+      sessionId,
+      onEach: (index, attachment) => {
+        const spot = spots[index];
+        if (!spot) return;
+        editor?.fillSpot(spot, attachment?.number ? { kind: 'att', id: String(attachment.number) } : null);
+      },
+    });
     if (current.uploadNote) store.toast('error', current.uploadNote);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
+    for (const spot of spots) if (spot) editor?.fillSpot(spot, null);
   }
 }
 
@@ -120,20 +137,13 @@ async function stop() {
   }
 }
 
-function keydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    void submit();
-  }
-}
-
 /** The secret is stored; the text keeps a reference to it instead of the value. */
 function stored(name: string) {
   const secret = leak;
   if (!secret) return;
   draft.text = draft.text.split(secret.value).join(`$${name}`);
   notSecret = secret.value;
-  if (area) area.focus();
+  editor?.focus();
 }
 </script>
 
@@ -141,7 +151,7 @@ function stored(name: string) {
   role="group" aria-label="Message composer"
   ondragover={(event) => { event.preventDefault(); dragOver = true; }}
   ondragleave={() => (dragOver = false)}
-  ondrop={(event) => { event.preventDefault(); dragOver = false; void upload(event.dataTransfer?.files ?? null); }}
+  ondrop={(event) => { event.preventDefault(); dragOver = false; void upload(event.dataTransfer?.files ?? null, { x: event.clientX, y: event.clientY }); }}
   onpaste={(event) => {
     const files = [...(event.clipboardData?.files ?? [])];
     if (files.length) { event.preventDefault(); void upload(files); }
@@ -163,13 +173,17 @@ function stored(name: string) {
 
   {#if draft.attachments.length > 0 || draft.uploading}
     <div class="hl-chips">
-      <AttachmentChips files={draft.attachments} onRemove={(file) => (draft.attachments = draft.attachments.filter((a) => a.id !== file.id))} />
+      <AttachmentChips files={draft.attachments} onRemove={(file) => {
+        draft.attachments = draft.attachments.filter((a) => a.id !== file.id);
+        // A reference to an attachment that is gone would only point at nothing.
+        if (file.number) draft.text = dropAttachmentRefs(draft.text, file.number);
+      }} />
       {#if draft.uploading}<Chip><Spinner size={10} />uploading…</Chip>{/if}
     </div>
   {/if}
 
   <div class="hl-composer-row">
-    <Textarea bind:el={area} bind:value={draft.text} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} rows={1} spellcheck="true" aria-label="Message" onkeydown={keydown} />
+    <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} label="Message" onsubmit={() => void submit()} />
 
     <div class="hl-composer-actions">
       <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
@@ -200,20 +214,6 @@ function stored(name: string) {
   .ws-composer { padding: 14px 12px 10px; gap: 6px; transition: border-color .15s, box-shadow .15s; }
   .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
   .hl-composer-row { display: grid; gap: 10px; }
-  .hl-composer-row :global(textarea),
-  .hl-composer-row :global(textarea:focus) {
-    width: 100%;
-    resize: none;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    outline: none;
-    color: var(--text);
-    font: var(--chat-prompt-size)/1.5 var(--chat);
-    padding: 4px 0;
-    max-height: 70vh;
-    overflow-y: hidden;
-  }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
   .hl-composer-actions-spacer { flex: 1; }
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest

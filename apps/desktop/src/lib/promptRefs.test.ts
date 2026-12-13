@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { refToken } from '@howlness/protocol';
+import { applyRef, dropAttachmentRefs, insertToken, mentionedAttachments, narrowQuery, triggerAt } from './promptRefs';
+
+describe('where the menu opens', () => {
+  it('opens on a slash that starts a word, and filters with what follows it', () => {
+    expect(triggerAt('/', 1)).toEqual({ kind: 'slash', start: 0, end: 1, query: '' });
+    expect(triggerAt('look at /comp', 13)).toEqual({ kind: 'slash', start: 8, end: 13, query: 'comp' });
+    expect(triggerAt('a\n/x', 4)).toEqual({ kind: 'slash', start: 2, end: 4, query: 'x' });
+    // A slash in the middle of a word, a URL or a path is not a menu.
+    expect(triggerAt('https://exa', 11)).toBeNull();
+    expect(triggerAt('src/comp', 8)).toMatchObject({ kind: 'word' });
+  });
+
+  it('narrows to a group with its name: /files foo, /branches main', () => {
+    expect(narrowQuery('files foo')).toEqual({ query: 'foo', groups: ['files'] });
+    expect(narrowQuery('branch  feat')).toEqual({ query: 'feat', groups: ['scm'] });
+    expect(narrowQuery('openspec ')).toEqual({ query: '', groups: ['openspec'] });
+    expect(narrowQuery('plain words')).toEqual({ query: 'plain words' });
+    expect(triggerAt('/files foo', 10)).toEqual({ kind: 'slash', start: 0, end: 10, query: 'foo', groups: ['files'] });
+  });
+
+  it('does not open in the middle of the text being edited, or inside a reference', () => {
+    expect(triggerAt('/comp and more', 5)).toMatchObject({ kind: 'slash', query: 'comp' });
+    expect(triggerAt('/comp and more', 3)).toBeNull();
+    const text = `see ${refToken({ kind: 'file', id: 'a/b.ts' })} now`;
+    expect(triggerAt(text, 10)).toBeNull();
+    expect(triggerAt(text, 6)).toBeNull();
+  });
+
+  it('suggests quietly only for a word of three characters or more at the caret', () => {
+    expect(triggerAt('open comp', 9)).toEqual({ kind: 'word', start: 5, end: 9, query: 'comp' });
+    expect(triggerAt('open co', 7)).toBeNull();
+    expect(triggerAt('open comp', 8)).toBeNull();
+    expect(triggerAt('open comp ', 10)).toBeNull();
+    expect(triggerAt('open src/lib/comp', 17)).toEqual({ kind: 'word', start: 5, end: 17, query: 'src/lib/comp' });
+  });
+});
+
+describe('putting a reference into the text', () => {
+  it('replaces the typed slash query and leaves the caret after the token', () => {
+    const ref = { kind: 'file' as const, id: 'src/a.ts' };
+    const out = applyRef('read /a please', { start: 5, end: 7 }, ref);
+    expect(out.text).toBe(`read ${refToken(ref)} please`);
+    expect(out.caret).toBe(5 + refToken(ref).length);
+    expect(applyRef('read /a', { start: 5, end: 7 }, ref).text).toBe(`read ${refToken(ref)} `);
+  });
+
+  it('inserts an attachment token at the caret with spaces only where needed', () => {
+    const token = refToken({ kind: 'att', id: '1' });
+    expect(insertToken('bullet one', 10, token)).toEqual({ text: `bullet one ${token} `, caret: 10 + 1 + token.length + 1 });
+    expect(insertToken('', 0, token)).toEqual({ text: `${token} `, caret: token.length + 1 });
+    expect(insertToken('ab cd', 3, token).text).toBe(`ab ${token} cd`);
+    expect(insertToken('ab\ncd', 3, token).text).toBe(`ab\n${token} cd`);
+    const two = insertToken(`x ${token}`, 2 + token.length, refToken({ kind: 'att', id: '2' }));
+    expect(two.text).toBe(`x ${token}${refToken({ kind: 'att', id: '2' })} `);
+  });
+});
+
+describe('attachments in the text', () => {
+  it('lists the numbers a prompt mentions and drops a removed attachment\'s references', () => {
+    const one = refToken({ kind: 'att', id: '1' });
+    const two = refToken({ kind: 'att', id: '2' });
+    const text = `a ${one} b ${two} c ${one}`;
+    expect(mentionedAttachments(text)).toEqual([1, 2]);
+    expect(dropAttachmentRefs(text, 1)).toBe(`a b ${two} c `);
+    expect(dropAttachmentRefs('plain', 1)).toBe('plain');
+  });
+});

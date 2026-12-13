@@ -66,6 +66,11 @@ export function insideFolder(cwd: string, relative: string): string | null {
   return back === '' || (!back.startsWith('..') && !path.isAbsolute(back)) ? full : null;
 }
 
+/** tasks.md items usually begin with their number already (`2.1 Wire the API`): do not say it twice. */
+function stepLabel(id: string, text: string): string {
+  return text.startsWith(id) ? text : `${id} ${text}`;
+}
+
 function broken(ref: PromptRef, problem: string): RefInfo {
   return { ref, ok: false, label: refFallbackLabel(ref), problem };
 }
@@ -153,7 +158,7 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
       if (!steps) return broken(ref, 'there is no such OpenSpec change');
       const step = steps.find((item) => item.id === id);
       return step
-        ? { ref, ok: true, label: `${id} ${step.text}`.slice(0, 60), detail: `${change} step ${id}: ${step.text} (${step.done ? 'done' : 'open'})` }
+        ? { ref, ok: true, label: stepLabel(id, step.text).slice(0, 60), detail: `${change} step ${id}: ${step.text} (${step.done ? 'done' : 'open'})` }
         : broken(ref, `${change} has no step ${id}`);
     }
   }
@@ -170,15 +175,20 @@ const MAX_TABLE_REFS = 40;
  * Attachments say which picture of the message they are, because the pictures travel as separate image blocks in
  * the order they were attached.
  */
-export function referenceTable(infos: RefInfo[], pictures: RefAttachment[] = []): string {
+export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], mentioned = true): string {
   if (infos.length === 0) return '';
+  const pictures = current.filter((item) => item.kind === 'image');
   const lines = infos.slice(0, MAX_TABLE_REFS).map((info) => {
     const token = refToken(info.ref);
     const noun = REF_KIND_INFO[info.ref.kind].noun;
     if (!info.ok) return `- ${token} · ${noun} · BROKEN: ${info.problem ?? 'it no longer resolves'}. Say so if it matters instead of guessing.`;
     const att = info.attachment;
     if (att) {
-      const which = att.kind === 'image' ? ` (picture ${Math.max(1, pictures.findIndex((item) => item.id === att.id) + 1)} of ${pictures.length} attached to this message)` : ' (its text is in <attached_files>)';
+      const at = pictures.findIndex((item) => item.id === att.id);
+      // An earlier attachment named again is not part of this message: it is not sent again, and the table says so.
+      const which = att.kind === 'image'
+        ? at >= 0 ? ` (picture ${at + 1} of ${pictures.length} attached to this message)` : ' (attached to an earlier message; not sent again, look it up in the session if you need to see it)'
+        : current.some((item) => item.id === att.id) ? ' (its text is in <attached_files>)' : ' (attached to an earlier message; its text is not repeated here)';
       return `- ${token} · ${att.kind === 'image' ? 'image' : 'file'} #${att.number} · ${att.name} · ${att.mime} · ${size(att.size)}${which}`;
     }
     return `- ${token} · ${noun} · ${info.detail ?? info.label}`;
@@ -186,17 +196,23 @@ export function referenceTable(infos: RefInfo[], pictures: RefAttachment[] = [])
   const more = infos.length > MAX_TABLE_REFS ? `\n- … and ${infos.length - MAX_TABLE_REFS} more` : '';
   return [
     '<references>',
-    'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them.',
+    mentioned
+      ? 'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them.'
+      : 'The attachments of this message, numbered in this session (#1, #2, …; a later message can name an earlier one by its number).',
     ...lines,
     '</references>',
   ].join('\n') + more;
 }
 
 /** The text the agent reads: the user's prompt with the table of what its references mean. */
-export async function withReferenceTable(text: string, sources: RefSources, pictures: RefAttachment[] = []): Promise<string> {
+export async function withReferenceTable(text: string, sources: RefSources, attachments: RefAttachment[] = []): Promise<string> {
   const refs = extractRefs(text);
+  const mentioned = refs.length > 0;
+  // Attachments the text does not point at are listed too, so the agent knows every picture and file by its number.
+  const named = new Set(refs.filter((ref) => ref.kind === 'att').map((ref) => ref.id));
+  for (const item of [...attachments].sort((a, b) => a.number - b.number)) if (!named.has(String(item.number))) refs.push({ kind: 'att', id: String(item.number) });
   if (refs.length === 0) return text;
-  return `${text}\n\n${referenceTable(await resolveRefs(refs, sources), pictures)}`;
+  return `${text}\n\n${referenceTable(await resolveRefs(refs, sources), attachments, mentioned)}`;
 }
 
 // ---------- the menu ----------
@@ -230,7 +246,7 @@ export async function suggestRefs(sources: RefSources, query: string, groups?: R
       const steps: Array<{ change: string; id: string; text: string; done: boolean }> = [];
       for (const change of changes.slice(0, 6)) for (const step of sources.openspec.steps(change) ?? []) steps.push({ change, ...step });
       for (const step of pick(steps.filter((item) => !item.done), query, (item) => [`${item.id} ${item.text}`, item.change], limit)) {
-        add('openspec', { kind: 'step', id: `${step.change}/${step.id}` }, `${step.id} ${step.text}`.slice(0, 70), step.change);
+        add('openspec', { kind: 'step', id: `${step.change}/${step.id}` }, stepLabel(step.id, step.text).slice(0, 70), step.change);
       }
     },
     scm: async () => {

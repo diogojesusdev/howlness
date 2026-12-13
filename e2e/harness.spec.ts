@@ -181,8 +181,8 @@ test('Source control lists the review comments of the pull request and triages t
   // "Edit prompt first" puts the hand-off in a composer (a new session here: the folder has no owning session).
   await comments.getByRole('button', { name: 'Edit prompt first' }).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
-  await expect(composer).toHaveValue(/^Address this review comment on pull request #5 \(Widgets\) of acme\/widgets, branch `feature\/widgets`/);
-  await expect(composer).toHaveValue(/Could you add a test for the widget\?/);
+  await expect(composer).toHaveText(/^Address this review comment on pull request #5 \(Widgets\) of acme\/widgets, branch `feature\/widgets`/);
+  await expect(composer).toHaveText(/Could you add a test for the widget\?/);
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control' }).click();
   await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
   await expect(comments).toContainText('2 open', { timeout: 30_000 });

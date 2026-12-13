@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
+import { clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, plainPrompt, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
 import { insideFolder, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
 
 describe('reference tokens', () => {
@@ -34,6 +34,11 @@ describe('reference tokens', () => {
     // A swap happens at once: 1 to 3 and 3 to 1, not 1 to 3 to 1.
     const swapped = mapRefs(text, (ref) => (ref.kind === 'att' ? { kind: 'att', id: ref.id === '1' ? '3' : '1' } : null));
     expect(extractRefs(swapped)).toEqual([{ kind: 'att', id: '3' }, { kind: 'file', id: 'a' }, { kind: 'att', id: '1' }]);
+  });
+
+  it('writes a prompt the way a title or a one-line preview should read it', () => {
+    expect(plainPrompt(`fix ${refToken({ kind: 'file', id: 'src/a.ts' })} per ${refToken({ kind: 'att', id: '2' })}`)).toBe('fix a.ts per #2');
+    expect(plainPrompt('no references')).toBe('no references');
   });
 
   it('names a reference sensibly before anything is known about it', () => {
@@ -89,7 +94,7 @@ function fake(cwd: string, over: Partial<RefSources> = {}): RefSources {
     openspec: {
       changes: () => ['add-login'],
       specs: () => ['auth'],
-      steps: (change) => (change === 'add-login' ? [{ id: '1.1', text: 'Write the form', done: true }, { id: '2.1', text: 'Wire the API', done: false }] : null),
+      steps: (change) => (change === 'add-login' ? [{ id: '1.1', text: 'Write the form', done: true }, { id: '2.1', text: '2.1 Wire the API', done: false }] : null),
     },
     ...over,
   };
@@ -130,7 +135,8 @@ describe('resolving references', () => {
     expect(infos[4]!.problem).toContain('outside the session folder');
     expect(infos[5]).toMatchObject({ label: 'file #2', attachment: { name: 'spec.pdf', number: 2 } });
     expect(infos[5]!.detail).toBe('spec.pdf · application/pdf · 5.0 MB');
-    expect(infos[18]!.detail).toBe('add-login step 2.1: Wire the API (open)');
+    expect(infos[18]!.detail).toBe('add-login step 2.1: 2.1 Wire the API (open)');
+    expect(infos[18]!.label).toBe('2.1 Wire the API');
   });
 
   it('keeps a path inside the folder', () => {
@@ -145,8 +151,7 @@ describe('resolving references', () => {
     const sources = fake(cwd);
     expect(await withReferenceTable('just text', sources)).toBe('just text');
     const text = `bullet one ${refToken({ kind: 'att', id: '3' })}, bullet two ${refToken({ kind: 'att', id: '1' })}, see ${refToken({ kind: 'file', id: 'gone.ts' })} and ${refToken({ kind: 'att', id: '2' })}`;
-    const pictures = sources.attachments().filter((item) => item.kind === 'image');
-    const out = await withReferenceTable(text, sources, pictures);
+    const out = await withReferenceTable(text, sources, sources.attachments());
     expect(out.startsWith(text)).toBe(true);
     const table = out.slice(text.length);
     expect(table).toContain('<references>');
@@ -156,6 +161,16 @@ describe('resolving references', () => {
     expect(table).toContain('- ⟦att:2⟧ · file #2 · spec.pdf · application/pdf · 5.0 MB (its text is in <attached_files>)');
     expect(table).toContain('- ⟦file:gone.ts⟧ · file · BROKEN: the file does not exist any more');
     expect(referenceTable([])).toBe('');
+    // Attachments that no token names are still listed by number, under their own heading.
+    const plain = await withReferenceTable('look at these', sources, sources.attachments().slice(0, 2));
+    expect(plain).toContain('The attachments of this message, numbered in this session');
+    expect(plain).not.toContain('references written as');
+    expect(plain).toContain('- ⟦att:1⟧ · image #1 · shot.png');
+    expect(plain).toContain('- ⟦att:2⟧ · file #2 · spec.pdf');
+    // An earlier attachment named again says it is not part of this message.
+    const later = await withReferenceTable('compare with ⟦att:1⟧', sources, []);
+    expect(later).toContain('attached to an earlier message');
+    expect(later).not.toContain('of 0 attached');
   });
 });
 

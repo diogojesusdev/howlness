@@ -497,7 +497,7 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
   await expect(cancelled).toContainText('[slow]');
 
   await page.getByRole('button', { name: 'Edit and resend' }).click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/\[slow\]/);
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText(/\[slow\]/);
 
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(cancelled).toHaveCount(0);
@@ -587,11 +587,11 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await waitForAssistant(page, 'mock provider');
 
   const composer = page.locator('.ws-composer');
-  await dropFiles(page, '.ws-composer textarea', [
+  await dropFiles(page, '.ws-composer [data-prompt-editor]', [
     { name: 'diagram.png', type: 'image/png', base64: PICTURE_BASE64 },
     { name: 'notes.txt', type: 'text/plain', base64: Buffer.from('notes for the agent').toString('base64') },
   ]);
-  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  await pasteFiles(page, '.ws-composer [data-prompt-editor]', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
 
   // A picture is its own miniature; anything else keeps a chip with its name.
   await expect(composer.locator('.att-thumb')).toHaveCount(2);
@@ -608,35 +608,65 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await expect(bubble.locator('.hl-chip')).toContainText('notes.txt');
 });
 
+test('references files and numbered attachments inline in the prompt', async ({ page }) => {
+  await openScope(page);
+  await newSessionButton(page).click();
+  const editor = page.locator('.ws-composer [data-prompt-editor]');
+  await editor.click();
+
+  // The slash menu offers the workspace's files; Enter turns the choice into a chip.
+  await page.keyboard.type('Read /READ');
+  await expect(page.getByRole('listbox', { name: 'References' })).toContainText('README.md');
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('[data-token="⟦file:README.md⟧"]')).toHaveCount(1);
+
+  // A pasted picture lands where the cursor is, numbered #1, with its number on the attachment too.
+  await page.keyboard.type(' then look at ');
+  await pasteFiles(page, '.ws-composer [data-prompt-editor]', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  await expect(editor.locator('[data-token="⟦att:1⟧"]')).toHaveCount(1);
+  await expect(page.locator('.ws-composer .att-num')).toHaveText('#1');
+
+  // Backspace right after a chip gives its token text back to edit (the first one removes the space the chip came with).
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(editor.locator('[data-token="⟦att:1⟧"]')).toHaveCount(0);
+  await expect(editor).toContainText('⟦att:1');
+
+  // A reference to something that is gone shows as broken and is still sent.
+  await editor.fill('See ⟦file:missing-file.txt⟧ please.');
+  await expect(editor.locator('[data-token="⟦file:missing-file.txt⟧"]')).toHaveCount(1);
+  await expect(editor.locator('.hl-pref.is-broken')).toHaveCount(1);
+});
+
 test('keeps message drafts separate across sessions and tabs', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Draft session one');
   await waitForAssistant(page, 'mock provider');
   const first = page.locator('.hz-sess', { hasText: 'Draft session one' }).first();
   await page.getByRole('textbox', { name: 'Message' }).fill('Unsent first message');
-  await dropFiles(page, '.ws-composer textarea', [
+  await dropFiles(page, '.ws-composer [data-prompt-editor]', [
     { name: 'first.txt', type: 'text/plain', base64: Buffer.from('first').toString('base64') },
   ]);
   await expect(page.locator('.ws-composer')).toContainText('first.txt');
 
   await startSession(page, 'Draft session two');
   await waitForAssistant(page, 'mock provider');
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('');
   await expect(page.locator('.ws-composer')).not.toContainText('first.txt');
   await page.getByRole('textbox', { name: 'Message' }).fill('Unsent second message');
   await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
   await first.click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent first message');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Unsent first message');
   await expect(page.locator('.ws-composer')).toContainText('first.txt');
   await page.getByRole('button', { name: 'Source control', exact: true }).click();
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent first message');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Unsent first message');
   await expect(page.locator('.ws-composer')).toContainText('first.txt');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('');
   await expect(page.locator('.ws-composer')).not.toContainText('first.txt');
   await page.locator('.hz-sess', { hasText: 'Draft session two' }).first().click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Unsent second message');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Unsent second message');
 });
 
 test('keeps question answer drafts and attachments across navigation', async ({ page }) => {
@@ -679,7 +709,7 @@ test('keeps an upload that finishes after leaving the session tab', async ({ pag
     await released;
     await route.fulfill({ response });
   });
-  await dropFiles(page, '.ws-composer textarea', [
+  await dropFiles(page, '.ws-composer [data-prompt-editor]', [
     { name: 'pending.txt', type: 'text/plain', base64: Buffer.from('pending').toString('base64') },
   ]);
   await started;
@@ -700,7 +730,7 @@ test('keeps a message draft when sending fails', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Message' }).fill('Keep this after failure');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Test send failure')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Keep this after failure');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Keep this after failure');
 });
 
 test('shows an attached picture full screen and closes it on the way out', async ({ page }) => {
@@ -709,7 +739,7 @@ test('shows an attached picture full screen and closes it on the way out', async
   await waitForAssistant(page, 'mock provider');
 
   const composer = page.locator('.ws-composer');
-  await pasteFiles(page, '.ws-composer textarea', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  await pasteFiles(page, '.ws-composer [data-prompt-editor]', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
   const thumb = composer.getByRole('button', { name: 'Enlarge shot.png' });
   await expect(thumb).toBeVisible();
   const overlay = page.locator('.img-overlay');

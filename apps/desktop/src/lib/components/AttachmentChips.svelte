@@ -33,6 +33,7 @@ const icon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind
       <button type="button" class="att-thumb" title={`${file.name} — click to enlarge`}
         aria-label={`Enlarge ${file.name}`} onclick={() => (preview = file)}>
         <img src={api.attachmentUrl(file.id)} alt={file.name} draggable="false" loading="lazy" />
+        {#if file.number}<span class="att-num">#{file.number}</span>{/if}
       </button>
       {#if onRemove}
         <button type="button" class="att-thumb-remove" title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`}
@@ -43,7 +44,7 @@ const icon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind
     </span>
   {:else}
     <Chip title={file.name}>
-      <Icon name={icon(file.kind)} size={12} />{file.name}
+      <Icon name={icon(file.kind)} size={12} />{#if file.number}<span class="att-num-inline">#{file.number}</span>{/if}{file.name}
       {#if onRemove}
         <button type="button" class="hl-chip-x" title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`}
           onclick={() => onRemove(file)}>

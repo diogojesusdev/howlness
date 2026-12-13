@@ -894,3 +894,7 @@ a.att-chip:hover { border-color: var(--primary); }
 .hl-window-hidden *,
 .hl-window-hidden *::before,
 .hl-window-hidden *::after { animation-play-state: paused !important; }
+
+/* An attachment's number in its session (#1, #2…): the same number the prompt's chip and the agent use. */
+.att-num { position: absolute; left: 0; bottom: 0; padding: 0 4px; font: 600 10.5px/1.5 var(--mono); color: var(--text); background: color-mix(in srgb, var(--bg, #14110f) 82%, transparent); border-top-right-radius: 3px; line-height: 1.4; }
+.att-num-inline { font: 600 11px var(--mono); color: var(--primary); margin-right: 4px; }

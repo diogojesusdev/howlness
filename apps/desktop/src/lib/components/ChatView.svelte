@@ -9,6 +9,7 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
+import { plainPrompt } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
@@ -30,6 +31,7 @@ import AttachmentChips from './AttachmentChips.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import HandoffDialog from './HandoffDialog.svelte';
 import Composer from './Composer.svelte';
+import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
 import Markdown from './Markdown.svelte';
@@ -409,7 +411,7 @@ $effect(() => {
   // A new session is an invitation to type: the + that opened it puts the caret in the composer.
   if (!draft) return;
   requestAnimationFrame(() => {
-    document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus();
+    document.querySelector<HTMLElement>('.ws-composer [data-prompt-editor]')?.focus();
   });
 });
 
@@ -419,7 +421,7 @@ $effect(() => {
   if (!pending || pending.sessionId !== (draft ? null : store.sessionId)) return;
   store.composerPrefill = null;
   messageDraft(draft ? null : store.sessionId, store.scopeId).text = pending.text;
-  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus());
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('.ws-composer [data-prompt-editor]')?.focus());
 });
 
 /** How far the view is from the end of the thread, kept up to date by scrolling and by the thread changing size. */
@@ -469,7 +471,7 @@ const promptMarks = $derived(visibleTimeline
   .map((item) => ({ id: item.id, label: promptLabel(item.text) })));
 
 function promptLabel(text: string): string {
-  const line = firstLine(text);
+  const line = firstLine(plainPrompt(text));
   if (!line) return '(empty prompt)';
   return line.length > 90 ? `${line.slice(0, 90)}…` : line;
 }
@@ -496,7 +498,7 @@ const configLabel = (field: string, value: string) => (field === 'model' ? short
 const configText = (change: ConfigChange) => `${change.field} ${change.from ? `${configLabel(change.field, change.from)} → ` : ''}${configLabel(change.field, change.to)}`;
 
 /** What this session was first asked: the header has no second line for it, so it is the title's tooltip. */
-const askedLine = $derived(firstLine(firstPrompt));
+const askedLine = $derived(firstLine(plainPrompt(firstPrompt)));
 
 let markOffsets = $state<number[]>([]);
 /** The thread's own height, which the rail places the marks against: a mark sits at its offset ÷ this. */
@@ -601,7 +603,7 @@ async function decide(approvalId: string, decision: 'allow_once' | 'allow_sessio
 async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: string[] = []) {
   if (draft) {
     try {
-      await store.createSession({ prompt: text, title: text.slice(0, 80), attachments, quotes });
+      await store.createSession({ prompt: text, title: plainPrompt(text).slice(0, 80), attachments, quotes });
     } catch (error) {
       store.toast('error', error instanceof Error ? error.message : String(error));
       throw error;
@@ -622,7 +624,7 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
 
 function focusComposer() {
   requestAnimationFrame(() => {
-    document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus();
+    document.querySelector<HTMLElement>('.ws-composer [data-prompt-editor]')?.focus();
   });
 }
 
@@ -757,7 +759,7 @@ let queueMoved = $state('');
 
 /** "Reorder Fix the landing race…, position 2 of 6": what the grip does, and where the prompt stands. */
 function gripLabel(item: { text: string }, index: number): string {
-  const text = item.text.replace(/\s+/g, ' ').trim();
+  const text = plainPrompt(item.text).replace(/\s+/g, ' ').trim();
   return `Reorder ${text.slice(0, 40)}${text.length > 40 ? '…' : ''}, position ${index + 1} of ${store.queueItems.length}`;
 }
 
@@ -1306,7 +1308,7 @@ const kindLabel = $derived(session && !lead
                     {/if}
                   </div>
                   {#if !folded}
-                    <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
+                    <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
                   {/if}
                 {:else if store.rewindEditing === item.id}
                   <div class="hl-rewind-edit">
@@ -1320,7 +1322,7 @@ const kindLabel = $derived(session && !lead
                     </div>
                   </div>
                 {:else}
-                  <div class="hl-user-text" class:hl-struck={cancelledId}>{item.text}</div>
+                  <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
@@ -1393,7 +1395,7 @@ const kindLabel = $derived(session && !lead
             <div class="ws-msg-user">
               <div class="ws-bubble ws-bubble-cancelled">
                 <span class="ws-msg-label">cancelled</span>
-                <div class="hl-user-text hl-struck">{item.text}</div>
+                <div class="hl-user-text hl-struck"><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
                 <div class="hl-cancelled-actions">
                   <Button size="sm" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</Button>
                   <Button size="sm" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</Button>
@@ -1569,7 +1571,7 @@ const kindLabel = $derived(session && !lead
                 onkeydown={(event) => void nudgeQueued(event, item.id, index)}>
                 <Icon name="grip" size={12} />
               </button>
-              <span class="hl-queue-text" title={item.text}>{item.text}</span>
+              <span class="hl-queue-text" title={item.text}><PromptText text={item.text} attachments={item.attachments ?? []} /></span>
               <span class="hl-queue-actions">
                 {#if item.attachments?.length}<Chip title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</Chip>{/if}
                 {#if canSteer}
@@ -1619,6 +1621,7 @@ const kindLabel = $derived(session && !lead
     {#if !pendingAsk}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
+          scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
           placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
           controls={composerControls}
           onSend={send} onStop={stop} />

@@ -136,9 +136,10 @@ export class ApiClient {
     onChunk(decoder.decode());
   }
 
-  async upload(file: File): Promise<AttachmentRef> {
+  /** Uploads a file; with a session id the engine numbers it in that session (#1, #2, …). */
+  async upload(file: File, sessionId?: string | null): Promise<AttachmentRef> {
     const info = await engineInfo();
-    const response = await fetch(`http://127.0.0.1:${info.port}/api/attachments`, {
+    const response = await fetch(`http://127.0.0.1:${info.port}/api/attachments${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ''}`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${this.token}`,
