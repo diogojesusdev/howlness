@@ -4,14 +4,10 @@ import { DEFAULT_POLICY } from '../src/config.js';
 import { createCustomTools, type ToolHost } from '../src/pi/tools.js';
 import {
   WEB_TOOLS,
-  WebSearcher,
   decodeEntities,
   fetchPageText,
-  formatSearchResults,
   htmlToText,
   isPrivateAddress,
-  parseSearchResults,
-  unwrapResultLink,
   type WebDeps,
 } from '../src/web.js';
 
@@ -36,21 +32,6 @@ function deps(handler: Handler, lookup: Record<string, string[]> = {}): WebDeps 
 
 const html = (body: string, status = 200, headers: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
-
-const RESULTS_PAGE = `
-<div class="results">
-  <div class="result results_links web-result">
-    <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdocs%3Fa%3D1%26b%3D2&amp;rut=abc">Example &amp; Docs</a></h2>
-    <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com">The <b>official</b> docs.</a>
-  </div>
-  <div class="result result--ad">
-    <a class="result__a" href="https://duckduckgo.com/y.js?ad_provider=x&amp;u3=https%3A%2F%2Fads.example">Sponsored</a>
-  </div>
-  <div class="result results_links web-result">
-    <h2 class="result__title"><a class="result__a" rel="nofollow" href="https://direct.example.org/page">Direct link</a></h2>
-    <a class="result__snippet">Second snippet</a>
-  </div>
-</div>`;
 
 describe('addresses', () => {
   it('flags loopback, private, link-local and shared ranges', () => {
@@ -148,76 +129,6 @@ describe('web_fetch', () => {
   it('reports an unreachable host without leaking a stack', async () => {
     const d = deps(() => { throw new TypeError('fetch failed'); });
     await expect(fetchPageText('https://example.com/', {}, d)).rejects.toThrow(/Could not reach example\.com: fetch failed/);
-  });
-});
-
-describe('web_search parsing', () => {
-  it('unwraps DuckDuckGo redirect links and drops ads', () => {
-    expect(unwrapResultLink('//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&amp;rut=z')).toBe('https://example.com/a?b=1');
-    expect(unwrapResultLink('https://direct.example.org/page')).toBe('https://direct.example.org/page');
-    expect(unwrapResultLink('https://duckduckgo.com/y.js?u3=https%3A%2F%2Fads.example')).toBeNull();
-    expect(unwrapResultLink('javascript:alert(1)')).toBeNull();
-  });
-
-  it('parses titles, links and snippets', () => {
-    expect(parseSearchResults(RESULTS_PAGE)).toEqual([
-      { title: 'Example & Docs', url: 'https://example.com/docs?a=1&b=2', snippet: 'The official docs.' },
-      { title: 'Direct link', url: 'https://direct.example.org/page', snippet: 'Second snippet' },
-    ]);
-  });
-
-  it('formats a numbered list, caps it, and says when nothing matched', () => {
-    const results = parseSearchResults(RESULTS_PAGE);
-    const text = formatSearchResults('example docs', results, 1);
-    expect(text).toContain('1 of 2');
-    expect(text).toContain('1. Example & Docs\n   https://example.com/docs?a=1&b=2\n   The official docs.');
-    expect(text).not.toContain('Direct link');
-    expect(text).toMatch(/untrusted web content/);
-    expect(formatSearchResults('zzz', [], 5)).toMatch(/^No results for "zzz"/);
-  });
-});
-
-describe('WebSearcher', () => {
-  const searchHandler: Handler = () => html(RESULTS_PAGE);
-
-  it('posts the query to the HTML endpoint', async () => {
-    const d = deps(searchHandler);
-    const results = await new WebSearcher(d).search('vitest fake timers');
-    expect(results).toHaveLength(2);
-    expect(d.calls[0]!.url).toBe('https://html.duckduckgo.com/html/');
-    expect(d.calls[0]!.init?.method).toBe('POST');
-    expect(String(d.calls[0]!.init?.body)).toContain('q=vitest+fake+timers');
-  });
-
-  it('serves a repeated query from the cache and spaces different ones out', async () => {
-    const d = deps(searchHandler);
-    const searcher = new WebSearcher(d);
-    await searcher.search('first');
-    await searcher.search('First ');
-    expect(d.calls).toHaveLength(1);
-    await searcher.search('second');
-    expect(d.calls).toHaveLength(2);
-    expect(d.clock.slept.length).toBe(1);
-    expect(d.clock.slept[0]).toBeGreaterThan(0);
-  });
-
-  it('forgets cached results after a few minutes', async () => {
-    const d = deps(searchHandler);
-    const searcher = new WebSearcher(d);
-    await searcher.search('q');
-    d.clock.now += 6 * 60_000;
-    await searcher.search('q');
-    expect(d.calls).toHaveLength(2);
-  });
-
-  it('turns a bot check or rate limit into a clear message and does not cache it', async () => {
-    let blocked = true;
-    const d = deps(() => (blocked ? html('<div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too.</div>') : html(RESULTS_PAGE)));
-    const searcher = new WebSearcher(d);
-    await expect(searcher.search('q')).rejects.toThrow(/limiting automated searches/);
-    blocked = false;
-    await expect(searcher.search('q')).resolves.toHaveLength(2);
-    await expect(new WebSearcher(deps(() => html('', 202))).search('q')).rejects.toThrow(/limiting automated searches/);
   });
 });
 

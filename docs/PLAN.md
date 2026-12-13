@@ -532,6 +532,17 @@ Shell rewrite (2026-12-09), decided while the user was away; the reasoning, pari
 | E4 | The API key | Encrypted with `safeStorage` into `openrouter-key.bin`; the Credential Manager entry is not migrated, so the key is entered once after upgrading. |
 | E5 | Data folder | Unchanged (`%APPDATA%\com.howlness.app`), so sessions, logs and attachments carry over; Chromium's own files live in its `electron` subfolder. |
 
+Web search (2026-12-13), after DuckDuckGo's HTML endpoint started answering "limiting automated searches" to the engine after a few queries:
+
+| # | Question | Decision |
+|---|---|---|
+| W1 | Why not one engine? | Measured from this machine on 2026-12-13: DuckDuckGo (HTML and lite) answers HTTP 202 to a script, Brave 429, Mojeek a captcha, Startpage an Anubis proof-of-work page, Google a JavaScript wall, and Bing answers 200 with a full page of results that have nothing to do with the query (some not safe for work). So `web_search` is a chain (`apps/engine/src/web-search.ts`): keyed API engines first, then Startpage, Bing, DuckDuckGo, Mojeek, and Wikipedia last. Every answer must mention a word of the query or the engine counts as blocked. |
+| W2 | What passes the bot checks? | A real browser. The shell owns a hidden `BrowserWindow` in an in-memory partition of its own (`web-renderer.ts`: no cookies or history of the app or the user's browsers, sandboxed, no Node, no downloads, permissions, pop-ups, images or local-network requests), loaded on demand and closed after a minute idle. Through it Startpage answers in 1–2.5 s, including its proof of work. Not the user's Chrome profile: that would hand a script their logins. |
+| W3 | How does the engine reach it? | The engine is a child process with no IPC, so the shell runs a loopback HTTP bridge (`web-bridge.ts`, bearer token, Host and Origin checks, public hosts only) and passes its address and token in the engine's environment; the engine reads and deletes them at start (`web-render.ts`) so shells it starts never see the token. The window only returns HTML; the engine parses it, so parsers are unit-tested without Electron. |
+| W4 | Without the shell? | The plain dev server has no bridge: engines that need a browser are skipped and the others are read over HTTP. Today that usually means Wikipedia for factual topics and a clear error otherwise. |
+| W5 | Staying unblocked | One search at a time, a gap per engine, ten-minute cache, and a circuit breaker per engine: a block takes it out for 1 min doubling to 15, two plain errors for 20 s doubling to 5 min; a search that finds all engines cooling down fails at once. The error lists what was tried and tells the agent what to do instead (web_fetch on a page it can name, or say the answer is unchecked). |
+| W6 | Keys | Optional: `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY` (also from the secrets store) puts an API engine first. Search stays keyless by default. |
+
 ## 14. Implementation status (0.1)
 
 Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence):

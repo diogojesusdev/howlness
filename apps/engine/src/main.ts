@@ -1,4 +1,5 @@
 import './runtime.js';
+import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, QuestionAnswer, ResourceToggleRequest, Settings } from '@howlness/protocol';
@@ -47,6 +48,8 @@ import { openTarget } from './open-target.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
+  // The shell's hidden-browser address and token: taken out of the environment before any child process can inherit them.
+  configureWebBridge();
   const stage = (name: string) => {
     if (process.env.HOWLNESS_DEBUG) console.error(`[engine] ${name}: ${(performance.now() - t0).toFixed(0)}ms`);
   };

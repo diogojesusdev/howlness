@@ -6,6 +6,8 @@ import { BrowserWindow, Menu, app, dialog, net, protocol, session, shell } from 
 import { BrowserFrontend } from './browser.js';
 import { CHECK_BOOT_FLAG, checkBoot } from './check-boot.js';
 import { EngineSupervisor } from './engine.js';
+import { WebBridge } from './web-bridge.js';
+import { HiddenBrowser, isWebContents } from './web-renderer.js';
 import { registerIpc } from './ipc.js';
 import { KeyStore } from './keys.js';
 import {
@@ -92,6 +94,8 @@ let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
 let supervisor: EngineSupervisor;
+// The engine's hidden browser for web_search (see web-renderer.ts); its address reaches the engine through its environment.
+const webBridge = new WebBridge(new HiddenBrowser());
 let updates: UpdateManager;
 let preferredView: ViewPreference = 'desktop';
 let switchingView = false;
@@ -359,6 +363,8 @@ function hardenWebContents(): void {
     callback(permission === 'clipboard-sanitized-write' || permission === 'clipboard-read');
   });
   app.on('web-contents-created', (_event, contents) => {
+    // The engine's hidden search window is allowed to navigate: it has its own throwaway profile and nothing opens from it.
+    if (isWebContents(contents)) return;
     contents.on('will-navigate', (event, url) => {
       if (isAppUrl(url, origins)) return;
       event.preventDefault();
@@ -395,6 +401,13 @@ async function start(): Promise<void> {
     launcher: layout === 'npm' ? launcherFromEnv(process.env) : null,
     onChange: (status) => mainWindow?.webContents.send('howlness:update-status', status),
   });
+  let webEnv: Record<string, string> = {};
+  try {
+    webEnv = await webBridge.start();
+  } catch (error) {
+    // Searching then goes over plain HTTP, which works less often; nothing else depends on the bridge.
+    console.error(`[howlness] the web bridge did not start: ${error instanceof Error ? error.message : error}`);
+  }
   supervisor = new EngineSupervisor({
     launch: () => {
       if (!released && customNode) {
@@ -410,7 +423,7 @@ async function start(): Promise<void> {
         customNode,
         devEngine: process.env.HOWLNESS_DEV_ENGINE?.trim() || null,
         apiKey: keys.read(),
-        env: { ...process.env },
+        env: { ...process.env, ...webEnv },
       });
     },
   });
@@ -498,6 +511,7 @@ if (checkBootRequested) {
   });
   app.on('will-quit', () => {
     browserFrontend.close();
+    webBridge.stop();
     updates?.stop();
     supervisor?.stop();
   });
