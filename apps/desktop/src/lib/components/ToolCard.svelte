@@ -6,7 +6,7 @@ import { api } from '../api';
 import { toolSessions } from '../related';
 import { toolTarget } from '../toolTarget';
 import { openInternal } from '../openInternal';
-import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import { toolFolds } from '../foldState.svelte';
 import { planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
@@ -82,6 +82,10 @@ const elapsedMs = $derived.by(() => {
     {:else if item.ok === false}<span class="hl-tool-bad" title="failed"><Icon name="x" size={13} /></span>{/if}
     {#if pending}<span class="ws-faint small hl-tool-elapsed" title="running for">{fmtDuration(elapsedMs)}</span>
     {:else if item.durationMs}<span class="ws-faint small">{fmtDuration(item.durationMs)}</span>{/if}
+    {#if place}
+      <IconButton class="hl-tool-goto" icon={place.icon} size="sm" label={`Go to ${place.label}`}
+        onclick={(event) => { event.preventDefault(); event.stopPropagation(); openInternal(place.target); }} />
+    {/if}
   </summary>
   <div class="hl-tool-body">
     {#if steps.length > 0}
@@ -114,11 +118,6 @@ const elapsedMs = $derived.by(() => {
     {/if}
   </div>
 </details>
-{#if place}
-  <div class="hl-tool-sessions">
-    <Button size="sm" variant="ghost" icon={place.icon} title={`Go to ${place.label}`} onclick={() => openInternal(place.target)}>{place.label}</Button>
-  </div>
-{/if}
 {#if touched}
   <div class="hl-tool-sessions"><RelatedSessions refs={touched.ids.map((id) => ({ id }))} note={touched.note} /></div>
 {/if}
@@ -127,6 +126,8 @@ const elapsedMs = $derived.by(() => {
 <style>
   .hl-tool.pending { margin-left: -2px; border-left: 2px solid var(--primary); }
   .hl-tool-sessions { margin: -2px 0 4px 14px; }
+  /* The go-to control sits in the row itself, small, so a call costs no extra line. */
+  .hl-tool :global(.hl-tool-goto) { flex: none; width: 18px; height: 18px; min-width: 0; padding: 0; margin: -2px 0; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
