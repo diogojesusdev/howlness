@@ -2384,6 +2384,12 @@ export interface DesktopNodeStatus {
   error: string | null;
 }
 
+/** The session a desktop notification is about: clicking it opens that session. */
+export interface NotificationRef {
+  scopeId: string;
+  sessionId: string;
+}
+
 /**
  * `window.howlness`, exposed by the Electron preload script. It is absent in a
  * plain browser, so every caller must treat a missing bridge as "no desktop shell".
@@ -2398,7 +2404,10 @@ export interface DesktopBridge {
   setApiKey(key: string): Promise<void>;
   pickFolder(): Promise<string | null>;
   openExternal(url: string): Promise<void>;
-  notify(title: string, body: string): Promise<void>;
+  /** `ref` names the session a click should open; a notification without one only brings the window forward. */
+  notify(title: string, body: string, ref?: NotificationRef | null): Promise<void>;
+  /** Fires when the user clicks a notification that carried a session. Returns the unsubscribe. */
+  onNotificationClick(callback: (ref: NotificationRef) => void): () => void;
   /** Reloads the app window, bypassing the HTTP cache: the way back from a page that came up wrong. */
   reload(): Promise<void>;
   zoom(action: 'in' | 'out' | 'reset'): void;

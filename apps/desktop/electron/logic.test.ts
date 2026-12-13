@@ -16,6 +16,7 @@ import {
   isAppUrl,
   isSafeExternalUrl,
   nextZoomLevel,
+  parseNotificationRef,
   parseReadyLine,
   parseVersion,
   trayLabel,
@@ -62,6 +63,28 @@ describe('the tray tooltip', () => {
     expect(trayLabel(2, 0)).toBe('howlness — 2 waiting');
     expect(trayLabel(0, 3)).toBe('howlness — 3 running');
     expect(trayLabel(1, 4)).toBe('howlness — 1 waiting, 4 running');
+  });
+});
+
+describe('the session a notification opens', () => {
+  it('keeps the two ids the page sent', () => {
+    expect(parseNotificationRef({ scopeId: 'f-1', sessionId: 's-1' })).toEqual({ scopeId: 'f-1', sessionId: 's-1' });
+  });
+
+  it('drops anything that is not two non-empty ids', () => {
+    expect(parseNotificationRef(null)).toBeNull();
+    expect(parseNotificationRef(undefined)).toBeNull();
+    expect(parseNotificationRef('s-1')).toBeNull();
+    expect(parseNotificationRef({})).toBeNull();
+    expect(parseNotificationRef({ scopeId: 'f-1' })).toBeNull();
+    expect(parseNotificationRef({ sessionId: 's-1' })).toBeNull();
+    expect(parseNotificationRef({ scopeId: '', sessionId: 's-1' })).toBeNull();
+    expect(parseNotificationRef({ scopeId: 'f-1', sessionId: '   ' })).toBeNull();
+    expect(parseNotificationRef({ scopeId: 7, sessionId: 's-1' })).toBeNull();
+  });
+
+  it('ignores ids that arrive with padding', () => {
+    expect(parseNotificationRef({ scopeId: ' f-1 ', sessionId: ' s-1 ' })).toEqual({ scopeId: 'f-1', sessionId: 's-1' });
   });
 });
 

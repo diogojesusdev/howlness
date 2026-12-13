@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopBridge, DesktopUpdateStatus } from '@howlness/protocol';
+import type { DesktopBridge, DesktopUpdateStatus, NotificationRef } from '@howlness/protocol';
 
 /** The only door between the page and the shell. Every method maps to one ipcMain handler in ipc.ts. */
 const bridge: DesktopBridge = {
@@ -11,7 +11,12 @@ const bridge: DesktopBridge = {
   setApiKey: (key) => ipcRenderer.invoke('howlness:set-api-key', key),
   pickFolder: () => ipcRenderer.invoke('howlness:pick-folder'),
   openExternal: (url) => ipcRenderer.invoke('howlness:open-external', url),
-  notify: (title, body) => ipcRenderer.invoke('howlness:notify', title, body),
+  notify: (title, body, ref) => ipcRenderer.invoke('howlness:notify', title, body, ref ?? null),
+  onNotificationClick: (callback) => {
+    const listener = (_event: unknown, ref: NotificationRef) => callback(ref);
+    ipcRenderer.on('howlness:notification-clicked', listener);
+    return () => ipcRenderer.removeListener('howlness:notification-clicked', listener);
+  },
   reload: () => ipcRenderer.invoke('howlness:reload-window'),
   zoom: (action) => ipcRenderer.send('howlness:zoom', action),
   onEngineReady: (callback) => {

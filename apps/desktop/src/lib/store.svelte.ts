@@ -51,8 +51,8 @@ import type {
 } from '@howlness/protocol';
 import { api } from './api';
 import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
-import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, type NodeStatus } from './boot';
-import { notify, setTrayCounts } from './notify';
+import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNotificationClick, type NodeStatus } from './boot';
+import { notificationRef, notify, openNotification, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
@@ -245,6 +245,7 @@ class Store {
           this.#booted = true;
         });
         this.#booted = true;
+        await onNotificationClick((ref) => openNotification(this, ref));
       }
       await this.openRememberedScope();
     } catch (error) {
@@ -616,6 +617,7 @@ class Store {
             event.sessionId,
             notifyTitle('question', session, count),
             count > 1 ? `${count} questions: ${event.question.question.slice(0, 160)}` : event.question.question.slice(0, 200),
+            true,
           );
         }
         return;
@@ -670,7 +672,7 @@ class Store {
           session.hasQuestions = true;
         }
         this.applyTray();
-        this.#notify(event.sessionId, notifyTitle('approval', session), `${event.approval.toolName}: ${event.approval.title}`);
+        this.#notify(event.sessionId, notifyTitle('approval', session), `${event.approval.toolName}: ${event.approval.title}`, true);
         return;
       }
       case 'approval.resolved': {
@@ -1562,15 +1564,18 @@ class Store {
     this.quotes = [];
   }
 
-  /** Desktop notification, skipped while the user is looking at that session. */
-  #notify(sessionId: string, title: string, body: string): void {
+  /**
+   * Desktop notification, skipped while the user is looking at that session. `open` asks the
+   * shell to bring the session forward when the notification is clicked.
+   */
+  #notify(sessionId: string, title: string, body: string, open = false): void {
     if (!shouldNotify({
       focused: typeof document !== 'undefined' && document.hasFocus(),
       visible: typeof document !== 'undefined' && !document.hidden,
       activeSessionId: this.sessionId,
       sessionId,
     })) return;
-    void notify(title, body);
+    void notify(title, body, open ? notificationRef(this.session(sessionId)) : null);
   }
 
   async steer(text: string): Promise<void> {

@@ -1,8 +1,8 @@
-import { BrowserWindow, Notification, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, Notification, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
 import type { UpdateManager } from './updates.js';
-import { isAppUrl, isSafeExternalUrl, type NodeStatus } from './logic.js';
+import { isAppUrl, isSafeExternalUrl, parseNotificationRef, type NodeStatus } from './logic.js';
 import { checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 export interface IpcContext {
@@ -86,10 +86,16 @@ export function registerIpc(context: IpcContext): void {
     await shell.openExternal(url);
   });
 
-  handle('howlness:notify', (title, body) => {
+  handle('howlness:notify', (title, body, ref) => {
     if (!context.notificationsEnabled || typeof title !== 'string' || typeof body !== 'string' || !Notification.isSupported()) return;
+    const target = parseNotificationRef(ref);
     const notification = new Notification({ title, body });
-    notification.on('click', () => context.showWindow());
+    notification.on('click', () => {
+      context.showWindow();
+      // A plain `focus()` does not pull the window over another app's; on Windows only `app.focus` does.
+      if (process.platform === 'win32') app.focus({ steal: true });
+      if (target) context.window()?.webContents.send('howlness:notification-clicked', target);
+    });
     notification.show();
   });
   // The page's own way out of a window that came up wrong (F5, Ctrl+R, the top bar's button). The dev shell's

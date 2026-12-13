@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { NotificationRef } from '@howlness/protocol';
 
 /**
  * Pure helpers of the desktop shell: nothing here imports `electron`, so vitest
@@ -69,6 +70,18 @@ export function parseReadyLine(line: string): EngineInfo | null {
     version: String(parsed.version ?? ''),
     node: String(parsed.node ?? ''),
   };
+}
+
+/**
+ * The session a notification's click should open. The page is the only source of it, so
+ * anything but two non-empty ids is dropped and the click falls back to showing the window.
+ */
+export function parseNotificationRef(value: unknown): NotificationRef | null {
+  if (!value || typeof value !== 'object') return null;
+  const { scopeId, sessionId } = value as { scopeId?: unknown; sessionId?: unknown };
+  if (typeof scopeId !== 'string' || typeof sessionId !== 'string') return null;
+  const target = { scopeId: scopeId.trim(), sessionId: sessionId.trim() };
+  return target.scopeId && target.sessionId ? target : null;
 }
 
 export function trayLabel(waiting: number, running: number): string {

@@ -1,4 +1,4 @@
-import type { DesktopBridge } from '@howlness/protocol';
+import type { DesktopBridge, NotificationRef } from '@howlness/protocol';
 
 export interface EngineInfo {
   port: number;
@@ -107,4 +107,9 @@ export async function onEngineFailed(callback: (message: string) => void): Promi
 /** Fires when the shell (re)started the engine, e.g. from the tray. */
 export async function onEngineReady(callback: () => void): Promise<void> {
   desktop()?.onEngineReady(callback);
+}
+
+/** The user clicked a desktop notification that named a session. */
+export async function onNotificationClick(callback: (ref: NotificationRef) => void): Promise<void> {
+  desktop()?.onNotificationClick(callback);
 }
