@@ -130,21 +130,42 @@ function tabKey(event: KeyboardEvent, kind: 'preset' | 'skills') {
   next.focus();
 }
 
+/**
+ * Lifts a picker's list out of the page flow: it moves to the document body and is placed with fixed
+ * coordinates from its button, so no ancestor's overflow or containment (the question card, the composer) can
+ * clip it. It opens upward when there is more room above, downward otherwise, its height is capped to the room
+ * it has (it scrolls inside), and it stays inside the window horizontally.
+ */
 function fitPicker(node: HTMLElement) {
-  function fit() {
-    node.style.translate = '';
-    const rect = node.getBoundingClientRect();
-    const offset = rect.right > window.innerWidth - 8
-      ? window.innerWidth - 8 - rect.right
-      : rect.left < 8 ? 8 - rect.left : 0;
-    node.style.translate = `${offset}px`;
+  const anchor = node.parentElement;
+  const end = node.classList.contains('hl-picker-pop-end');
+  const MARGIN = 8;
+  const GAP = 4;
+  const MAX = 340;
+  document.body.appendChild(node);
+  node.style.position = 'fixed';
+  function place() {
+    if (!anchor || !anchor.isConnected) return;
+    const rect = anchor.getBoundingClientRect();
+    node.style.maxHeight = 'none';
+    const wanted = Math.min(MAX, node.scrollHeight + 2);
+    const above = rect.top - GAP - MARGIN;
+    const below = window.innerHeight - rect.bottom - GAP - MARGIN;
+    const up = above >= wanted || above >= below;
+    const room = Math.max(80, up ? above : below);
+    node.style.maxHeight = `${Math.min(MAX, room)}px`;
+    if (up) { node.style.bottom = `${window.innerHeight - rect.top + GAP}px`; node.style.top = 'auto'; }
+    else { node.style.top = `${rect.bottom + GAP}px`; node.style.bottom = 'auto'; }
+    const width = node.getBoundingClientRect().width;
+    const wish = end ? rect.right + 8 - width : rect.left;
+    node.style.left = `${Math.max(MARGIN, Math.min(wish, window.innerWidth - width - MARGIN))}px`;
   }
-  fit();
-  const container = node.closest('.hl-pickers');
-  const observer = new ResizeObserver(fit);
-  if (container) observer.observe(container);
-  window.addEventListener('resize', fit);
-  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', fit); } };
+  place();
+  const observer = new ResizeObserver(place);
+  observer.observe(node);
+  window.addEventListener('resize', place);
+  window.addEventListener('scroll', place, true);
+  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); node.remove(); } };
 }
 
 async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
@@ -184,7 +205,7 @@ async function chooseModel(item: ModelInfo) {
 
 <svelte:window onclick={(event) => {
   const target = event.target as HTMLElement | null;
-  if (open && target && !target.closest('.hl-picker')) open = null;
+  if (open && target && !target.closest('.hl-picker, .hl-picker-pop')) open = null;
 }} />
 
 {#snippet originTabs(kind: 'preset' | 'skills', counts: Record<PickerTab, number>, current: PickerTab)}
