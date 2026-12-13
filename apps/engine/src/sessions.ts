@@ -72,6 +72,7 @@ import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintReason, type TaintState } from './taint.js';
+import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
   createCustomTools,
@@ -319,6 +320,8 @@ interface LiveSession {
   sessionAllowed: Set<string>;
   /** Injection containment state (taint.ts): untrusted sources seen, and the hosts the session may reach unasked. */
   taint: TaintState;
+  /** The CLI's tool calls in flight, so their results can taint the session when they end (see tool.end). */
+  copilotTools?: Map<string, { name: string; args: Record<string, unknown>; own: boolean }>;
   /**
    * The questions waiting for an answer, by question id. The questions of one ask_user call
    * (a batch) share `resolve`, so the tool call settles once when the batch is submitted.
@@ -1568,7 +1571,11 @@ export class SessionHost {
       lastAttachments: [],
       lastQuotes: [],
       sessionAllowed: new Set(),
-      taint: newTaint(),
+      taint: (() => {
+        const state = newTaint();
+        for (const source of record.taintedBy ?? []) markTainted(state, source);
+        return state;
+      })(),
       questions: new Map(),
       approvals: new Map(),
       unsubscribe: () => undefined,
@@ -2151,7 +2158,13 @@ export class SessionHost {
         const tool = own.find((item) => item.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
-        return result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
+        const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
+        // Outside text (a page, another session's words) arrives in the same envelope PI sessions get.
+        const live = this.#live.get(sessionId);
+        if (!live || !resultIsUntrusted(name)) return text;
+        const source = sourceOf(name, (args ?? {}) as Record<string, unknown>);
+        this.#markUntrusted(live, source);
+        return wrapUntrusted(text, source, nonceFor(live.runId ?? ''));
       },
     };
     return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination);
@@ -2416,6 +2429,7 @@ export class SessionHost {
         plan: mcp,
         nextSteps: mcp,
         lead: !!leadRole(record),
+        untrusted: true,
         contributed: this.#contributedPrompt(record),
       });
       if (record.copilotRecap) {
@@ -3290,6 +3304,11 @@ export class SessionHost {
       }
       case 'tool.start': {
         live.turn?.toolStart();
+        (live.copilotTools ??= new Map()).set(event.callId, {
+          name: event.name,
+          args: (event.args ?? {}) as Record<string, unknown>,
+          own: !!(ownMcpToolName(event.title) ?? ownMcpToolName(event.name)),
+        });
         const item: TimelineItem = {
           kind: 'tool',
           id: `t_${event.callId}`,
@@ -3317,6 +3336,12 @@ export class SessionHost {
       }
       case 'tool.end': {
         live.turn?.toolEnd(event.ok);
+        // The CLI's own results cannot be wrapped, but they still taint: shell, file, web and third-party MCP output.
+        // The engine's own MCP tools are wrapped (and marked) where they answer, in copilotMcpTools.
+        const started = live.copilotTools?.get(event.callId);
+        if (started && !started.own && resultIsUntrusted(started.name === 'tool' ? 'mcp__cli' : started.name === 'webfetch' ? 'web_fetch' : started.name)) {
+          this.#markUntrusted(live, sourceOf(started.name === 'webfetch' ? 'web_fetch' : started.name, started.args));
+        }
         const images = this.#storeImages(event.images ?? []);
         this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
           item.kind === 'tool'
@@ -3443,6 +3468,20 @@ export class SessionHost {
     return policyFor(this.#settings.get().approvalPolicy, record.approvals);
   }
 
+  /** Where a tainted session may write without asking: its folder, its worktree and the folders it was given. */
+  #taintContext(record: SessionRecord): { cwd: string; writableDirs: string[] } {
+    return { cwd: record.cwd, writableDirs: [...(record.writableDirs ?? []), ...(record.worktree ? [record.worktree] : [])] };
+  }
+
+  /** Records that untrusted content entered a session, keeps it on the record and tells the header. */
+  #markUntrusted(live: LiveSession, source: string): void {
+    markTainted(live.taint, source);
+    if ((live.record.taintedBy?.length ?? 0) === live.taint.sources.length) return;
+    live.record.taintedBy = [...live.taint.sources];
+    this.#save();
+    this.#publishSummary(live.record);
+  }
+
   /** ACP asks before every gated tool call: our policy decides, the card asks the user. */
   async #copilotApproval(
     live: LiveSession | null,
@@ -3469,9 +3508,15 @@ export class SessionHost {
     }
     // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
     const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
-    if (ownTool && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
-    const decision = classify(toolName, args, policy, live.sessionAllowed);
-    if (decision === 'allow') return 'allow_once';
+    // Injection containment (taint.ts): once untrusted content is in the session these ask whatever the mode, as in PI sessions.
+    const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);
+    const taint = taintReason(taintTool, args, live.taint, this.#taintContext(live.record));
+    if (ownTool && !taint && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
+    const decision = taint ? 'ask' : classify(toolName, args, policy, live.sessionAllowed);
+    if (decision === 'allow') {
+      noteHosts(live.taint, taintTool, args);
+      return 'allow_once';
+    }
     if (decision === 'deny') {
       this.#hub.publish({
         type: 'notice',
@@ -3487,7 +3532,11 @@ export class SessionHost {
       title: permissionPreview(request.toolCall) || request.toolCall.title || toolName,
       runId: live.runId ?? '',
       callId: request.toolCall.toolCallId ?? 'copilot-call',
+      ...(taint ? { reason: taint } : {}),
     });
+    if (answer !== 'deny') noteHosts(live.taint, taintTool, args);
+    if (answer === 'allow_session' && taint) return 'allow_once';
+    if (answer === 'allow_always' && taint) return 'allow_once';
     if (answer === 'allow_session') {
       live.sessionAllowed.add(toolName);
       return 'allow_once';

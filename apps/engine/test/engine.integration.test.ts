@@ -1581,6 +1581,15 @@ rl.on('line', (line) => {
       await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Tool finished'));
     }, 60_000);
 
+    it('marks a Copilot session as having read untrusted content once a CLI tool returned output', async () => {
+      const session = await createSession('[tool] run the gated command', { approvals: 'all' });
+      const marked = await harness.waitFor(async () => {
+        const data = await state();
+        return data.sessions.find((entry) => entry.id === session.id && (entry as { taintedBy?: string[] }).taintedBy?.length) ?? null;
+      });
+      expect((marked as { taintedBy?: string[] }).taintedBy?.[0]).toContain('bash');
+    }, 60_000);
+
     it('shows an image a Copilot tool returned in its card', async () => {
       const session = await createSession('[shot] take a screenshot');
       const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === true);
