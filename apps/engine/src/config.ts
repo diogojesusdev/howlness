@@ -33,6 +33,14 @@ export const DEFAULT_SETTINGS: Settings = {
   copilot: { path: null },
 };
 
+/** Per-tool merge, so setting one tool's mode keeps the others and the tool's own picked identity. */
+function mergeCliTools(current: Settings['cliTools'], patch: Settings['cliTools']): Settings['cliTools'] {
+  if (!patch) return current;
+  const merged = { ...(current ?? {}) };
+  for (const [id, setting] of Object.entries(patch)) merged[id] = { ...(merged[id] ?? {}), ...setting };
+  return merged;
+}
+
 export class SettingsStore {
   #settings: Settings;
 
@@ -60,6 +68,7 @@ export class SettingsStore {
       copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
       lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
       resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
+      cliTools: mergeCliTools(this.#settings.cliTools, patch.cliTools),
     };
     // The Copilot-only install has no other backend to choose.
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';

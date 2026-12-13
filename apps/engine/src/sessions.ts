@@ -122,6 +122,7 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
+import { cliToolDenial } from './cli-tools.js';
 import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
@@ -1386,9 +1387,10 @@ export class SessionHost {
           readOnly: readOnlyScope(record),
           // A command that gives no timeout gets the default, so a hung one ends with a message the agent can act on.
           shellTimeout: (toolName, input) => shellTimeout(toolName, input, this.#resilience()),
-          deny: (toolName) => toolName.startsWith('mcp__')
+          // The CLI tool settings are read at every call, so a change in Customize binds the running session too.
+          deny: (toolName, input) => toolName.startsWith('mcp__')
             ? disabledMcpToolDenial(toolName, '', sessionDisabledMcpTools(record.cwd, record.mcp ?? []))
-            : null,
+            : cliToolDenial(toolName, input, this.#settings.get().cliTools),
         }),
         ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [])),
       ],
@@ -3333,6 +3335,7 @@ export class SessionHost {
       ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '')
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd), toolName)
+      ?? cliToolDenial(toolName, args, this.#settings.get().cliTools)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
         request.toolCall.name ?? '',

@@ -2,8 +2,8 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, Settings } from '@howlness/protocol';
-import { REF_GROUPS, isRefKind } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import { REF_GROUPS, isCliToolMode, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -43,6 +43,8 @@ import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
 import { mcpPresets } from './mcp-presets.js';
+import { cliToolDef } from './cli-tools.js';
+import { CliInstaller, detectTools } from './cli-tools-detect.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
@@ -136,6 +138,7 @@ async function main(): Promise<void> {
 
   const runs = new RunManager(scopes, sessions);
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions));
+  const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
@@ -352,6 +355,25 @@ async function main(): Promise<void> {
     .get('/api/mcp-presets', () => ({ presets: mcpPresets({ jiraUrl: settings.get().jiraBaseUrl ?? null }) }))
     .post('/api/mcp-presets/kubernetes/install', async () => installKubernetesPreset())
     .post('/api/mcp-presets/jira/install', async () => installJiraPreset({ jiraUrl: settings.get().jiraBaseUrl ?? null }))
+    // CLI tools (kubectl, aws, gh, git): what sessions may do with each, what is installed, and a one-click install
+    .get('/api/cli-tools', async () => ({ tools: await detectTools(settings.get().cliTools) }))
+    .post('/api/cli-tools/:id', ({ params, body }) => {
+      if (!cliToolDef(params.id)) throw new HttpError(404, `There is no CLI tool called ${params.id}.`);
+      const input = jsonBody<{ mode?: unknown; selected?: unknown }>(body);
+      const patch: CliToolSetting = {};
+      if (input.mode !== undefined) {
+        if (!isCliToolMode(input.mode)) throw new HttpError(400, 'mode must be disabled, read-only or read-write.');
+        patch.mode = input.mode;
+      }
+      if (input.selected !== undefined) patch.selected = typeof input.selected === 'string' && input.selected ? input.selected : null;
+      settings.save({ cliTools: { [params.id]: patch } });
+      return { ok: true };
+    })
+    .get('/api/cli-tools/:id/install', ({ params }) => cliInstaller.state(params.id))
+    .post('/api/cli-tools/:id/install', ({ params }) => {
+      if (!cliToolDef(params.id)) throw new HttpError(404, `There is no CLI tool called ${params.id}.`);
+      return cliInstaller.start(params.id);
+    })
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (!COPILOT_ONLY && typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {

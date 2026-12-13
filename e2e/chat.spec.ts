@@ -664,6 +664,24 @@ test('quotes a message as one chip in the prompt and sends its text to the agent
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('> You said');
 });
 
+test('sets what sessions may do with each CLI tool', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('tab', { name: /CLI tools/ }).click();
+  const group = page.getByRole('radiogroup', { name: 'kubectl access for sessions' });
+  await expect(group).toBeVisible({ timeout: 45_000 });
+  // Read-only is the default for kubectl, aws and gh; git keeps read/write.
+  await expect(group.getByRole('radio', { name: /Read-only/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radiogroup', { name: 'Git access for sessions' }).getByRole('radio', { name: /Read\/write/ })).toHaveAttribute('aria-checked', 'true');
+  await group.getByRole('radio', { name: 'Off' }).click();
+  await expect(group.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+  await page.reload();
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('tab', { name: /CLI tools/ }).click();
+  await expect(page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true', { timeout: 45_000 });
+  await page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: /Read-only/ }).click();
+});
+
 test('keeps message drafts separate across sessions and tabs', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Draft session one');

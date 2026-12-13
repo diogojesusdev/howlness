@@ -368,6 +368,22 @@ describe('engine and chat flows (mock provider)', () => {
     }
   }, 120_000);
 
+  it('enforces the CLI tool settings on a running session, whatever the approval mode', async () => {
+    const tools = await harness.api<{ tools: Array<{ id: string; mode: string; defaultMode: string }> }>('GET', '/api/cli-tools');
+    expect(tools.tools.map((tool) => `${tool.id}:${tool.mode}`)).toEqual(['kubectl:read-only', 'aws:read-only', 'gh:read-only', 'git:read-write']);
+    const refused = async (setting: Record<string, string>, command: string) => {
+      await harness.api('POST', '/api/cli-tools/kubectl', setting);
+      const session = await createSession(`[call bash ${JSON.stringify({ command })}]`);
+      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false);
+      return tool.resultText ?? '';
+    };
+    expect(await refused({ mode: 'disabled' }, 'kubectl get pods')).toContain('disabled for sessions');
+    expect(await refused({ mode: 'read-only' }, 'kubectl delete pod web')).toContain('read-only');
+    await expect(harness.api('POST', '/api/cli-tools/kubectl', { mode: 'everything' })).rejects.toThrow(/mode must be/);
+    await expect(harness.api('POST', '/api/cli-tools/nope', { mode: 'disabled' })).rejects.toThrow(/no CLI tool/);
+    await harness.api('POST', '/api/cli-tools/kubectl', { mode: 'read-only' });
+  }, 120_000);
+
   it('numbers attachments per session, keeps the numbers, and tells the agent what each inline reference means', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
     const upload = async (name: string, session: string | null) => {

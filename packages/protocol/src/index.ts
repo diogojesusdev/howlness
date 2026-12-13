@@ -2105,6 +2105,8 @@ export interface Settings {
   jiraBaseUrl?: string | null;
   /** How the engine copes with failures; every field falls back to its default when missing. */
   resilience?: ResilienceSettings;
+  /** What sessions may do with each CLI tool (kubectl, aws, gh, git), by tool id; see `cli-tools.ts` in the engine. */
+  cliTools?: Record<string, import('./cli-tools.js').CliToolSetting>;
 }
 
 export interface ResilienceSettings {
@@ -2466,3 +2468,4 @@ export interface DesktopUpdateStatus {
 }
 export * from './next-actions.js';
 export * from './refs.js';
+export * from './cli-tools.js';

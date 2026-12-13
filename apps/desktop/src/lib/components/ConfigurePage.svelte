@@ -7,8 +7,9 @@ import Icon from './Icon.svelte';
 import CopilotCliList, { type ShippedItem } from './CopilotCliList.svelte';
 import Library, { type LibraryItem } from './Library.svelte';
 import McpServers from './McpServers.svelte';
+import CliTools from './CliTools.svelte';
 
-type Section = 'skills' | 'agents' | 'mcp';
+type Section = 'skills' | 'agents' | 'mcp' | 'cli';
 
 let section = $state<Section>('skills');
 /** On the Copilot backend, Skills and MCP show the CLI's own list first, and howlness's own library second. */
@@ -47,10 +48,11 @@ const ownMcp = $derived(store.mcp.filter((server) => server.origin !== 'copilot'
 const skillTab = $derived(copilotMode && cli ? { count: cli.skills.length + shippedSkills.length, off: cli.skills.filter((r) => !r.enabled).length } : { count: skillItems.length, off: skillItems.filter((item) => item.disabled).length });
 const mcpTab = $derived(copilotMode && cli ? { count: cli.mcp.length, off: cli.mcp.filter((r) => !r.enabled).length } : { count: store.mcp.length, off: store.mcp.filter((server) => !server.enabled).length });
 
-const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug'; count: number; off: number }>>([
+const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug' | 'terminal'; count?: number; off?: number }>>([
   { id: 'skills', label: 'Skills', icon: 'sparkles', ...skillTab },
   { id: 'agents', label: 'Agents', icon: 'bot', count: agentItems.length, off: agentItems.filter((item) => item.disabled).length },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', ...mcpTab },
+  { id: 'cli', label: 'CLI tools', icon: 'terminal' },
 ]);
 
 onMount(() => {
@@ -70,7 +72,7 @@ onMount(() => {
 <div class="hl-scroll configure" style="padding:12px;display:grid;gap:12px;max-width:980px;margin:0 auto;align-content:start">
   <header class="configure-head">
     <h2><Icon name="wrench" size={16} /> Configure</h2>
-    <span class="ws-faint small">Skills, agents and MCP servers that sessions can use. Changes apply to new sessions.</span>
+    <span class="ws-faint small">Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}
       <Chip tone="ok" title="As listed by the Copilot CLI">
@@ -89,8 +91,8 @@ onMount(() => {
     {#each tabs as tab (tab.id)}
       <Tab variant="top" selected={section === tab.id} role="tab" aria-selected={section === tab.id} onclick={() => (section = tab.id)}>
         <Icon name={tab.icon} size={14} /> {tab.label}
-        <Chip variant="count">{tab.count}</Chip>
-        {#if tab.off > 0}<span class="ws-tab-badge warn" title={`${tab.off} switched off`}>{tab.off} off</span>{/if}
+        {#if tab.count !== undefined}<Chip variant="count">{tab.count}</Chip>{/if}
+        {#if (tab.off ?? 0) > 0}<span class="ws-tab-badge warn" title={`${tab.off} switched off`}>{tab.off} off</span>{/if}
       </Tab>
     {/each}
   </div>
@@ -126,6 +128,8 @@ onMount(() => {
       cwd={store.cwd}
       projectCwd={store.cwd}
       onChanged={() => store.refreshLibrary()} />
+  {:else if section === 'cli'}
+    <CliTools />
   {:else}
     {@render viewSwitch()}
     {#if copilotMode && view === 'copilot'}
