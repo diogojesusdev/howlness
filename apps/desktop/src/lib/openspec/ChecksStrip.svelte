@@ -5,6 +5,7 @@ import { store } from '../store.svelte';
 import StageDialog from './StageDialog.svelte';
 import { stageClass, stageIcon } from './stageStyle';
 import { fetchChecks, checkNames, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { lastSeen, remember } from './lastSeen';
 
 /**
  * The Checks row of a change, MAI Workstation's Stepper checks: a chip per
@@ -41,7 +42,7 @@ async function load(change: string): Promise<void> {
   try {
     const next = await fetchChecks(scopeId, change);
     if (change !== shown || mine !== seq) return;
-    report = next;
+    report = remember(`checks\n${scopeId}\n${change}`, next);
     checkNames.set(scopeId, change, next.checks.map((check) => check.name));
     error = null;
   } catch (failure) {
@@ -53,7 +54,7 @@ $effect(() => {
   const change = changeId;
   const id = scopeId;
   shown = change;
-  report = null;
+  report = lastSeen<ChecksReport>(`checks\n${id}\n${change}`);
   void load(change);
   const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(change); }, POLL_MS);
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === change) void load(change); }, 300);

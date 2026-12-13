@@ -8,6 +8,7 @@ import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import RepoPicker from '../components/RepoPicker.svelte';
 import { fetchReposMdSuggestions, fetchWorkspaceRepos, onOpenSpecChanged, saveWorkspaceRepos } from './openspec.svelte';
+import { lastSeen, remember } from './lastSeen';
 
 /**
  * The store's code repos (the setup step of an OpenSpec workspace): the list of
@@ -49,7 +50,7 @@ const warning = $derived.by(() => {
 async function load(): Promise<void> {
   try {
     const next = await fetchWorkspaceRepos(scopeId);
-    data = next;
+    data = remember(`workspace-repos\n${scopeId}`, next);
     error = null;
   } catch (failure) {
     error = failure instanceof Error ? failure.message : String(failure);
@@ -58,7 +59,7 @@ async function load(): Promise<void> {
 
 $effect(() => {
   const id = scopeId;
-  data = null;
+  data = lastSeen<WorkspaceRepos>(`workspace-repos\n${id}`);
   adding = false;
   prefillNote = null;
   void load();

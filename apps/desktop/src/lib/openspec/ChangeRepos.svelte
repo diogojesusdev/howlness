@@ -15,6 +15,7 @@ import PrLine from './PrLine.svelte';
 import { fetchRepos, fetchWorkspaceRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
+import { lastSeen, remember } from './lastSeen';
 
 /**
  * The Code row of the OpenSpec progress column, per repo: the change's branch,
@@ -52,7 +53,7 @@ async function load(name: string): Promise<void> {
   try {
     const next = await fetchRepos(scopeId, name);
     if (name !== shown) return;
-    repos = next;
+    repos = remember(`change-repos\n${scopeId}\n${name}`, next);
     error = null;
   } catch (failure) {
     if (name === shown) error = failure instanceof Error ? failure.message : String(failure);
@@ -63,7 +64,7 @@ $effect(() => {
   const name = change;
   const id = scopeId;
   shown = name;
-  repos = null;
+  repos = lastSeen<ChangeRepos>(`change-repos\n${id}\n${name}`);
   void load(name);
   const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(name); }, POLL_MS);
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load(name); }, 300);

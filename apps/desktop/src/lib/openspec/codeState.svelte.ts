@@ -2,6 +2,7 @@ import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvSer
 import { store } from '../store.svelte';
 import { envAction, envSession, fetchEnv, fetchPrComments, fetchRunbook, fetchServiceLog, saveRunbook, triagePrComments } from './envApi';
 import { onOpenSpecChanged } from './openspec.svelte';
+import { lastSeen, remember } from './lastSeen';
 
 /**
  * The live state behind the Code row of the OpenSpec progress column, shared by
@@ -32,7 +33,7 @@ export class ChangeEnv {
   attach(scopeId: string, change: string): () => void {
     this.#scopeId = scopeId;
     this.#change = change;
-    this.env = null;
+    this.env = lastSeen<LocalEnvStatus>(`env\n${scopeId}\n${change}`);
     this.error = null;
     this.pair = null;
     void this.load();
@@ -52,7 +53,7 @@ export class ChangeEnv {
     try {
       const next = await fetchEnv(this.#scopeId, change);
       if (change !== this.#change || mine !== this.#seq) return;
-      this.env = next;
+      this.env = remember(`env\n${this.#scopeId}\n${change}`, next);
       this.error = null;
     } catch (failure) {
       if (change === this.#change && mine === this.#seq) this.error = message(failure);
@@ -169,7 +170,7 @@ export class ChangePrs {
   attach(scopeId: string, change: string): () => void {
     this.#scopeId = scopeId;
     this.#change = change;
-    this.prs = null;
+    this.prs = lastSeen<ChangePrComments>(`prs\n${scopeId}\n${change}`);
     this.error = null;
     void this.load();
     const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, PR_POLL_MS);
@@ -185,7 +186,7 @@ export class ChangePrs {
     try {
       const next = await fetchPrComments(this.#scopeId, change);
       if (change !== this.#change) return;
-      this.prs = next;
+      this.prs = remember(`prs\n${this.#scopeId}\n${change}`, next);
       this.error = null;
     } catch (failure) {
       if (change === this.#change) this.error = message(failure);

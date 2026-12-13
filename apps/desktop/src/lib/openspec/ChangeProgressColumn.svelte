@@ -22,6 +22,7 @@ import { progressView } from './progress.svelte';
 import { readPanelCollapsed, writePanelCollapsed } from './panelState';
 import { untrack } from 'svelte';
 import './openspec.css';
+import { lastSeen, remember } from './lastSeen';
 
 /**
  * MAI Workstation's "OpenSpec progress" column, on the right of the chat in an
@@ -50,7 +51,7 @@ async function loadOverview(id: string) {
   try {
     const next = await fetchOverview(id);
     if (id !== scopeId) return;
-    overview = next;
+    overview = remember(`overview\n${id}`, next);
     overviewError = null;
   } catch (error) {
     if (id === scopeId) overviewError = error instanceof Error ? error.message : String(error);
@@ -59,7 +60,7 @@ async function loadOverview(id: string) {
 
 $effect(() => {
   const id = scopeId;
-  overview = null;
+  overview = lastSeen<OpenSpecOverview>(`overview\n${id}`);
   collapsed = readPanelCollapsed(id);
   void loadOverview(id);
   return onOpenSpecChanged(id, () => void loadOverview(id), 250);
@@ -102,10 +103,10 @@ const detailId = $derived(detail?.id ?? null);
 $effect(() => {
   const id = scopeId;
   const change = detailId;
-  log = null;
+  log = change ? lastSeen<ChangeLog>(`log\n${id}\n${change}`) : null;
   if (!change) return;
   let alive = true;
-  const load = () => fetchChangeLog(id, change).then((next) => { if (alive) log = next; }, () => {});
+  const load = () => fetchChangeLog(id, change).then((next) => { if (alive) log = remember(`log\n${id}\n${change}`, next); }, () => {});
   void load();
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === change) void load(); }, 400);
   return () => { alive = false; stop(); };
@@ -143,7 +144,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
       <div class="ws-progress-wrap">
         <section class="ws-progress" aria-label="OpenSpec progress">
           <div class="ws-progress-main">
-            {#if overviewError}
+            {#if overviewError && !overview}
               <div class="os-banner err" role="alert">{overviewError}</div>
             {:else if !overview}
               <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
