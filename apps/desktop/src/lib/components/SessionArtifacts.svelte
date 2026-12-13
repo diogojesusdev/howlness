@@ -1,18 +1,31 @@
 <script lang="ts">
 import type { RepoArtifact } from '@howlness/protocol';
-import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
+import { isUnseen, markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { store } from '../store.svelte';
-import ArtifactList from './ArtifactList.svelte';
+import { fmtTime } from '../format';
+import type { IconName } from '../icons';
 import ArtifactViewer from './ArtifactViewer.svelte';
 import Icon from './Icon.svelte';
 import DockPanel from '../ui/DockPanel.svelte';
+import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 
 /**
  * The Session artifacts panel, in the side dock on the right of the chat: the workspace's artifacts filtered to what
- * this session published (the workspace's Artifacts tab has everyone's). Closed it is a thin edge tab with a count and a dot for what is new; open it is the list, newest
- * first, with the reader below, so one click shows a design or a report without leaving the chat.
+ * this session published (the workspace's Artifacts tab has everyone's). Closed it is a thin edge tab with a count and a dot for what is new.
+ * Open, it is one of two views, so it is always clear what exists and what is open: the index (every artifact as a card,
+ * newest first, the one you last read marked) or the reader (one artifact, with a "All artifacts" bar to go back).
+ * A session with a single artifact opens straight into the reader.
  */
+const KIND: Record<RepoArtifact['kind'], { icon: IconName; label: string }> = {
+  markdown: { icon: 'file-text', label: 'Markdown' },
+  text: { icon: 'file-code', label: 'Text' },
+  html: { icon: 'globe', label: 'HTML page' },
+  image: { icon: 'image', label: 'Image' },
+  file: { icon: 'file', label: 'File' },
+};
+/** The artifact read last, so the index can say where you were after going back. */
+let lastReadId = $state<string | null>(null);
 const sessionId = $derived(store.sessionId);
 const scopeId = $derived(store.activeSession?.scopeId ?? store.scopeId ?? '');
 const list = $derived(store.artifactsScope === scopeId ? store.sessionArtifacts : []);
@@ -53,14 +66,21 @@ $effect(() => {
   if (!wanted?.panel || !list.some((item) => item.id === wanted.id)) return;
   store.pendingArtifact = null;
   selectedId = wanted.id;
+  lastReadId = wanted.id;
   if (!open) setOpen(true);
 });
 
-// Open with nothing picked, or with the picked one deleted: show the newest.
+// The picked one was deleted: back to the index. A session with one artifact has nothing to choose from.
 $effect(() => {
   if (!open) return;
-  if (!selectedId || !list.some((item) => item.id === selectedId)) selectedId = list[0]?.id ?? null;
+  if (selectedId && !list.some((item) => item.id === selectedId)) selectedId = null;
+  if (!selectedId && list.length === 1) selectedId = list[0]!.id;
 });
+
+function pick(artifact: RepoArtifact): void {
+  selectedId = artifact.id;
+  lastReadId = artifact.id;
+}
 
 function seenNow(artifact: RepoArtifact): void {
   seen = markSeen(seen, artifact, store.repoArtifacts);
@@ -89,8 +109,39 @@ function seenNow(artifact: RepoArtifact): void {
       <p>Designs, mockups, prototypes and reports this session makes for you show up here. The workspace's Artifacts tab has every session's.</p>
     </div>
   {:else}
-    <div class="sa-list"><ArtifactList {list} {selectedId} {seen} onPick={(artifact) => (selectedId = artifact.id)} /></div>
-    {#if selected}<ArtifactViewer {scopeId} artifact={selected} compact onRead={seenNow} />{/if}
+    {#if selected}
+      <div class="sa-bar">
+        {#if list.length > 1}
+          <Button size="sm" variant="ghost" icon="arrow-left" title="Back to the list of this session's artifacts" onclick={() => (selectedId = null)}>All artifacts</Button>
+          <span class="sa-pos" title="Which one of this session's artifacts is open">{list.findIndex((item) => item.id === selected.id) + 1} of {list.length}</span>
+        {:else}
+          <span class="sa-pos">The only artifact of this session</span>
+        {/if}
+      </div>
+      <ArtifactViewer {scopeId} artifact={selected} compact onRead={seenNow} />
+    {:else}
+      <ul class="sa-index" aria-label="Artifacts of this session">
+        {#each list as artifact (artifact.id)}
+          {@const kind = KIND[artifact.kind]}
+          <li>
+            <button type="button" class="sa-card" class:was-open={artifact.id === lastReadId} onclick={() => pick(artifact)}>
+              <span class="sa-card-ico" aria-hidden="true"><Icon name={kind.icon} size={16} /></span>
+              <span class="sa-card-main">
+                <span class="sa-card-title">{artifact.title}</span>
+                {#if artifact.summary}<span class="sa-card-sum">{artifact.summary}</span>{/if}
+                <span class="sa-card-meta">
+                  <span>{kind.label}</span>
+                  <span title={new Date(artifact.updatedAt).toLocaleString()}>{fmtTime(artifact.updatedAt)}</span>
+                  {#if artifact.lastEditor.by === 'user'}<span title="You edited it last">edited by you</span>{/if}
+                </span>
+              </span>
+              {#if isUnseen(artifact, seen)}<span class="sa-new" title="New or changed by an agent since you last opened it">new</span>
+              {:else if artifact.id === lastReadId}<span class="sa-last" title="The one you read last">last read</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </DockPanel>
 
@@ -101,7 +152,20 @@ function seenNow(artifact: RepoArtifact): void {
   .sa-empty p { margin: 0; }
   .sa-empty strong { color: var(--text); }
 
-  .sa-list { max-height: 34%; min-height: 44px; overflow-y: auto; flex: none; border-bottom: 1px solid var(--border); }
+  .sa-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .sa-pos { font: 10.5px var(--mono); color: var(--faint); }
+  .sa-index { list-style: none; margin: 0; padding: 8px; display: grid; gap: 6px; align-content: start; flex: 1; min-height: 0; overflow-y: auto; }
+  .sa-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font: 12px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
+  .sa-card:hover { border-color: var(--primary); color: var(--text); }
+  .sa-card.was-open { border-left-color: var(--primary); }
+  .sa-card-ico { flex: none; display: inline-flex; margin-top: 1px; color: var(--primary); }
+  .sa-card-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
+  .sa-card-title { color: var(--text); font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sa-card-sum { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  .sa-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 10.5px var(--mono); color: var(--faint); }
+  .sa-new, .sa-last { flex: none; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 0 5px; line-height: 15px; }
+  .sa-new { background: var(--primary); color: #201c19; font-weight: 700; }
+  .sa-last { border: 1px solid var(--border-strong); color: var(--muted); }
   .sa-dot { display: inline-block; width: 7px; height: 7px; background: var(--primary); flex: none; }
   .sa-edge-count { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }
 </style>

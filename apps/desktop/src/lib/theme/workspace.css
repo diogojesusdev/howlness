@@ -1083,7 +1083,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); overflow-x: auto; scrollbar-width: none; }
 .ws-tabs::-webkit-scrollbar { height: 0; }
 /* The tabs about the workspace's things (Artifacts, My Notes, Terminal, Memory) sit at the right end of the row. */
-.ws-tabs-gap { flex: 1 1 auto; min-width: 8px; }
 .ws-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 0; font-size: 13.5px; font-weight: 500; color: var(--muted); text-decoration: none; cursor: pointer; white-space: nowrap; flex: none; transition: color .14s, background .14s, border-color .14s; }
 .ws-tab:hover { color: var(--text); background: rgba(240, 228, 212, 0.05); }
 .ws-tab.active { color: #f0e4d4; font-weight: 700; background: rgba(217, 164, 65, 0.22); border-color: var(--border-strong); border-bottom-color: var(--primary); }

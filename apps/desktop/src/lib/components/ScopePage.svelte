@@ -348,7 +348,6 @@ $effect(() => {
         <Icon name="clock" size={14} />Retro
       </Tab>
     {/if}
-    <span class="ws-tabs-gap" aria-hidden="true"></span>
     <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
       <Icon name="artifact" size={14} />Artifacts
       {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
