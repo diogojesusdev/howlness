@@ -23,6 +23,17 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     session('sub', { launchedBy: 'orch', parentId: 'fresh', createdAt: at(34) }),
   ];
 
+  it('keeps a stopped session in the block, and again once it is resumed', () => {
+    // Stop leaves the session `interrupted` with the lead that launched it; resuming runs it again. Neither detaches it.
+    const stopped = session('stopped', { launchedBy: 'orch', createdAt: at(31), state: 'interrupted', lastTurnEndedAt: at(33) });
+    expect(launchedSessions(orchestrator, [orchestrator, stopped]).map((item) => item.id)).toEqual(['stopped']);
+    expect(launchedSessions(orchestrator, [orchestrator, stopped], { sinceRequest: true }).map((item) => item.id)).toEqual(['stopped']);
+    expect(launchedLine(stopped).text).toBe('Stopped');
+    const resumed = { ...stopped, state: 'running' as const };
+    expect(launchedSessions(orchestrator, [orchestrator, resumed]).map((item) => item.id)).toEqual(['stopped']);
+    expect(waitingFor(orchestrator, [orchestrator, resumed]).map((item) => item.id)).toEqual(['stopped']);
+  });
+
   it('lists every session it started or messaged, needs-you first then running, failed and idle', () => {
     expect(launchedSessions(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
     // The OpenSpec panel's narrower view: what still runs or waits, plus what it launched for the last request.

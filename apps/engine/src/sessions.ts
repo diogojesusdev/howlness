@@ -554,9 +554,15 @@ export class SessionHost {
         record.parentWaits = null;
         changed = true;
       }
-      // Sessions that predate the emoji still get one, so every row has a face.
-      if (!record.emoji) {
-        record.emoji = defaultEmoji(record.kind, record.presetId, leadRole(record) === 'change master');
+      // Sessions that predate the emoji still get one, so every row has a face. A lead (the orchestrator, a change
+      // master) has none: its role chip is its face, so one saved by an older version is dropped.
+      if (leadRole(record)) {
+        if (record.emoji) {
+          delete record.emoji;
+          changed = true;
+        }
+      } else if (!record.emoji) {
+        record.emoji = defaultEmoji(record.kind, record.presetId);
         changed = true;
       }
       this.#records.set(record.id, record);
@@ -1058,7 +1064,7 @@ export class SessionHost {
       title: cleanTitle(input.title).slice(0, 120) || 'Session',
       kind,
       state: 'idle',
-      emoji: defaultEmoji(kind, preset.id, leadRole({ kind, openspec: input.openspec }) === 'change master'),
+      emoji: leadRole({ kind, openspec: input.openspec }) ? undefined : defaultEmoji(kind, preset.id),
       cwd,
       backend,
       copilotSessionId: null,
@@ -1257,7 +1263,8 @@ export class SessionHost {
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
-    const emojiAllowed = !preset.tools?.length || preset.tools.includes('set_session_emoji');
+    // A lead (orchestrator, change master) has no emoji at all, so it neither gets the tool nor the guidance.
+    const emojiAllowed = !leadRole(record) && (!preset.tools?.length || preset.tools.includes('set_session_emoji'));
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !preset.tools?.length || preset.tools.includes('rename_session');
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
@@ -2254,7 +2261,7 @@ export class SessionHost {
         presetPrompt: this.preset(record.presetId, record.cwd).systemPromptAppend,
         artifacts: mcp,
         rename: mcp,
-        emoji: mcp,
+        emoji: mcp && !leadRole(record),
         notes: mcp,
         plan: mcp,
         nextSteps: mcp,
@@ -3846,6 +3853,7 @@ export class SessionHost {
   setEmoji(sessionId: string, value: string): SessionSummary {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (leadRole(record)) throw fail('An orchestrator or change master has no emoji: its role is its label.', 409);
     const emoji = firstEmoji(value);
     if (!emoji) throw fail('Pass one emoji, e.g. 🛠️: a letter, a word or punctuation is not an emoji.', 400);
     if (record.emoji !== emoji) {
@@ -4159,7 +4167,7 @@ export class SessionHost {
         });
         this.#hub.publish({ type: 'links', sessionId: record.id, sessionIds, note });
       },
-      setEmoji: (emoji: string) => {
+      setEmoji: leadRole(record) ? undefined : (emoji: string) => {
         this.setEmoji(record.id, emoji);
       },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),

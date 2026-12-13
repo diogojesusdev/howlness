@@ -10,20 +10,21 @@ const next: TimelineItem = { kind: 'next', id: 'n', at, steps: [{ label: 'Go', a
 const thinking: TimelineItem = { kind: 'thinking', id: 'th', at, text: 'hm' };
 
 describe('parseDensity', () => {
-  it('maps the older stored values onto the new steps', () => {
+  it('maps the older stored values onto the two levels', () => {
     expect(parseDensity('quiet')).toBe('focus');
-    expect(parseDensity('normal')).toBe('steps');
+    expect(parseDensity('normal')).toBe('full');
+    expect(parseDensity('steps')).toBe('full');
     expect(parseDensity('verbose')).toBe('full');
     expect(parseDensity('detailed')).toBe('full');
     expect(parseDensity('focus')).toBe('focus');
-    expect(parseDensity(null)).toBe('steps');
+    expect(parseDensity(null)).toBe('focus');
     expect(parseDensity(null, true)).toBe('full');
   });
 });
 
 describe('isQuietItem', () => {
   it('drops only reasoning and compactions below full, and never a tool call', () => {
-    for (const density of ['focus', 'steps'] as Density[]) {
+    for (const density of ['focus'] as Density[]) {
       expect(isQuietItem(thinking, density)).toBe(true);
       expect(isQuietItem({ kind: 'compaction', id: 'c', at }, density)).toBe(true);
       expect(isQuietItem(tool('read'), density)).toBe(false);
@@ -37,14 +38,14 @@ describe('stepRows', () => {
   const rows = (items: TimelineItem[], density: Density) => stepRows(items, density).map((row) => (row.kind === 'item' ? row.item.kind : `reads:${row.tools.length}`));
 
   it('merges runs of successful reads into one row, and leaves a lone read alone', () => {
-    expect(rows([tool('read'), tool('grep'), tool('read'), tool('bash'), tool('read')], 'steps')).toEqual(['reads:3', 'tool', 'tool']);
+    expect(rows([tool('read'), tool('grep'), tool('read'), tool('bash'), tool('read')], 'focus')).toEqual(['reads:3', 'tool', 'tool']);
   });
 
   it('never merges failed, pending or session reads, nor anything in full', () => {
     const failed = tool('read', {}, { ok: false });
     const pending = tool('read', {}, { ok: undefined, resultText: undefined });
     const session = tool('read_session', { session_id: 'abc-123' });
-    expect(rows([failed, pending, session, tool('read')], 'steps')).toEqual(['tool', 'tool', 'tool', 'tool']);
+    expect(rows([failed, pending, session, tool('read')], 'focus')).toEqual(['tool', 'tool', 'tool', 'tool']);
     expect(rows([tool('read'), tool('read')], 'full')).toEqual(['tool', 'tool']);
   });
 
@@ -97,7 +98,7 @@ describe('liveSteps', () => {
   it('lists only the running turn, one line each, with the streaming thought newest', () => {
     const old = tool('bash', { command: 'old' });
     const run = tool('bash', { command: 'npm run check' }, { ok: undefined, resultText: undefined });
-    const out = liveSteps([old, user, think('Look at the tests\nthen more'), note('Now the fix.'), read, run], 'first\nStill working it out', { density: 'steps', drawnTools: new Set() });
+    const out = liveSteps([old, user, think('Look at the tests\nthen more'), note('Now the fix.'), read, run], 'first\nStill working it out', { density: 'focus', drawnTools: new Set() });
     expect(out.steps.map((step) => `${step.kind}:${step.text}`)).toEqual([
       'note:Now the fix.', 'tool:read x.ts', 'tool:bash npm run check', 'thought:Still working it out',
     ]);
@@ -108,13 +109,13 @@ describe('liveSteps', () => {
   it('leaves a tool call out while its group is open, and keeps it once the group is folded', () => {
     const pending = tool('bash', { command: 'npm run check' }, { ok: undefined, resultText: undefined });
     const turn = [user, think('Checking'), read, pending];
-    expect(rows(turn, 'steps', [read.id, pending.id])).toEqual(['thought:Checking']);
-    expect(rows(turn, 'steps')).toEqual(['thought:Checking', 'tool:read x.ts', 'tool:bash npm run check']);
+    expect(rows(turn, 'focus', [read.id, pending.id])).toEqual(['thought:Checking']);
+    expect(rows(turn, 'focus')).toEqual(['thought:Checking', 'tool:read x.ts', 'tool:bash npm run check']);
   });
 
   it('keeps reasoning and notes in the strip below full, and leaves them to the thread in full', () => {
     const turn = [user, think('Checking'), read, note('The fix is clear.')];
-    for (const density of ['focus', 'steps'] as Density[]) {
+    for (const density of ['focus'] as Density[]) {
       expect(rows(turn, density, [read.id])).toEqual(['thought:Checking', 'note:The fix is clear.']);
       expect(rows(turn, density)).toEqual(['thought:Checking', 'tool:read x.ts', 'note:The fix is clear.']);
     }
@@ -125,6 +126,6 @@ describe('liveSteps', () => {
   it('always ends with the streaming thought, and marks a failed tool call', () => {
     const failed = tool('bash', { command: 'x' }, { ok: false });
     expect(rows([user, failed], 'full', [failed.id], 'Still going')).toEqual(['thought:Still going']);
-    expect(liveSteps([user, failed], '', { density: 'steps', drawnTools: new Set() }).steps[0].state).toBe('failed');
+    expect(liveSteps([user, failed], '', { density: 'focus', drawnTools: new Set() }).steps[0].state).toBe('failed');
   });
 });

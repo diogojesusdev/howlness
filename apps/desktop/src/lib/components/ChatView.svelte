@@ -22,7 +22,7 @@ import { leadRole, parentOf, recoveryLabel } from '../orchestration';
 import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
-import { DENSITIES, isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
+import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import { rootLabel, toolShowsRoot } from '../toolText';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
@@ -143,14 +143,13 @@ $effect(() => {
   clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
 });
 /**
- * Output mode, one reading preference with three steps (the segmented control in the metrics footer). Every mode keeps
+ * Output mode, one reading preference with two levels (the "verbose" toggle in the metrics footer). Every mode keeps
  * the whole history of tool calls; they differ in how densely it is drawn:
  * - focus: each turn's work is one folded line (counts and the kinds of tool used), opened with a click;
- * - steps: each tool call is one line, runs of successful reads merge into one line, commentary stays; no reasoning;
- * - full: nothing merged or hidden, reasoning and compactions included.
- * At every step the live line under the thread says what the agent is doing right now, and the proposed next steps,
+ * - full (verbose on): nothing merged or hidden, reasoning and compactions included.
+ * At every level the live line under the thread says what the agent is doing right now, and the proposed next steps,
  * the related-session cards, questions, approvals, sub-agents and errors always show. Only focus folds a step group on
- * its own, and a click on a group's header always wins. Kept in this browser; older stored values map onto the new steps.
+ * its own, and a click on a group's header always wins. Kept in this browser; older stored values map onto the two levels (`steps` becomes full).
  */
 const densityKey = 'howlness.density';
 const legacyVerboseKey = 'howlness.verbose';
@@ -165,15 +164,9 @@ $effect(() => {
   localStorage.removeItem(legacyVerboseKey);
 });
 
-function setDensity(next: Density) {
-  if (next === density) return;
-  density = next;
-}
-
 const DENSITY_HELP: Record<Density, string> = {
-  focus: 'Focus: each turn\'s work folds into one line and the replies stand out; interim notes and reasoning are hidden. Click a line to open its steps.',
-  steps: 'Steps: every tool call is one line, runs of file reads merge into one; reasoning and compactions are hidden.',
-  full: 'Full: every step, merged reads, reasoning and compactions all show.'
+  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; interim notes and reasoning are hidden. Click a line to open its steps.',
+  full: 'Verbose is on: every step, reasoning and compactions all show.'
 };
 
 /** Focus view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
@@ -290,10 +283,10 @@ $effect(() => {
 
 const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
 
-/** What a step does, plus for the chosen one how much it is holding back. */
-function densityHelp(step: Density): string {
-  const held = step === density && hiddenCount > 0 ? ` ${hiddenCount} row${hiddenCount === 1 ? '' : 's'} hidden by this view.` : '';
-  return DENSITY_HELP[step] + held;
+/** What the current level does, plus how much it is holding back. */
+function densityHelp(): string {
+  const held = hiddenCount > 0 ? ` ${hiddenCount} row${hiddenCount === 1 ? '' : 's'} hidden by this view.` : '';
+  return DENSITY_HELP[density] + held;
 }
 
 /**
@@ -1632,9 +1625,7 @@ const kindLabel = $derived(session && !lead
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
       <div class="ws-seg hl-density" role="group" aria-label="Detail">
-        {#each DENSITIES as step (step)}
-          <button type="button" aria-pressed={density === step} title={densityHelp(step)} onclick={() => setDensity(step)}>{step}</button>
-        {/each}
+        <button type="button" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>verbose</button>
       </div>
     </div>
   </div>
@@ -1685,7 +1676,9 @@ const kindLabel = $derived(session && !lead
   .hl-head-chips > :global(*) { flex: none; }
   /* A chip whose text can be long keeps its icon and hands the end of the text to its tooltip. */
   .hl-chip-text { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-model .hl-chip-text { max-width: 18ch; }
+  /* The model id is shown whole (the full id is also the tooltip): it never truncates, the branch gives way before it. */
+  :global(.hl-model) .hl-chip-text { max-width: none; overflow: visible; text-overflow: clip; }
+  .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
   @media (max-width: 1040px) { .hl-branch-text { display: none; } }
   @media (max-width: 880px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
@@ -1703,9 +1696,10 @@ const kindLabel = $derived(session && !lead
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(46vh, 520px); overflow-y: auto; }
-  /* The three detail steps, right aligned in the metrics strip; the chosen one is pressed. */
+  /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   .hl-density { margin-left: auto; text-transform: none; }
   .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
+  .hl-density button[aria-checked='true'] { color: #1f1b18; background: var(--primary); border-color: var(--primary); font-weight: 600; }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }

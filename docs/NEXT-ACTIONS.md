@@ -4,7 +4,7 @@ Two things shown under an agent reply. Both are buttons; nothing runs until the 
 
 ## Proposed next steps
 
-The block shows at every view density, quiet included, like the related-sessions card below.
+The block shows at every view level, focus included, like the related-sessions card below.
 
 The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, hint?, action }`. A label has to make sense on its
 own; `hint` is one plain sentence (140 characters at most) saying what the step does and where it runs. howlness decides
@@ -61,7 +61,7 @@ last activity and, once idle, the last result. A click opens the session. Source
 - sessions this session started (`launchedBy`) or messaged (`messagedBy`) during the turn;
 - sessions the replies mention (`howlness:session/<id>`, the older `howlness://session/<id>`, or a full session id).
 
-The card belongs to the turn's **last reply**: it sits under it at every view density, so quiet still shows how to reach
+The card belongs to the turn's **last reply**: it sits under it at every view level, so focus still shows how to reach
 a session the answer talks about. A `links` item whose turn has no reply after it (still running, or it stopped before
 answering) keeps its own row; otherwise that row is not drawn twice. Archived, temporary and sub-agent sessions are left
 out. The orchestrator's header list (`LaunchedSessions.svelte`) is unchanged.

@@ -954,6 +954,41 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(orchestrator.id);
   }, 90_000);
 
+  it('keeps a session attached to the orchestrator that launched it after it is stopped and resumed', async () => {
+    type Summary = { id: string; state: string; launchedBy?: string | null; messagedBy?: string | null; parentId?: string | null; archivedAt?: string | null; kind: string };
+    const orchestrator = await createOrchestrator('[orch] start the work', await createScope('orchestrator-stop-keeps'));
+    const summaryOf = async (id: string) => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === id);
+    const child = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Summary[] }>('GET', '/api/state');
+      return state.sessions.find((item) => item.launchedBy === orchestrator.id) ?? null;
+    }, 45_000);
+    // Give the child a turn that is still going, then stop it the way the Stop button does.
+    await harness.api('POST', `/api/sessions/${child.id}/message`, { text: '[slow] keep working until I am stopped' });
+    await harness.waitFor(async () => ((await summaryOf(child.id))?.state === 'running' ? true : null));
+    await harness.api('POST', `/api/sessions/${child.id}/abort`, {});
+    await harness.waitFor(async () => ((await summaryOf(child.id))?.state !== 'running' ? true : null));
+    const stopped = await summaryOf(child.id);
+    expect(stopped?.launchedBy).toBe(orchestrator.id);
+    expect(stopped?.archivedAt ?? null).toBeNull();
+    expect(stopped?.parentId ?? null).toBeNull();
+    expect(stopped?.kind).not.toBe('temporary');
+
+    await harness.api('POST', `/api/sessions/${child.id}/message`, { text: 'Continue from where you stopped.' });
+    await harness.waitFor(async () => ((await summaryOf(child.id))?.state === 'running' ? true : null)).catch(() => null);
+    expect((await summaryOf(child.id))?.launchedBy).toBe(orchestrator.id);
+  }, 120_000);
+
+  it('gives an orchestrator and a change master no emoji and no way to set one', async () => {
+    type Summary = { id: string; kind: string; emoji?: string | null };
+    const orchestrator = await createOrchestrator('[emoji] pick a face', await createScope('orchestrator-no-emoji'));
+    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'assistant');
+    const summary = (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === orchestrator.id);
+    expect(summary?.kind).toBe('orchestrator');
+    expect(summary?.emoji ?? null).toBeNull();
+    const tools = (await chat(orchestrator.id)).items.filter((item) => item.kind === 'tool' && item.name === 'set_session_emoji');
+    expect(tools.every((item) => item.kind === 'tool' && item.ok === false)).toBe(true);
+  }, 90_000);
+
   it('keeps one orchestrator per workspace that cannot be archived or deleted, only forgotten', async () => {
     const scope = await createScope('orchestrator-kept');
     const sessionsOf = async () => (await harness.api<{ sessions: Array<{ id: string; scopeId: string; kind: string }> }>('GET', '/api/state')).sessions

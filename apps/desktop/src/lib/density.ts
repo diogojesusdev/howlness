@@ -5,21 +5,20 @@ import { toolSessions } from './related';
  * How much of the agent's work the chat shows. Every step keeps the full history of tool calls: a mode changes how
  * densely it is drawn, never whether a tool call can be found again.
  * - focus: each turn's work is one folded line (counts, plus the tools used); open it to read the steps;
- * - steps: every tool call is one line, runs of successful reads merge into one, commentary stays; no reasoning;
- * - full: nothing merged or hidden, reasoning and compactions included.
+ * - full ("verbose" in the UI): nothing merged or hidden, reasoning and compactions included.
  */
-export type Density = 'focus' | 'steps' | 'full';
+export type Density = 'focus' | 'full';
 
-export const DENSITIES: Density[] = ['focus', 'steps', 'full'];
-
-/** Values older versions stored (quiet / normal / verbose / detailed) and the on/off verbose flag map onto the new steps. */
+/**
+ * Values older versions stored map onto the two levels. The retired middle level (`steps`, once `normal`) becomes
+ * `full`, so nothing the reader used to see is hidden by the merge; the on/off verbose flag of the first version too.
+ */
 export function parseDensity(stored: string | null, legacyVerbose = false): Density {
   switch (stored) {
-    case 'focus': case 'steps': case 'full': return stored;
+    case 'focus': case 'full': return stored;
     case 'quiet': return 'focus';
-    case 'normal': return 'steps';
-    case 'verbose': case 'detailed': return 'full';
-    default: return legacyVerbose ? 'full' : 'steps';
+    case 'steps': case 'normal': case 'verbose': case 'detailed': return 'full';
+    default: return legacyVerbose ? 'full' : 'focus';
   }
 }
 
