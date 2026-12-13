@@ -542,6 +542,8 @@ export class SessionHost {
   #promptContributors: PromptContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
   #removeListeners: RemoveListener[] = [];
+  /** Leads forgotten ("Clear… > Forget") by their slot, until the fresh lead of that slot takes over their links. */
+  #forgottenLeads = new Map<string, string[]>();
   #live = new Map<string, LiveSession>();
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
@@ -1270,6 +1272,7 @@ export class SessionHost {
       compactions: 0,
     };
     this.#records.set(record.id, record);
+    this.#inheritLinks(record);
     if (!input.parentId) this.#remember(record);
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
@@ -4477,6 +4480,9 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId)) {
       await this.remove(child.id, { system: true });
     }
+    // Forgetting a lead leaves every other session as it is: the fresh lead of the same slot takes over its links.
+    const slot = leadSlot(record);
+    if (slot) this.#forgottenLeads.set(slot, [...(this.#forgottenLeads.get(slot) ?? []), record.id]);
     this.#notifyRemoved(record);
     const live = this.#live.get(sessionId);
     if (live) {
@@ -4937,6 +4943,29 @@ export class SessionHost {
   }
 
   /** The structured sender of a message another session wrote (or an app report is about). */
+  /**
+   * A new lead in the slot of one that was forgotten becomes the launcher, messenger and watcher of what the old one
+   * drove, so those sessions keep their place under it instead of losing their lead.
+   */
+  #inheritLinks(record: SessionRecord): void {
+    const slot = leadSlot(record);
+    const old = slot ? this.#forgottenLeads.get(slot) : undefined;
+    if (!slot || !old?.length) return;
+    this.#forgottenLeads.delete(slot);
+    const gone = new Set(old);
+    for (const other of this.#records.values()) {
+      if (other.id === record.id) continue;
+      let changed = false;
+      if (other.launchedBy && gone.has(other.launchedBy)) { other.launchedBy = record.id; changed = true; }
+      if (other.messagedBy && gone.has(other.messagedBy)) { other.messagedBy = record.id; changed = true; }
+      if (other.watchedBy?.some((id) => gone.has(id))) {
+        other.watchedBy = [...new Set(other.watchedBy.map((id) => (gone.has(id) ? record.id : id)))];
+        changed = true;
+      }
+      if (changed) this.#publishSummary(other);
+    }
+  }
+
   #senderOf(record: SessionRecord): MessageSender {
     return { sessionId: record.id, title: record.title, emoji: record.emoji ?? null, kind: record.kind };
   }
@@ -5398,5 +5427,13 @@ function parseBackend(value: string): BackendId | null {
   const name = value.trim().toLowerCase();
   if (name === 'openrouter' || name === 'pi') return 'openrouter';
   if (name === 'copilot') return 'copilot';
+  return null;
+}
+
+/** The place a lead holds: one orchestrator per workspace, one change master per change. */
+function leadSlot(record: SessionRecord): string | null {
+  const role = leadRole(record);
+  if (role === 'orchestrator') return `orchestrator:${record.scopeId}`;
+  if (role === 'change master' && record.openspec) return `change-master:${record.scopeId}:${record.openspec.change}`;
   return null;
 }
