@@ -1222,9 +1222,16 @@ const kindLabel = $derived(session && !lead
       </div>
     {:else if session}
       <div class="hz-id">
-        {#if kindLabel}
-          <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
-        {/if}
+        <div class="hl-kind-stack">
+          {#if kindLabel}
+            <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+          {/if}
+          {#if launcher}
+            <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
+              <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">of {launcher.title}</span>
+            </Button>
+          {/if}
+        </div>
         {#if lead}
           <span class="hl-lead-badge" title={lead === 'change master'
             ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
@@ -1237,11 +1244,6 @@ const kindLabel = $derived(session && !lead
         {:else}
           {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
-        {/if}
-        {#if launcher}
-          <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
-            <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">of {launcher.title}</span>
-          </Button>
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
@@ -1732,7 +1734,8 @@ const kindLabel = $derived(session && !lead
   .hl-back-btn:hover { border-color: var(--primary); }
   /* A sub-agent's page says whose worker it is beside its title and goes back there: breadcrumb context, not another
      toolbar button (the toolbar's actions sit at the end of the row). */
-  :global(.hl-launcher) { flex: none; max-width: 24ch; overflow: hidden; color: var(--muted); }
+  .hl-kind-stack { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+  :global(.hl-launcher) { flex: none; max-width: 28ch; overflow: hidden; color: var(--muted); padding: 0 2px; min-height: 0; height: auto; font-size: 10.5px; line-height: 14px; }
   :global(.hl-launcher):hover { color: var(--text); }
   .hl-worker-key { background: var(--info); }
   .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
