@@ -19,7 +19,9 @@ const sessionId = $derived(store.sessionId);
 const scopeId = $derived(store.activeSession?.scopeId ?? store.scopeId ?? '');
 const list = $derived(store.artifactsScope === scopeId ? store.sessionArtifacts : []);
 
-let open = $state(readSize('artifactsOpen', 0, 0, 1) === 1);
+// The panel always starts collapsed: whether it is open is not a preference, it is what this moment asks for (the
+// edge tab, or a link in the chat), and remembering it meant every later start began with a panel the user had closed.
+let open = $state(false);
 let width = $state(readSize('artifactsWidth', 440, 300, 1000));
 let selectedId = $state<string | null>(null);
 let seen = $state<Seen>({});
@@ -27,9 +29,9 @@ let seen = $state<Seen>({});
 const selected = $derived(list.find((item) => item.id === selectedId) ?? null);
 const unseen = $derived(unseenCount(list, seen));
 
+/** Opens or closes the panel for now. It writes no preference; the width is the only part of this panel remembered. */
 function setOpen(next: boolean): void {
   open = next;
-  writeSize('artifactsOpen', next ? 1 : 0);
 }
 
 $effect(() => {
@@ -41,25 +43,11 @@ $effect(() => {
 
 // A different session has its own list and reader.
 let sessionFor: string | null = null;
-let seenCount = 0;
 $effect(() => {
   const id = sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
   selectedId = null;
-  seenCount = -1;
-});
-
-// The first artifact of a session opens the panel once while the user is watching, so it is not missed; later ones
-// only light the dot. A session that already had artifacts when it was opened stays as the user left it.
-$effect(() => {
-  const count = list.length;
-  if (seenCount === -1) {
-    seenCount = count;
-    return;
-  }
-  if (seenCount === 0 && count > 0 && !open) setOpen(true);
-  seenCount = count;
 });
 
 // A link in this session's chat asked for one of its artifacts.
@@ -109,6 +97,7 @@ function seenNow(artifact: RepoArtifact): void {
   </aside>
 {:else}
   <div class="sa-edge">
+    <!-- Closed, the count and the dot are the whole announcement of a new artifact: the panel itself waits for a click. -->
     <CollapseToggle variant="strip" side="right" collapsed label="Artifacts panel" title="Artifacts" onToggle={() => setOpen(true)}>
       {#if list.length > 0}<span class="sa-edge-count" title={`${list.length} published in this session${unseen ? `, ${unseen} new` : ''}`}>{list.length}</span>{/if}
       {#if unseen > 0}<span class="sa-dot" aria-label={`${unseen} new`}></span>{/if}
