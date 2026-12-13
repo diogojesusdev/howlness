@@ -16,11 +16,23 @@ export function openspecGuidance(info: OpenSpecInfo, tag: OpenSpecSessionTag): s
     `Do not rename or move ${folder}: only the Archive stage moves it to openspec/changes/archive/.`,
     'When review.md exists, keep its `VERDICT:` and `CHANGES_APPLIED:` lines true: the app reads them to decide when Apply can start.',
     'Tick a task in tasks.md (`- [x]`) only when it is done and verified; the app shows the checklist to the user.',
+    tag.stage && STOPS_BEFORE_APPLY.has(tag.stage) ? STAGE_STOPS_AT_PROPOSE : '',
     'When the folder has the "Local env" stage (it is one of the stages the OpenSpec panel can start), offer it as a next step (suggest_next_steps) once Apply or Update change wrote code a person can run or see, '
       + 'and always before you suggest committing, pushing or opening a pull request, so the user can try the change locally first. Skip it for changes with nothing to run (docs, specs only).',
     'The openspec CLI (`openspec status`, `openspec validate <change>`) and the store\'s openspec-* skills are the reference for the file formats.',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
+
+/** The stages of the Propose step and the change master: they plan the change, and never begin to build it on their own. */
+const STOPS_BEFORE_APPLY = new Set(['Propose', 'Review', 'Open PR']);
+const STAGE_STOPS_AT_PROPOSE = 'Your stage plans the change; it does not build it. Do not write or change application code, do not start implementing tasks and do not run the apply workflow, even when the planning is finished: end with what you wrote and stop. The user starts Apply.';
+
+/**
+ * The Apply rule a change master and the orchestrator follow: by default a change goes through the whole Propose step
+ * (Propose, then Review) and stops there, and the user starts Apply. Only a request that plainly asks for the code
+ * ("implement it", "do it end to end") lets a lead start Apply itself.
+ */
+export const APPLY_NEEDS_THE_USER = 'STOP BEFORE APPLY: by default take a change through the whole Propose step (Propose, then Review, until the review passes) and stop there: tell the user the change is ready for Apply and that starting it is theirs. Never start Apply, Update change, Code review or Code quality on your own initiative, and never because the review passed or a stage session suggested it. The only exception is a user message that plainly asks for the code: "implement it", "build it", "apply the change", "do it end to end" and the like. A request to create, propose, plan or spec a change is not one.';
 
 /** What a tagged session is told about the change's local environment (a snapshot taken when the session opened). */
 export const envGuidance = (env: string): string => `${env}
@@ -81,6 +93,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
     options.tools
       ? 'When the user asks for something to be done or fixed (for example "address N4", "update the tasks", "rerun the code review"), always delegate it; never do it yourself and never only explain how. (1) Pick the existing session whose stage fits (a code fix goes to the Apply session, a spec change to Propose or Update change) and send it the whole request with message_session, unless it waits for the user\'s answer or is running. (2) If none fits, start the fitting stage with openspec_run_stage and put the full request in notes. (3) Ask the user only when it is unclear what they mean or which fits. Say in one line which session you delegated to and why.'
       : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools (openspec_status, openspec_run_stage, message_session): you cannot start or message sessions. When something needs doing, tell the user which stage to start from the OpenSpec panel of the Sessions tab, and with what notes.',
+    APPLY_NEEDS_THE_USER,
     'For questions about OpenSpec itself, load the `openspec` router skill when it is installed and use it only to read and explain. If it would run a workflow skill (propose, apply, verify, archive, …), do not run it: delegate that work as described above.',
     'When the code a person can run or see is written, and before the user commits, pushes or opens a pull request, point out the "Local env" stage (when openspec_status lists it among the stages that can start) so they can try the change locally first. Skip it for changes with nothing to run.',
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
@@ -127,6 +140,7 @@ export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: bo
       ? 'Start a turn that is about the state of the work by calling openspec_status with change "*": it is the state right now, so trust it over your memory of earlier turns. If something may have changed, check it instead of guessing, and say what you could not check.'
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
     'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. When you need a decision from the user yourself, use ask_user.',
+    'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its change master, never ask it to implement or apply unless the user did, and when they did, quote their words so the change master knows Apply was asked for.',
     options.tools ? ORCHESTRATOR_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',

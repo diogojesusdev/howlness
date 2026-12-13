@@ -186,6 +186,12 @@ describe('what agents are told about the environment', () => {
     expect(changeMasterInstruction(info, 'add-x')).toMatch(/point out the "Local env" stage/);
   });
 
+  it('stops a change after its Propose step unless the user asks for the code', () => {
+    expect(changeMasterInstruction(info, 'add-x')).toMatch(/STOP BEFORE APPLY[\s\S]*Never start Apply/);
+    expect(openspecGuidance(info, { change: 'add-x', stage: 'Propose' })).toMatch(/does not build it[\s\S]*The user starts Apply/);
+    expect(openspecGuidance(info, { change: 'add-x', stage: 'Apply' })).not.toMatch(/The user starts Apply/);
+  });
+
   it('puts the environment into the change digest, cut short', () => {
     const detail = { name: 'add-x', title: 'add-x', path: 'openspec/changes/add-x', archived: false, step: 'Apply', label: 'Apply', artifacts: [], actions: [], sessions: [], taskList: null, tasks: null, next: null, reviewOverride: false } as never;
     const text = changeDigest({ detail, checks: [], code: [], env: 'Local environment\n- api · running' });
