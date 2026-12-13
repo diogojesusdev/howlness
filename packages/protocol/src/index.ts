@@ -1280,9 +1280,10 @@ export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
 
 /**
  * Where a message that the user did not type came from: an orchestrator or another session (message_session), the app
- * itself (a report on a session that ended its turn), a review, or a resend of the user's own message.
+ * itself (a report on a session that ended its turn), a review, or a resend of the user's own message. `internal` is
+ * howlness steering its own agent (the stale-plan nudge, a leaked tool call): the chat hides it and the turn it starts.
  */
-export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'review' | 'resend';
+export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'internal' | 'review' | 'resend';
 
 /**
  * The session behind a message another session wrote (or, for an app report, the session it is about). Structured, so

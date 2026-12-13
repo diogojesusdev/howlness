@@ -774,11 +774,11 @@ describe('engine and chat flows (mock provider)', () => {
 
     // The goal changed but the old steps are still on screen: once the turn ends the engine asks the agent, once,
     // to rewrite the todo list instead of leaving a stale header.
-    const nudged = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes('todo_write'));
+    const nudged = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.from === 'internal' && (item.text ?? '').includes('todo_write'));
     expect(nudged.text).toContain('goal changed');
     await waitForAssistant(session.id);
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const nudges = (await chat(session.id)).items.filter((item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes('todo_write'));
+    const nudges = (await chat(session.id)).items.filter((item) => item.kind === 'user' && item.from === 'internal' && (item.text ?? '').includes('todo_write'));
     expect(nudges).toHaveLength(1);
   }, 60_000);
 

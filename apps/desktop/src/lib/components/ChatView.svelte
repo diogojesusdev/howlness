@@ -38,6 +38,7 @@ import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
 import SessionSubagents from './SessionSubagents.svelte';
 import Markdown from './Markdown.svelte';
+import { inInternalTurn, withoutInternalTurns } from '../internalTurns';
 import MessageDetails from './MessageDetails.svelte';
 import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
@@ -154,13 +155,18 @@ const DENSITY_HELP: Record<Density, string> = {
   full: 'Verbose is on: every step, reasoning and compactions all show.'
 };
 
+/** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
+const conversation = $derived(withoutInternalTurns(store.timeline));
+/** The running turn answers an internal message: its live reply and steps are not shown either. */
+const internalTurn = $derived(inInternalTurn(store.timeline));
+
 const folded = $derived.by(() => {
   const cutoff = clearedAt;
   const timeline = cutoff
-    ? store.timeline.filter((item) => item.at > cutoff
+    ? conversation.filter((item) => item.at > cutoff
       || (item.kind === 'question' && !item.question.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
-    : store.timeline;
+    : conversation;
   const shown = timeline.filter((item) => !isQuietItem(item, density));
   // Compact view: only each turn's answer keeps its text; the notes before tool calls shrink to a one-line lead per step group.
   const compact = density === 'focus' ? focusView(shown, running || session?.state === 'needs') : { items: shown, leads: new Map<string, string>() };
@@ -261,7 +267,7 @@ $effect(() => {
   return () => clearInterval(timer);
 });
 
-const hiddenCount = $derived(store.timeline.length - visibleTimeline.length);
+const hiddenCount = $derived(conversation.length - visibleTimeline.length);
 
 /** What the current level does, plus how much it is holding back. */
 function densityHelp(): string {
@@ -298,8 +304,8 @@ $effect(() => () => {
   if (renderTimer) clearTimeout(renderTimer);
 });
 
-const liveText = $derived(rendered.text);
-const live = $derived(liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
+const liveText = $derived(internalTurn ? '' : rendered.text);
+const live = $derived(internalTurn ? null : liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
 /** The tool calls the thread draws: every one in a step group that is open. */
 const drawnTools = $derived.by(() => {
   const drawn = new Set<string>();
@@ -1551,7 +1557,7 @@ const kindLabel = $derived(session && !lead
           <RelatedSessions refs={relatedAfter.get(LIVE_TURN)!} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
         {/if}
 
-        {#if running && (liveText || rendered.thinking)}
+        {#if running && !internalTurn && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
             {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming />{/if}

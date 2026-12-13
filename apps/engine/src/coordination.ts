@@ -577,7 +577,7 @@ export function authorOf(item: Extract<TimelineItem, { kind: 'user' }>): string 
     const who = `"${oneLine(item.sender.title, 80)}" (${item.sender.sessionId})`;
     return item.from === 'app' ? `howlness, about session ${who}` : `session ${who}`;
   }
-  if (item.from === 'app') return 'howlness';
+  if (item.from === 'app' || item.from === 'internal') return 'howlness';
   if (item.from === 'review') return 'review';
   if (item.from === 'orchestrator' || item.from === 'session') return 'another session';
   return 'user';

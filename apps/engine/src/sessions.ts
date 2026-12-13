@@ -2617,7 +2617,7 @@ export class SessionHost {
     live.turn = clock;
     live.turnWork = { started: 0, messaged: 0, planned: false };
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
-    if (start?.from !== 'app') {
+    if (start?.from !== 'app' && start?.from !== 'internal') {
       live.planNudged = false;
       live.leakNudged = false;
     }
@@ -2656,7 +2656,8 @@ export class SessionHost {
     live.stopBy = undefined;
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;
-    if (!aborted) live.record.lastResult = oneLine(live.lastText, 240) || null;
+    // The answer to howlness's own steering is not a result: the session card keeps the last real one.
+    if (!aborted && turn?.from !== 'internal') live.record.lastResult = oneLine(live.lastText, 240) || null;
     this.#save();
     this.#hub.publish({
       type: 'run.end',
@@ -2707,7 +2708,7 @@ export class SessionHost {
     const note = `Your last reply wrote ${names} out as text, so nothing ran and the user saw raw markup instead. `
       + 'Tool calls only work as real tool calls. If you still mean it, make the call now, without repeating your answer.';
     setTimeout(() => {
-      this.message(live.record.id, note, [], { from: 'app' }).catch(() => undefined);
+      this.message(live.record.id, note, [], { from: 'internal' }).catch(() => undefined);
     }, 0).unref?.();
   }
 
@@ -2735,7 +2736,7 @@ export class SessionHost {
       this.#setPlanStale(live.record, true);
     }
     setTimeout(() => {
-      this.message(live.record.id, nudge, [], { from: 'app' }).catch(() => undefined);
+      this.message(live.record.id, nudge, [], { from: 'internal' }).catch(() => undefined);
     }, 0).unref?.();
   }
 

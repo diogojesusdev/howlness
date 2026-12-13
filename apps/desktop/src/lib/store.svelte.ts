@@ -2260,7 +2260,7 @@ class Store {
 // One store per page even if the dev server serves this module under several URLs (see sharedInstance).
 export const store = sharedInstance('store', () => new Store());
 
-const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'review', 'resend']);
+const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'internal', 'review', 'resend']);
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
 function clientMessageId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
