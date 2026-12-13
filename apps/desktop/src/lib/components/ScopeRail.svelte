@@ -1282,14 +1282,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
   .hz-group-list.hz-cards { gap: 4px; padding: 2px 0 4px; }
   .hz-card-item { position: relative; list-style: none; min-width: 0; }
+  /* A menu is absolutely positioned inside its row's card, so a later card would paint over it. */
+  .hz-card-item:has(:global(.ws-menu)), .hz-sess:has(:global(.ws-menu)) { z-index: 25; }
+  .hz-card-item:has(:global(.ws-menu)) .hz-card, .hz-sess:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   .hz-card { min-width: 0; padding: 5px 6px 5px 8px; gap: 6px; }
   .hz-card.compact { padding-top: 3px; padding-bottom: 3px; }
   .hz-card.dim:not(.selected) { opacity: .8; }
   .hz-card .ws-card-time { white-space: nowrap; }
   /* The age and the ⋯ menu share one cell: the menu is always in the tab order, and shows when the card is hovered,
      open, focused, or has its menu open (workspace.css hides it with display:none, out of reach of the keyboard). */
-  .hz-swap { display: grid; align-items: center; justify-items: end; }
-  .hz-swap > * { grid-area: 1 / 1; }
+  /* The time, the actions and the "new" tag share one slot; the tag needs its own column or it lands on the ⋯. */
+  .hz-swap { display: grid; grid-template-columns: auto auto; align-items: center; justify-items: end; column-gap: 4px; }
+  .hz-swap > * { grid-area: 1 / 2; }
+  .hz-swap > .hz-new-tag { grid-area: 1 / 1; }
   .hz-card .ws-card-actions { display: flex; opacity: 0; pointer-events: none; }
   .hz-card:hover .ws-card-actions, .hz-card.selected .ws-card-actions, .hz-card:focus-within .ws-card-actions, .hz-card.menu-open .ws-card-actions { opacity: 1; pointer-events: auto; }
   .hz-card:focus-within .ws-card-time { visibility: hidden; }
