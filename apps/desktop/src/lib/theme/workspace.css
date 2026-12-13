@@ -203,7 +203,7 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-stage { display: grid; gap: 5px; padding: 6px 6px; border: 1px solid var(--border-strong); border-left: 3px solid var(--border-strong); border-radius: 0; background: rgba(240, 228, 212, 0.02); min-width: 0; }
 .ws-stage.done { border-left-color: var(--ok); }
 .ws-stage.current { border-color: rgba(224, 184, 101, 0.45); border-left-color: var(--accent); background: rgba(224, 184, 101, 0.05); }
-.ws-stage.open { border-color: var(--primary); background: rgba(80, 69, 60, 0.6); }
+.ws-stage.open { border-color: var(--primary); background: var(--surface-selected); }
 .ws-stage.busy { border-left-color: var(--accent); }
 .ws-stage.busy.needs { border-color: rgba(201, 150, 46, 0.6); border-left-color: var(--warn); animation: ws-ask-pulse 2s infinite; }
 .ws-stage-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -355,7 +355,7 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-chooser { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 0; }
 .ws-chooser-list { display: grid; border: 1px solid var(--primary); border-radius: 0; max-height: 260px; overflow-y: auto; }
 .ws-chooser-item { display: grid; gap: 1px; padding: 8px 12px; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; cursor: pointer; }
-.ws-chooser-item.on, .ws-chooser-item:hover { background: #50453c; }
+.ws-chooser-item.on, .ws-chooser-item:hover { background: var(--surface-selected); }
 .ws-chooser-item.on strong { color: #edd9b7; }
 .ws-remember { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 
@@ -596,12 +596,13 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-prompt-mark:hover .ws-prompt-tip, .ws-prompt-mark:focus-visible .ws-prompt-tip { visibility: visible; opacity: 1; }
 .ws-messages > .empty, .ws-messages > p { margin: 2px 0; }
 .ws-msg-user { display: flex; justify-content: flex-end; }
-.ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: #50453c; border: 1px solid rgba(217, 164, 65, 0.5); font-size: var(--chat-prompt-size); overflow-wrap: anywhere; }
+.ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: var(--surface-lift); border: 1px solid color-mix(in srgb, var(--primary) 32%, var(--border)); border-left: 3px solid color-mix(in srgb, var(--primary) 55%, var(--border)); font-size: var(--chat-prompt-size); overflow-wrap: anywhere; }
 .ws-bubble .md { white-space: normal; }
 .ws-bubble .md p, .ws-bubble .md ul, .ws-bubble .md ol, .ws-bubble .md blockquote, .ws-bubble .md .md-code { margin-bottom: 6px; }
 .ws-bubble .md-h { margin: 8px 0 4px; }
 .ws-bubble .md > :last-child { margin-bottom: 0; }
-.ws-bubble-cancelled { border-color: var(--warn); background: #15130a; }
+/* Its state is the colour, not a sender: the outline stays even, without the prompt's left rule. */
+.ws-bubble-cancelled { border-color: var(--warn); border-left-width: 1px; background: #15130a; }
 .ws-bubble-cancelled:not(.ws-bubble-editing) .md, .ws-bubble-cancelled:not(.ws-bubble-editing) > .ws-msg-label { text-decoration: line-through; text-decoration-color: var(--warn); opacity: 0.65; }
 .ws-bubble-cancelled textarea { display: block; width: 100%; min-width: 240px; box-sizing: border-box; resize: vertical; color: var(--text); background: #201c19; border: 1px solid var(--border-strong); border-radius: 0; font: inherit; }
 .ws-bubble-editing { width: 85%; padding: 10px 12px; }
@@ -735,7 +736,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-question-choices { margin: 0; padding-left: 18px; color: #d6ccbf; font-size: 14px; line-height: 1.6; }
 .ws-ask-choices { display: grid; gap: 4px; }
 .ws-ask-choice { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 0; border: 1px solid var(--border-strong); background: #201c19; color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; cursor: pointer; text-align: left; }
-.ws-ask-choice.on { border-color: var(--primary); background: #50453c; }
+.ws-ask-choice.on { border-color: var(--primary); background: var(--surface-selected); }
 .ws-recommended { padding: 0 8px; border-radius: 0; border: 1px solid rgba(138, 154, 91, 0.7); color: var(--ok); font-size: 11px; }
 .ws-ask-choice-row { display: flex; gap: 4px; align-items: stretch; }
 .ws-ask-choice-row .ws-ask-choice { flex: 1; min-width: 0; }
@@ -788,12 +789,12 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-options.tall { max-height: 340px; }
 .ws-option { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 0; border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .ws-option:hover { background: rgba(240, 228, 212, 0.05); }
-.ws-option.on { background: #50453c; border-color: var(--primary); }
+.ws-option.on { background: var(--surface-selected); border-color: var(--primary); }
 .ws-filter { padding: 6px 10px; border-radius: 0; border: 1px solid var(--border-strong); background: #1d1916; color: var(--text); font: inherit; font-size: 12px; }
 .ws-group-label { margin: 6px 0 2px; font-size: 10px; letter-spacing: .06em; color: var(--faint); }
 .ws-check { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 0; font-size: 13px; cursor: pointer; }
 .ws-check:hover { background: rgba(240, 228, 212, 0.05); }
-.ws-check.on { background: #50453c; border: 1px solid var(--primary); }
+.ws-check.on { background: var(--surface-selected); border: 1px solid var(--primary); }
 .ws-check.off { color: var(--faint); cursor: default; }
 .ws-skill-group.repo { margin: 2px 0 6px; padding: 2px 4px 4px; border: 1px solid rgba(224, 184, 101, 0.45); border-radius: 0; background: rgba(224, 184, 101, 0.06); }
 .ws-skill-group.repo .ws-group-label { color: var(--accent); }
@@ -1123,7 +1124,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-sc-rail-item { width: 36px; height: 30px; padding: 0; font: inherit; font-size: 11px; font-weight: 700; color: var(--text); cursor: pointer; border: 1px solid var(--border-strong); border-left: 3px solid var(--border-strong); border-radius: 0; background: rgba(41, 35, 31, 0.9); }
 .ws-sc-rail-item.store { color: var(--accent); }
 .ws-sc-rail-item:hover { background: rgba(240, 228, 212, 0.08); }
-.ws-sc-rail-item.on { border-color: var(--primary); background: rgba(80, 69, 60, 0.6); }
+.ws-sc-rail-item.on { border-color: var(--primary); background: var(--surface-selected); }
 .ws-sc-rail-item.err { border-left-color: var(--error); }
 .ws-sc-rail-item.warn { border-left-color: var(--warn); }
 .ws-sc-rail-item.info { border-left-color: var(--info); }
@@ -1135,7 +1136,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-sc-repos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .ws-sc-repo-row { display: grid; gap: 3px; width: 100%; padding: 6px 8px; text-align: left; font: inherit; color: var(--text); cursor: pointer; border: 1px solid var(--border-strong); border-left: 3px solid var(--border-strong); border-radius: 0; background: rgba(41, 35, 31, 0.9); }
 .ws-sc-repo-row:hover { background: rgba(240, 228, 212, 0.05); }
-.ws-sc-repo-row.on { border-color: var(--primary); background: rgba(80, 69, 60, 0.6); }
+.ws-sc-repo-row.on { border-color: var(--primary); background: var(--surface-selected); }
 .ws-sc-repo-row.err { border-left-color: var(--error); }
 .ws-sc-repo-row.warn { border-left-color: var(--warn); }
 .ws-sc-repo-row.info { border-left-color: var(--info); }
