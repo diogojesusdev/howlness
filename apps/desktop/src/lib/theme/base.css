@@ -776,6 +776,10 @@ table.clickable tbody tr.group-row { cursor: default; }
 :root[data-animations='off'] .spin { animation: spin 1s linear infinite !important; }
 :root[data-animations='off'] .nav-icon.spinning { animation: spin 2s linear infinite !important; }
 
+/* Many sessions working: the rail's marks stay lit but stop pulsing (see PULSE_LIMIT in lib/animations.ts). */
+:root[data-pulse='limited'] .ws-status.running { animation: none; }
+:root[data-pulse='limited'] .ws-status.running::after { content: none; }
+
 /* Questions from paused Copilot runs (Needs you tab and run page) */
 .question-card.focused { border-color: var(--warn); box-shadow: 0 0 0 3px rgba(201, 150, 46, 0.25); }
 .question-card .needs-head { background: rgba(201, 150, 46, 0.12); }

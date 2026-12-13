@@ -7,6 +7,7 @@
  *   node scripts/perf-sessions.mjs                        # 1 vs 8 sessions
  *   node scripts/perf-sessions.mjs --sessions 16          # 1 vs 16
  *   node scripts/perf-sessions.mjs --tools 0 --turns 3    # stream-only turns
+ *   node scripts/perf-sessions.mjs --save-profile         # also keep each scenario's .cpuprofile (see perf-callers.mjs)
  *
  * It starts its own engine on a free port in a throwaway folder under `.tmp-perf/` and leaves the report there. The
  * profile is taken over the inspector protocol, so the engine runs in this process tree but with no code of its own
@@ -32,6 +33,7 @@ const tools = Number(valueOf('--tools', '6'));
 const turns = Number(valueOf('--turns', '3'));
 const outDir = path.resolve(root, valueOf('--out', '.tmp-perf/perf-sessions'));
 const profile = !flag('--no-profile');
+const saveProfile = flag('--save-profile');
 const token = 'perf-token';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -274,7 +276,9 @@ async function profiled(engine, inspector, name, run) {
   if (profile) await inspector.start();
   const result = await run();
   const wallMs = performance.now() - startedAt;
-  const busy = profile ? topFunctions(await inspector.stop()) : null;
+  const profileData = profile ? await inspector.stop() : null;
+  if (profileData && saveProfile) fs.writeFileSync(path.join(outDir, `${name}.cpuprofile`), JSON.stringify(profileData));
+  const busy = profileData ? topFunctions(profileData) : null;
   const after = profile ? await cpuTimeMs(engine.child.pid) : null;
   return {
     ...result,

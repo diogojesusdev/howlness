@@ -17,6 +17,7 @@
  *
  *   node scripts/perf-ui.mjs                 # 1 stream, 10s
  *   node scripts/perf-ui.mjs --sessions 3    # 3 concurrent streams
+ *   node scripts/perf-ui.mjs --no-animations # same with every CSS animation off: what the animations cost
  */
 import { createServer } from 'node:http';
 import fs from 'node:fs';
@@ -119,6 +120,18 @@ await page.addInitScript(() => {
   }
 });
 
+// --css '<rules>' adds a stylesheet before the app starts, to measure what a rule would save.
+const extraCss = argv.includes('--no-animations') ? '*, *::before, *::after { animation: none !important; transition: none !important; }' : valueOf('--css', '');
+if (extraCss) {
+  await page.addInitScript((css) => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = css;
+      document.head.appendChild(style);
+    });
+  }, extraCss);
+}
+
 const navigationStarted = Date.now();
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => !document.body.textContent?.includes('Starting the engine'), null, { timeout: 60000 });
@@ -199,6 +212,17 @@ const typingStreaming = await typeSamples(10);
 await sleep(Math.max(0, seconds * 1000 - (Date.now() - typingStarted)));
 const streaming = await metrics();
 const perf = await page.evaluate(() => window.__perf);
+// Which animations are running right now, by name and element: the ones that animate paint properties cost style work every frame.
+const animations = await page.evaluate(() => {
+  const counts = {};
+  for (const animation of document.getAnimations()) {
+    const target = animation.effect?.target;
+    const cls = String(target?.className?.baseVal ?? target?.className ?? '').split(' ').filter(Boolean).slice(0, 3).join('.');
+    const key = `${animation.animationName ?? animation.transitionProperty ?? '?'} on ${target?.tagName?.toLowerCase() ?? '?'}${cls ? '.' + cls : ''}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+});
 let pageProfile = null;
 if (valueOf('--profile', '1') === '1') {
   pageProfile = (await cdp.send('Profiler.stop')).profile;
@@ -209,6 +233,7 @@ const report = {
   engine: engineBase,
   typing: { idle: typingIdle, streaming: typingStreaming },
   sessionsStreaming: all.length,
+  animations,
   startup: {
     navigationToChatMs: readyMs,
     firstContentfulPaintMs: firstPaint === null ? null : Math.round(firstPaint),

@@ -364,7 +364,26 @@ export function collectToolHostExtensions(
  */
 type PiSdk = typeof import('@earendil-works/pi-coding-agent');
 let piSdk: Promise<PiSdk> | null = null;
-const loadPiSdk = (): Promise<PiSdk> => (piSdk ??= import('@earendil-works/pi-coding-agent'));
+const loadPiSdk = (): Promise<PiSdk> => (piSdk ??= import('@earendil-works/pi-coding-agent').then((sdk) => {
+  pinPiPackageDir(sdk);
+  return sdk;
+}));
+
+/**
+ * PI finds its own package folder by walking up from its module with an existsSync per level, and asks for it three
+ * times each time it builds a system prompt (the README, docs and examples paths), i.e. at the start of every turn.
+ * PI_PACKAGE_DIR is its documented override and skips the walk: set to the folder PI found itself, it changes nothing
+ * but the work done (about 5 % of the engine's CPU with eight sessions turning over).
+ */
+export function pinPiPackageDir(sdk: Pick<PiSdk, 'getPackageDir'>, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.PI_PACKAGE_DIR) return;
+  try {
+    const dir = sdk.getPackageDir();
+    if (dir) env.PI_PACKAGE_DIR = dir;
+  } catch {
+    // PI keeps walking, as before
+  }
+}
 
 export interface SessionHostOptions {
   hub: EventHub;

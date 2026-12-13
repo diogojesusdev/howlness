@@ -10,20 +10,66 @@ import { ensureDir } from './store.js';
  * model context; this file is what the chat renders (tool args, results,
  * questions, approvals — things PI does not keep in a display-ready shape).
  */
+/** How long appended lines wait to be written together: a burst of tool results costs one write, not one each. */
+const FLUSH_MS = 80;
+const stores = new Set<TimelineStore>();
+let exitHook = false;
+
 export class TimelineStore {
   #cache = new Map<string, TimelineItem[]>();
+  /** Lines appended since the last write, per session. The in-memory list is always current; only the disk lags. */
+  #pending = new Map<string, string[]>();
+  #timer: NodeJS.Timeout | null = null;
 
   constructor() {
     ensureDir(paths.sessionsDir());
+    stores.add(this);
+    if (!exitHook) {
+      exitHook = true;
+      process.once('exit', () => { for (const store of stores) store.flush(); });
+    }
   }
 
   file(id: string): string {
+    // Whoever asks for the path (an agent told to grep it) is about to read it.
+    this.flush(id);
     return path.join(paths.sessionsDir(), `${id}.timeline.jsonl`);
+  }
+
+  /** Writes what is waiting: one append per session, however many lines it holds. */
+  flush(id?: string): void {
+    if (id === undefined) {
+      if (this.#timer) clearTimeout(this.#timer);
+      this.#timer = null;
+    }
+    for (const key of id === undefined ? [...this.#pending.keys()] : [id]) {
+      const lines = this.#pending.get(key);
+      if (!lines) continue;
+      this.#pending.delete(key);
+      try {
+        fs.appendFileSync(path.join(paths.sessionsDir(), `${key}.timeline.jsonl`), lines.join(''), 'utf8');
+      } catch {
+        // if the file cannot be written the in-memory timeline still works
+      }
+    }
+  }
+
+  #queue(id: string, item: TimelineItem): void {
+    const lines = this.#pending.get(id);
+    if (lines) lines.push(`${JSON.stringify(item)}\n`);
+    else this.#pending.set(id, [`${JSON.stringify(item)}\n`]);
+    if (this.#timer) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.flush();
+    }, FLUSH_MS);
+    this.#timer.unref?.();
   }
 
   list(id: string): TimelineItem[] {
     const cached = this.#cache.get(id);
     if (cached) return cached;
+    this.flush(id);
     let items: TimelineItem[] = [];
     try {
       const raw = fs.readFileSync(this.file(id), 'utf8');
@@ -52,15 +98,12 @@ export class TimelineStore {
     const safe = redactValue(item);
     const items = this.list(id);
     items.push(safe);
-    try {
-      fs.appendFileSync(this.file(id), `${JSON.stringify(safe)}\n`, 'utf8');
-    } catch {
-      // if the file cannot be written the in-memory timeline still works
-    }
+    this.#queue(id, safe);
   }
 
   clear(id: string): void {
     this.#cache.delete(id);
+    this.#pending.delete(id);
     fs.rmSync(this.file(id), { force: true });
   }
 
@@ -81,11 +124,7 @@ export class TimelineStore {
       return;
     }
     items[index] = safe;
-    try {
-      fs.appendFileSync(this.file(id), `${JSON.stringify(safe)}\n`, 'utf8');
-    } catch {
-      // keep the in-memory item; the next rewrite (removeItem) persists it
-    }
+    this.#queue(id, safe);
   }
 
   /** Write a whole imported history at once (the file does not exist yet). */
@@ -117,6 +156,8 @@ export class TimelineStore {
   }
 
   #write(id: string, items: TimelineItem[]): void {
+    // The rewrite below holds everything, waiting lines included.
+    this.#pending.delete(id);
     try {
       fs.writeFileSync(this.file(id), `${dedupe(items).map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
     } catch {
@@ -126,6 +167,7 @@ export class TimelineStore {
 
   remove(id: string): void {
     this.#cache.delete(id);
+    this.#pending.delete(id);
     fs.rmSync(this.file(id), { force: true });
   }
 }

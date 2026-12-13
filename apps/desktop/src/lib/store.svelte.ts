@@ -50,6 +50,7 @@ import type {
   TimelineItem,
 } from '@howlness/protocol';
 import { api } from './api';
+import { applyPulseLoad } from './animations';
 import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNotificationClick, type NodeStatus } from './boot';
 import { notificationRef, notify, openNotification, setTrayCounts } from './notify';
@@ -1002,7 +1003,9 @@ class Store {
     if (this.#trayTimer) return;
     this.#trayTimer = setTimeout(() => {
       this.#trayTimer = null;
-      void setTrayCounts(this.waitingCount, this.runningCount);
+      const running = this.runningCount;
+      applyPulseLoad(running);
+      void setTrayCounts(this.waitingCount, running);
     }, 250);
   }
 

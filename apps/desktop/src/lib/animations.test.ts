@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANIMATIONS_DEFAULT, parseAnimations } from './animations';
+import { ANIMATIONS_DEFAULT, PULSE_LIMIT, parseAnimations, pulseLoad } from './animations';
 
 describe('parseAnimations', () => {
   it('reads the three choices back', () => {
@@ -14,5 +14,14 @@ describe('parseAnimations', () => {
     expect(parseAnimations('')).toBe('on');
     expect(parseAnimations('OFF')).toBe('on');
     expect(parseAnimations('true')).toBe('on');
+  });
+});
+
+describe('pulseLoad', () => {
+  it('lets the marks pulse up to the limit and stops them above it', () => {
+    expect(pulseLoad(0)).toBe('on');
+    expect(pulseLoad(PULSE_LIMIT)).toBe('on');
+    expect(pulseLoad(PULSE_LIMIT + 1)).toBe('limited');
+    expect(pulseLoad(20)).toBe('limited');
   });
 });
