@@ -63,6 +63,12 @@ export function insideWritable(target: string, cwd: string, writableDirs: readon
 /** Paths a command redirects into: a best effort for the write-outside-the-folder rule. */
 const REDIRECT_TARGET = /(?<![=\-<])>>?\s*["']?((?:[a-z]:)?[\\/][^\s"'|;&<>]+|~[\\/][^\s"'|;&<>]+|\.\.[\\/][^\s"'|;&<>]+)/gi;
 
+/**
+ * Devices a redirect throws the output away in: not a write anywhere. `2>/dev/null` and `> NUL` are in half the shell
+ * commands an agent writes, and treating them as writes outside the folder asked the user for every one of them.
+ */
+const NULL_SINK = /^(?:\/dev\/(?:null|stdout|stderr|tty|zero)|nul|\$null)$/i;
+
 export interface TaintContext {
   cwd: string;
   writableDirs?: readonly string[];
@@ -102,6 +108,7 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
       if (hosts.length === 0 && FETCHERS.test(command)) return `${why}; the command opens a network connection to an address that cannot be read from it`;
     }
     for (const match of command.matchAll(REDIRECT_TARGET)) {
+      if (NULL_SINK.test(match[1]!)) continue;
       if (!insideWritable(match[1]!.replace(/^~/, '/home'), context.cwd, context.writableDirs)) {
         return `${why}; the command writes outside the session's folder (${match[1]})`;
       }

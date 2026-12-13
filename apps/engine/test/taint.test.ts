@@ -70,6 +70,18 @@ describe('taint rules', () => {
     expect(taintReason('mcp__x__get', { id: 5 }, tainted(), ctx)).toBeNull();
   });
 
+  it('does not treat a redirect into a null device as a write outside the folder', () => {
+    // `2>/dev/null` is in half the shell commands an agent writes; it writes nowhere.
+    expect(bash('cd "C:/work/repo" && git log --oneline -5 2>/dev/null | head -6')).toBeNull();
+    expect(bash('grep -ril "x" .claude/projects 2>/dev/null | head -3')).toBeNull();
+    expect(bash('ls -la > /dev/null')).toBeNull();
+    expect(bash('cmd /c dir > NUL')).toBeNull();
+    expect(bash('Write-Output hi > $null')).toBeNull();
+    // A redirect anywhere else is still a write outside the folder.
+    expect(bash('echo hi > /tmp/out.log')).toMatch(/outside the session's folder/);
+    expect(bash('echo hi 2>../elsewhere.log')).toMatch(/outside the session's folder/);
+  });
+
   it('reads hosts out of text, and judges folders', () => {
     expect(hostsIn('curl -s https://a.example.com/x?y=http://b.test and ftp://c.test')).toEqual(expect.arrayContaining(['a.example.com', 'c.test']));
     expect(insideWritable('C:/work/repo/a', 'C:/work/repo')).toBe(true);
