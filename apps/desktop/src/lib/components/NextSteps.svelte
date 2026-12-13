@@ -175,14 +175,15 @@ async function runSelected() {
 {/if}
 
 <style>
-  .hl-next { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
-  .hl-next-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+  .hl-next { border: 1px dashed var(--border-strong); padding: 5px 7px 6px; display: grid; gap: 4px; background: #1d1a16; }
+  .hl-next-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
   .hl-next-label { flex: 1; font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  .hl-next-list { display: grid; gap: 6px; }
-  .hl-next-step { border: 1px solid var(--border); background: rgba(240, 228, 212, 0.02); }
+  /* Side by side when the thread is wide enough for two or more readable cards, one column when it is not. */
+  .hl-next-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 4px; align-items: start; }
+  .hl-next-step { min-width: 0; border: 1px solid var(--border); background: rgba(240, 228, 212, 0.02); }
   .hl-next-step.on { border-color: rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.08); }
   .hl-next-pick {
-    display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 7px 9px;
+    display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 4px 8px 2px;
     border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
   .hl-next-pick:hover:not(:disabled) { background: rgba(240, 228, 212, 0.04); }
@@ -190,14 +191,14 @@ async function runSelected() {
   .hl-next-pick:focus-visible, .hl-next-sent > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .hl-next-icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--muted); }
   .hl-next-step.on .hl-next-icon { color: var(--accent); }
-  .hl-next-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .hl-next-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .hl-next-title { font-size: 12.5px; font-weight: 600; }
   .hl-next-hint { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   .hl-next-where {
-    flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding-top: 2px; color: var(--faint); font: 10.5px var(--mono);
+    flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding-top: 1px; color: var(--faint); font: 10.5px var(--mono);
   }
-  .hl-next-sent { padding: 0 9px 6px 31px; }
+  .hl-next-sent { padding: 0 8px 3px 29px; }
   .hl-next-sent > summary {
     display: inline-flex; align-items: center; list-style: none; cursor: pointer;
     color: var(--faint); font: 10.5px var(--mono);

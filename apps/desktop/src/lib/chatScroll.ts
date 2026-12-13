@@ -8,6 +8,18 @@
 /** How close to the bottom (px) counts as "at the bottom" when the reader scrolls there. */
 export const BOTTOM_SLACK = 8;
 
+/** How far from the end (px) the reader may be before the "Latest" control is worth showing: a few lines of slack. */
+export const JUMP_SLACK = 24;
+
+/**
+ * Whether to offer "jump to latest". Only when the reader has left the follow mode AND the end of the thread is really
+ * out of view: a thread that fits the window, or one scrolled to its end, has nothing to jump to, whatever the follow
+ * flag says (a click in the thread turns following off without moving it).
+ */
+export function showJumpToLatest(follow: boolean, distanceFromEnd: number, hasContent: boolean): boolean {
+  return hasContent && !follow && distanceFromEnd > JUMP_SLACK;
+}
+
 export interface ScrollReading {
   /** scrollTop now and at the previous scroll event. */
   top: number;

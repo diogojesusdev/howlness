@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM_SLACK, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
+import { BOTTOM_SLACK, JUMP_SLACK, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
 
 describe('followAfterScroll', () => {
   it('stops following as soon as the reader scrolls up', () => {
@@ -68,5 +68,19 @@ describe('isHistoryPress', () => {
   it('does not pause the view when answering the agent with a button or a field', () => {
     expect(isHistoryPress(target('button'))).toBe(false);
     expect(isHistoryPress(target('textarea'))).toBe(false);
+  });
+});
+
+describe('showJumpToLatest', () => {
+  it('is hidden while following, or with nothing to show', () => {
+    expect(showJumpToLatest(true, 500, true)).toBe(false);
+    expect(showJumpToLatest(false, 500, false)).toBe(false);
+  });
+  it('is hidden when the end is on screen even though following is off', () => {
+    expect(showJumpToLatest(false, 0, true)).toBe(false);
+    expect(showJumpToLatest(false, JUMP_SLACK, true)).toBe(false);
+  });
+  it('shows once the reader is scrolled away from the end', () => {
+    expect(showJumpToLatest(false, JUMP_SLACK + 1, true)).toBe(true);
   });
 });

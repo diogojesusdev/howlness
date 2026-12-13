@@ -13,7 +13,7 @@ import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
-import { followAfterScroll, isHistoryPress, mayStick } from '../chatScroll';
+import { followAfterScroll, isHistoryPress, mayStick, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
@@ -427,10 +427,32 @@ $effect(() => {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.ws-composer textarea')?.focus());
 });
 
+/** How far the view is from the end of the thread, kept up to date by scrolling and by the thread changing size. */
+let distanceFromEnd = $state(0);
+function measureEnd() {
+  if (scroller) distanceFromEnd = Math.max(0, scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+}
+
+$effect(() => {
+  // Growing or shrinking content (a streamed line, a block folding, the live strip or the next steps appearing) moves
+  // the end without a scroll event, so the distance is read again whenever the window or the thread changes size.
+  const box = scroller;
+  if (!box) return;
+  void visibleTimeline.length;
+  void liveText.length;
+  void draft;
+  const observer = new ResizeObserver(measureEnd);
+  observer.observe(box);
+  box.querySelectorAll('.hl-thread').forEach((node) => observer.observe(node));
+  const frame = requestAnimationFrame(measureEnd);
+  return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+});
+
 let lastTop = 0;
 function onScroll() {
   if (!scroller) return;
   const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+  distanceFromEnd = Math.max(0, distance);
   setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
   lastTop = scroller.scrollTop;
   scrollTop = scroller.scrollTop;
@@ -1489,7 +1511,7 @@ const kindLabel = $derived(session && !lead
       <PromptRail marks={promptMarks} offsets={markOffsets} content={threadHeight} active={activeMark}
         scrollTop={scrollTop} view={threadView} onJump={jumpToPrompt} />
     {/if}
-    {#if !follow && !draft && (visibleTimeline.length > 0 || liveText)}
+    {#if !draft && showJumpToLatest(follow, distanceFromEnd, visibleTimeline.length > 0 || !!liveText)}
       <Button class="hl-jump-latest" icon="arrow-down" onclick={jumpToLatest}
         title={running ? 'Scroll to the bottom and keep up with the agent' : 'Scroll to the latest message'}>
         {running ? 'Follow the agent' : 'Latest'}
