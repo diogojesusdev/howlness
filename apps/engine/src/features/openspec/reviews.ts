@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChangeReviewDoc, ChangeReviews, ChangeReviewText } from '@howlness/protocol';
 import { CHANGE_SLACK_MS } from './checks.js';
-import { sameRepo } from './localenv.js';
+import { sameRepo } from '../../env/localenv.js';
 
 /**
  * The code-review documents of a change (Phase 5.5, port of MAI Workstation's

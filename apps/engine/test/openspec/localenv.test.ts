@@ -15,7 +15,7 @@ import {
   sameRepo,
   writeSetting,
   type LocalEnvDeps,
-} from '../../src/features/openspec/localenv.js';
+} from '../../src/env/localenv.js';
 import { tempDir } from '../helpers/tmp.js';
 
 let dir = '';

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changeDigest } from '../../src/features/openspec/digest.js';
-import { cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/features/openspec/localenv.js';
+import { cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/env/localenv.js';
 import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { clusterLinkStep, linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';

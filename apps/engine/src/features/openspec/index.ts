@@ -10,7 +10,7 @@ import { OpenSpecDetector } from './detect.js';
 import { openspecScopeHooks, warmDetection } from './scopeHooks.js';
 import { changeDetail } from './changes.js';
 import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
-import { LocalEnvs } from './localenv.js';
+import { LocalEnvs } from '../../env/localenv.js';
 import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
@@ -61,6 +61,8 @@ export function registerOpenSpec(
     prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
     /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
     memory: ScopeMemory;
+    /** The one environment store of the engine: shared with the workspace runs, which use the same code. */
+    envs?: LocalEnvs;
   },
 ): { dispose: () => void; runner: StageRunner; state: OpenSpecState; log: OpenSpecLog; repos: TargetRepos; envs: LocalEnvs } {
   const cli = new OpenSpecCli({ configured: () => deps.settings.get().openspec?.cliPath ?? null });
@@ -268,7 +270,8 @@ export function registerOpenSpec(
   registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
-  const envs = new LocalEnvs();
+  // The engine's one store: a workspace's environment is a second caller of the same code.
+  const envs = deps.envs ?? new LocalEnvs();
   envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
 
   const dispose = () => {

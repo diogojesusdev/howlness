@@ -20,7 +20,7 @@ import type { PrCommentsService } from '../../source-control.js';
 import { changeDetail, etagOf } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
-import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from './localenv.js';
+import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
 import { clusterLinkStep, linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
 import type { TargetRepos } from './repos.js';
 import { listReviews, readReview } from './reviews.js';

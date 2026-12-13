@@ -9,7 +9,7 @@ import type {
   LocalEnvStatus,
   LocalServiceStatus,
 } from '@howlness/protocol';
-import { exec } from '../../exec.js';
+import { exec } from '../exec.js';
 
 /**
  * The local environment of a change (Phase 5.2, port of MAI Workstation's
@@ -644,13 +644,14 @@ export class LocalEnvs {
    * from their files). `key` names the change (scope and change), `dir` is its
    * env folder, `checkouts` its target repos' folders on the change's branch.
    */
-  async status(key: string, change: string, dir: string, checkouts: EnvCheckout[]): Promise<LocalEnvStatus> {
+  async status(key: string, change: string, dir: string, checkouts: EnvCheckout[], options: { links?: boolean } = {}): Promise<LocalEnvStatus> {
     const { manifest, error, runbook } = await readManifest(dir);
     const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, canStartAll: false, startAllCommand: null, services: [], links: [] };
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
     base.startAllCommand = manifest.start?.command ?? null;
     base.services = await Promise.all(manifest.services.map((service) => this.#service(key, dir, manifest, service, checkouts)));
+    if (options.links === false) return base;
     base.links = await Promise.all(manifest.links.map((link, id) => this.#link(key, dir, checkouts, link, id, base.services)));
     base.links.push(...(await this.#detectedLinks(key, dir, checkouts, manifest, base.services, base.links)));
     return base;
