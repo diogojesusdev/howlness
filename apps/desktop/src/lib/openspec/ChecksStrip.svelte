@@ -4,7 +4,7 @@ import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol'
 import { store } from '../store.svelte';
 import StageDialog from './StageDialog.svelte';
 import { stageClass, stageIcon } from './stageStyle';
-import { fetchChecks, checkNames, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
 /**
@@ -78,6 +78,13 @@ $effect(() => {
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);
 const outdated = $derived(report ? report.checks.filter(due).map((check) => check.name) : []);
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
+const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
+/** Checks are hidden until Apply has completed at least one run. */
+const applyRan = $derived(
+  detail.sessions.some((session) => session.openspec?.stage === 'Apply' && !liveState(session))
+  || (!!applyAction?.lastRun && !applyAction.running)
+  || (report?.checks.some((check) => !!check.running || check.run.kind !== 'never') ?? false),
+);
 
 const runBadge = (check: CheckState) => (check.run.kind === 'never' ? '○' : check.run.kind === 'stale' ? '↻' : '✓');
 /** The latest finished session of a check, for ↩. */
@@ -160,7 +167,7 @@ async function run() {
 }
 </script>
 
-{#if report && report.checks.length > 0}
+{#if report && report.checks.length > 0 && applyRan}
   {@const sequential = report.sequential}
   <div class="os-group ws-checks-row" role="group" aria-label="Checks of the code">
     <div class="ws-row-label os-code-label">Checks</div>
@@ -229,7 +236,7 @@ async function run() {
       {#if codeNote}<span class="ws-faint small" title={codeNote}>{codeNote}</span>{/if}
     </div>
   </div>
-{:else if error}
+{:else if error && applyRan}
   <div class="os-banner err small" role="alert">Checks: {error}</div>
 {/if}
 
