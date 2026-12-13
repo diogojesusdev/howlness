@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { groupTimeline, isGroupFolded, processHeader, processSummary, splitTurn, toggleGroupFold } from './processGroups';
+import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, processSummary, splitTurn, toggleGroupFold } from './processGroups';
 
 let counter = 0;
 const id = () => `i${(counter += 1)}`;
@@ -136,5 +136,52 @@ describe('folding by mode', () => {
     expect(isGroupFolded('g', {})).toBe(false);
     expect(isGroupFolded('g', toggleGroupFold('g', {}, true), true)).toBe(false);
     expect(isGroupFolded('g', toggleGroupFold('g', {}))).toBe(true);
+  });
+});
+
+describe('leadLine', () => {
+  it('takes the first sentence, without markup', () => {
+    expect(leadLine('**Let me look** at the config first. Then the tests.')).toBe('Let me look at the config first.');
+    expect(leadLine('## Plan\nI will read the file.')).toBe('Plan');
+  });
+
+  it('cuts a wordy sentence at the limit with an ellipsis, and never returns more than one line', () => {
+    const long = leadLine(`${'word '.repeat(80)}end.`);
+    expect(long.length).toBeLessThanOrEqual(160);
+    expect(long.endsWith('…')).toBe(true);
+    expect(long).not.toContain('\n');
+  });
+
+  it('gives nothing for tables and code', () => {
+    expect(leadLine('| a | b |\n|---|---|')).toBe('');
+    expect(leadLine('```ts\nconst a = 1;\n```')).toBe('');
+    expect(leadLine('   ')).toBe('');
+  });
+});
+
+describe('focusView', () => {
+  const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
+  const read = (): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name: 'read', title: 'a.ts' });
+  const texts = (items: TimelineItem[]) => items.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text);
+
+  it('keeps all of the answer, including the text before suggest_next_steps, in order', () => {
+    const turn = [user(), read(), read(), read(), say('First paragraph.'), say('| a | b |\n|---|---|\n| 1 | 2 |'), say('Where to start.'), book('suggest_next_steps'), say('Ready when you pick one.')];
+    const { items } = focusView(turn);
+    expect(texts(items)).toEqual(['First paragraph.', '| a | b |\n|---|---|\n| 1 | 2 |', 'Where to start.', 'Ready when you pick one.']);
+  });
+
+  it('remembers a one-line lead for the notes before tool calls, and drops them from the thread', () => {
+    const first = read();
+    const second = read();
+    const { items, leads } = focusView([user(), say('Reading the config. Then more words follow.'), first, say('Now the tests.'), second, say('Done: all green.')]);
+    expect(texts(items)).toEqual(['Done: all green.']);
+    expect(leads.get(first.id)).toBe('Reading the config.');
+    // A later note of the same group is remembered too, but a group only ever draws the first one it finds.
+    expect(leads.get(second.id)).toBe('Now the tests.');
+  });
+
+  it('keeps the last text of a running turn, and of a turn that ended on a tool call', () => {
+    expect(texts(focusView([user(), read(), say('Checking now.')], true).items)).toEqual(['Checking now.']);
+    expect(texts(focusView([user(), say('About to run it.'), read()]).items)).toEqual(['About to run it.']);
   });
 });

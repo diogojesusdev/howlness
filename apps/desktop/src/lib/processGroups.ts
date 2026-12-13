@@ -38,6 +38,63 @@ export function splitTurn(items: readonly TimelineItem[], running = false): { pr
   return { process: items.slice(0, first), answer: items.slice(first) };
 }
 
+/** The longest the muted lead line of a step group may be, however wordy the model. */
+export const LEAD_MAX = 160;
+
+/**
+ * One short line out of a note the agent wrote before a tool call: its first sentence, markup stripped, cut at
+ * `LEAD_MAX` characters with an ellipsis. Tables, code and headings-only text give nothing. Never more than a line.
+ */
+export function leadLine(text: string, max = LEAD_MAX): string {
+  let line = '';
+  for (const raw of String(text ?? '').split('\n')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (/^(```|~~~|\||---|===|<)/.test(trimmed)) return '';
+    line = trimmed.replace(/^(?:[#>*+-]+\s+|\d+[.)]\s+)/, '').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
+    if (line) break;
+  }
+  if (!line) return '';
+  const sentence = /^.+?[.!?:](?=\s|$)/.exec(line)?.[0] ?? line;
+  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
+}
+
+/**
+ * The compact (focus) view of a timeline: in every turn only its answer keeps its assistant text, and the notes the
+ * agent wrote on the way are dropped from the thread, each one remembered as a one-line `leads` entry keyed by the
+ * next row that stays (the step group that note introduced shows it). The answer is everything `splitTurn` says
+ * (all the text after the last real tool call, in order); a running turn, or one that ended on a tool call, keeps
+ * its last text.
+ */
+export function focusView(items: readonly TimelineItem[], running = false): { items: TimelineItem[]; leads: Map<string, string> } {
+  const starts: number[] = [0];
+  items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
+  const keep = new Set<string>();
+  const dropped = new Set<string>();
+  starts.forEach((start, turn) => {
+    const turnItems = items.slice(start, turn + 1 === starts.length ? items.length : starts[turn + 1]);
+    const live = running && turn + 1 === starts.length;
+    const answers = splitTurn(turnItems, live).answer.filter((item) => item.kind === 'assistant');
+    const kept = answers.length ? answers : turnItems.filter((item) => item.kind === 'assistant').slice(-1);
+    for (const item of kept) keep.add(item.id);
+    for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id)) dropped.add(item.id);
+  });
+  const out: TimelineItem[] = [];
+  const leads = new Map<string, string>();
+  let pending = '';
+  for (const item of items) {
+    if (dropped.has(item.id)) {
+      const line = item.kind === 'assistant' ? leadLine(item.text) : '';
+      if (line && !pending) pending = line;
+      continue;
+    }
+    if (item.kind === 'user') pending = '';
+    if (pending && item.kind === 'tool') { leads.set(item.id, pending); pending = ''; }
+    out.push(item);
+  }
+  return { items: out, leads };
+}
+
 const toMs = (at: string) => { const ms = Date.parse(at); return Number.isFinite(ms) ? ms : null; };
 
 /** How long a run of steps took: its first step to whatever came next, or to the end of its last tool call. */

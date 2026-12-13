@@ -277,6 +277,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     } catch {
       args = {};
     }
+    // [pre <text>]: the note a model writes before a tool call, said ahead of each scripted call.
+    const pre = /\[pre\s+([^\]]+)\]/i.exec(text)?.[1]?.trim();
+    if (pre) send({ content: `${pre} (step ${callsDone + 1}). Then more detail follows here.\n\n` });
     sendToolCall(send, scripted[1]!, args);
     res.write('data: [DONE]\n\n');
     res.end();

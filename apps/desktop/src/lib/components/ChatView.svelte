@@ -12,7 +12,7 @@ import type { ConfigChange, Question, SessionSummary, SkillUse, TimelineItem } f
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
-import { groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
+import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { followAfterScroll, isHistoryPress, mayStick, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
@@ -165,22 +165,9 @@ $effect(() => {
 });
 
 const DENSITY_HELP: Record<Density, string> = {
-  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; interim notes and reasoning are hidden. Click a line to open its steps.',
+  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning is hidden and each step group keeps one short line of what the agent said first. Click a line to open its steps.',
   full: 'Verbose is on: every step, reasoning and compactions all show.'
 };
-
-/** Focus view: an assistant message that is not the last of its turn (a prompt to the next prompt) is commentary. */
-function dropInterimNotes(items: TimelineItem[]): TimelineItem[] {
-  if (density !== 'focus') return items;
-  const keep = new Set<string>();
-  let last: string | null = null;
-  for (const item of items) {
-    if (item.kind === 'user') { if (last) keep.add(last); last = null; }
-    else if (item.kind === 'assistant') last = item.id;
-  }
-  if (last) keep.add(last);
-  return items.filter((item) => item.kind !== 'assistant' || keep.has(item.id));
-}
 
 const folded = $derived.by(() => {
   const cutoff = clearedAt;
@@ -189,9 +176,17 @@ const folded = $derived.by(() => {
       || (item.kind === 'question' && !item.question.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : store.timeline;
-  return foldCancelled(dropInterimNotes(timeline.filter((item) => !isQuietItem(item, density))));
+  const shown = timeline.filter((item) => !isQuietItem(item, density));
+  // Compact view: only each turn's answer keeps its text; the notes before tool calls shrink to a one-line lead per step group.
+  const compact = density === 'focus' ? focusView(shown, running || session?.state === 'needs') : { items: shown, leads: new Map<string, string>() };
+  return { ...foldCancelled(compact.items), leads: compact.leads };
 });
 const visibleTimeline = $derived(folded.items);
+/** The muted line shown under a step group's header in the compact view: what the agent said before its first call. */
+const groupLead = (entry: { items: TimelineItem[] }): string => {
+  for (const item of entry.items) { const line = folded.leads.get(item.id); if (line) return line; }
+  return '';
+};
 /**
  * The questions the agent is waiting on, as one call: a batch is drawn below the live strip as a wizard,
  * where the reader is looking, instead of one card per question deep in the thread. A lone question is
@@ -1460,6 +1455,7 @@ const kindLabel = $derived(session && !lead
                 {#if entryRoot}<span class="hl-process-root" title={`These ran in ${entryRoot}`}><Icon name="folder" size={11} />{rootLabel(entryRoot)}</span>{/if}
                 {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
               </button>
+              {#if density === 'focus' && groupLead(entry)}<div class="hl-process-lead" title={groupLead(entry)}>{groupLead(entry)}</div>{/if}
               {#if !folded}
                 <div class="hl-process-body">
                   {#each stepRows(entry.items, density) as row (row.kind === 'item' ? row.item.id : row.id)}
@@ -1784,6 +1780,7 @@ const kindLabel = $derived(session && !lead
     display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 5px;
     color: var(--faint); border: 1px solid var(--border); font: 10px var(--mono);
   }
+  .hl-process-lead { padding: 0 4px 0 24px; color: var(--faint); font: italic 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
   .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
