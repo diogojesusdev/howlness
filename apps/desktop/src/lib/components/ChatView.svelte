@@ -9,7 +9,7 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
-import { inlineQuotes, plainPrompt, quoteRef, refToken, type Quote } from '@howlness/protocol';
+import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
@@ -1416,13 +1416,14 @@ const kindLabel = $derived(session && !lead
             <!-- The same pair top and bottom: a long reply is far from its first line, and both ends are a place to
                  quote it or ask what it ran with. Both rows are the one control. -->
             {#snippet replyActions(row: 'top' | 'bottom')}
-              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(item.text, 'agent', item.id)} />
+              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(stripLeakedToolCalls(item.text), 'agent', item.id)} />
               <IconButton bare icon="info" label={detailsOpen ? 'Hide what this reply ran with and cost' : 'What this reply ran with, and what it cost'}
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
             {/snippet}
             <div class="hl-msg hl-msg-copilot hl-has-actions">
-              <RichMessage text={item.text} sessionId={store.sessionId} />
+              <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
+              <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} />
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
                 {@render replyActions('top')}
                 {#if detailsOpen && detailsFrom === 'top'}<MessageDetails {item} from="top" />{/if}
@@ -1553,7 +1554,7 @@ const kindLabel = $derived(session && !lead
         {#if running && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
             {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
-            {#if liveText}<Markdown text={liveText} streaming />{/if}
+            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming />{/if}
           </div>
         {/if}
         {#if resumable && !live}

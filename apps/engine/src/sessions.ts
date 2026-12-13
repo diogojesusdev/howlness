@@ -50,7 +50,8 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { mapRefs } from '@howlness/protocol';
+import { findLeakedToolCalls, leakedNextSteps, mapRefs } from '@howlness/protocol';
+import { normalizeNextSteps } from './next-steps.js';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
@@ -350,6 +351,13 @@ interface LiveSession {
   lastContext?: string;
   /** False when the preset leaves out set_goal and todo_write, so there is no plan to keep in step. */
   canPlan?: boolean;
+  /** False when the preset leaves out suggest_next_steps: a leaked block of it is then hidden, never made into buttons. */
+  canSuggest?: boolean;
+  /**
+   * The app already asked the model to call a tool it wrote out as text (see #recoverLeakedCalls): once per prompt, as
+   * with the plan nudge, so a model that keeps doing it does not loop.
+   */
+  leakNudged?: boolean;
   /** How long the message that starts the next turn waited in the queue (set by the drain, read by the turn). */
   queuedMs?: number;
   /** The turn that is running: its clock, and what stops listening to the engine's event-loop lag. */
@@ -1559,6 +1567,7 @@ export class SessionHost {
       holdQueue: false,
       starting: false,
       canPlan: planAllowed,
+      canSuggest: nextStepsAllowed,
     };
     liveRef.current = live;
 
@@ -1631,6 +1640,7 @@ export class SessionHost {
       holdQueue: false,
       starting: false,
       canPlan: canPlanWith(preset),
+      canSuggest: !preset.tools?.length || preset.tools.includes('suggest_next_steps'),
     };
     liveRef.current = live;
     if (previousId && session.id !== previousId) {
@@ -2607,7 +2617,10 @@ export class SessionHost {
     live.turn = clock;
     live.turnWork = { started: 0, messaged: 0, planned: false };
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
-    if (start?.from !== 'app') live.planNudged = false;
+    if (start?.from !== 'app') {
+      live.planNudged = false;
+      live.leakNudged = false;
+    }
     live.turnLagOff = loopLag.watch((lag) => clock.lag(lag));
   }
 
@@ -2658,9 +2671,44 @@ export class SessionHost {
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) {
+      this.#recoverLeakedCalls(live);
       this.#nudgeStalePlan(live, turn);
       setTimeout(() => void this.#drainQueue(live), 0).unref?.();
     }
+  }
+
+  /**
+   * Tool calls the model wrote into its last reply as text instead of calling them (some models emit their own
+   * tool-call markup now and then). Nothing ran, so: a `suggest_next_steps` block that reads cleanly becomes the buttons
+   * it meant, through the same checks as a real call; anything else gets one follow-up asking for the real call, at
+   * most once per prompt. The chat hides the markup itself (`stripLeakedToolCalls`).
+   */
+  #recoverLeakedCalls(live: LiveSession): void {
+    const calls = findLeakedToolCalls(live.lastText);
+    if (!calls.length) return;
+    const missed: string[] = [];
+    for (const call of calls) {
+      if (call.name === 'suggest_next_steps') {
+        if (live.canSuggest === false) continue;
+        const { steps } = normalizeNextSteps(leakedNextSteps(call), {
+          sessionExists: (id) => this.#records.get(id)?.scopeId === live.record.scopeId,
+          openspec: () => ({ enabled: !!live.record.openspec || !!this.#scopes.get(live.record.scopeId)?.openspec, change: live.record.openspec?.change ?? null }),
+        });
+        if (steps.length) {
+          this.#showNextSteps(live.record.id, steps);
+          continue;
+        }
+      }
+      missed.push(call.name);
+    }
+    if (!missed.length || live.leakNudged) return;
+    live.leakNudged = true;
+    const names = [...new Set(missed)].map((name) => `\`${name}\``).join(', ');
+    const note = `Your last reply wrote ${names} out as text, so nothing ran and the user saw raw markup instead. `
+      + 'Tool calls only work as real tool calls. If you still mean it, make the call now, without repeating your answer.';
+    setTimeout(() => {
+      this.message(live.record.id, note, [], { from: 'app' }).catch(() => undefined);
+    }, 0).unref?.();
   }
 
   /**
