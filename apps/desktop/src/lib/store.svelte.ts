@@ -56,7 +56,7 @@ import { notify, setTrayCounts } from './notify';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
-import { keepPending, optimisticRowId, pendingClientId } from './pendingRows';
+import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor } from './pendingRows';
 import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
@@ -204,6 +204,8 @@ class Store {
   #bootId: string | null = null;
   /** Prompts on screen before the engine confirmed them: clientId → the row the page drew for it. */
   #pending = new Map<string, 'history' | 'queue'>();
+  /** Files carried by a queued prompt whose turn is starting, kept until the `message.user` row that shows it arrives. */
+  #queueFiles = new Map<string, AttachmentRef[]>();
   /** How many sockets have opened: the second one is a reconnect after a restart. */
   #opens = 0;
   /** An empty state was confirmed: another `/api/state` without workspaces is no longer a raced read. */
@@ -723,6 +725,9 @@ class Store {
           }
           // A queue event built before another optimistic send reached it must not swallow that send's row.
           const sending = this.queueItems.filter((item) => !!item.clientId && this.#pending.get(item.clientId) === 'queue' && !confirmed.has(item.clientId));
+          // A queued prompt that leaves the queue starts its own turn, and the `message.user` row for it names no
+          // attachments: keep the files its row carried, so the prompt keeps its pictures as a thread row too.
+          for (const [clientId, files] of leftQueue(this.queueItems, items)) this.#queueFiles.set(clientId, files);
           this.queueItems = [...items, ...sending];
           this.steering = event.steering ?? [];
         }
@@ -749,6 +754,9 @@ class Store {
       case 'run.end': {
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
+          // Every queued prompt that starts its own turn has had its `message.user` row by now (a turn that is over
+          // cannot still be waiting for the queue): nothing of it is left to hand on to a later row.
+          this.#queueFiles.clear();
           void this.refreshChat();
         }
         const session = this.session(event.sessionId);
@@ -769,19 +777,27 @@ class Store {
       }
       case 'message.user': {
         if (isSelected) {
+          // The engine's row takes the place of the one this page drew while the send was in flight. It replaces that
+          // item in place (the thread keys the row by its clientId), so no node is removed and the view cannot clamp.
+          const drawn = event.clientId ? this.timeline.findIndex((item) => item.id === optimisticRowId(event.clientId!)) : -1;
+          const drawnRow = drawn >= 0 ? this.timeline[drawn] : event.clientId ? queueRowFor(this.queueItems, event.clientId) : undefined;
+          // `message.user` names no attachments: the row drawn for the send is the page's copy of them, and a prompt
+          // that was queued first has left the queue by the time this row arrives, so its files were kept aside.
+          // The engine stored the refs the send posted, so the prompt shows its pictures from the send itself, not
+          // only after the reply ends.
+          const carried = drawnAttachments(drawnRow) ?? (event.clientId ? this.#queueFiles.get(event.clientId) : undefined);
+          if (event.clientId) this.#queueFiles.delete(event.clientId);
           const row: TimelineItem = {
             kind: 'user',
             id: `u_${event.seq}`,
             at: event.at,
             text: event.text,
+            attachments: carried,
             quotes: event.quotes,
             from: isOrigin(event.from) ? event.from : undefined,
             sender: event.sender ?? undefined,
             clientId: event.clientId ?? undefined,
           };
-          // The engine's row takes the place of the one this page drew while the send was in flight. It replaces that
-          // item in place (the thread keys the row by its clientId), so no node is removed and the view cannot clamp.
-          const drawn = event.clientId ? this.timeline.findIndex((item) => item.id === optimisticRowId(event.clientId!)) : -1;
           if (drawn >= 0) {
             this.#pending.delete(event.clientId!);
             this.timeline = this.timeline.map((item, index) => (index === drawn ? row : item));

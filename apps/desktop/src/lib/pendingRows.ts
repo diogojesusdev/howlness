@@ -8,6 +8,8 @@
  * back into the history (the "it jumped after I sent" report).
  */
 
+import type { AttachmentRef } from '@howlness/protocol';
+
 /** The id a pending prompt is drawn under: the `opt_` prefix keeps it apart from every id the engine generates. */
 export function optimisticRowId(clientId: string): string {
   return `opt_${clientId}`;
@@ -16,6 +18,40 @@ export function optimisticRowId(clientId: string): string {
 /** The clientId behind an optimistic row id, or null for a row the engine wrote. */
 export function pendingClientId(row: { id: string }): string | null {
   return row.id.startsWith('opt_') ? row.id.slice('opt_'.length) : null;
+}
+
+/**
+ * The queue row drawn for a prompt: the pending row while this page holds it, or the engine's own row for it when the
+ * page was reloaded (or reopened) between the send and the confirmation, which carries the same `clientId`.
+ */
+export function queueRowFor<T extends { id: string; clientId?: string | null }>(queue: readonly T[], clientId: string): T | undefined {
+  return queue.find((row) => row.id === optimisticRowId(clientId) || row.clientId === clientId);
+}
+
+/**
+ * The files of the queued prompts that an incoming queue event no longer holds: those rows are starting a turn of
+ * their own, and `message.user` for them names no attachments, so the page keeps their files until that row arrives.
+ */
+export function leftQueue<T extends { clientId?: string | null; attachments?: AttachmentRef[] }>(
+  previous: readonly T[],
+  incoming: readonly T[],
+): Map<string, AttachmentRef[]> {
+  const staying = new Set(incoming.map((row) => row.clientId).filter((value): value is string => !!value));
+  const files = new Map<string, AttachmentRef[]>();
+  for (const row of previous) {
+    if (row.clientId && row.attachments?.length && !staying.has(row.clientId)) files.set(row.clientId, row.attachments);
+  }
+  return files;
+}
+
+/**
+ * The files the page drew with a prompt, for the engine's row that takes its place: `message.user` names no
+ * attachments, so the drawn row is the page's only copy of them until a later payload refresh carries the engine's
+ * row. The engine stored the refs the send posted, so the confirmed prompt keeps its pictures instead of losing them
+ * for as long as the turn runs (and coming back when it ends).
+ */
+export function drawnAttachments(drawn: { id: string; attachments?: AttachmentRef[] } | undefined): AttachmentRef[] | undefined {
+  return drawn?.attachments?.length ? drawn.attachments : undefined;
 }
 
 /**

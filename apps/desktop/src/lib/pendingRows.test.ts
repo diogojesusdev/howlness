@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { keepPending, pendingClientId, optimisticRowId } from './pendingRows';
+import { drawnAttachments, keepPending, leftQueue, pendingClientId, optimisticRowId, queueRowFor } from './pendingRows';
 
 type Row = { id: string; clientId?: string | null; text: string };
+
+const png = { id: 'a1', name: 'tiny.png', kind: 'image' as const, mime: 'image/png', size: 1220 };
 
 describe('optimistic prompt rows', () => {
   it('names the row a pending prompt is drawn under and reads it back', () => {
@@ -25,5 +27,35 @@ describe('optimistic prompt rows', () => {
   it('returns the payload unchanged when nothing is pending', () => {
     const payload: Row[] = [{ id: 'u_1', text: 'older' }];
     expect(keepPending(payload, [])).toEqual(payload);
+  });
+
+  it('keeps the files drawn with a prompt on the engine row that confirms it', () => {
+    expect(drawnAttachments({ id: 'opt_c1', attachments: [png] })).toEqual([png]);
+  });
+
+  it('finds the queue row for a prompt: the pending one, or the engine row carrying the same clientId', () => {
+    const queue: Row[] = [{ id: 'qm_1', clientId: 'c1', text: 'queued' }, { id: 'opt_c2', clientId: 'c2', text: 'just sent' }];
+    expect(queueRowFor(queue, 'c1')?.id).toBe('qm_1');
+    expect(queueRowFor(queue, 'c2')?.id).toBe('opt_c2');
+    expect(queueRowFor(queue, 'c3')).toBeUndefined();
+  });
+
+  it('keeps the files of the queued prompts a queue event no longer holds, and only those', () => {
+    type Queued = { id: string; clientId?: string | null; text: string; attachments?: typeof png[] };
+    const previous: Queued[] = [
+      { id: 'qm_1', clientId: 'c1', text: 'starting', attachments: [png] },
+      { id: 'qm_2', clientId: 'c2', text: 'still waiting' },
+      { id: 'qm_3', text: 'no clientId', attachments: [png] },
+    ];
+    const incoming: Queued[] = [{ id: 'qm_2', clientId: 'c2', text: 'still waiting' }];
+    const left = leftQueue(previous, incoming);
+    expect([...left.keys()]).toEqual(['c1']);
+    expect(left.get('c1')).toEqual([png]);
+  });
+
+  it('adds nothing for a row drawn without files, or for no drawn row at all', () => {
+    expect(drawnAttachments({ id: 'opt_c1', attachments: [] })).toBeUndefined();
+    expect(drawnAttachments({ id: 'opt_c1' })).toBeUndefined();
+    expect(drawnAttachments(undefined)).toBeUndefined();
   });
 });
