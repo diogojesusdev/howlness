@@ -7,7 +7,7 @@ import { groupVisible, pickedChange } from './changePick';
 import { needsByChange } from './needs';
 import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
-import { byAttention, iterationLabels, rowInfo } from './sessionList';
+import { byAttention } from './sessionList';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -92,9 +92,6 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const changes = railChanges.changes(scope.id) ?? [];
   const everySession = store.app?.sessions ?? [];
   const ofScope = everySession.filter((session) => session.scopeId === scope.id && session.kind !== 'review');
-  // Iteration numbers count the archived sessions too, so a number never moves.
-  const labels = iterationLabels(ofScope);
-  const describe = (session: SessionSummary) => rowInfo(session, { labels, all: everySession });
   const archivedByChange = new Map<string, SessionSummary[]>();
   for (const session of ofScope) {
     const change = session.openspec?.change;
@@ -135,7 +132,6 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
       // Every active change has a change master, even before it is first used.
       lead: summary || master ? LeadCard : undefined,
       keepEmpty: !!summary || !!master,
-      describe,
       archived,
     };
   };

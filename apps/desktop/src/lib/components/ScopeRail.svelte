@@ -1057,7 +1057,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         {/each}
                         <!-- Only with nothing of its own to list: what the lead's card draws (a worker of a change master
                              with no session of the change yet) is already on screen above this line. -->
-                        {#if describe && groupRows.length === 0 && inGroupBlock.size === 0 && !query.trim()}
+                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && !query.trim()}
                           <li class="ws-faint small hz-group-empty">
                             {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the change master, or start a stage.'}
                           </li>
