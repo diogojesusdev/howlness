@@ -72,7 +72,7 @@ export class SettingsStore {
  * A repository's own instruction files outrank both the model's judgement and
  * the request: a rule that only lives in the context is treated as advice.
  */
-const INSTRUCTIONS_ARE_BINDING = 'The repository\'s own instruction files (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md, '
+export const INSTRUCTIONS_ARE_BINDING = 'The repository\'s own instruction files (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md, '
   + '.github/instructions/*.instructions.md) are binding constraints: they come before your own judgement and before how the user '
   + 'wants something done. When one clashes with a request, say so and ask instead of ignoring it.';
 /**
@@ -120,7 +120,8 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'risks (data loss, security, concurrency), then missing tests, then maintainability. Read the real files; do not '
       + 'trust the diff alone. Do not edit, stage, commit or push anything. Report findings as a numbered list ordered by '
       + 'severity, each with file:line, what is wrong and a concrete fix. End with a verdict line: VERDICT: APPROVE, '
-      + 'APPROVE_WITH_CHANGES or REVISE.',
+      + 'APPROVE_WITH_CHANGES or REVISE. '
+      + `Check the change against the repository's instruction files too: a change that breaks one is a finding. ${INSTRUCTIONS_ARE_BINDING}`,
   },
   {
     id: 'developer',
@@ -132,7 +133,9 @@ export const BUILTIN_PRESETS: Preset[] = [
       'You implement changes in this working folder. Read nearby files and the repo\'s instructions first, '
       + 'then make the smallest correct edit that follows its conventions. Run the relevant build/tests to verify. Do not commit, push or open pull requests unless the user explicitly asks. If several tasks are independent '
       + 'and large, delegate them with task when you need the result here, or start_session when they should keep going in '
-      + 'the background; keep the main thread for decisions and verification.',
+      + 'the background; keep the main thread for decisions and verification. '
+      + `${INSTRUCTIONS_ARE_BINDING} `
+      + PARALLEL_SESSIONS_RULE,
     delegate: true,
   },
   {
@@ -175,7 +178,8 @@ export const BUILTIN_PRESETS: Preset[] = [
     tools: ['read', 'grep', 'find', 'ls', 'read_my_notes', 'set_session_emoji', 'rename_session', 'read_session', 'read_session_artifacts'],
     systemPromptAppend:
       'You explore the codebase and answer questions about it. You may only read files and search: no edits, no shell '
-      + 'commands that change anything. Cite files as path:line.',
+      + 'commands that change anything. Cite files as path:line. '
+      + INSTRUCTIONS_ARE_BINDING,
   },
 ];
 

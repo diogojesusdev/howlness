@@ -118,6 +118,8 @@ export const OUTPUT_GUIDANCE = [
   '- Match the size of the reply to the question: a sentence for a simple one, a short structured summary for finished work.',
 ].join('\n');
 
+import { INSTRUCTIONS_ARE_BINDING } from './config.js';
+
 export interface HarnessOptions {
   backend: 'pi' | 'copilot';
   presetPrompt?: string;
@@ -150,6 +152,8 @@ export function harnessSections(options: HarnessOptions): string[] {
   return [
     WORKING_PRINCIPLES,
     options.presetPrompt?.trim() ?? '',
+    // Binding whatever the preset says: a custom preset gets it here, and a built-in one that has it already is not told twice.
+    options.presetPrompt?.includes(INSTRUCTIONS_ARE_BINDING) ? '' : INSTRUCTIONS_ARE_BINDING,
     options.emoji ? EMOJI_GUIDANCE : '',
     options.rename ? NAME_GUIDANCE : '',
     pi && (options.ask ?? true) ? ASK_GUIDANCE : '',

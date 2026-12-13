@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest';
+import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
 import { contextHeader, harnessBlock, harnessSections, WORKING_PRINCIPLES } from '../src/prompts.js';
+
+describe('binding repo instructions', () => {
+  const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
+
+  it('is in the final prompt of every built-in preset, exactly once, on both backends', () => {
+    for (const preset of BUILTIN_PRESETS) {
+      for (const backend of ['pi', 'copilot'] as const) {
+        const text = harnessSections({ backend, presetPrompt: preset.systemPromptAppend }).join('\n');
+        expect(count(text), `${preset.id} on ${backend}`).toBe(1);
+      }
+    }
+  });
+
+  it('is added by the engine to a custom preset, and to a session with no preset text', () => {
+    expect(count(harnessSections({ backend: 'pi', presetPrompt: 'You write haiku.' }).join('\n'))).toBe(1);
+    expect(count(harnessSections({ backend: 'copilot' }).join('\n'))).toBe(1);
+  });
+
+  it('puts the rule in the Developer, Code reviewer and Explorer presets themselves', () => {
+    for (const id of ['developer', 'code-reviewer', 'explorer']) {
+      expect(BUILTIN_PRESETS.find((preset) => preset.id === id)?.systemPromptAppend, id).toContain(INSTRUCTIONS_ARE_BINDING);
+    }
+    expect(BUILTIN_PRESETS.find((preset) => preset.id === 'developer')?.systemPromptAppend).toContain('Sessions run in parallel');
+  });
+});
 
 describe('harnessSections', () => {
   it('gives both backends the working principles first, then the preset', () => {
