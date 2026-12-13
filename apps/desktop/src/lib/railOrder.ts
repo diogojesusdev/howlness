@@ -58,10 +58,12 @@ export function orderedSessions(sessions: SessionSummary[], order: readonly stri
   return [...fresh, ...ranked];
 }
 
-/** One row of the rail as `nestLaunched` gives them: a session, and whether another row is its launcher. */
+/** One row of the rail as `nestLaunched` gives them: a session, whether another row is its launcher, and whether it is
+ * that session's sub-agent (a worker, never a session of the user's own). */
 export interface RailRow {
   session: SessionSummary;
   nested: boolean;
+  worker: boolean;
 }
 
 /**

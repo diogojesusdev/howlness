@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
@@ -31,6 +31,8 @@ const driving = $derived(session ? waitingFor(session, everySession) : []);
 const dot = $derived(session ? runState ?? (driving.length > 0 ? 'running' : stateMark(session)) : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
+/** The block's rows: the lead's own sub-agents first, then each session it launched with its sub-agents under it. */
+const block = $derived(session ? leadBlockRows(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');
 const about = $derived(master
   ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the orchestrator`
@@ -65,25 +67,40 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
   {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
 </div>
 
-{#if launched.length > 0}
-  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}`}>
-    <div class="ws-launched-head"><span>↳ Launched by the {label.toLowerCase()}</span><span class="ws-launched-count">{launched.length}</span></div>
-    {#each launched as item (item.id)}
+{#if block.length > 0}
+  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}, and their sub-agents`}>
+    <div class="ws-launched-head">
+      <!-- A lead with no launches yet still shows the sub-agents it spawned: they run inside it, not at workspace level. -->
+      <span>{launched.length ? `↳ Launched by the ${label.toLowerCase()}` : `↳ Sub-agents of the ${label.toLowerCase()}`}</span>
+      <!-- Only what it launched counts here: a sub-agent is a worker of a session, not another launch. -->
+      {#if launched.length}<span class="ws-launched-count">{launched.length}</span>{/if}
+    </div>
+    {#each block as row (row.session.id)}
+      {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}
       {@const itemRole = leadRole(item)}
       {@const state = launchedState(item)}
-      <div class="ws-launched-row" class:selected={store.sessionId === item.id} class:needs={state === 'needs'}
-        title={[item.title, cardLine(item, everySession).text].join('\n')}
+      <div class="ws-launched-row" class:worker={row.worker} class:selected={store.sessionId === item.id} class:needs={state === 'needs'}
+        style={`--ws-depth: ${row.depth}`}
+        title={row.worker
+          ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
+          : [item.title, cardLine(item, everySession).text].join('\n')}
         role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
         onclick={() => openLaunched(item)}
         onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLaunched(item); } }}>
+        {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
         <StateMark state={stateMark(item)} seed={item.id} />
-        {#if itemRole}
-          <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
-        {:else if stage}
-          <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+        {#if row.worker}
+          <span class="ws-launched-title">{item.title}</span>
+          <span class="ws-launched-worker" title={`A sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}`}>sub-agent</span>
+        {:else}
+          {#if itemRole}
+            <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
+          {:else if stage}
+            <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+          {/if}
+          <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
         {/if}
-        <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
         <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
       </div>
     {/each}

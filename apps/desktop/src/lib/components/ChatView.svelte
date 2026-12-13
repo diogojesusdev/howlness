@@ -45,6 +45,7 @@ import PlanPanel from './PlanPanel.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
+import SubagentCard from './SubagentCard.svelte';
 import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
@@ -1162,6 +1163,15 @@ const contextPct = $derived.by(() => {
 
 /** Where "Back" above the prompt box goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
+/**
+ * The session that spawned this one as a sub-agent (`parentId`, which the engine sets for a `task` call and no
+ * `launchedBy` does), while the app still has it: the breadcrumb in the header of a sub-agent's own page.
+ */
+const launcher = $derived.by(() => {
+  if (!session?.parentId || !store.app) return null;
+  if (parent?.session.id === session.parentId) return null;
+  return store.app.sessions.find((item) => item.id === session.parentId) ?? null;
+});
 /** The session this one continues ("Continue on another backend/model"), when it still exists. */
 const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find((item) => item.id === session.continuedFrom) ?? null : null);
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
@@ -1226,6 +1236,11 @@ const kindLabel = $derived(session && !lead
         {:else}
           {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
+        {/if}
+        {#if launcher}
+          <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session that launched this one`} onclick={() => void store.selectSession(launcher!.id)}>
+            <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">{launcher.title}</span>
+          </Button>
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
@@ -1427,19 +1442,7 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'approval'}
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
           {:else if item.kind === 'subagent'}
-            <div class="ws-sa-card" style="padding:6px 9px">
-              <div class="ws-sa-head">
-                {#if item.state === 'running'}<Spinner size={12} />{:else}<Icon name="git-fork" size={13} class="ws-sa-icon" />{/if}
-                <span class="ws-sa-name">{item.name}</span>
-                <span class="ws-sa-state">{item.state}</span>
-                <span class="grow"></span>
-                <Button size="sm" onclick={() => store.selectSession(item.childId)}>
-                  <Icon name="arrow-up-right" size={12} />Open
-                </Button>
-              </div>
-              <div class="ws-sa-task">{item.task}</div>
-              {#if item.text}<div class="ws-sa-reply">{item.text.slice(0, 600)}{item.text.length > 600 ? '…' : ''}</div>{/if}
-            </div>
+            <SubagentCard {item} />
           {:else if item.kind === 'next'}
             <NextSteps id={item.id} steps={item.steps} />
           {:else if item.kind === 'links' && !coveredLinks.has(item.id)}
@@ -1726,6 +1729,11 @@ const kindLabel = $derived(session && !lead
     color: var(--text); background: var(--surface); border: 1px solid var(--border);
   }
   .hl-back-btn:hover { border-color: var(--primary); }
+  /* A sub-agent's page says whose worker it is beside its title and goes back there: breadcrumb context, not another
+     toolbar button (the toolbar's actions sit at the end of the row). */
+  :global(.hl-launcher) { flex: none; max-width: 24ch; overflow: hidden; color: var(--muted); }
+  :global(.hl-launcher):hover { color: var(--text); }
+  .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
   :global(.hl-skills-list) { min-width: 220px; max-width: 320px; max-height: 320px; overflow-y: auto; padding: 4px; }

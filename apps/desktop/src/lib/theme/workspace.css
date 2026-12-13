@@ -492,6 +492,14 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row .ws-card-time { flex: none; line-height: 16px; }
 .ws-launched-row .ws-result-link { line-height: 14px; }
 .ws-launched-row:last-child { border-bottom-width: 1px; }
+/* A sub-agent inside the block: a worker of the row above it (one indent step deeper, `--ws-depth`), quieter than a
+   launched session and with a fork instead of a stage tag, so it never reads as another launch of the lead. */
+.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 12px); background: #191614; }
+.ws-launched-row.worker:hover { background: #201c19; }
+.ws-launched-row.worker .ws-launched-title { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.ws-launched-row.worker.selected .ws-launched-title { color: var(--accent); }
+.ws-launched-fork { flex: none; color: var(--info); }
+.ws-launched-worker { flex: none; color: var(--info); font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 /* Setup panels (Prepare repos, Specs branch…) float next to their button instead of pushing the stage card down */
 .ws-toolpop { position: fixed; z-index: 40; box-sizing: border-box; width: max-content; min-width: 320px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); overflow: auto; padding: 10px 28px 10px 12px; border: 1px solid var(--primary); border-radius: 0; background: #29231f; box-shadow: var(--shadow-pop); }
 .ws-toolpop .ws-setup { margin: 0; padding: 0; border: 0; background: transparent; }
@@ -1394,14 +1402,22 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-skills-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ws-skills-name { color: #d6b8ee; font-weight: 600; }
 @keyframes ws-sa-pulse { 0%, 100% { background: rgba(127, 183, 217, 0.08); } 50% { background: rgba(127, 183, 217, 0.28); } }
-.ws-sa-card { border: 1px solid rgba(127, 183, 217, 0.35); border-left: 3px solid #7fb7d9; background: rgba(127, 183, 217, 0.04); font-size: 12px; }
+/* A sub-agent in its launcher's thread: one compact card — a head row (glyph, name, state tag, time, Open), the task on
+   two muted lines, and the report as a quote. It keeps the height it had while it ran: the state tag and the time keep
+   their width, so the thread below it does not move when the sub-agent ends. */
+.ws-sa-card { display: grid; gap: 3px; justify-self: start; min-width: 0; max-width: 100%; padding: 5px 8px 6px; border: 1px solid rgba(127, 183, 217, 0.35); border-left: 3px solid #7fb7d9; background: rgba(127, 183, 217, 0.04); font-size: 12px; }
+.ws-sa-card.running { border-left-color: #7fb7d9; }
 .ws-sa-card.done { border-left-color: var(--ok, #8fbf6a); }
 .ws-sa-card.failed { border-left-color: var(--error); }
 .ws-sa-card.stopped { border-left-color: var(--faint); opacity: .85; }
 .ws-sa-card > summary { cursor: pointer; list-style: none; display: grid; gap: 2px; padding: 5px 8px; }
 .ws-sa-card > summary::-webkit-details-marker { display: none; }
-.ws-sa-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.ws-sa-name { color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.ws-sa-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.ws-sa-name { color: var(--text); font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+/* The state and the time keep one width each however long they read, so the head never reflows as it changes. */
+.ws-sa-head .ws-sa-state { flex: none; min-width: 62px; justify-content: center; padding: 0 6px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.ws-sa-elapsed { flex: none; min-width: 7ch; text-align: right; color: var(--faint); font: 10.5px var(--mono); font-variant-numeric: tabular-nums; }
+.ws-sa-elapsed.live { color: var(--muted); }
 .ws-sa-type { padding: 0 6px; border: 1px solid var(--border-strong); color: var(--muted); font-size: 11px; white-space: nowrap; }
 .ws-sa-type.bg { border-style: dashed; }
 .ws-sa-desc { color: var(--muted); }
@@ -1410,14 +1426,12 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-sa-peek { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-sa-peek.running { color: #a9d3ec; }
 .ws-sa-peek.failed { color: var(--error); }
-.ws-sa-state { width: 14px; text-align: center; font-weight: 700; }
-.ws-sa-state.done { color: var(--ok, #8fbf6a); }
-.ws-sa-state.failed { color: var(--error); }
-.ws-sa-state.stopped { color: var(--faint); }
+/* The task on two muted lines (the whole of it is the tooltip), and the report quoted under it. */
+.ws-sa-task { display: -webkit-box; -webkit-box-orient: vertical; line-clamp: 2; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.ws-sa-reply { display: -webkit-box; -webkit-box-orient: vertical; line-clamp: 4; -webkit-line-clamp: 4; overflow: hidden; margin: 1px 0 0; padding-left: 8px; border-left: 2px solid var(--border-strong); color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .ws-sa-body { display: grid; gap: 8px; padding: 6px 10px 10px; border-top: 1px dashed rgba(127, 183, 217, 0.35); max-height: 420px; overflow: auto; overflow-wrap: anywhere; }
 .ws-sa-task .ws-bubble { max-width: 92%; }
 .ws-sa-body { font-size: 14px; }
-.ws-sa-reply { color: var(--text); }
 
 /* Run / Stop of a folder (Workspace header) */
 .hz-run { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }

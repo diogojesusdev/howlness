@@ -117,36 +117,98 @@ export function launchedLine(session: SessionSummary): { text: string; tone: '' 
   }
 }
 
+/** Whether a session is a sub-agent: one another session spawned with the `task` tool (`parentId`). */
+export const isWorker = (session: Pick<SessionSummary, 'parentId'>): boolean => !!session.parentId;
+
 /**
  * The rail's order with the sessions a session started (`launchedBy`) right under their launcher,
- * marked `nested`: an orchestrator's, or any other session's. Sessions it only messaged stay where
- * they are; a launcher that is not in the list leaves its sessions where they are; everything else
- * keeps its order.
+ * marked `nested`: an orchestrator's, or any other session's, and a session's sub-agents (`parentId`)
+ * under the session that spawned them, in the order they were created, after the ones it started.
+ * Every sub-agent is marked `worker`: the rail draws it as one of that session's workers, not as a
+ * session the user started, whether or not its launcher is in the list.
+ * Sessions it only messaged stay where they are; a launcher that is not in the list leaves its sessions
+ * where they are — except a sub-agent, which goes to the end of the list rather than sitting among the
+ * sessions as if the user had started it. Everything else keeps its order.
  */
-export function nestLaunched(sessions: SessionSummary[]): Array<{ session: SessionSummary; nested: boolean }> {
+export function nestLaunched(sessions: SessionSummary[]): Array<{ session: SessionSummary; nested: boolean; worker: boolean }> {
   const ids = new Set(sessions.map((session) => session.id));
-  const childrenOf = new Map<string, SessionSummary[]>();
+  const launchedUnder = new Map<string, SessionSummary[]>();
+  const workersUnder = new Map<string, SessionSummary[]>();
   const nested = new Set<string>();
   for (const session of sessions) {
-    const by = session.launchedBy;
+    // A sub-agent belongs to its spawner (`parentId`), not to whoever it was launched by.
+    const by = session.parentId ?? session.launchedBy;
     if (!by || !ids.has(by) || by === session.id) continue;
-    const list = childrenOf.get(by) ?? [];
+    const under = session.parentId ? workersUnder : launchedUnder;
+    const list = under.get(by) ?? [];
     list.push(session);
-    childrenOf.set(by, list);
+    under.set(by, list);
     nested.add(session.id);
   }
-  const out: Array<{ session: SessionSummary; nested: boolean }> = [];
+  // Sub-agents run as they are spawned, so their own order is the creation order, not the rail's.
+  for (const list of workersUnder.values()) list.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const childrenOf = (id: string) => [...(launchedUnder.get(id) ?? []), ...(workersUnder.get(id) ?? [])];
+  const out: Array<{ session: SessionSummary; nested: boolean; worker: boolean }> = [];
   const seen = new Set<string>();
   const add = (session: SessionSummary, isNested: boolean) => {
     if (seen.has(session.id)) return;
     seen.add(session.id);
-    out.push({ session, nested: isNested });
-    for (const child of childrenOf.get(session.id) ?? []) add(child, true);
+    out.push({ session, nested: isNested, worker: isWorker(session) });
+    for (const child of childrenOf(session.id)) add(child, true);
   };
-  for (const session of sessions) if (!nested.has(session.id)) add(session, false);
+  const orphans: SessionSummary[] = [];
+  for (const session of sessions) {
+    // A sub-agent whose spawner is gone (deleted, archived, in another list) waits for the end instead.
+    if (isWorker(session) && !nested.has(session.id)) { orphans.push(session); continue; }
+    if (!nested.has(session.id)) add(session, false);
+  }
+  for (const orphan of orphans) add(orphan, false);
   // A launch cycle has no root: keep those where they are rather than dropping them.
   for (const session of sessions) add(session, false);
   return out;
+}
+
+/** One row of a lead's block in the rail: a session it launched, or a sub-agent of either, `depth` steps in. */
+export interface LeadBlockRow {
+  session: SessionSummary;
+  /** Extra indent steps beyond the block's own rows: a launched session is 0, its sub-agent 1, a worker's worker 2. */
+  depth: number;
+  worker: boolean;
+}
+
+/** The sub-agents of `id` that are not archived, in the order they were created. */
+const workersOf = (id: string, sessions: SessionSummary[]): SessionSummary[] => sessions
+  .filter((session) => session.parentId === id && session.id !== id && !session.archivedAt)
+  .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+/**
+ * The rows under a lead's card, in the order the rail draws them: **its own sub-agents first** (they run inside it,
+ * so they sit closer to the card than anything it launched), then each session it launched with that session's
+ * sub-agents under it. A sub-agent is a `worker` one step deeper than its parent row, and a worker of a worker two,
+ * so a sub-agent never reads as a session of the user's own or as another launched session.
+ */
+export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {
+  const rows: LeadBlockRow[] = [];
+  const addWorkers = (parentId: string, depth: number) => {
+    for (const worker of workersOf(parentId, sessions)) {
+      rows.push({ session: worker, depth, worker: true });
+      addWorkers(worker.id, depth + 1);
+    }
+  };
+  addWorkers(lead.id, 0);
+  for (const launched of launchedSessions(lead, sessions)) {
+    rows.push({ session: launched, depth: 0, worker: false });
+    addWorkers(launched.id, 1);
+  }
+  return rows;
+}
+
+/**
+ * The sub-agents a lead's card draws under its own block. The rail leaves them out of the lists it draws itself,
+ * so a worker is listed once, inside its spawner's subtree.
+ */
+export function leadBlockWorkerIds(lead: SessionSummary, sessions: SessionSummary[]): string[] {
+  return leadBlockRows(lead, sessions).filter((row) => row.worker).map((row) => row.session.id);
 }
 
 /**

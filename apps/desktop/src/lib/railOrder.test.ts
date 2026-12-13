@@ -9,7 +9,7 @@ const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
 } as SessionSummary);
 
 const ids = (list: SessionSummary[]) => list.map((item) => item.id);
-const row = (id: string, nested = false) => ({ session: session(id), nested });
+const row = (id: string, nested = false, worker = false) => ({ session: session(id), nested, worker });
 
 /** The unit environment is plain Node: a small localStorage stands in for the browser's. */
 beforeEach(() => {
