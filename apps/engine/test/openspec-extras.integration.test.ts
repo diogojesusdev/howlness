@@ -53,6 +53,8 @@ describe('OpenSpec extras (engine)', () => {
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
     fs.writeFileSync(path.join(changes, 'ready-change', 'verify.md'), '# Verify\n\nAll good.\n');
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    // The code stages need a repo picked for the change: this store's own folder is its target here.
+    await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
   }, 90_000);
 
   afterAll(() => {

@@ -228,9 +228,6 @@ export class StageRunner {
   /** Why the stage cannot start now (409 text), or null. `coordinated`: an agent asked, so `coordinationGate` applies. */
   refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[], coordinated = false, scope: Scope | null = null): string | null {
     if (change.allDone) return 'The change is archived.';
-    // A store change works in the repos it was given: without one, no code stage has anywhere to go.
-    const needs = scope && stageNeedsRepos(stage) ? this.#needsRepos(scope, change.name ?? null) : null;
-    if (needs) return `${stage.name} cannot start yet: ${needs}`;
     const runs = stageRuns(sessions.filter((session) => !session.archivedAt).map((session) => ({
       sessionId: session.id,
       stage: session.openspec?.stage ?? null,
@@ -246,7 +243,9 @@ export class StageRunner {
       return gate ? `${stage.name} cannot start yet: ${gate}.` : null;
     }
     if (!actionEnabled(stage.name, change, false, [stage])) return `${stage.name} cannot start yet: ${actionWaitText(stage.name, change, [stage])}.`;
-    return null;
+    // A store change works in the repos it was given: without one, no code stage has anywhere to go.
+    const needs = scope && stageNeedsRepos(stage) ? this.#needsRepos(scope, change.name ?? null) : null;
+    return needs ? `${stage.name} cannot start yet: ${needs}` : null;
   }
 
   async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path): Promise<StagePreview> {

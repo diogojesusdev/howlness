@@ -66,6 +66,8 @@ describe('OpenSpec (engine)', () => {
     harness = await startEngine(await freePort());
     store = copyFixture('tdd-store');
     storeScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    // The code stages need a repo picked for the change: this store's own folder is its target here.
+    await harness.api('PUT', `/api/scopes/${storeScope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
     plainScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
   }, 90_000);
 

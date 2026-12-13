@@ -37,6 +37,8 @@ describe('OpenSpec parity (engine)', () => {
     harness = await startEngine(await freePort());
     store = copyFixture('tdd-store');
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    // The code stages need a repo picked for the change: this store's own folder is its target here.
+    await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
   }, 90_000);
 
   afterAll(() => {

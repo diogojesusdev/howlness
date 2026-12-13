@@ -50,6 +50,8 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     harness = await startEngine(await freePort());
     store = copyFixture('tdd-store');
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
+    // The code stages need a repo picked for the change: this store's own folder is its target here.
+    await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
     envDir = path.join(harness.dataDir, 'openspec', 'env', scope.id, 'harden-auth');
     // Both ship with howlness, off by default: turn them on for this folder.
     await harness.api('PUT', `${base()}/shipped-stages`, { name: 'Local env', enabled: true });
