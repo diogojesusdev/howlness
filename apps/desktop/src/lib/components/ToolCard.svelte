@@ -5,13 +5,14 @@ import { fmtDuration } from '../format';
 import { api } from '../api';
 import { toolSessions } from '../related';
 import { toolFolds } from '../foldState.svelte';
-import { toolArgText, toolDisplayName } from '../toolText';
+import { toolArgText, toolDisplayName, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import Spinner from './Spinner.svelte';
 
-let { item }: { item: Extract<TimelineItem, { kind: 'tool' }> } = $props();
+/** `root` is the session's own folder: the row drops it rather than repeating it in every line. */
+let { item, root = '' }: { item: Extract<TimelineItem, { kind: 'tool' }>; root?: string } = $props();
 
 // Open state lives outside this component, keyed by the tool call: streaming regroups the timeline and remounts
 // cards, and an entry the reader opened must stay open.
@@ -38,7 +39,9 @@ const kindIcon = $derived.by((): IconName => {
 
 const argText = $derived(toolArgText(item.args));
 
-const summaryTitle = $derived(argText.split('\n')[0]?.slice(0, 160) ?? '');
+/** The whole line, for the tooltip; the row shows it without the root and with long paths cut through the middle. */
+const fullTitle = $derived(toolRowTitle(item.title, item.args));
+const shownTitle = $derived(toolRowText(item.title, item.args, root));
 const displayName = $derived(toolDisplayName(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
@@ -59,9 +62,9 @@ const elapsedMs = $derived.by(() => {
 </script>
 
 <details class="hl-tool" class:pending {open} ontoggle={(event) => toolFolds.set(item.id, event.currentTarget.open)}>
-  <summary>
+  <summary title={fullTitle || undefined}>
     <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
-    <span class="hl-tool-title">{item.title || summaryTitle}</span>
+    <span class="hl-tool-title">{shownTitle}</span>
     {#if item.images?.length}<span class="hl-tool-shot" title="screenshot"><Icon name="image" size={12} /></span>{/if}
     {#if pending}<Spinner size={11} />
     {:else if item.ok === true}<span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>

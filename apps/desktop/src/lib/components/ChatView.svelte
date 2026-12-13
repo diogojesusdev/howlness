@@ -23,6 +23,7 @@ import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { DENSITIES, isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
+import { rootLabel, toolShowsRoot } from '../toolText';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -109,6 +110,8 @@ let editingText = $state('');
 let queueBusy = $state<string | null>(null);
 
 const session = $derived(store.activeSession);
+/** The folder this session's tools ran in: its worktree when it has one. Rows drop it; a group says it once. */
+const toolRoot = $derived(session?.cwd ?? '');
 const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
 /** A failure being handled: the engine retrying a temporary error, or a lead told of it or recovering it. */
@@ -260,6 +263,12 @@ function isFolded(entry: ProcessEntry): boolean {
 
 function toggleFold(entry: ProcessEntry) {
   foldOverride = toggleGroupFold(entry.id, foldOverride, !entry.live);
+}
+
+/** The root this group's rows would otherwise repeat, or '' when none of them mentions it. */
+function groupRoot(entry: ProcessEntry): string {
+  if (!toolRoot) return '';
+  return entry.items.some((item) => item.kind === 'tool' && toolShowsRoot(item.title, item.args, toolRoot)) ? toolRoot : '';
 }
 
 /** How many rows the density filter is holding back, said in the chosen step's tooltip. */
@@ -1318,7 +1327,7 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'thinking'}
             <Thinking id={item.id} text={item.text} />
           {:else if item.kind === 'tool'}
-            <ToolCard {item} />
+            <ToolCard {item} root={toolRoot} />
           {:else if item.kind === 'question' && !pendingAskIds.has(item.question.id) && !askCards.askSkip.has(item.id)}
             {#if session}
               {@const asked = askFor(item.id)}
@@ -1385,11 +1394,13 @@ const kindLabel = $derived(session && !lead
             {@render timelineItem(entry.item)}
           {:else}
             {@const folded = isFolded(entry)}
+            {@const entryRoot = groupRoot(entry)}
             <div class="hl-process" class:folded class:live={entry.live}>
               <button type="button" class="hl-process-head" aria-expanded={!folded} onclick={() => toggleFold(entry)}>
                 <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
                 {#if entry.live}<Spinner size={10} />{/if}
                 <span class="hl-process-label" title={processSummary(entry)}>{processHeader(entry)}</span>
+                {#if entryRoot}<span class="hl-process-root" title={`These ran in ${entryRoot}`}><Icon name="folder" size={11} />{rootLabel(entryRoot)}</span>{/if}
                 {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
               </button>
               {#if !folded}
@@ -1404,7 +1415,7 @@ const kindLabel = $derived(session && !lead
                           <span class="hl-tool-title">{readsPreview(row.tools)}</span>
                           <span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
                         </summary>
-                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<div class="hl-find-item" data-find-id={tool.id}><ToolCard item={tool} /></div>{/each}</div>
+                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<div class="hl-find-item" data-find-id={tool.id}><ToolCard item={tool} root={toolRoot} /></div>{/each}</div>
                       </details>
                     {/if}
                   {/each}
@@ -1697,6 +1708,11 @@ const kindLabel = $derived(session && !lead
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { color: var(--muted); }
   .hl-process-label { white-space: nowrap; }
+  /* The folder the group's calls ran in: said once here instead of at the start of every row. */
+  .hl-process-root {
+    display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 5px;
+    color: var(--faint); border: 1px solid var(--border); font: 10px var(--mono);
+  }
   .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
   .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
