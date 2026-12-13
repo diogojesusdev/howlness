@@ -11,6 +11,8 @@
  * the effect it resolves to (add an effect only when no existing one fits). See docs/NEXT-ACTIONS.md.
  */
 
+import { CAPABILITY_STATES, CAPABILITY_TARGETS, type CapabilityTarget } from './capabilities.js';
+
 export type NextActionParamType = 'string' | 'boolean' | 'enum';
 
 export interface NextActionParam {
@@ -31,6 +33,8 @@ export interface NextActionSpec {
   /** What it does, for the tool description and the button tooltip. */
   summary: string;
   params: Record<string, NextActionParam>;
+  /** Not offered through `suggest_next_steps`: another tool makes these steps, after its own checks. */
+  internal?: boolean;
 }
 
 /** Checks a session may propose to run; the agent finds the project's real command (package.json, AGENTS.md). */
@@ -138,6 +142,17 @@ export const NEXT_ACTION_SPECS = {
     summary: 'Open the change in the OpenSpec panel (proposal, design, tasks, specs).',
     params: CHANGE_PARAM,
   },
+  capability: {
+    label: 'Change a setting',
+    icon: 'settings',
+    summary: 'Switch a skill, MCP server or CLI tool on (made by request_capability only).',
+    internal: true,
+    params: {
+      target: { type: 'enum', required: true, values: CAPABILITY_TARGETS, description: 'cli, skill or mcp.' },
+      name: { type: 'string', required: true, max: 120, description: 'The tool, skill or server.' },
+      state: { type: 'string', required: true, max: 20, description: 'The state asked for.' },
+    },
+  },
   open_url: {
     label: 'Open a link',
     icon: 'external-link',
@@ -148,6 +163,8 @@ export const NEXT_ACTION_SPECS = {
 
 export type NextActionKind = keyof typeof NEXT_ACTION_SPECS;
 export const NEXT_ACTION_KINDS = Object.keys(NEXT_ACTION_SPECS) as NextActionKind[];
+/** The kinds `suggest_next_steps` offers (the others come from other tools). */
+export const OFFERED_ACTION_KINDS = NEXT_ACTION_KINDS.filter((kind) => !(NEXT_ACTION_SPECS[kind] as NextActionSpec).internal);
 
 /** A validated action: its kind plus the params the registry lists for it (strings and booleans only). */
 export type NextAction =
@@ -160,6 +177,7 @@ export type NextAction =
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
   | { kind: OpenSpecStageActionKind | 'openspec_open_change'; change?: string }
+  | { kind: 'capability'; target: CapabilityTarget; name: string; state: string }
   | { kind: 'open_url'; url: string };
 
 /** Whether a kind only makes sense inside an OpenSpec folder (it needs the OpenSpec panel and a change). */
@@ -197,7 +215,7 @@ export function parseNextAction(raw: unknown): NextActionResult {
   if (!isRecord(raw)) return { ok: false, error: 'an action must be an object with a "kind"' };
   const kind = raw.kind;
   if (typeof kind !== 'string' || !(kind in NEXT_ACTION_SPECS)) {
-    return { ok: false, error: `unknown action kind ${JSON.stringify(kind)}; kinds: ${NEXT_ACTION_KINDS.join(', ')}` };
+    return { ok: false, error: `unknown action kind ${JSON.stringify(kind)}; kinds: ${OFFERED_ACTION_KINDS.join(', ')}` };
   }
   const spec: NextActionSpec = NEXT_ACTION_SPECS[kind as NextActionKind];
   const out: Record<string, unknown> = { kind };
@@ -222,6 +240,9 @@ export function parseNextAction(raw: unknown): NextActionResult {
     out[name] = text;
   }
   if (kind === 'open_url' && !isHttpUrl(String(out.url))) return { ok: false, error: 'open_url: "url" must be an http or https URL' };
+  if (kind === 'capability' && !CAPABILITY_STATES[out.target as CapabilityTarget].includes(String(out.state))) {
+    return { ok: false, error: `capability: "state" for ${String(out.target)} must be one of ${CAPABILITY_STATES[out.target as CapabilityTarget].join(', ')}` };
+  }
   return { ok: true, action: out as unknown as NextAction };
 }
 
@@ -235,6 +256,7 @@ export type NextEffect =
   | { type: 'open_change'; change?: string }
   | { type: 'open_session'; sessionId: string }
   | { type: 'message_session'; sessionId: string; text: string }
+  | { type: 'capability'; target: CapabilityTarget; name: string; state: string }
   | { type: 'open_url'; url: string };
 
 const CHECK_PROMPT: Record<NextActionCheck, string> = {
@@ -293,6 +315,8 @@ export function resolveNextAction(action: NextAction): NextEffect {
       return { type: 'open_session', sessionId: action.session_id };
     case 'send_message':
       return { type: 'message_session', sessionId: action.session_id, text: action.text };
+    case 'capability':
+      return { type: 'capability', target: action.target, name: action.name, state: action.state };
     case 'open_url':
       return { type: 'open_url', url: action.url };
   }
@@ -307,8 +331,9 @@ export const defaultNextLabel = (action: NextAction): string => {
 
 /** The JSON-schema `action` property of `suggest_next_steps`, generated from the registry so the two never drift. */
 export function nextActionJsonSchema(): Record<string, unknown> {
-  const properties: Record<string, unknown> = { kind: { type: 'string', enum: NEXT_ACTION_KINDS } };
+  const properties: Record<string, unknown> = { kind: { type: 'string', enum: OFFERED_ACTION_KINDS } };
   for (const spec of Object.values(NEXT_ACTION_SPECS) as NextActionSpec[]) {
+    if (spec.internal) continue;
     for (const [name, param] of Object.entries(spec.params)) {
       if (properties[name]) continue;
       properties[name] = param.type === 'boolean'
@@ -321,7 +346,7 @@ export function nextActionJsonSchema(): Record<string, unknown> {
 
 /** One line per kind, for the tool description: `kind (param, param?)  summary`. */
 export function describeNextActions(): string {
-  return (Object.entries(NEXT_ACTION_SPECS) as Array<[string, NextActionSpec]>).map(([kind, spec]) => {
+  return (Object.entries(NEXT_ACTION_SPECS) as Array<[string, NextActionSpec]>).filter(([, spec]) => !spec.internal).map(([kind, spec]) => {
     const params = Object.entries(spec.params).map(([name, param]) => (param.required ? name : `${name}?`)).join(', ');
     return `- ${kind} (${params}): ${spec.summary}`;
   }).join('\n');

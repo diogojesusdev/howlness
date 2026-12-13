@@ -12,6 +12,11 @@ import CliTools from './CliTools.svelte';
 type Section = 'skills' | 'agents' | 'mcp' | 'cli';
 
 let section = $state<Section>('skills');
+$effect(() => {
+  if (!store.configureTarget) return;
+  section = store.configureTarget;
+  store.configureTarget = null;
+});
 /** On the Copilot backend, Skills and MCP show the CLI's own list first, and howlness's own library second. */
 let view = $state<'copilot' | 'howlness'>('copilot');
 

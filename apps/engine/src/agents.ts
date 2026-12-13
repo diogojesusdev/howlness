@@ -52,6 +52,8 @@ const TOOL_ALIASES: Record<string, string> = {
 
 const CUSTOM_TOOLS = new Set([
   'suggest_next_steps',
+  'list_capabilities',
+  'request_capability',
   'link_sessions',
   'read_my_notes',
   'set_goal',

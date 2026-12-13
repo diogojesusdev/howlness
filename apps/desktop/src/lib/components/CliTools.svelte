@@ -13,6 +13,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Select from '../ui/Select.svelte';
 import { api } from '../api';
+import { installCliTool } from '../cliTools';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -65,12 +66,8 @@ async function pick(tool: CliToolStatus, selected: string): Promise<void> {
 
 async function install(tool: CliToolStatus): Promise<void> {
   try {
-    installs[tool.id] = await api.post<CliToolInstallState>(`/api/cli-tools/${tool.id}/install`);
-    while (installs[tool.id]?.state === 'running') {
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      installs[tool.id] = await api.get<CliToolInstallState>(`/api/cli-tools/${tool.id}/install`);
-    }
-    if (installs[tool.id]?.state === 'done') {
+    const result = await installCliTool(tool.id, (state) => { installs[tool.id] = state; });
+    if (result.state === 'done') {
       store.toast('info', `${tool.name} installed`);
       await load();
     }

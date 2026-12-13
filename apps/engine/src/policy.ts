@@ -56,6 +56,9 @@ const WRITE_PATH_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', '
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
   'ask_user',
+  // They read names and states, or show the user a card: nothing changes until the user clicks.
+  'list_capabilities',
+  'request_capability',
   'suggest_next_steps',
   'link_sessions',
   'task',

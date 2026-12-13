@@ -156,6 +156,14 @@ export interface PlanBridge {
 /** The Artifacts tab of this session's repo/folder: what agents chose to keep in front of the user. */
 export type ArtifactBridge = ArtifactToolHost;
 
+/** The skills, MCP servers, agents and CLI tools the user switches in Customize: readable, and asked for through a card. Never writable. */
+export interface CapabilityBridge {
+  /** The detail of one kind (cli, skills, mcp, agents) or of all. */
+  list(kind?: string): string;
+  /** Shows the user a card for a change and returns what to tell the agent; the user's click applies it. */
+  request(input: unknown): string;
+}
+
 /** My Notes: the user's private document for this scope. Read-only to agents. */
 export interface NotesBridge {
   read(): Promise<string>;
@@ -255,6 +263,8 @@ export interface ToolHost extends ToolHostExtensions {
   artifacts?: ArtifactBridge;
   /** The user's My Notes for this scope (always present in production). */
   notes?: NotesBridge;
+  /** What can be switched on in Customize, and the request for it (always present in production). */
+  capabilities?: CapabilityBridge;
   /** Sets the emoji the session is shown with; throws when the value is not one. */
   setEmoji?(emoji: string): void;
 }
@@ -497,6 +507,44 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       },
     },
   ];
+
+  if (host.capabilities) {
+    const capabilities = host.capabilities;
+    tools.push(
+      {
+        name: 'list_capabilities',
+        label: 'List capabilities',
+        description:
+          'List the skills, MCP servers, agents and CLI tools (kubectl, aws, gh, git) this app has, whether each is on, and each CLI tool\'s mode. '
+          + 'The summary in your instructions was true when the session started; this is true now. Names, states and modes only: never secrets. '
+          + 'Use it before telling the user something is unavailable, or when a command was refused.',
+        promptSnippet: 'list_capabilities: what skills, MCP servers, agents and CLI tools exist and which are on, now.',
+        parameters: schema({ kind: { type: 'string', enum: ['all', 'cli', 'skills', 'mcp', 'agents'], description: 'Which kind to list; default all.' } }),
+        async execute(_callId: string, params: any) {
+          return text(capabilities.list(typeof params?.kind === 'string' ? params.kind : undefined));
+        },
+      },
+      {
+        name: 'request_capability',
+        label: 'Request a capability',
+        description:
+          'Ask the user to switch something on: a CLI tool\'s mode (disabled, read-only, read-write) or its installation, a skill, or an MCP server. '
+          + 'The user gets a card under your reply that states what the switch does and a button; nothing changes until they click, and you cannot change settings yourself. '
+          + 'Use it when a command was refused because a tool is off or read-only, or when a task needs a skill or server that is off. Ask for the least that does the job '
+          + '(read-only before read-write) and give a one-sentence reason. After the click you receive a message saying what happened. A CLI mode applies to this session at once; a skill or MCP server applies to new sessions.',
+        promptSnippet: 'request_capability: ask the user to switch a skill, MCP server or CLI tool on (a card they click).',
+        parameters: schema({
+          kind: { type: 'string', enum: ['cli', 'skill', 'mcp'], description: 'What to switch.' },
+          name: { type: 'string', description: 'The CLI tool id (kubectl, aws, gh, git), the skill name or the MCP server name, as list_capabilities prints it.' },
+          state: { type: 'string', description: 'For cli: disabled, read-only, read-write or installed. For skill and mcp: on.' },
+          reason: { type: 'string', description: 'One sentence: what you need it for.' },
+        }, ['kind', 'name', 'state', 'reason']),
+        async execute(_callId: string, params: any) {
+          return text(capabilities.request(params));
+        },
+      },
+    );
+  }
 
   if (host.notes) {
     const notes = host.notes;

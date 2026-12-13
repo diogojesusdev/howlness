@@ -126,6 +126,7 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
+import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
 import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
@@ -388,6 +389,7 @@ const canPlanWith = (preset: Preset): boolean => !preset.tools?.length || preset
 
 /** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
+  'list_capabilities', 'request_capability',
   'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
@@ -1452,6 +1454,7 @@ export class SessionHost {
         artifacts: artifactsAllowed,
         lead: !!leadRole(record),
         untrusted: true,
+        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools), !preset.tools?.length || preset.tools.includes('request_capability')),
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -2457,6 +2460,7 @@ export class SessionHost {
         nextSteps: mcp,
         lead: !!leadRole(record),
         untrusted: true,
+        capabilities: mcp ? capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
       if (record.copilotRecap) {
@@ -4576,6 +4580,12 @@ export class SessionHost {
     return lines.join('\n');
   }
 
+  /** The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). */
+  #showNextSteps(sessionId: string, steps: NextStep[]): void {
+    this.#timeline.append(sessionId, { kind: 'next', id: timelineItemId('n'), at: nowIso(), steps });
+    this.#hub.publish({ type: 'next_steps', sessionId, steps });
+  }
+
   #toolHost(record: SessionRecord): import('./pi/tools.js').ToolHost {
     const getLive = (): LiveSession => {
       const live = this.#live.get(record.id);
@@ -4646,15 +4656,16 @@ export class SessionHost {
       },
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
-      suggestNextSteps: (steps: NextStep[]) => {
-        this.#timeline.append(record.id, {
-          kind: 'next',
-          id: timelineItemId('n'),
-          at: nowIso(),
-          steps,
-        });
-        this.#hub.publish({ type: 'next_steps', sessionId: record.id, steps });
+      capabilities: {
+        list: (kind) => capabilityDetail(capabilitySnapshot(record.cwd, this.#settings.get().cliTools), kind),
+        request: (input) => {
+          const result = capabilityRequest(input, capabilitySnapshot(record.cwd, this.#settings.get().cliTools));
+          if (!result.ok) return `Not requested: ${result.error}`;
+          this.#showNextSteps(record.id, [result.step]);
+          return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;
+        },
       },
+      suggestNextSteps: (steps: NextStep[]) => this.#showNextSteps(record.id, steps),
       linkSessions: (sessionIds: string[], note?: string) => {
         this.#timeline.append(record.id, {
           kind: 'links',

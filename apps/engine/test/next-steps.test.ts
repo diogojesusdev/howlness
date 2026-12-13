@@ -46,7 +46,7 @@ describe('next-step action registry', () => {
 
   it('generates a schema that lists every kind and its params', () => {
     const schema = nextActionJsonSchema() as { properties: Record<string, { enum?: string[] }> };
-    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS);
+    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability'));
     for (const name of ['prompt', 'check', 'session_id', 'url', 'stage', 'draft']) expect(schema.properties[name]).toBeTruthy();
   });
 });

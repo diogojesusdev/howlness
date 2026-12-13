@@ -5,9 +5,10 @@
 
 <script lang="ts">
 import Button from '../ui/Button.svelte';
-import type { NextEffect, NextStepItem } from '@howlness/protocol';
+import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
-import { nextStepsHint, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
+import { applyCapability } from '../capabilityApply';
+import { nextStepsTitle, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, startStage } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
@@ -98,6 +99,13 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       return;
     case 'open_url':
       await openExternal(effect.url);
+      return;
+    case 'capability': {
+      // The user's click is the approval. The agent hears what was done, as a message from the user.
+      const told = await applyCapability(effect);
+      store.toast('info', told.split('. ')[0] ?? told);
+      await store.sendMessage(told, []);
+    }
   }
 }
 
@@ -139,7 +147,7 @@ async function runSelected() {
 {#if !hidden}
 <div class="hl-next" role="group" aria-label="Proposed next steps">
   <div class="hl-next-head">
-    <span class="hl-next-label">Next steps · {nextStepsHint(steps)}</span>
+    <span class="hl-next-label">{nextStepsTitle(steps)}</span>
     <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
   </div>
   <div class="hl-next-list">
@@ -156,9 +164,15 @@ async function runSelected() {
           </span>
           {#if where}<span class="hl-next-where">{where}</span>{/if}
         </button>
+        {#if plan.effect?.type === 'capability'}
+          {@const place = CAPABILITY_SECTION[plan.effect.target]}
+          <div class="hl-next-place">
+            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
+          </div>
+        {/if}
         {#if sent}
           <details class="hl-next-sent">
-            <summary>What will be sent</summary>
+            <summary>{plan.effect?.type === 'capability' ? 'Why it was asked' : 'What will be sent'}</summary>
             <div class="hl-next-prompt">{sent}</div>
           </details>
         {/if}
@@ -198,6 +212,7 @@ async function runSelected() {
     flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     padding-top: 1px; color: var(--faint); font: 10.5px var(--mono);
   }
+  .hl-next-place { padding: 0 8px 2px 29px; }
   .hl-next-sent { padding: 0 8px 3px 29px; }
   .hl-next-sent > summary {
     display: inline-flex; align-items: center; list-style: none; cursor: pointer;

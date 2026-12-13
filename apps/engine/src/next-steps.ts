@@ -3,6 +3,7 @@ import {
   NEXT_STEP_GROUP_MAX,
   NEXT_STEP_HINT_MAX,
   defaultNextLabel,
+  describeCapabilityChange,
   isHttpUrl,
   isOpenSpecAction,
   parseNextAction,
@@ -43,6 +44,10 @@ export function normalizeNextSteps(
     const parsed = parseNextAction(candidate);
     if (!parsed.ok) {
       errors.push(`${at}: ${parsed.error}`);
+      return;
+    }
+    if (parsed.action.kind === 'capability') {
+      errors.push(`${at}: use request_capability to ask for a setting to be switched`);
       return;
     }
     const refused = openSpecRefusal(parsed.action, options.openspec);
@@ -99,5 +104,6 @@ function describe(action: NextAction): string {
     case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_change': return `Open the change${effect.change ? ` ${effect.change}` : ''}`;
     case 'open_url': return isHttpUrl(effect.url) ? effect.url : '';
+    case 'capability': return describeCapabilityChange(effect);
   }
 }

@@ -489,6 +489,34 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForAssistant(session.id);
   }, 60_000);
 
+  it('lets an agent ask for a capability: the user gets a card, nothing changes, and a settled request is refused', async () => {
+    const asked = await createSession('[call request_capability {"kind":"cli","name":"kubectl","state":"read-write","reason":"Restart the stuck pod."}] asked');
+    const card = await waitForItem(harness, asked.id, (item) => item.kind === 'next');
+    expect(card.steps).toHaveLength(1);
+    expect(card.steps[0]).toMatchObject({
+      label: 'Set kubectl to read/write',
+      action: { kind: 'capability', target: 'cli', name: 'kubectl', state: 'read-write' },
+    });
+    expect(card.steps[0].hint).toContain('including ones that change things or delete them');
+    const tool = await waitForItem(harness, asked.id, (item) => item.kind === 'tool' && item.name === 'request_capability' && !!item.resultText);
+    expect(tool.resultText).toContain('Nothing has changed yet');
+    // the request changed nothing: kubectl still has its default mode
+    const tools = await harness.api<{ tools: Array<{ id: string; mode: string }> }>('GET', '/api/cli-tools');
+    expect(tools.tools.find((item) => item.id === 'kubectl')?.mode).toBe('read-only');
+    await waitForAssistant(asked.id);
+
+    const settled = await createSession('[call request_capability {"kind":"cli","name":"kubectl","state":"read-only","reason":"Look at pods."}] settled');
+    const refused = await waitForItem(harness, settled.id, (item) => item.kind === 'tool' && item.name === 'request_capability' && !!item.resultText);
+    expect(refused.resultText).toContain('already read-only');
+    await waitForAssistant(settled.id);
+
+    const listed = await createSession('[call list_capabilities {"kind":"cli"}] listed');
+    const list = await waitForItem(harness, listed.id, (item) => item.kind === 'tool' && item.name === 'list_capabilities' && !!item.resultText);
+    expect(list.resultText).toContain('kubectl: read-only (default)');
+    expect(list.resultText).not.toContain('Skills');
+    await waitForAssistant(listed.id);
+  }, 90_000);
+
   it('refuses OpenSpec next steps in a folder that does not use OpenSpec', async () => {
     const session = await createSession('[next-spec] what now?');
     const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'suggest_next_steps' && !!item.resultText);

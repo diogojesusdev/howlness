@@ -583,7 +583,7 @@ Other read commands that help: \`top pods\`, \`rollout status|history\`, \`expla
 
 ## When something is refused
 
-Read the refusal. If the CLI is off or read-only and the task needs more, do not look for a way around it: say which command you need and why, and ask the user to switch kubectl in Customize → CLI tools. For changes, show the exact command and what it will do before running it, name the context and namespace, and prefer \`--dry-run=server\` first.`;
+Read the refusal. If the CLI is off or read-only and the task needs more, do not look for a way around it: say which command you need and why, and call \`request_capability\` (kind cli, name kubectl, the least mode that does the job) so the user gets a card to click; you cannot switch it yourself. For changes, show the exact command and what it will do before running it, name the context and namespace, and prefer \`--dry-run=server\` first.`;
 
 const AWS_SKILL = `# AWS with the aws CLI
 
@@ -608,7 +608,7 @@ Use the \`aws\` CLI from the shell. Howlness lets the user set it to **off**, **
 
 ## When something is refused
 
-Do not look for a way around it. Say which command you need and why, and ask the user to switch the AWS CLI to read/write in Customize → CLI tools. For changes, name the account (\`get-caller-identity\`), region and resource, and use \`--dry-run\` where the service has it.`;
+Do not look for a way around it. Say which command you need and why, and call \`request_capability\` (kind cli, name aws, state read-write) so the user gets a card to click; you cannot switch it yourself. For changes, name the account (\`get-caller-identity\`), region and resource, and use \`--dry-run\` where the service has it.`;
 
 const GITHUB_SKILL = `# GitHub with the gh CLI
 
@@ -631,7 +631,7 @@ Use the \`gh\` CLI from the shell. Howlness lets the user set it to **off**, **r
 
 ## When something is refused
 
-Do not look for a way around it. Say which command you need and why, and ask the user to switch the GitHub CLI to read/write in Customize → CLI tools. Before a change that others will see (a comment, a review, a merge), show the exact text and target and wait for the user's go-ahead.`;
+Do not look for a way around it. Say which command you need and why, and call \`request_capability\` (kind cli, name gh, state read-write) so the user gets a card to click; you cannot switch it yourself. Before a change that others will see (a comment, a review, a merge), show the exact text and target and wait for the user's go-ahead.`;
 
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {

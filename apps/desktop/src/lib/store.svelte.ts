@@ -122,6 +122,13 @@ class Store {
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
   tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
+  /** A Customize tab to show when the page opens (a link or card pointing at it); the page clears it once shown. */
+  configureTarget = $state<'skills' | 'agents' | 'mcp' | 'cli' | null>(null);
+  /** Opens Customize on one of its tabs. */
+  openCustomize(section: 'skills' | 'agents' | 'mcp' | 'cli'): void {
+    this.configureTarget = section;
+    this.tab = 'configure';
+  }
   scopeView = $state<Tab>('sessions');
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
   pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);

@@ -53,6 +53,8 @@ export function stepScope(effect: NextEffect, sessionChange?: string): string {
       return 'another session';
     case 'open_url':
       return 'link';
+    case 'capability':
+      return 'setting';
   }
 }
 
@@ -78,6 +80,11 @@ export function toggleStepSelection(steps: NextStepItem[], selected: ReadonlySet
   if (!group) return next;
   for (const step of steps) if (step.label !== label && step.group === group) next.delete(step.label);
   return next;
+}
+
+/** The card's header: what the steps are, so a request for a setting does not read as a suggestion. */
+export function nextStepsTitle(steps: NextStepItem[]): string {
+  return steps.length > 0 && steps.every((step) => step.action?.kind === 'capability') ? 'Needs your OK' : `Next steps · ${nextStepsHint(steps)}`;
 }
 
 /** How the card's header says what a click picks: one of one group's options, one per group, or any number. */
