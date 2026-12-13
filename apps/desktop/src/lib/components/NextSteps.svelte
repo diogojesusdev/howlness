@@ -1,8 +1,3 @@
-<script module lang="ts">
-  /** Blocks the user dismissed, by timeline item id: a re-created block of the same turn stays hidden. */
-  const dismissedBlocks = new Set<string>();
-</script>
-
 <script lang="ts">
 import Button from '../ui/Button.svelte';
 import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
@@ -28,9 +23,6 @@ let busy = $state(false);
 /** Labels of the steps picked so far; a click toggles, "Run selected" executes. */
 let selected = $state<Set<string>>(new Set());
 let ran = $state<Set<string>>(new Set());
-/** Dismiss hides this block for its turn: the id remembers that across a re-render of the same turn. */
-let dismissedHere = $state(false);
-const hidden = $derived(dismissedHere || (!!id && dismissedBlocks.has(id)));
 
 const sessionChange = $derived(store.session(store.sessionId ?? '')?.openspec?.change);
 const plans = $derived(steps.map((step) => {
@@ -46,11 +38,6 @@ const picked = $derived(steps.filter((step) => selected.has(step.label)));
 
 function toggle(label: string) {
   selected = toggleStepSelection(steps, selected, label);
-}
-
-function dismiss() {
-  dismissedHere = true;
-  if (id) dismissedBlocks.add(id);
 }
 
 /** The change an OpenSpec effect works on: its own, or the one of this session. */
@@ -144,11 +131,9 @@ async function runSelected() {
 }
 </script>
 
-{#if !hidden}
 <div class="hl-next" role="group" aria-label="Proposed next steps">
   <div class="hl-next-head">
     <span class="hl-next-label">{nextStepsTitle(steps)}</span>
-    <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
   </div>
   <div class="hl-next-list">
     {#each plans as { step, plan, where, sent } (step.label)}
@@ -156,7 +141,7 @@ async function runSelected() {
         <button type="button" class="hl-next-pick" aria-pressed={selected.has(step.label)} disabled={busy || !plan.effect}
           title={plan.problem ?? step.prompt} onclick={() => toggle(step.label)}>
           <span class="hl-next-icon">
-            {#if busy && selected.has(step.label)}<Spinner size={12} />{:else}<Icon name={selected.has(step.label) || ran.has(step.label) ? 'check' : plan.icon} size={14} />{/if}
+            {#if busy && selected.has(step.label)}<Spinner size={12} />{:else}<Icon name={selected.has(step.label) || ran.has(step.label) ? 'check' : plan.icon} size={12} />{/if}
           </span>
           <span class="hl-next-text">
             <span class="hl-next-title">{step.label}</span>
@@ -186,18 +171,17 @@ async function runSelected() {
     </div>
   {/if}
 </div>
-{/if}
 
 <style>
-  .hl-next { border: 1px dashed var(--border-strong); padding: 5px 7px 6px; display: grid; gap: 4px; background: #1d1a16; }
-  .hl-next-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-  .hl-next-label { flex: 1; font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .hl-next { border: 1px dashed var(--border-strong); padding: 3px 5px 4px; display: grid; gap: 3px; background: #1d1a16; }
+  .hl-next-head { display: flex; align-items: center; gap: 8px; }
+  .hl-next-label { flex: 1; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
   /* Side by side when the thread is wide enough for two or more readable cards, one column when it is not. */
-  .hl-next-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 4px; align-items: start; }
+  .hl-next-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 3px; align-items: start; }
   .hl-next-step { min-width: 0; border: 1px solid var(--border); background: rgba(240, 228, 212, 0.02); }
   .hl-next-step.on { border-color: rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.08); }
   .hl-next-pick {
-    display: flex; align-items: flex-start; gap: 7px; width: 100%; padding: 4px 8px 2px;
+    display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 2px 6px 1px;
     border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
   .hl-next-pick:hover:not(:disabled) { background: rgba(240, 228, 212, 0.04); }
@@ -206,17 +190,17 @@ async function runSelected() {
   .hl-next-icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--muted); }
   .hl-next-step.on .hl-next-icon { color: var(--accent); }
   .hl-next-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-  .hl-next-title { font-size: 12.5px; font-weight: 600; }
-  .hl-next-hint { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+  .hl-next-title { font-size: 11.5px; font-weight: 600; line-height: 1.35; }
+  .hl-next-hint { color: var(--muted); font-size: 10.5px; line-height: 1.3; }
   .hl-next-where {
     flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding-top: 1px; color: var(--faint); font: 10.5px var(--mono);
+    padding-top: 1px; color: var(--faint); font: 9.5px var(--mono);
   }
-  .hl-next-place { padding: 0 8px 2px 29px; }
-  .hl-next-sent { padding: 0 8px 3px 29px; }
+  .hl-next-place { padding: 0 6px 1px 25px; }
+  .hl-next-sent { padding: 0 6px 2px 25px; }
   .hl-next-sent > summary {
     display: inline-flex; align-items: center; list-style: none; cursor: pointer;
-    color: var(--faint); font: 10.5px var(--mono);
+    color: var(--faint); font: 9.5px var(--mono);
   }
   .hl-next-sent > summary::-webkit-details-marker { display: none; }
   .hl-next-sent > summary::before { content: '▸'; margin-right: 5px; font-size: 10px; }
