@@ -18,7 +18,7 @@ describe('permission classification', () => {
   });
 
   it('always allows our own tools', () => {
-    for (const tool of ['ask_user', 'answer_question', 'task', 'suggest_next_steps', 'start_session']) {
+    for (const tool of ['ask_user', 'answer_question', 'task', 'suggest_next_steps', 'start_session', 'message_session', 'stop_session']) {
       expect(classify(tool, {}, policy, new Set())).toBe('allow');
     }
   });

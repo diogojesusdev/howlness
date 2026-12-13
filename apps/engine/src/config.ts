@@ -83,7 +83,8 @@ const INSTRUCTIONS_ARE_BINDING = 'The repository\'s own instruction files (AGENT
 /** The parallel cap the engine enforces, so a session sees the budget before it is refused. */
 const PARALLEL_SESSIONS_RULE = 'Sessions count against a parallel limit: count every session working in this scope, whatever started it '
   + '(list_sessions prints "Working sessions: n of cap"). At the cap, hand the work to an existing session with message_session or '
-  + 'ask the user which to sequence; never start another.';
+  + 'ask the user which to sequence; never start another. A session whose work is superseded, or that is drowning the machine, can '
+  + 'be stopped with stop_session: that ends its turn, so its in-flight reasoning is lost but the files it already wrote stay.';
 
 /**
  * Built-in presets. Prompts are deliberately short: each names the job, the
@@ -104,7 +105,8 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
       + '(read_session, read_session_artifacts), messaged (message_session), waited for (wait_for_session) and configured '
-      + '(configure_session) by id or by the session link the app copies. '
+      + '(configure_session) by id or by the session link the app copies; a running one can be steered into with '
+      + 'message_session\'s immediate: true, or stopped with stop_session, which keeps its files. '
       + PARALLEL_SESSIONS_RULE,
   },
   {
@@ -153,8 +155,9 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'add the skills a job needs with its skills argument. Write each prompt so it '
       + 'stands on its own: goal, context, files, constraints and definition of done. Use task when you need an answer inside '
       + 'this turn, start_session for work that should keep going in the background, message_session to give an idle session '
-      + 'more work or context (never one that is working or waits for the user\'s answer, and never to answer a question for '
-      + 'the user), and list_sessions to see what exists and which presets, skills, models, efforts and modes you can choose from '
+      + 'more work or context, or with immediate: true to steer one that is working (never one that waits for the user\'s '
+      + 'answer, and never to answer a question for the user); stop_session stops a session whose work is superseded, and the '
+      + 'files it already wrote stay. Use list_sessions to see what exists and which presets, skills, models, efforts and modes you can choose from '
       + '(start_session and configure_session take model, effort and mode). Read what a session did with read_session and '
       + 'read_session_artifacts before you report it; wait_for_session blocks this turn when you need a result now. Start one session '
       + 'per turn, then end your turn; at most 3 sessions started or messaged per user message. Messages that start with '

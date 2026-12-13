@@ -23,6 +23,8 @@ import {
   MAX_TURN_ARCHIVES,
   MAX_TURN_RENAMES,
   messageRefusal,
+  steerRefusal,
+  stopRefusal,
   DEFAULT_MAX_PARALLEL_SESSIONS,
   MAX_COORDINATED_SESSIONS,
   MAX_PARALLEL_SESSIONS,
@@ -184,6 +186,28 @@ describe('who may be messaged, renamed or archived', () => {
     expect(messageRefusal(me, null)).toBe('there is no session with this id');
     expect(messageRefusal(me, target({ id: 'o' }))).toBe('that is this session; just answer here');
     expect(messageRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
+  });
+
+  it('steers only a session that is working, and never one that waits for an answer', () => {
+    expect(steerRefusal(me, target({ running: true }))).toBeNull();
+    expect(steerRefusal(me, target())).toBeNull();
+    expect(steerRefusal(me, target({ waitingOn: 'Which approach?' })))
+      .toBe('that session waits for the user\'s answer to "Which approach?". Only the user answers it: tell them to answer it in that session');
+    expect(steerRefusal(me, target({ id: 'o' }))).toBe('that is this session; just answer here');
+    expect(steerRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
+    expect(steerRefusal(me, null)).toBe('there is no session with this id');
+  });
+
+  it('stops a working session of its own scope, and refuses itself, idle, temporary and foreign ones', () => {
+    expect(stopRefusal(me, target({ running: true }))).toBeNull();
+    // A session waiting for an answer is still running a turn: stopping it settles the question.
+    expect(stopRefusal(me, target({ running: true, waitingOn: 'q' }))).toBeNull();
+    expect(stopRefusal(me, target({ id: 'o', running: true }))).toBe('that is this session; you cannot stop your own turn');
+    expect(stopRefusal(me, target())).toBe('it is not running a turn right now, so there is nothing to stop');
+    expect(stopRefusal(me, target({ running: true, temporary: true }))).toMatch(/^it is a temporary session/);
+    expect(stopRefusal(me, target({ running: true, archivedAt: NOW }))).toMatch(/archived/);
+    expect(stopRefusal(me, target({ running: true, scopeId: 'other' }))).toBe('no session with this id belongs to this repo or folder');
+    expect(stopRefusal(me, null)).toBe('no session with this id belongs to this repo or folder');
   });
 
   it('never archives a running or waiting session or itself; renames any of its scope itself included', () => {

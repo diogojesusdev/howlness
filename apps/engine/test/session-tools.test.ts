@@ -12,7 +12,8 @@ const catalog = {
 function makeBridge(overrides: Partial<SessionBridge> = {}): SessionBridge {
   return {
     startSession: vi.fn(async () => 's1'),
-    messageSession: vi.fn(async () => undefined),
+    messageSession: vi.fn(async () => 'started' as const),
+    stopSession: vi.fn(async ({ sessionId }: { sessionId: string }) => ({ id: sessionId, title: 'Other work' })),
     renameSession: vi.fn(),
     archiveSessions: vi.fn(),
     sessionRoster: () => [{ id: 's2', title: 'Other work', state: 'idle', branch: null }],
@@ -240,10 +241,39 @@ describe('session tools', () => {
     it('messages any session with notify_me, and says how the answer comes back', async () => {
       const { bridge, tools } = full();
       const sent = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 'howlness:session/s7', text: 'Check the parser', notify_me: true }));
-      expect(bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Check the parser', notifyMe: true });
+      expect(bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Check the parser', notifyMe: true, immediate: false });
       expect(sent).toMatch(/arrives as your next message/);
       const plain = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 's8', text: 'FYI' }));
       expect(plain).toMatch(/wait_for_session/);
+    });
+
+    it('says how immediate delivery landed: steered, queued, or its turn started', async () => {
+      const steer = full({ messageSession: vi.fn(async () => 'steer' as const) });
+      expect(outputOf(await findTool(steer.tools, 'message_session').execute('c', { session_id: 's7', text: 'Use the other approach', immediate: true })))
+        .toMatch(/^Steered: the text is injected into the turn it is running now/);
+      expect(steer.bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Use the other approach', notifyMe: false, immediate: true });
+      const queued = full({ messageSession: vi.fn(async () => 'queued' as const) });
+      expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'Later' , immediate: true })))
+        .toMatch(/^Queued: it is not running a turn right now/);
+      const started = full({ messageSession: vi.fn(async () => 'started' as const) });
+      expect(outputOf(await findTool(started.tools, 'message_session').execute('c', { session_id: 's7', text: 'Now', immediate: true })))
+        .toMatch(/^Sent: it was not running, so the text starts its turn now/);
+      // A plain message keeps its wording: the delivery note is for immediate only.
+      expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'FYI' }))).toMatch(/^Message sent\./);
+    });
+
+    it('stops a working session by id or link, and reports a refusal as the engine phrased it', async () => {
+      const { bridge, tools } = full({ stopSession: vi.fn(async () => ({ id: 't1', title: 'Slow session' })) });
+      expect(outputOf(await findTool(tools, 'stop_session').execute('c', { session_id: 'howlness:session/t1' })))
+        .toBe('Stopped "Slow session" (t1). Its uncommitted work stays in its worktree; the turn\'s in-flight reasoning is lost. Message it again when you know what to do.');
+      expect(bridge.stopSession).toHaveBeenCalledWith({ sessionId: 't1' });
+      expect(outputOf(await findTool(tools, 'stop_session').execute('c', { session_id: 'not a link' }))).toMatch(/^Not stopped: give session_id/);
+      const refusing = full({ stopSession: vi.fn(async () => { throw new Error('it is not running a turn right now, so there is nothing to stop'); }) });
+      expect(outputOf(await findTool(refusing.tools, 'stop_session').execute('c', { session_id: 't1' })))
+        .toBe('Not stopped: it is not running a turn right now, so there is nothing to stop. Tell the user rather than retrying blindly.');
+      // A session with no way to stop others is told so instead of the tool failing on a missing method.
+      expect(outputOf(await findTool(createCustomTools(makeHost(makeBridge({ stopSession: undefined }))), 'stop_session').execute('c', { session_id: 't1' })))
+        .toBe('Not stopped: this session cannot stop other sessions. Tell the user.');
     });
 
     it('passes model, effort, mode and backend when it starts or configures a session', async () => {
@@ -271,7 +301,7 @@ describe('session tools', () => {
 
   it('gives every session the tools to coordinate other sessions', () => {
     const tools = createCustomTools(makeHost(makeBridge()));
-    for (const name of ['start_session', 'message_session', 'rename_session', 'archive_sessions', 'list_sessions']) {
+    for (const name of ['start_session', 'message_session', 'stop_session', 'rename_session', 'archive_sessions', 'list_sessions']) {
       expect(tools.some((entry) => entry.name === name)).toBe(true);
     }
   });

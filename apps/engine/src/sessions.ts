@@ -68,6 +68,7 @@ import {
   type ArchiveOutcome,
   type AskUserReply,
   type AskUserRequest,
+  type MessageDelivery,
   type NextStep,
   type SessionCatalog,
   type SessionPart,
@@ -86,6 +87,8 @@ import {
   LEAD_KEPT,
   leadRole,
   messageRefusal,
+  stopRefusal,
+  steerRefusal,
   oneLine,
   parallelSessionCap,
   parentQuestion,
@@ -1453,6 +1456,11 @@ export class SessionHost {
       retry?: boolean;
       /** The page's own id for this prompt: echoed on the queued item or the timeline item that replaces its optimistic row. */
       clientId?: string;
+      /**
+       * Queue it even when the session is idle, instead of starting a turn: a steer with no turn to steer
+       * (message_session with immediate) leaves its text for the session's next turn, and says so.
+       */
+      queueOnly?: boolean;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -1466,6 +1474,7 @@ export class SessionHost {
       // The user is involved again: leads get a fresh allowance of recoveries.
       if (record.recoveries) { record.recoveries = 0; this.#save(); }
     }
+    if (options.queueOnly) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender, options.clientId) };
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running || live.starting) {
       if (mode === 'steer' && live.running) {
@@ -3852,8 +3861,9 @@ export class SessionHost {
     const scope = () => this.#scopes.get(record.scopeId);
     // The orchestrator hears every session it messages, a change master included. A change master
     // handing work to the orchestrator does not wait for it: that could be a loop.
-    const sendTo = async (sessionId: string, text: string, notifyMe: boolean): Promise<void> => {
-      const refused = messageRefusal(record, this.#coordinated(sessionId));
+    const sendTo = async (sessionId: string, text: string, notifyMe: boolean, immediate = false): Promise<MessageDelivery> => {
+      // Steering is for a session that is working; a message is refused to one (or to one that waits on an answer).
+      const refused = immediate ? steerRefusal(record, this.#coordinated(sessionId)) : messageRefusal(record, this.#coordinated(sessionId));
       if (refused) throw new Error(refused);
       const target = this.#records.get(sessionId)!;
       const subscribe = (notifyMe || record.kind === 'orchestrator')
@@ -3863,11 +3873,20 @@ export class SessionHost {
         this.#watchFailures(record, sessionId);
       }
       this.#sentBySession.add(sessionId);
+      let delivery: MessageDelivery;
       try {
-        await this.message(sessionId, text, [], {
+        const wasRunning = this.#live.get(sessionId)?.running === true;
+        // The Copilot CLI cannot take text mid-turn (its steer is refused), so it queues like any other message.
+        const steering = immediate && wasRunning && target.backend !== 'copilot';
+        // A steer with no turn to steer is left in the queue for its next turn rather than starting one behind the agent's back.
+        const queueOnly = immediate && !wasRunning;
+        const result = await this.message(sessionId, text, [], {
+          ...(steering ? { mode: 'steer' as const } : {}),
+          ...(queueOnly ? { queueOnly: true } : {}),
           from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
           sender: this.#senderOf(record),
         });
+        delivery = result.queued ? 'queued' : steering ? 'steer' : 'started';
       } catch (error) {
         if (subscribe) this.#reports.unask(sessionId, record.id);
         this.#sentBySession.delete(sessionId);
@@ -3878,6 +3897,7 @@ export class SessionHost {
       this.#save();
       this.#publishSummary(target);
       this.#refreshContacts();
+      return delivery;
     };
     return {
       ...this.#contributedTools(record),
@@ -3981,7 +4001,15 @@ export class SessionHost {
           if (notifyMe) this.#watchFailures(record, created.record.id);
           return created.record.id;
         },
-        messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
+        messageSession: ({ sessionId, text, notifyMe, immediate }) => sendTo(sessionId, text, notifyMe === true, immediate === true),
+        stopSession: async ({ sessionId }) => {
+          const refused = stopRefusal(record, this.#coordinated(sessionId));
+          if (refused) throw new Error(refused);
+          const target = this.#records.get(sessionId)!;
+          const title = target.title;
+          await this.abort(sessionId);
+          return { id: target.id, title };
+        },
         orchestratorId: leadRole(record) === 'change master'
           ? async () => {
             const target = scope();
@@ -4363,6 +4391,7 @@ export class SessionHost {
       kind: record.kind,
       archivedAt: record.archivedAt ?? null,
       running: this.#live.get(id)?.running ?? false,
+      temporary: record.temporary === true,
       waitingOn: question?.question ?? (approval ? `approval of ${approval.title ?? 'a tool call'}` : null),
       waitingOnSession: question?.askedOf ? { id: question.askedOf.sessionId, title: question.askedOf.title } : null,
     };

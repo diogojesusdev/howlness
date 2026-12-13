@@ -52,6 +52,10 @@ export interface SubagentResult {
   text: string;
 }
 
+/** How text sent to another session reached it: steered into the running turn, queued for its next turn, or it was not
+ *  working and the message started its turn. */
+export type MessageDelivery = 'steer' | 'queued' | 'started';
+
 /**
  * What a session can do to the other sessions of its scope. The methods throw
  * an Error whose message says why an action was refused; the tools turn it
@@ -79,8 +83,14 @@ export interface SessionBridge {
     /** Hear when its first turn ends (orchestrators always do). */
     notifyMe?: boolean;
   }): Promise<string>;
-  /** `notifyMe`: the target's next turn end arrives as this session's next message. */
-  messageSession(input: { sessionId: string; text: string; notifyMe?: boolean }): Promise<void>;
+  /**
+   * `notifyMe`: the target's next turn end arrives as this session's next message.
+   * `immediate`: steer the text into the target's running turn instead of waiting for it to finish.
+   * Returns what happened to the text: steered mid-turn, queued for its next turn, or started its turn.
+   */
+  messageSession(input: { sessionId: string; text: string; notifyMe?: boolean; immediate?: boolean }): Promise<MessageDelivery | void>;
+  /** Ends the turn `sessionId` is running, as the user's Stop button does; resolves with what was stopped. */
+  stopSession?(input: { sessionId: string }): Promise<{ id: string; title: string }>;
   /**
    * Set only for a change master: the id of the workspace's orchestrator (created on
    * the first need), where it hands work that is outside its change.
@@ -947,19 +957,21 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         description:
           'Send a message to another session, as the user would type it; it continues that session and is shown there as coming '
           + 'from this session. Any session in any repo or folder, by id or by the session link the app copies. The call '
-          + 'returns immediately and does not wait for an answer. Never for a session that is working or waits for the user\'s '
-          + 'answer (the tool refuses both and says why), and never to answer a question for the user. The other session does not '
-          + 'see your conversation: write the whole request. '
+          + 'returns immediately and does not wait for an answer. Never for a session that waits for the user\'s answer, and never '
+          + 'to answer a question for the user. A session that is working refuses a message too, unless immediate is true: then the '
+          + 'text is injected into its running turn (a steer), which it sees without waiting for the turn to end. When it is not '
+          + 'running, immediate falls back to its next message. The other session does not see your conversation: write the whole request. '
           + (coordinator
             ? 'Then end your turn: when that session finishes, its last message arrives as the next message. '
             : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here). ')
           + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`
           + PARALLEL_LIMIT_NOTE,
-        promptSnippet: 'message_session: hand work or context to another idle session, any scope (async; notify_me or wait_for_session for the reply).',
+        promptSnippet: 'message_session: hand work or context to another idle session, or steer a running one with immediate: true, any scope (async; notify_me or wait_for_session for the reply).',
         parameters: schema({
           session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
           text: { type: 'string', description: 'The whole request, as the user would write it.' },
           notify_me: { type: 'boolean', description: `Hear when it ends its next turn: its last message arrives as your next message${coordinator ? ' (always on for orchestrators)' : ''}.` },
+          immediate: { type: 'boolean', description: 'Deliver now, injected into its running turn (as the user\'s Steer does), instead of waiting for that turn to end. Falls back to its next message when it is not running.' },
         }, ['session_id', 'text']),
         async execute(_callId: string, params: any) {
           const sessionId = sessionIdOf(params.session_id);
@@ -969,17 +981,58 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           if (refused) return text(`Not sent: ${refused}`);
           try {
             const notifyMe = coordinator || params.notify_me === true;
-            await bridge.messageSession({ sessionId, text: body, notifyMe });
-            return text(coordinator
-              ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
-                + 'turn needs, then end your turn without calling other tools.'
+            const immediate = params.immediate === true;
+            const delivery: MessageDelivery = (await bridge.messageSession({ sessionId, text: body, notifyMe, immediate }))
+              ?? (immediate ? 'queued' : 'started');
+            // A plain message keeps the wording it always had; with immediate the result says what happened to the text.
+            if (!immediate) {
+              return text(coordinator
+                ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
+                  + 'turn needs, then end your turn without calling other tools.'
+                : notifyMe
+                  ? 'Message sent. When that session ends its turn, its last message arrives as your next message; end your turn to receive it, '
+                    + 'or call wait_for_session to block until then.'
+                  : 'Message sent. Call wait_for_session to block until it answers, or read_session later.');
+            }
+            const follow = coordinator
+              ? ' When that session finishes you get its last message as a new message; send any other message this turn needs, then end your turn.'
               : notifyMe
-                ? 'Message sent. When that session ends its turn, its last message arrives as your next message; end your turn to receive it, '
-                  + 'or call wait_for_session to block until then.'
-                : 'Message sent. Call wait_for_session to block until it answers, or read_session later.');
+                ? ' When that session ends its turn, its last message arrives as your next message; end your turn to receive it, or call wait_for_session.'
+                : ' Call wait_for_session to block until it answers, or read_session later.';
+            return text(delivery === 'steer'
+              ? `Steered: the text is injected into the turn it is running now, so it sees it without waiting for that turn to end.${follow}`
+              : delivery === 'queued'
+                ? 'Queued: it is not running a turn right now, so this becomes its next message; nothing runs until its next turn.'
+                : `Sent: it was not running, so the text starts its turn now.${follow}`);
           } catch (error) {
             bridge.release?.('message');
             return text(`Could not message that session: ${failure(error)}. Do not retry it blindly: tell the user, or fix what this says.`);
+          }
+        },
+      },
+      {
+        name: 'stop_session',
+        label: 'Stop a session',
+        description:
+          'Stop the turn another session of this scope is running, as the user\'s Stop button does. The turn ends at once and the '
+          + 'session is interrupted: the reasoning in flight is lost, its files are not (uncommitted work stays in its worktree). '
+          + 'Use it to free the machine when too many sessions run at once, or to stop work that is superseded or has gone wrong; '
+          + 'then message it again when you know what it should do instead. It refuses this session itself, an idle session, a '
+          + 'temporary one, and a session of another repo or folder.',
+        promptSnippet: 'stop_session: end the turn another session of this scope is running, as the Stop button does (its files stay; its reasoning does not).',
+        parameters: schema({
+          session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
+        }, ['session_id']),
+        async execute(_callId: string, params: any) {
+          const sessionId = sessionIdOf(params.session_id);
+          if (!sessionId) return text('Not stopped: give session_id: a session id from list_sessions or your state, or the session link the app copies, then call stop_session again.');
+          if (!bridge.stopSession) return text('Not stopped: this session cannot stop other sessions. Tell the user.');
+          try {
+            const stopped = await bridge.stopSession({ sessionId });
+            return text(`Stopped "${oneLine(stopped.title, 80)}" (${stopped.id}). Its uncommitted work stays in its worktree; `
+              + 'the turn\'s in-flight reasoning is lost. Message it again when you know what to do.');
+          } catch (error) {
+            return text(`Not stopped: ${failure(error)}. Tell the user rather than retrying blindly.`);
           }
         },
       },

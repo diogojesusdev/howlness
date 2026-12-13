@@ -207,10 +207,22 @@ export interface CoordinatedSession {
   archivedAt?: string | null;
   /** True while a turn runs. */
   running: boolean;
+  /** A scratch session with no repo or folder of its own, made to be thrown away. */
+  temporary?: boolean;
   /** The question or approval the session waits on, or null. */
   waitingOn: string | null;
   /** The session a question was asked of instead of the user (ask_user with ask="parent"), or null. */
   waitingOnSession?: { id: string; title: string } | null;
+}
+
+/** Why `target` cannot take a message because it waits for an answer already (null when it does not wait). */
+function waitingRefusal(target: CoordinatedSession): string | null {
+  if (!target.waitingOn) return null;
+  const asked = target.waitingOnSession;
+  if (!asked) {
+    return `that session waits for the user's answer to "${oneLine(target.waitingOn, 200)}". Only the user answers it: tell them to answer it in that session`;
+  }
+  return `that session waits for "${oneLine(asked.title, 80)}" (${asked.id}) to answer "${oneLine(target.waitingOn, 200)}". It asked that session instead of the user, so only that session answers it`;
 }
 
 /**
@@ -223,14 +235,35 @@ export function messageRefusal(by: { id: string; scopeId: string }, target: Coor
   if (!target) return 'there is no session with this id';
   if (target.id === by.id) return 'that is this session; just answer here';
   if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
-  if (target.waitingOn) {
-    const asked = target.waitingOnSession;
-    if (!asked) {
-      return `that session waits for the user's answer to "${oneLine(target.waitingOn, 200)}". Only the user answers it: tell them to answer it in that session`;
-    }
-    return `that session waits for "${oneLine(asked.title, 80)}" (${asked.id}) to answer "${oneLine(target.waitingOn, 200)}". It asked that session instead of the user, so only that session answers it`;
-  }
+  const waiting = waitingRefusal(target);
+  if (waiting) return waiting;
   if (target.running) return 'that session is working right now. Wait for its result before you send it a message, or tell the user';
+  return null;
+}
+
+/**
+ * Why `by` may not steer `target` (a message delivered into the running turn), or null when it may. The
+ * same rules as a message, except that working is exactly what steering is for; a session waiting on an
+ * answer still refuses, because a steer would sit behind that answer.
+ */
+export function steerRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
+  if (!target) return 'there is no session with this id';
+  if (target.id === by.id) return 'that is this session; just answer here';
+  if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
+  return waitingRefusal(target);
+}
+
+/**
+ * Why `by` may not stop `target`'s running turn, or null when it may: a session of its own scope that is
+ * working right now, and not a scratch (temporary) one. Stopping a session that waits for an answer is
+ * allowed: the stop settles its question and ends the turn.
+ */
+export function stopRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
+  if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
+  if (target.id === by.id) return 'that is this session; you cannot stop your own turn';
+  if (target.temporary) return 'it is a temporary session, made to be thrown away: leave it to finish, or archive it once it is done';
+  if (target.archivedAt) return 'it is archived, so it is not running anything';
+  if (!target.running) return 'it is not running a turn right now, so there is nothing to stop';
   return null;
 }
 

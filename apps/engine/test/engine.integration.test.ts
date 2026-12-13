@@ -777,6 +777,94 @@ describe('engine and chat flows (mock provider)', () => {
     await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
   }, 60_000);
 
+  it('stops a running session from another session, and refuses the ones it may not stop', async () => {
+    type Summary = { id: string; title: string; state: string; hasQuestions?: boolean };
+    const team = await createScope('stop-session');
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    const idle = await createSession('Look around', { title: 'Idle helper' }, team);
+    await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
+    const elsewhere = await createSession('Note it', { title: 'Elsewhere' }, await createScope('stop-session-other'));
+    await waitForItem(harness, elsewhere.id, (item) => item.kind === 'assistant');
+    const stopper = await createSession('Ready to stop work.', { title: 'Stopper' }, team);
+    await waitForItem(harness, stopper.id, (item) => item.kind === 'assistant');
+
+    // Last, so it is still working when the stopper's turn fires less than a second later.
+    const slow = await createSession('[slow] work until someone stops me', { title: 'Long worker' }, team);
+    await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Summary[] }>('GET', '/api/state');
+      return state.sessions.find((item) => item.id === slow.id && item.state === 'running') ?? null;
+    });
+    await harness.api('POST', `/api/sessions/${stopper.id}/message`, { text: [
+      'Stop what needs stopping.',
+      call('stop_session', { session_id: slow.id }),
+      call('stop_session', { session_id: idle.id }),
+      call('stop_session', { session_id: elsewhere.id }),
+    ].join(' ') });
+    const stopped = await harness.waitFor(async () => {
+      const found = (await chat(stopper.id)).items.filter((item) => item.kind === 'tool' && item.name === 'stop_session' && item.resultText !== undefined);
+      return found.length >= 3 ? found : null;
+    }, 60_000);
+    expect(stopped[0]!.resultText).toMatch(new RegExp(`^Stopped "?Long worker"? \\(${slow.id}\\)\\.`));
+    expect(stopped[0]!.resultText).toContain('Its uncommitted work stays in its worktree');
+    expect(stopped[1]!.resultText).toMatch(/^Not stopped: it is not running a turn right now/);
+    expect(stopped[2]!.resultText).toMatch(/^Not stopped: no session with this id belongs to this repo or folder/);
+
+    // The stop ended the running turn: the session is interrupted, and it takes a new message normally.
+    const state = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === slow.id);
+    expect(await harness.waitFor(async () => ((await state())?.state === 'interrupted' ? true : null))).toBe(true);
+    expect((await state())?.hasQuestions).toBeFalsy();
+    expect((await chat(slow.id)).items.some((item) => item.kind === 'cancelled')).toBe(true);
+    await harness.api('POST', `/api/sessions/${slow.id}/message`, { text: 'Carry on from where you are' });
+    await waitForAssistant(slow.id);
+
+    // Its own turn is not something it may stop.
+    await harness.api('POST', `/api/sessions/${stopper.id}/message`, { text: call('stop_session', { session_id: stopper.id }) });
+    const self = await harness.waitFor(async () => {
+      const found = (await chat(stopper.id)).items.filter((item) => item.kind === 'tool' && item.name === 'stop_session' && (item.resultText ?? '').startsWith('Not stopped: that is this session'));
+      return found.length ? found[0] : null;
+    }, 45_000);
+    expect(self.resultText).toBe('Not stopped: that is this session; you cannot stop your own turn. Tell the user rather than retrying blindly.');
+  }, 180_000);
+
+  it('steers into a running session with immediate, and queues it when the target is idle', async () => {
+    type Summary = { id: string; state: string };
+    const team = await createScope('steer-session');
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    const idle = await createSession('Look around', { title: 'Idle target' }, team);
+    await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
+    const asker = await createSession('Ready to pass work on.', { title: 'Steerer' }, team);
+    await waitForItem(harness, asker.id, (item) => item.kind === 'assistant');
+
+    // Last, so it is still working when the asker's turn fires less than a second later.
+    const slow = await createSession('[slow] keep working while I steer you', { title: 'Steer target' }, team);
+    await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Summary[] }>('GET', '/api/state');
+      return state.sessions.find((item) => item.id === slow.id && item.state === 'running') ?? null;
+    });
+    await harness.api('POST', `/api/sessions/${asker.id}/message`, { text: [
+      'Pass this on.',
+      call('message_session', { session_id: slow.id, text: 'also mention the tests', immediate: true }),
+      call('message_session', { session_id: idle.id, text: 'Do this next', immediate: true }),
+    ].join(' ') });
+    const tools = await harness.waitFor(async () => {
+      const found = (await chat(asker.id)).items.filter((item) => item.kind === 'tool' && item.name === 'message_session' && item.resultText !== undefined);
+      return found.length >= 2 ? found : null;
+    }, 60_000);
+    expect(tools[0]!.resultText).toMatch(/^Steered: the text is injected into the turn it is running now/);
+    expect(tools[1]!.resultText).toMatch(/^Queued: it is not running a turn right now/);
+
+    // The running turn received it before it ended, shown as coming from the session that sent it.
+    const steered = await waitForItem(harness, slow.id, (item) => item.kind === 'user' && (item.text ?? '').includes('also mention the tests'));
+    expect(steered.from).toBe('session');
+    // The idle one keeps it in its queue instead of starting a turn with it.
+    const queued = await harness.waitFor(async () => {
+      const data = await chat(idle.id);
+      return data.queue.find((item) => item.text === 'Do this next') ?? null;
+    });
+    expect(queued.text).toBe('Do this next');
+    expect((await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === idle.id)?.state).not.toBe('running');
+  }, 120_000);
+
   it('lets a browser preflight an attachment upload', async () => {
     const preflight = await fetch(`${harness.base}/api/attachments`, {
       method: 'OPTIONS',

@@ -64,6 +64,8 @@ const INTERNAL_TOOLS = new Set([
   'message_orchestrator',
   'rename_session',
   'archive_sessions',
+  // Stopping another session's turn ends howlness's own work on it, not the machine: its files stay.
+  'stop_session',
   'list_sessions',
   // Other sessions: reading them, waiting for them and changing their model/effort/mode only touch howlness's own state.
   'read_session',
