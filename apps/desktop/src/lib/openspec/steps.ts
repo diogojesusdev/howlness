@@ -36,9 +36,15 @@ export function stepSub(change: StepInput, index: number): string {
  */
 export const OWN_SECTIONS = ['Code review', 'Code quality', 'SonarQube'];
 
-/** The actions of a step for its ⋯ menu: not the Next one, not the ones with a section of their own. */
+/**
+ * The actions of a step for its ⋯ menu: the step's own action first — also when it is the Next one, since the menu is
+ * where an already running stage is opened — then the others, without the Next action and without the ones that have a
+ * section of their own (Checks).
+ */
 export function menuActions(actions: StageAction[], step: OpenSpecStep, next: string | null | undefined, checks: string[] = []): StageAction[] {
-  return actions.filter((action) => action.step === step && action.name !== next && !OWN_SECTIONS.includes(action.name) && !checks.includes(action.name));
+  const kept = actions.filter((action) => action.step === step && (action.name === step || action.name !== next) && !OWN_SECTIONS.includes(action.name) && !checks.includes(action.name));
+  const own = kept.filter((action) => action.name === step);
+  return [...own, ...kept.filter((action) => action.name !== step)];
 }
 
 /** The hint on the right of a menu entry: what it is doing, that it can be run again, or why it cannot start. */
