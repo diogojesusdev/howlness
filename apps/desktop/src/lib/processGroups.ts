@@ -26,10 +26,13 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
  * is process, narration between tools included. A running turn has no answer yet (its latest text may still be followed
  * by a tool), and neither has a turn that stopped on a tool call.
  */
+/** Tools that only label or annotate the turn: a reply written before one of them is still the answer. */
+const BOOKKEEPING_TOOLS = new Set(['suggest_next_steps', 'set_session_emoji', 'rename_session']);
+
 export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
   if (running) return { process: items.slice(), answer: [] };
   let lastTool = -1;
-  items.forEach((item, index) => { if (item.kind === 'tool') lastTool = index; });
+  items.forEach((item, index) => { if (item.kind === 'tool' && !BOOKKEEPING_TOOLS.has(item.name)) lastTool = index; });
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
   if (first === -1) return { process: items.slice(), answer: [] };
   return { process: items.slice(0, first), answer: items.slice(first) };

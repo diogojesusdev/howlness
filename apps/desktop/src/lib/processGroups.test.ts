@@ -15,6 +15,15 @@ const shape = (entries: ReturnType<typeof groupTimeline>) => entries.map((entry)
 const groups = (entries: ReturnType<typeof groupTimeline>) => entries.flatMap((entry) => (entry.kind === 'process' ? [entry] : []));
 
 describe('splitTurn', () => {
+  it('keeps the reply written before a bookkeeping tool call in the answer', () => {
+    const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
+    for (const name of ['suggest_next_steps', 'set_session_emoji', 'rename_session']) {
+      const { process, answer } = splitTurn([user(), tool(), say('real answer'), book(name), say('Want me to go on?')]);
+      expect(answer.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text)).toEqual(['real answer', 'Want me to go on?']);
+      expect(process.map((item) => item.kind)).toEqual(['user', 'tool']);
+    }
+  });
+
   const ids = (items: TimelineItem[]) => items.map((item) => item.kind);
 
   it('treats the only text of a turn without tools as the answer', () => {
