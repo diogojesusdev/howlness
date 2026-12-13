@@ -29,9 +29,10 @@ describe('noWorkspaceSessions', () => {
     expect(noWorkspaceSessions([], 'own')).toEqual({ live: [], reviews: [], archived: [] });
   });
 
-  it('lists a lead an older installs made there as a row, so it stays reachable', () => {
-    const split = noWorkspaceSessions([session('orch', { kind: 'orchestrator' }), session('a')], 'own');
-    expect(ids(split.live)).toEqual(['orch', 'a']);
+  it('never lists an orchestrator an older install left there, open or archived', () => {
+    const split = noWorkspaceSessions([session('orch', { kind: 'orchestrator' }), session('old', { kind: 'orchestrator', archivedAt: '2026-12-09T11:00:00.000Z' }), session('a')], 'own');
+    expect(ids(split.live)).toEqual(['a']);
+    expect(ids(split.archived)).toEqual([]);
   });
 
   it('follows the rail order the user dragged the rows into', () => {
