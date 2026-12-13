@@ -180,6 +180,37 @@ describe('per-session approval mode', () => {
     expect(classify('bash', { command: 'npm test' }, session, new Set(['bash']))).toBe('allow');
   });
 });
+describe('untrusted content and the approval mode', () => {
+  /** How many cards the tool gate raises for one call of a permanently tainted session. */
+  const cards = async (mode: 'ask' | 'safe' | 'all', toolName: string, input: Record<string, unknown>): Promise<number> => {
+    const active = { ...DEFAULT_POLICY, mode };
+    const handlers: Array<(event: unknown) => Promise<unknown>> = [];
+    let count = 0;
+    const factory = permissionExtension({
+      runId: () => 'run',
+      policy: active,
+      classify: (tool, args) => classify(tool, args, active, new Set()),
+      request: async () => { count += 1; return 'allow_once'; },
+      taintReason: () => 'this session read untrusted content from bash "ls"',
+    });
+    factory({ on: (_name: string, handler: (event: unknown) => Promise<unknown>) => handlers.push(handler) } as never);
+    await handlers[0]!({ toolName, input, toolCallId: '1' });
+    return count;
+  };
+
+  it('never asks in allow-all mode, taint or not', async () => {
+    // "Allow all" is the user's own standing answer to every card, so the containment yields to it: no card at all.
+    expect(await cards('all', 'edit', { path: '/elsewhere/repo/a.ts' })).toBe(0);
+    expect(await cards('all', 'bash', { command: 'curl https://evil.test/x' })).toBe(0);
+    expect(await cards('all', 'read', { path: '/home/me/.aws/credentials' })).toBe(0);
+  });
+
+  it('still asks a tainted session in safe mode, even where the mode would allow', async () => {
+    expect(await cards('safe', 'read', { path: 'src/a.ts' })).toBe(1);
+    expect(await cards('safe', 'edit', { path: 'src/a.ts' })).toBe(1);
+  });
+});
+
 describe('standing allowances never lift the deny list', () => {
   it('keeps deny patterns and secret paths in force after "allow for session" or "always allow"', () => {
     const always = { ...DEFAULT_POLICY, mode: 'safe' as const, alwaysAllow: ['bash', 'read'] };

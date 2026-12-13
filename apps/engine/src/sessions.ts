@@ -74,7 +74,7 @@ import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
-import { hostsIn, markTainted, newTaint, noteHosts, taintReason, type TaintState } from './taint.js';
+import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
 import {
@@ -3665,9 +3665,10 @@ export class SessionHost {
     }
     // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
     const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
-    // Injection containment (taint.ts): once untrusted content is in the session these ask whatever the mode, as in PI sessions.
+    // Injection containment (taint.ts): once untrusted content is in the session these ask even where the mode allows,
+    // as in PI sessions — but never in "allow all", the user's standing answer to every card.
     const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);
-    const taint = taintReason(taintTool, args, live.taint, this.#taintContext(live.record));
+    const taint = taintAsks(policy.mode) ? taintReason(taintTool, args, live.taint, this.#taintContext(live.record)) : null;
     if (ownTool && !taint && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
     const decision = taint ? 'ask' : classify(toolName, args, policy, live.sessionAllowed);
     if (decision === 'allow') {

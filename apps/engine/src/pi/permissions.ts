@@ -9,6 +9,7 @@ import {
   type PermissionRequest,
   type ReadOnlyScope,
 } from '../policy.js';
+import { taintAsks } from '../taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from '../untrusted.js';
 
 export { classify, describeTool, isSensitivePath, matchesPattern, notesWriteDenial, policyFor, readOnlyDenial } from '../policy.js';
@@ -54,8 +55,9 @@ export function permissionExtension(options: {
       if (timeout != null) input.timeout = timeout;
       const classified = options.classify(toolName, input);
       if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}).` };
-      // A tainted session asks even where the policy would allow: "allow all" and "always allow" do not cover it.
-      const taint = options.taintReason?.(toolName, input) ?? null;
+      // A tainted session asks even where the policy would allow — except in "allow all", which is the user's own
+      // standing answer to every card and therefore answers this one too: that mode never asks.
+      const taint = taintAsks(options.policy.mode) ? (options.taintReason?.(toolName, input) ?? null) : null;
       if (classified !== 'ask' && !taint) {
         options.onApproved?.(toolName, input);
         return undefined;

@@ -1,10 +1,12 @@
 import path from 'node:path';
+import type { ApprovalMode } from '@howlness/protocol';
 
 /**
  * Prompt-injection containment, part two: once untrusted content has entered a session's context, the operations an
  * injected instruction would want (sending data out, reading secrets, writing outside the work folder, leaving
- * something behind, loosening permissions) always need the user, whatever the approval mode. Deterministic pattern
- * rules, deliberately conservative: a false alarm costs a click, a miss costs the machine.
+ * something behind, loosening permissions) need the user even where the approval mode alone would let them run — in
+ * every mode but "allow all", which is the user's own standing answer to every card (see `taintAsks`). Deterministic
+ * pattern rules, deliberately conservative: a false alarm costs a click, a miss costs the machine.
  *
  * This is the one place the rules live; `sessions.ts` calls `taintReason` from the same gate as `classify`.
  */
@@ -19,6 +21,13 @@ export interface TaintState {
 export const newTaint = (): TaintState => ({ sources: [], hosts: new Set() });
 
 const MAX_SOURCES = 8;
+
+/**
+ * Whether a call `taintReason` flags still asks the user: it does in every mode but "allow all". That mode is the user
+ * saying "never ask me" for the session, which is exactly what the taint gate asks for, so the containment stays on
+ * (the envelope, the "untrusted input" mark) but no card appears. "safe" and "ask" keep asking.
+ */
+export const taintAsks = (mode: ApprovalMode): boolean => mode !== 'all';
 
 /** Records that untrusted content entered the context. */
 export function markTainted(state: TaintState, source: string): void {
