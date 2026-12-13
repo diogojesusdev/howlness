@@ -1154,7 +1154,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           </span>
         </div>
 
-        {#if showSessions}<div class="hz-lead"><LeadCard {scope} rowMenu={sessionMenuFor} /></div>{/if}
+        {#if showSessions}
+          <div class="hz-lead">
+            <LeadCard {scope} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
+              onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+          </div>
+        {/if}
 
         {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
 
@@ -1184,7 +1189,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                     </button>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
-                        {#if Lead}<li class="hz-group-lead"><Lead {scope} {group} rowMenu={sessionMenuFor} /></li>{/if}
+                        {#if Lead}
+                          <li class="hz-group-lead">
+                            <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
+                              onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+                          </li>
+                        {/if}
                         <!-- A sub-agent is a worker of a session, so it is a nested row even here, never a card of its own.
                              The ones the orchestrator card draws in its own block are left out: they are listed once, there. -->
                         {#each nestLaunched(group.sessions.filter((session) => !inLeadBlock.has(session.id))) as row (row.session.id)}

@@ -19,7 +19,22 @@ import StateMark from './StateMark.svelte';
  * the session (the engine never makes a second), so there is no "Start" step. Right under the card are the
  * sessions it launched or messaged.
  */
-let { scope, group, rowMenu }: { scope: Scope; group?: RailGroup; rowMenu?: Snippet<[SessionSummary]> } = $props();
+/**
+ * The rail's multi-select, handed down so the block's rows tick with the ordinary session rows below it: one
+ * `selecting` mode, one set of ids, and the rail's own start/toggle so both places stay in step (and the rail's
+ * bulk bar and its confirmation do the deleting).
+ */
+let {
+  scope, group, rowMenu, selecting = false, selectedIds = [], onPick, onToggleSelected,
+}: {
+  scope: Scope;
+  group?: RailGroup;
+  rowMenu?: Snippet<[SessionSummary]>;
+  selecting?: boolean;
+  selectedIds?: string[];
+  onPick?: (id: string) => void;
+  onToggleSelected?: (id: string) => void;
+} = $props();
 
 let busy = $state(false);
 const everySession = $derived(store.app?.sessions ?? []);
@@ -53,10 +68,12 @@ async function open() {
   }
 }
 
-const openLaunched = (item: SessionSummary, event?: Event) => {
-  // The row's ⋯ menu is its own control: a click inside it must not open the session.
-  if ((event?.target as HTMLElement | null)?.closest('.ws-head-menu')) return;
-  void store.openSession(item.scopeId, item.id);
+/** A launched row: in selecting mode it toggles its tick, otherwise it opens the session. */
+const activate = (item: SessionSummary, event?: Event) => {
+  // The row's ⋯ menu and its checkbox are their own controls: a click on them is not a click on the row.
+  if ((event?.target as HTMLElement | null)?.closest('.ws-head-menu, .ws-launched-pick')) return;
+  if (selecting) onToggleSelected?.(item.id);
+  else void store.openSession(item.scopeId, item.id);
 };
 </script>
 
@@ -85,16 +102,28 @@ const openLaunched = (item: SessionSummary, event?: Event) => {
       {@const stage = item.openspec?.stage ?? null}
       {@const itemRole = leadRole(item)}
       {@const state = launchedState(item)}
-      <div class="ws-launched-row" class:worker={row.worker} class:selected={store.sessionId === item.id} class:needs={state === 'needs'}
+      {@const checked = selecting && selectedIds.includes(item.id)}
+      <div class="ws-launched-row" class:worker={row.worker} class:selecting class:checked={checked}
+        class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}
         title={row.worker
           ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
           : [item.title, cardLine(item, everySession).text].join('\n')}
-        role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
-        onclick={(event) => openLaunched(item, event)}
-        onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); openLaunched(item); } }}>
-        {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
-        <StateMark state={stateMark(item)} seed={item.id} />
+        role="button" tabindex="0"
+        aria-pressed={selecting ? checked : undefined}
+        aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
+        onclick={(event) => activate(item, event)}
+        onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); activate(item); } }}>
+        {#if selecting}
+          <span class="ws-launched-check" class:on={checked} aria-hidden="true">{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
+        {:else if onPick}
+          <button type="button" class="ws-launched-pick" aria-label={`Select ${item.title || 'Untitled session'}`} title="Select this session"
+            draggable="false" onclick={(event) => { event.stopPropagation(); onPick(item.id); }}><span class="ws-launched-check"></span></button>
+        {/if}
+        <span class="hz-sess-mark">
+          {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
+          <StateMark state={stateMark(item)} seed={item.id} />
+        </span>
         {#if row.worker}
           <span class="ws-launched-title">{workerTitle(item.title)}</span>
           {#if item.presetName}<span class="ws-launched-worker" title={`A sub-agent · agent ${item.presetName}`}>{item.presetName}</span>{/if}
@@ -120,6 +149,8 @@ const openLaunched = (item: SessionSummary, event?: Event) => {
   .ws-launched-row :global(.hz-sess-more) { width: 20px; }
   .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more) { opacity: 1; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
+  /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
+  .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 10px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
 </style>

@@ -20,8 +20,20 @@ export interface RailGroup {
   /** A session of the group works or waits for the user. */
   state?: 'running' | 'needs' | null;
   sessions: SessionSummary[];
-  /** Rendered at the top of the group, before its sessions (OpenSpec: the change's change master card). */
-  lead?: Component<{ scope: Scope; group: RailGroup; rowMenu?: Snippet<[SessionSummary]> }>;
+  /**
+   * Rendered at the top of the group, before its sessions (OpenSpec: the change's change master card). The rail hands
+   * it its row menu and its multi-select, so the rows a lead card draws (the sessions it launched, their sub-agents)
+   * tick and delete with the ordinary session rows below them.
+   */
+  lead?: Component<{
+    scope: Scope;
+    group: RailGroup;
+    rowMenu?: Snippet<[SessionSummary]>;
+    selecting?: boolean;
+    selectedIds?: string[];
+    onPick?: (id: string) => void;
+    onToggleSelected?: (id: string) => void;
+  }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;
   /** How a session of the group is listed: as a card (see RailRowInfo) instead of a plain row. */
