@@ -1323,19 +1323,24 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-search-wrap { position: relative; display: flex; align-items: center; }
 .hz-search-wrap > .hl-ico { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
 .hz-search-wrap > .hz-search { padding-left: 28px; }
-.hz-head { display: grid; gap: 6px; min-width: 0; }
-/* The header of a repo or folder in two bands: what it is (name, path, ways to open it), then what you can do with it
-   and its git state (run, questions, sub-agents, branch, PR), which belongs to the Source control tab */
+/* The header of a repo or folder is one row: what it is (name, path), then what you can do with it and its git state
+   (run, questions, sub-agents, branch, PR), then the spend and the ways to open it. When the row is too narrow for all
+   of it, the groups wrap onto a second line (the chips and the open buttons below the name), never off the window. */
+.hz-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.hz-name { flex: none; min-width: 0; max-width: 38ch; margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hz-name::before { display: none; }
+/* Run and the chips, in today's order. It keeps its own width, so the path (flexible) is what gives way first. */
+.hz-state { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; flex: 0 1 auto; }
+/* A session's own header (ChatView) still uses .hz-id for its name row; a workspace's header above is the single .hz-head */
 .hz-id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .hz-id h2 { margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hz-id h2::before { display: none; }
-.hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
-.hz-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.hz-bar:empty { display: none; }
+.hz-right { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .hz-gitsep { flex: none; width: 1px; height: 16px; background: var(--border-strong); }
-.hz-tree { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding-left: 4px; }
+.hz-tree { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; padding-left: 4px; }
 .hz-tree .hz-tree-arm { color: var(--faint); flex: none; }
-.hz-credits { color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.hz-credits { flex: none; color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 a.ws-chip { text-decoration: none; }
 a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-scope-icon { flex: none; color: var(--muted); }

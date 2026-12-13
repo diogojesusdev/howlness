@@ -246,31 +246,21 @@ $effect(() => {
 <div class="hz-main">
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
   <div class="hz-head">
-    <div class="hz-id">
-      <span class="ws-key">
-        <Icon name={scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
-        {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
-      </span>
-      <h2>{scope?.label}</h2>
-      {#if scope?.path}
-        <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
+    <span class="ws-key">
+      <Icon name={scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
+      {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
+    </span>
+    <h2 class="hz-name">{scope?.label}</h2>
+    {#if scope?.path}
+      <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
+    {/if}
+    {#if scope?.openspec}
+      {#if current}
+        <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
       {/if}
-      {#if scope?.openspec}
-        {#if current}
-          <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
-        {/if}
-        <StoreVersion scopeId={scope.id} compact />
-      {/if}
-      <span class="hz-open">
-        <IconButton size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
-        <IconButton size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
-        {#if scope?.kind === 'repo' && scope.host && scope.repo}
-          <IconButton size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
-        {/if}
-      </span>
-    </div>
-
-    <div class="hz-bar">
+      <StoreVersion scopeId={scope.id} compact />
+    {/if}
+    <span class="hz-state">
       <RunControl {run} onRun={startRun} onStop={stopRun} onOpen={openSession} />
       {#if needing.length > 0}
         <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>
@@ -329,9 +319,17 @@ $effect(() => {
         <span class="ws-faint small">Not a git repo</span>
       {/if}
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
-      <span class="grow"></span>
+    </span>
+    <span class="hz-right">
       {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
-    </div>
+      <span class="hz-open">
+        <IconButton size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
+        <IconButton size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
+        {#if scope?.kind === 'repo' && scope.host && scope.repo}
+          <IconButton size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
+        {/if}
+      </span>
+    </span>
   </div>
 
   <nav class="ws-tabs" aria-label="Scope views">
@@ -425,8 +423,10 @@ $effect(() => {
 
 <style>
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The workspace's folder, said once here: a session header used to repeat it under every session. */
-  .hz-scope-path { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: copy; overflow-wrap: anywhere; color: var(--muted); font: 11.5px var(--mono); }
+  /* The workspace's folder, said once here: a session header used to repeat it under every session. It is the flexible
+     part of the header row: it takes the room that is left (at least a stub, at most 72 characters) and is ellipsized
+     there, while the name, the chips and the open buttons keep the width they need. */
+  .hz-scope-path { flex: 1 1 40px; min-width: 40px; max-width: 72ch; padding: 0; border: 0; background: transparent; text-align: left; cursor: copy; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11.5px var(--mono); }
   .hz-scope-path:hover { color: var(--text); }
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
