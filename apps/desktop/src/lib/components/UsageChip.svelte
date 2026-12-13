@@ -48,9 +48,16 @@ async function toggle() {
   }
 }
 
-// Another session, or leaving it, closes the popover.
+/**
+ * Another session, or leaving it, closes the popover. Keyed on the id alone: every update of the session (a log line,
+ * a state change) hands a new summary object, and reading `session.id` here directly closed the popover under the mouse.
+ */
+const sessionId = $derived(session.id);
+let shownFor: string | null = null;
 $effect(() => {
-  void session.id;
+  const id = sessionId;
+  if (shownFor === id) return;
+  shownFor = id;
   open = false;
   usage = null;
 });

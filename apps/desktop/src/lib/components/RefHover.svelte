@@ -14,7 +14,7 @@
   import type { IconName } from '../icons';
   import Icon from './Icon.svelte';
 
-  type Card = { el: HTMLElement; kind: 'pr' | 'jira' | 'task' | 'file'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
+  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
 
   let card = $state<Card | null>(null);
   let snippet = $state<Snippet | null>(null);
@@ -50,6 +50,8 @@
     const flip = rect.bottom + tall > window.innerHeight && rect.top > tall;
     card = {
       el,
+      anchorTop: rect.top,
+      anchorLeft: rect.left,
       kind,
       data: { ...el.dataset } as Record<string, string>,
       left: Math.max(8, Math.min(rect.left, window.innerWidth - (kind === 'file' ? Math.min(FILE_CARD_WIDTH, window.innerWidth - 16) + 20 : 360))),
@@ -87,10 +89,19 @@
     hideTimer = setTimeout(() => (card = null), 160);
   }
 
-  /** A page scroll moves the anchor away, so it closes the card; scrolling the card's own code must not. */
+  /**
+   * A scroll that moves the anchor away closes the card; scrolling the card's own code must not, and neither must a
+   * scroll that leaves the chip where it was (a streaming session scrolling another pane, a log growing below).
+   */
   function onScroll(event: Event) {
     const target = event.target;
     if (target instanceof Node && target.parentElement?.closest('.hl-refcard')) return;
+    if (card) {
+      // A chip re-rendered by an update is gone from the page; the card keeps its place until the mouse leaves it.
+      if (!card.el.isConnected) return;
+      const rect = card.el.getBoundingClientRect();
+      if (Math.abs(rect.top - card.anchorTop) < 2 && Math.abs(rect.left - card.anchorLeft) < 2) return;
+    }
     close();
   }
 
