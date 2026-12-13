@@ -108,7 +108,14 @@ const activate = (item: SessionSummary) => {
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
-          <span class="ws-launched-check" class:on={checked} aria-hidden="true">{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
+          <!-- In selecting mode the tick is the checkbox, so it is a control of its own: a span there looked like a
+               checkbox and did nothing, which made every row but the first unselectable. -->
+          <button type="button" class="ws-launched-check-btn" aria-pressed={checked}
+            aria-label={`${checked ? 'Deselect' : 'Select'} ${item.title || 'Untitled session'}`}
+            title={checked ? 'Deselect this session' : 'Select this session'}
+            onclick={() => onToggleSelected?.(item.id)}>
+            <span class="ws-launched-check" class:on={checked} aria-hidden="true">{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
+          </button>
         {:else if onPick}
           <button type="button" class="ws-launched-pick" aria-label={`Select ${item.title || 'Untitled session'}`} title="Select this session"
             draggable="false" onclick={() => onPick(item.id)}><span class="ws-launched-check"></span></button>

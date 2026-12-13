@@ -508,6 +508,10 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:hover > .ws-launched-pick, .ws-launched-row > .ws-launched-pick:focus-visible { opacity: 1; }
 .ws-launched-row:has(> .ws-launched-pick):hover .hz-sess-mark { visibility: hidden; }
 .ws-launched-row .ws-launched-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: #201c19; }
+/* Selecting: the tick is its own button (the row's body toggles too, but a checkbox has to be clickable). */
+.ws-launched-row .ws-launched-check-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.ws-launched-row .ws-launched-check-btn:hover > .ws-launched-check { border-color: var(--primary); }
+.ws-launched-row .ws-launched-check-btn:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
 .ws-launched-row .ws-launched-pick > .ws-launched-check { margin-top: 0; }
 .ws-launched-row .ws-launched-check.on { background: var(--primary); border-color: var(--primary); }
 .ws-launched-row.checked { border-color: var(--primary); background: #3e362f; }
