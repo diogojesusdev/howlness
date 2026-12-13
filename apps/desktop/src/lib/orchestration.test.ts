@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -287,5 +287,14 @@ describe('failure visibility', () => {
     const told = recoveryLabel(session('a', { state: 'error', recovery: { phase: 'notified', lead: 'm1', recoveries: 1, cap: 3 } }), [master]);
     expect(told?.label).toBe('change master told');
     expect(told?.title).toMatch(/1 of 3 recoveries used/);
+  });
+});
+
+describe('inStageOrder', () => {
+  it('lists a change master\'s sessions in OpenSpec order, then by start', () => {
+    const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
+    const make = (id: string, stage: string | null, minute: number) => ({ id, createdAt: at(minute), openspec: stage ? { change: 'c', stage } : null }) as unknown as SessionSummary;
+    const order = inStageOrder([make('apply', 'Apply', 1), make('none', null, 0), make('review', 'Review', 2), make('propose', 'Propose', 3), make('custom', 'Lint', 0)]);
+    expect(order.map((session) => session.id)).toEqual(['propose', 'review', 'apply', 'custom', 'none']);
   });
 });

@@ -196,6 +196,23 @@ export function subagentsOf(id: string, sessions: SessionSummary[]): SessionSumm
  * sub-agents under it. A sub-agent is a `worker` one step deeper than its parent row, and a worker of a worker two,
  * so a sub-agent never reads as a session of the user's own or as another launched session.
  */
+/** The OpenSpec stages in the order a change goes through them (the engine's STAGES): Propose first, Archive last. */
+const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
+const stageRank = (session: SessionSummary): number => {
+  const stage = session.openspec?.stage;
+  if (!stage) return STAGE_ORDER.length + 1;
+  const index = STAGE_ORDER.findIndex((name) => name.toLowerCase() === stage.toLowerCase());
+  return index < 0 ? STAGE_ORDER.length : index;
+};
+
+/**
+ * A change master's sessions in OpenSpec order, so the list never reshuffles as they run: by stage, then the order
+ * they started in. Custom stages come after the built-in ones, sessions of no stage last.
+ */
+export function inStageOrder(sessions: SessionSummary[]): SessionSummary[] {
+  return [...sessions].sort((a, b) => stageRank(a) - stageRank(b) || time(a.createdAt) - time(b.createdAt));
+}
+
 export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {
   const rows: LeadBlockRow[] = [];
   const addWorkers = (parentId: string, depth: number) => {
@@ -205,7 +222,8 @@ export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]):
     }
   };
   addWorkers(lead.id, 0);
-  for (const launched of launchedSessions(lead, sessions)) {
+  const launchedList = launchedSessions(lead, sessions);
+  for (const launched of leadRole(lead) === 'change master' ? inStageOrder(launchedList) : launchedList) {
     rows.push({ session: launched, depth: 0, worker: false });
     addWorkers(launched.id, 1);
   }
