@@ -215,6 +215,13 @@ function stored(name: string) {
   .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
   .hl-composer-row { display: grid; gap: 10px; }
   .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
+  /* A narrow composer: attach, secrets and Send keep the first row and the pickers take a full-width row of their
+     own (wrapping as a few per line), instead of being squeezed into one column that runs off the window. */
+  .ws-composer { container-type: inline-size; }
+  @container (max-width: 560px) {
+    .hl-composer-actions { flex-wrap: wrap; }
+    .hl-composer-actions :global(.hl-composer-pickers) { order: 5; flex: 1 1 100%; }
+  }
   .hl-composer-actions-spacer { flex: 1; }
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
      normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. */
