@@ -16,7 +16,6 @@ import {
   extractRefs,
   QUOTE_LIMIT,
   QUOTE_TRUNCATED,
-  fuzzyScore,
   parsePrompt,
   parseQuote,
   quotePreview,
@@ -29,6 +28,7 @@ import {
   type RefInfo,
 } from '@howlness/protocol';
 import type { CommitSummary } from './git.js';
+import { rankCandidates, stemOf, type DraftAttachment, type RankItem } from './ref-rank.js';
 
 export interface RefAttachment {
   id: string;
@@ -264,70 +264,138 @@ export async function withReferenceTable(input: string, sources: RefSources, att
 
 const PER_GROUP = 8;
 
-function pick<T>(items: T[], query: string, texts: (item: T) => string[], limit: number): T[] {
-  if (!query.trim()) return items.slice(0, limit);
-  return items
-    .map((item) => {
-      const scores = texts(item).map((text) => fuzzyScore(query, text)).filter((score): score is number => score !== null);
-      return { item, score: scores.length ? Math.max(...scores) : null };
-    })
-    .filter((entry): entry is { item: T; score: number } => entry.score !== null)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((entry) => entry.item);
+/** The route takes at most this many attachments from the composer, so a pile of pictures cannot flood it. */
+export const MAX_DRAFT_ATTACHMENTS = 6;
+
+/**
+ * The composer's attachments as the suggest route passes them, one `att` parameter each:
+ * `att=<kind>:<number>:<name>`. The number may be empty (an attachment that cannot be referenced yet), a name may
+ * hold colons (everything after the second one is the name), and anything that does not parse is dropped.
+ */
+export function parseDraftAttachments(values: string[]): DraftAttachment[] {
+  const found: DraftAttachment[] = [];
+  for (const value of values.slice(0, MAX_DRAFT_ATTACHMENTS)) {
+    const [kind, number, ...rest] = value.split(':');
+    const name = rest.join(':').trim();
+    if (!name || (kind !== 'image' && kind !== 'text' && kind !== 'document')) continue;
+    const parsed = Number(number);
+    found.push({ name, kind, ...(Number.isInteger(parsed) && parsed > 0 ? { number: parsed } : {}) });
+  }
+  return found;
 }
 
-/** What the menu offers for `query` in one group (or every group). Each group is capped so none drowns the rest. */
-export async function suggestRefs(sources: RefSources, query: string, groups?: RefGroupId[], limit = PER_GROUP): Promise<RefCandidate[]> {
+export interface SuggestOptions {
+  /** Only these groups (`/files foo`). */
+  groups?: RefGroupId[];
+  /** What the composer holds and has not sent: only the page knows it, so it passes it along. */
+  attachments?: DraftAttachment[];
+  /** Rows per group, before the page caps them again. */
+  limit?: number;
+}
+
+/**
+ * What the menu offers for `query`, ranked (see `ref-rank.ts`): group blocks ordered by their best row, so the group
+ * that fits what the reader typed or attached comes first. Each group is capped so none drowns the rest.
+ */
+export async function suggestRefs(sources: RefSources, query: string, options: SuggestOptions = {}): Promise<RefCandidate[]> {
+  const { groups, attachments = [], limit = PER_GROUP } = options;
   const want = (group: RefGroupId) => !groups || groups.includes(group);
-  const found: RefCandidate[] = [];
-  const add = (group: RefGroupId, ref: PromptRef, label: string, detail?: string) => found.push({ group, ref, label, ...(detail ? { detail } : {}) });
-  const order = REF_GROUPS.map((group) => group.id);
+  const items: RankItem[] = [];
   const parts: Record<RefGroupId, () => Promise<void> | void> = {
     openspec: () => {
       const changes = sources.openspec.changes();
-      for (const name of pick(changes, query, (item) => [item], limit)) add('openspec', { kind: 'change', id: name }, name, 'change');
-      for (const name of pick(sources.openspec.specs(), query, (item) => [item], limit)) add('openspec', { kind: 'spec', id: name }, name, 'spec');
-      const steps: Array<{ change: string; id: string; text: string; done: boolean }> = [];
-      for (const change of changes.slice(0, 6)) for (const step of sources.openspec.steps(change) ?? []) steps.push({ change, ...step });
-      for (const step of pick(steps.filter((item) => !item.done), query, (item) => [`${item.id} ${item.text}`, item.change], limit)) {
-        add('openspec', { kind: 'step', id: `${step.change}/${step.id}` }, stepLabel(step.id, step.text).slice(0, 70), step.change);
+      for (const name of changes) items.push({ group: 'openspec', ref: { kind: 'change', id: name }, label: name, detail: 'change', match: [name] });
+      for (const name of sources.openspec.specs()) items.push({ group: 'openspec', ref: { kind: 'spec', id: name }, label: name, detail: 'spec', match: [name] });
+      for (const change of changes.slice(0, 6)) {
+        for (const step of sources.openspec.steps(change) ?? []) {
+          if (step.done) continue;
+          items.push({
+            group: 'openspec',
+            ref: { kind: 'step', id: `${change}/${step.id}` },
+            label: stepLabel(step.id, step.text).slice(0, 70),
+            detail: change,
+            match: [`${step.id} ${step.text}`, change],
+          });
+        }
       }
     },
     scm: async () => {
       const branches = await sources.git.branches();
       const current = await sources.git.currentBranch();
-      for (const name of pick(branches, query, (item) => [item], limit)) add('scm', { kind: 'branch', id: name }, name, name === current ? 'current branch' : 'branch');
+      branches.forEach((name, order) => items.push({
+        group: 'scm',
+        ref: { kind: 'branch', id: name },
+        label: name,
+        detail: name === current ? 'current branch' : 'branch',
+        match: [name],
+        order,
+        ...(name === current ? { current: true } : {}),
+      }));
       const commits = await sources.git.commits(40);
-      for (const commit of pick(commits, query, (item) => [item.subject, item.hash.slice(0, 7)], limit)) add('scm', { kind: 'commit', id: commit.hash.slice(0, 10) }, `${commit.hash.slice(0, 7)} ${commit.subject}`.slice(0, 80), `${commit.author} · ${commit.date}`);
-      const diffs: RefCandidate[] = [
-        { group: 'scm', ref: { kind: 'diff', id: 'working' }, label: 'working changes', detail: 'diff of what is not committed' },
-        { group: 'scm', ref: { kind: 'diff', id: 'branch' }, label: 'branch changes', detail: 'diff of this branch against the default branch' },
-      ];
-      for (const item of pick(diffs, query, (entry) => [entry.label, 'diff'], limit)) found.push(item);
+      commits.forEach((commit, order) => items.push({
+        group: 'scm',
+        ref: { kind: 'commit', id: commit.hash.slice(0, 10) },
+        label: `${commit.hash.slice(0, 7)} ${commit.subject}`.slice(0, 80),
+        detail: `${commit.author} · ${commit.date}`,
+        match: [commit.subject, commit.hash.slice(0, 7)],
+        order,
+      }));
+      items.push({ group: 'scm', ref: { kind: 'diff', id: 'working' }, label: 'working changes', detail: 'diff of what is not committed', match: ['working changes', 'diff'] });
+      items.push({ group: 'scm', ref: { kind: 'diff', id: 'branch' }, label: 'branch changes', detail: 'diff of this branch against the default branch', match: ['branch changes', 'diff'] });
     },
     files: () => {
-      if (!query.trim()) return;
-      const hits = sources.searchFiles(query);
-      for (const hit of pick(hits, query, (item) => [item.path, path.posix.basename(item.path)], limit)) add('files', { kind: hit.dir ? 'folder' : 'file', id: hit.path }, path.posix.basename(hit.path) || hit.path, hit.path);
-    },
-    artifacts: () => {
-      for (const item of pick(sources.artifacts(), query, (entry) => [entry.title], limit)) add('artifacts', { kind: 'artifact', id: item.id }, item.title, item.kind);
-    },
-    sessions: () => {
-      for (const item of pick(sources.sessions(), query, (entry) => [entry.title], limit)) add('sessions', { kind: 'session', id: item.id }, item.title, `${item.scope} · ${item.state}`);
-    },
-    workspaces: () => {
-      for (const item of pick(sources.workspaces(), query, (entry) => [entry.label], limit)) add('workspaces', { kind: 'workspace', id: item.id }, item.label, item.path);
-    },
-    attachments: () => {
-      for (const item of pick(sources.attachments(), query, (entry) => [entry.name, `#${entry.number}`, `image ${entry.number}`], limit)) {
-        add('attachments', { kind: 'att', id: String(item.number) }, `${item.kind === 'image' ? 'image' : 'file'} #${item.number}`, item.name);
+      // An empty query has nothing to search for. With an attachment in the draft its name is the query that
+      // matters: the files that look like it are exactly what the reader is about to point at.
+      const stems = attachments.slice(0, 2).map((item) => stemOf(item.name)).filter((stem) => stem.length >= 3);
+      const needles = query.trim() ? [query] : stems;
+      const seen = new Set<string>();
+      for (const needle of needles) {
+        for (const hit of sources.searchFiles(needle)) {
+          if (seen.has(hit.path)) continue;
+          seen.add(hit.path);
+          items.push({
+            group: 'files',
+            ref: { kind: hit.dir ? 'folder' : 'file', id: hit.path },
+            label: path.posix.basename(hit.path) || hit.path,
+            detail: hit.path,
+            match: [hit.path, path.posix.basename(hit.path)],
+            path: hit.path,
+          });
+        }
       }
     },
+    artifacts: () => {
+      // The list is newest first, so the order is the freshness signal.
+      sources.artifacts().forEach((item, order) => items.push({ group: 'artifacts', ref: { kind: 'artifact', id: item.id }, label: item.title, detail: item.kind, match: [item.title], order }));
+    },
+    sessions: () => {
+      sources.sessions().forEach((item, order) => items.push({ group: 'sessions', ref: { kind: 'session', id: item.id }, label: item.title, detail: `${item.scope} · ${item.state}`, match: [item.title], order }));
+    },
+    workspaces: () => {
+      sources.workspaces().forEach((item) => items.push({ group: 'workspaces', ref: { kind: 'workspace', id: item.id }, label: item.label, detail: item.path, match: [item.label, item.path], path: item.path }));
+    },
+    attachments: () => {
+      // Only a draft attachment makes this group worth offering: then `#1`, `#2` are numbers the prompt can name.
+      if (attachments.length === 0) return;
+      const byNumber = new Map<number, RankItem>();
+      const rowOf = (number: number, name: string, kind: string, order?: number): RankItem => ({
+        group: 'attachments',
+        ref: { kind: 'att', id: String(number) },
+        label: `${kind === 'image' ? 'image' : 'file'} #${number}`,
+        detail: name,
+        match: [name, `#${number}`, `${kind} #${number}`, `image ${number}`],
+        ...(order === undefined ? {} : { order }),
+      });
+      for (const item of sources.attachments()) byNumber.set(item.number, rowOf(item.number, item.name, item.kind));
+      // A draft attachment is the freshest thing there is, and its name wins over an older one with the same number.
+      attachments.forEach((item, order) => {
+        if (item.number) byNumber.set(item.number, rowOf(item.number, item.name, item.kind, order));
+      });
+      items.push(...[...byNumber.values()].sort((a, b) => Number(a.ref.id) - Number(b.ref.id)));
+    },
   };
-  for (const group of order) {
+  for (const group of REF_GROUPS.map((entry) => entry.id)) {
     if (want(group)) await parts[group]();
   }
-  return found;
+  return rankCandidates(items, { query, cwd: sources.cwd, attachments }, limit);
 }

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { QUOTE_LIMIT, QUOTE_TRUNCATED, clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, parseQuote, plainPrompt, quoteRef, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
-import { insideFolder, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
+import { insideFolder, MAX_DRAFT_ATTACHMENTS, parseDraftAttachments, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
 
 describe('reference tokens', () => {
   it('writes and reads every kind, and the text between them stays exactly as typed', () => {
@@ -216,18 +216,43 @@ describe('the reference menu', () => {
   const sources = fake('/nowhere');
 
   it('offers every group for a query and shows where each result lives', async () => {
-    const found = await suggestRefs(sources, 'a');
+    const found = await suggestRefs(sources, 'a', { attachments: [{ name: 'shot.png', kind: 'image', number: 1 }] });
     const groups = [...new Set(found.map((item) => item.group))];
     expect(groups).toEqual(expect.arrayContaining(['openspec', 'scm', 'artifacts', 'attachments']));
     expect(found.find((item) => item.ref.kind === 'att' && item.ref.id === '1')).toMatchObject({ group: 'attachments', label: 'image #1', detail: 'shot.png' });
     expect(found.find((item) => item.ref.kind === 'step')).toMatchObject({ ref: { kind: 'step', id: 'add-login/2.1' } });
   });
 
+  it('keeps the attachments group for a draft attachment only', async () => {
+    expect(await suggestRefs(sources, 'a', { groups: ['attachments'] })).toEqual([]);
+    const rows = await suggestRefs(sources, '', { groups: ['attachments'], attachments: [{ name: 'logins.png', kind: 'image', number: 2 }] });
+    // Every numbered attachment is referenceable, the one the draft carries first; its name wins over the stored one.
+    expect(rows.map((item) => [item.ref.id, item.detail])).toEqual([['2', 'logins.png'], ['1', 'shot.png'], ['3', 'other.png']]);
+  });
+
   it('narrows to a group and filters fuzzily', async () => {
-    const files = await suggestRefs(sources, 'app', ['files']);
+    const files = await suggestRefs(sources, 'app', { groups: ['files'] });
     expect(files.map((item) => item.ref.id).sort()).toEqual(['src/app.ts', 'src/apps']);
-    expect((await suggestRefs(sources, 'lgn', ['scm'])).map((item) => item.label)).toEqual(['feat/login', 'abcdef0 Add login']);
+    expect((await suggestRefs(sources, 'lgn', { groups: ['scm'] })).map((item) => item.label)).toEqual(['feat/login', 'abcdef0 Add login']);
     expect((await suggestRefs(sources, 'zzzz')).length).toBe(0);
-    expect((await suggestRefs(sources, '', ['sessions'])).map((item) => item.ref.id)).toEqual(['s1']);
+    expect((await suggestRefs(sources, '', { groups: ['sessions'] })).map((item) => item.ref.id)).toEqual(['s1']);
+  });
+
+  it('ranks an empty query by context: the draft\'s attachment, then the current branch', async () => {
+    const rows = await suggestRefs(sources, '', { attachments: [{ name: 'shot.png', kind: 'image', number: 1 }] });
+    const groups = [...new Set(rows.map((item) => item.group))];
+    expect(groups.slice(0, 2)).toEqual(['attachments', 'scm']);
+    expect(rows[0]).toMatchObject({ group: 'attachments', label: 'image #1' });
+    expect(rows.find((item) => item.ref.kind === 'branch')).toMatchObject({ label: 'feat/login', detail: 'current branch' });
+  });
+
+  it('reads the draft attachments the route passes, capped and tolerant of a name with colons', () => {
+    expect(parseDraftAttachments(['image:1:shot.png', 'document::spec:final.pdf', 'nonsense:2:x', 'image:3:', 'text:4:notes.txt'])).toEqual([
+      { name: 'shot.png', kind: 'image', number: 1 },
+      { name: 'spec:final.pdf', kind: 'document' },
+      { name: 'notes.txt', kind: 'text', number: 4 },
+    ]);
+    expect(parseDraftAttachments(Array.from({ length: 20 }, (_, index) => `image:${index + 1}:p${index}.png`))).toHaveLength(MAX_DRAFT_ATTACHMENTS);
+    expect(parseDraftAttachments([])).toEqual([]);
   });
 });

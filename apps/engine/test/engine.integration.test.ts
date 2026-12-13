@@ -444,6 +444,12 @@ describe('engine and chat flows (mock provider)', () => {
     expect(menu.candidates).toEqual([expect.objectContaining({ group: 'files', ref: { kind: 'file', id: 'notes.txt' } })]);
     const sessionsMenu = await harness.api<{ candidates: Array<{ ref: { kind: string; id: string } }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&groups=sessions`);
     expect(sessionsMenu.candidates.map((item) => item.ref.id)).toContain(session.id);
+    // The composer's unsent draft travels as `att=<kind>:<number>:<name>`: only then is the attachments group worth
+    // offering, and it leads an empty query because that is what the reader is writing about.
+    const withoutDraft = await harness.api<{ candidates: Array<{ group: string }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&q=shot`);
+    expect(withoutDraft.candidates.some((item) => item.group === 'attachments')).toBe(false);
+    const withDraft = await harness.api<{ candidates: Array<{ group: string; ref: { kind: string; id: string }; detail?: string }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&q=&att=${encodeURIComponent('image:7:shot.png')}`);
+    expect(withDraft.candidates[0]).toMatchObject({ group: 'attachments', ref: { kind: 'att', id: '7' }, detail: 'shot.png' });
   }, 90_000);
 
   it('delivers files attached to a question answer', async () => {

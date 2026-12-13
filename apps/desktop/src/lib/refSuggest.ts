@@ -1,23 +1,26 @@
 /**
  * What the reference menu shows. The engine answers for everything it knows (files, git, OpenSpec, artifacts,
- * sessions, workspaces); the page adds the session's attachments itself, because the draft's unsent pictures are only
- * known here. `quiet` picks the few candidates that are clearly what a word being typed means.
+ * sessions, workspaces) and ranks it; the page tells it which attachments the draft holds, because the composer's
+ * unsent pictures are only known here. `quiet` picks the few candidates that are clearly what a word means.
  */
-import { REF_GROUPS, clearlyMatches, fuzzyScore, type AttachmentRef, type RefCandidate, type RefGroupId } from '@howlness/protocol';
+import { clearlyMatches, fuzzyScore, type AttachmentRef, type RefCandidate, type RefGroupId } from '@howlness/protocol';
 import { api } from './api';
 
-const GROUP_ORDER = REF_GROUPS.map((group) => group.id);
+/** The same cap the engine applies to the `att` parameters: a pile of pictures cannot flood the request. */
+const MAX_ATTACHMENT_CONTEXT = 6;
 
-/** Per group, in the menu's order; the groups themselves keep the menu's order too. */
+/**
+ * Per group, in the order the engine ranked the blocks (`ref-rank.ts` sorts them by their best row), and every group
+ * capped so none drowns the rest. Rows already in the engine's order keep it.
+ */
 export function orderCandidates(candidates: RefCandidate[], perGroup = 5): RefCandidate[] {
-  const counts = new Map<RefGroupId, number>();
-  return [...candidates]
-    .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))
-    .filter((candidate) => {
-      const seen = counts.get(candidate.group) ?? 0;
-      counts.set(candidate.group, seen + 1);
-      return seen < perGroup;
-    });
+  const blocks = new Map<RefGroupId, RefCandidate[]>();
+  for (const candidate of candidates) {
+    const rows = blocks.get(candidate.group);
+    if (rows) rows.push(candidate);
+    else blocks.set(candidate.group, [candidate]);
+  }
+  return [...blocks.values()].flatMap((rows) => rows.slice(0, perGroup));
 }
 
 /** The session's attachments that match `query`, as menu rows. */
@@ -63,18 +66,34 @@ export interface MenuRequest {
   attachments: AttachmentRef[];
 }
 
-/** The menu rows for a request: engine rows without attachments, plus the page's own attachments. */
+/** The key a row is unique by: a group lists one row per reference. */
+const rowKey = (candidate: RefCandidate): string => `${candidate.group}:${candidate.ref.kind}:${candidate.ref.id}`;
+
+/**
+ * The menu rows for a request: the engine's ranked rows, with the page's own attachment rows where the engine put
+ * that block (it lists them itself when the draft carries some; the page knows the current names and numbers).
+ */
 export async function loadCandidates(request: MenuRequest): Promise<RefCandidate[]> {
   const wantAttachments = !request.groups || request.groups.includes('attachments');
-  const engineGroups = request.groups?.filter((group) => group !== 'attachments');
+  const withAttachments = wantAttachments && request.attachments.length > 0;
   let engine: RefCandidate[] = [];
-  if (request.scopeId && (!request.groups || engineGroups!.length > 0)) {
+  if (request.scopeId && (!request.groups || request.groups.length > 0)) {
     const params = new URLSearchParams({ scope: request.scopeId, q: request.query });
     if (request.sessionId) params.set('session', request.sessionId);
-    if (engineGroups?.length) params.set('groups', engineGroups.join(','));
-    engine = (await api.get<{ candidates: RefCandidate[] }>(`/api/refs/suggest?${params}`)).candidates.filter((item) => item.group !== 'attachments');
+    if (request.groups?.length) params.set('groups', request.groups.join(','));
+    if (withAttachments) {
+      for (const item of request.attachments.slice(0, MAX_ATTACHMENT_CONTEXT)) {
+        params.append('att', `${item.kind}:${item.number ?? ''}:${item.name}`);
+      }
+    }
+    engine = (await api.get<{ candidates: RefCandidate[] }>(`/api/refs/suggest?${params}`)).candidates
+      .filter((item) => item.group !== 'attachments' || withAttachments);
   }
-  return orderCandidates([...engine, ...(wantAttachments ? attachmentCandidates(request.attachments, request.query) : [])]);
+  const own = withAttachments ? attachmentCandidates(request.attachments, request.query) : [];
+  // The page's row wins for a reference it knows: its name and chips are the current ones.
+  const rows = new Map<string, RefCandidate>();
+  for (const item of [...engine, ...own]) rows.set(rowKey(item), item);
+  return orderCandidates([...rows.values()]);
 }
 
 const HEX = /^[0-9a-f]{7,}$/i;

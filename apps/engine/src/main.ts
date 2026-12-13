@@ -29,6 +29,7 @@ import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
 import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
+import { parseDraftAttachments } from './references.js';
 import { GitHubHosts } from './hosts.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
@@ -844,7 +845,9 @@ async function main(): Promise<void> {
     .get('/api/refs/suggest', async ({ url }) => {
       const scope = url.searchParams.get('scope') ?? '';
       const groups = (url.searchParams.get('groups') ?? '').split(',').map((item) => item.trim()).filter((item): item is RefGroupId => REF_GROUPS.some((group) => group.id === item));
-      return { candidates: await sessions.suggestRefs(scope, url.searchParams.get('session') || null, url.searchParams.get('q') ?? '', groups.length ? groups : undefined) };
+      // `att=<kind>:<number>:<name>` per attachment the composer holds but has not sent: the page knows them.
+      const attachments = parseDraftAttachments(url.searchParams.getAll('att'));
+      return { candidates: await sessions.suggestRefs(scope, url.searchParams.get('session') || null, url.searchParams.get('q') ?? '', { groups: groups.length ? groups : undefined, attachments }) };
     })
     .post('/api/refs/resolve', async ({ body }) => {
       const input = jsonBody<{ scope?: string; session?: string | null; refs?: PromptRef[] }>(body);

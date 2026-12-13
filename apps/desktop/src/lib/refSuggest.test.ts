@@ -5,9 +5,14 @@ import { attachmentCandidates, bestIndex, orderCandidates, quietCandidates } fro
 const c = (group: RefCandidate['group'], kind: RefCandidate['ref']['kind'], id: string, label = id): RefCandidate => ({ group, ref: { kind, id }, label });
 
 describe('menu rows', () => {
-  it('orders by group, and caps each group so none drowns the others', () => {
-    const rows = [c('sessions', 'session', 's1'), c('files', 'file', 'a'), c('files', 'file', 'b'), c('files', 'file', 'c'), c('openspec', 'change', 'x')];
-    expect(orderCandidates(rows, 2).map((row) => row.ref.id)).toEqual(['x', 'a', 'b', 's1']);
+  it('keeps the engine\'s block order and caps each group so none drowns the others', () => {
+    const rows = [c('files', 'file', 'a'), c('files', 'file', 'b'), c('files', 'file', 'c'), c('sessions', 'session', 's1'), c('openspec', 'change', 'x')];
+    expect(orderCandidates(rows, 2).map((row) => row.ref.id)).toEqual(['a', 'b', 's1', 'x']);
+  });
+
+  it('keeps a block together wherever its rows arrive', () => {
+    const rows = [c('files', 'file', 'a'), c('attachments', 'att', '1'), c('sessions', 'session', 's1'), c('attachments', 'att', '2')];
+    expect(orderCandidates(rows).map((row) => row.ref.id)).toEqual(['a', '1', '2', 's1']);
   });
 
   it('offers the draft\'s attachments by number, newest first, filtered by name or number', () => {

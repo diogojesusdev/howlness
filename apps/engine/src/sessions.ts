@@ -121,7 +121,7 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
-import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources } from './references.js';
+import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, PlanWatch } from './plan.js';
@@ -3104,12 +3104,12 @@ export class SessionHost {
     return resolveRefs(refs.slice(0, 60), this.refSources(scopeId, record?.cwd ?? scope!.path, record?.id ?? null));
   }
 
-  /** What the reference menu offers for the typed query. */
-  async suggestRefs(scopeId: string, sessionId: string | null, query: string, groups?: RefGroupId[]): Promise<RefCandidate[]> {
+  /** What the reference menu offers for the typed query, ranked; `options.attachments` is the unsent draft's. */
+  async suggestRefs(scopeId: string, sessionId: string | null, query: string, options: SuggestOptions = {}): Promise<RefCandidate[]> {
     const record = sessionId ? this.#records.get(sessionId) : undefined;
     const scope = this.#scopes.get(scopeId);
     if (!record && !scope) throw fail('scope not found', 404);
-    return suggestRefs(this.refSources(scopeId, record?.cwd ?? scope!.path, record?.id ?? null), query, groups);
+    return suggestRefs(this.refSources(scopeId, record?.cwd ?? scope!.path, record?.id ?? null), query, options);
   }
 
   async #attachmentsText(attachments: AttachmentRef[]): Promise<string> {
