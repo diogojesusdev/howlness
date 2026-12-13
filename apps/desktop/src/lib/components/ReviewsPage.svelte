@@ -1012,11 +1012,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   </form>
 </dialog>
 
-<div class="hl-view" style={listOpen ? `grid-template-columns:clamp(180px, ${splitWidth}px, 30%) 1px minmax(0,1fr)` : 'grid-template-columns:minmax(0,1fr)'}>
+<div class="hl-view" style={listOpen ? `grid-template-columns:clamp(180px, ${splitWidth}px, 30%) 1px minmax(0,1fr)` : 'grid-template-columns:34px 1px minmax(0,1fr)'}>
   {#if listOpen}
   <aside class="hl-split-rail" style="overflow:auto" aria-label="Pull requests to review">
     <div class="hl-row" style="justify-content:space-between">
-      <h2 style="font-size:14px">PR Reviews</h2>
+      <h2 style="font-size:14px"><CollapseToggle variant="title" side="left" collapsed={false} label="reviews list" title="PR Reviews" onToggle={() => setList(false)} /></h2>
       <span class="hl-row">
         <Button variant="primary" class={` ${adding ? 'on' : ''}`} pressed={adding} onclick={() => (adding = !adding)}>
           <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
@@ -1091,13 +1091,16 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   </aside>
   <ResizeHandle class="hl-split-div" value={splitWidth} min={180} max={420} label="Resize the reviews panel"
     onchange={(value) => { splitWidth = value; writeSize('reviews-rail', value); }} />
+  {:else}
+  <!-- Collapsed: a full-height strip, the whole of it expands the list. -->
+  <div class="hl-split-strip" style="display:flex;min-height:0">
+    <CollapseToggle variant="strip" side="left" collapsed label="reviews list" title="PR Reviews" onToggle={() => setList(true)} />
+  </div>
+  <div class="hl-split-div" aria-hidden="true"></div>
   {/if}
-  <div class="hl-split-main hl-review-main" style={`grid-column:${listOpen ? 3 : 1};display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:6px`}>
+  <div class="hl-split-main hl-review-main" style={`grid-column:3;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:6px`}>
     {#if selected}
       <div class="hl-row hl-review-head">
-        {#if !listOpen}
-          <CollapseToggle side="left" collapsed label="reviews list" onToggle={() => setList(true)} />
-        {/if}
         <div class="hl-review-title">
           <h2 style="font-size:14px">{selected.repo}#{selected.number}</h2>
           <button type="button" class="ws-faint small hl-review-link" onclick={() => openExternal(selected!.url)}>

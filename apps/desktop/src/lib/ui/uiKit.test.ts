@@ -65,4 +65,14 @@ describe('UI kit', () => {
     }
     expect(readFileSync(path.resolve(lib, 'components/ScopePage.svelte'), 'utf8')).toContain('<SideDock>');
   });
+
+  it('gives the PR Reviews list a strip and a title toggle like the Workspaces rail', () => {
+    for (const file of ['components/ReviewsPage.svelte', 'components/ScopeRail.svelte', 'components/WorkspacePage.svelte']) {
+      const text = readFileSync(path.resolve(lib, file), 'utf8');
+      expect(text, file).toMatch(/<CollapseToggle[^>]*variant="(?:title|strip)"/);
+    }
+    const reviews = readFileSync(path.resolve(lib, 'components/ReviewsPage.svelte'), 'utf8');
+    expect(reviews).toContain('variant="title"');
+    expect(reviews).toContain('variant="strip"');
+  });
 });
