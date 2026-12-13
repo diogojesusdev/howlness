@@ -20,6 +20,8 @@
   let snippet = $state<Snippet | null>(null);
   let snippetSeq = 0;
   const SNIPPET_LINES = 20;
+  /** Width of a file card in px; the stylesheet below uses the same number. */
+  const FILE_CARD_WIDTH = 920;
   const fileTarget = $derived.by(() => {
     const target = card?.kind === 'file' ? parseInternalHref(card.data.hl ?? '') : null;
     return target?.kind === 'file' ? target : null;
@@ -50,7 +52,7 @@
       el,
       kind,
       data: { ...el.dataset } as Record<string, string>,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - (kind === 'file' ? 580 : 360))),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - (kind === 'file' ? Math.min(FILE_CARD_WIDTH, window.innerWidth - 16) + 20 : 360))),
       top: flip ? null : rect.bottom + 6,
       bottom: flip ? window.innerHeight - rect.top + 6 : null,
     };
@@ -85,6 +87,13 @@
     hideTimer = setTimeout(() => (card = null), 160);
   }
 
+  /** A page scroll moves the anchor away, so it closes the card; scrolling the card's own code must not. */
+  function onScroll(event: Event) {
+    const target = event.target;
+    if (target instanceof Node && target.parentElement?.closest('.hl-refcard')) return;
+    close();
+  }
+
   function close() {
     clearTimeout(showTimer);
     clearTimeout(hideTimer);
@@ -109,7 +118,7 @@
   }
 </script>
 
-<svelte:document onmouseover={onOver} onmouseout={onOut} onscrollcapture={close} onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
+<svelte:document onmouseover={onOver} onmouseout={onOut} onscrollcapture={onScroll} onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
 
 {#if card}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -200,7 +209,7 @@
     padding: 9px 11px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
     display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
   }
-  .hl-refcard.wide { width: 560px; }
+  .hl-refcard.wide { width: min(920px, calc(100vw - 16px)); }
   .hl-refcard-code { max-height: 360px; overflow: auto; border: 1px solid var(--border); }
   .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }
   .hl-refcard-id { font: 600 12px var(--mono); }
