@@ -2,13 +2,11 @@
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import type { ChangeLog, OpenSpecOverview, OpenSpecStep } from '@howlness/protocol';
-import { readSize, writeSize } from '../layout';
 import { store } from '../store.svelte';
 import { fmtCredits } from '../format';
 import Icon from '../components/Icon.svelte';
-import ResizeHandle from '../components/ResizeHandle.svelte';
 import Spinner from '../components/Spinner.svelte';
-import CollapseToggle from '../ui/CollapseToggle.svelte';
+import DockPanel from '../ui/DockPanel.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeCredits from './ChangeCredits.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
@@ -34,12 +32,10 @@ import './openspec.css';
 let { scopeId }: { scopeId: string } = $props();
 
 const collapsedKey = (id: string) => `howlness.openspec.panel.collapsed.${id}`;
-const sizeKey = (id: string) => `openspec-progress.${id}`;
 
 let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
 let collapsed = $state(false);
-let width = $state(330);
 let artifact = $state<string | null>(null);
 let log = $state<ChangeLog | null>(null);
 /** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
@@ -61,7 +57,6 @@ $effect(() => {
   const id = scopeId;
   overview = null;
   collapsed = localStorage.getItem(collapsedKey(id)) === '1';
-  width = readSize(sizeKey(id), 330, 260, 560);
   void loadOverview(id);
   return onOpenSpecChanged(id, () => void loadOverview(id), 250);
 });
@@ -135,24 +130,11 @@ const tasksOpen = $derived(!!detail?.artifacts.some((item) => item.id === 'tasks
 const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply'));
 </script>
 
-{#if collapsed}
-  <aside class="os-progress-col collapsed" aria-label="OpenSpec">
-    <div class="hz-strip">
-      <CollapseToggle variant="strip" side="right" collapsed label="OpenSpec progress panel" title="OpenSpec progress"
-        onToggle={(next) => setCollapsed(next)}>
-        {#if needs.size > 0}<Chip variant="count" tone="warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</Chip>{/if}
-      </CollapseToggle>
-    </div>
-  </aside>
-{:else}
-  <ResizeHandle class="os-progress-div" value={width} min={260} max={560} invert label="Resize the OpenSpec progress"
-    onchange={(value) => { width = value; writeSize(sizeKey(scopeId), value); }} />
-  <aside class="ws-rail os-progress-col" style={`--os-col-width:${width}px`} aria-label="OpenSpec">
-    <div class="ws-panel-head">
-      <CollapseToggle side="right" collapsed={false} label="OpenSpec progress panel" onToggle={(next) => setCollapsed(next)} />
-      <span class="ws-panel-title">OpenSpec progress</span>
-      <span class="grow"></span>
-    </div>
+<DockPanel id="openspec-progress" title="OpenSpec progress" label="OpenSpec progress panel" open={!collapsed} onToggle={(open) => setCollapsed(!open)} ariaLabel="OpenSpec">
+  {#snippet edge()}
+    {#if needs.size > 0}<Chip variant="count" tone="warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</Chip>{/if}
+  {/snippet}
+  <div class="os-progress-col">
     <div class="ws-top">
       <div class="ws-progress-wrap">
         <section class="ws-progress" aria-label="OpenSpec progress">
@@ -217,8 +199,8 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
         </section>
       </div>
     </div>
-  </aside>
-{/if}
+  </div>
+</DockPanel>
 
 {#if artifact && detail}
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />

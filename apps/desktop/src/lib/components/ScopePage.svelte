@@ -19,15 +19,26 @@ import { archiveEarlier } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
+import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import { terminals } from '../terminals.svelte';
-import { midPath } from '../toolText';
 
 let git = $state<ScopeGitRepo[] | null>(null);
 let openError = $state<string | null>(null);
+let pathCopied = $state(false);
+/** Copies the workspace's full path; the path itself says "Copied" for a moment. */
+async function copyPath(path: string) {
+  try {
+    await navigator.clipboard?.writeText(path);
+    pathCopied = true;
+    setTimeout(() => (pathCopied = false), 1200);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
 let openingIn = $state<'folder' | 'vscode' | null>(null);
 
 const scope = $derived(store.activeScope);
@@ -235,7 +246,9 @@ $effect(() => {
         {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
       </span>
       <h2>{scope?.label}</h2>
-      {#if scope?.path}<span class="hz-scope-path" title={scope.path}>{midPath(scope.path)}</span>{/if}
+      {#if scope?.path}
+        <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
+      {/if}
       {#if scope?.openspec}
         {#if current}
           <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
@@ -326,21 +339,22 @@ $effect(() => {
     <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />Files
     </Tab>
-    <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
-      <Icon name="terminal" size={14} />Terminal
-      {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
-    </Tab>
-    <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
-      <Icon name="artifact" size={14} />Artifacts
-      {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
-    </Tab>
     {#if scope?.openspec}
       <Tab selected={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
         <Icon name="clock" size={14} />Retro
       </Tab>
     {/if}
+    <span class="ws-tabs-gap" aria-hidden="true"></span>
+    <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
+      <Icon name="artifact" size={14} />Artifacts
+      {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
+    </Tab>
     <Tab selected={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
+    </Tab>
+    <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
+      <Icon name="terminal" size={14} />Terminal
+      {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
     </Tab>
     <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')}>
       <Icon name="sparkles" size={14} />Memory
@@ -376,8 +390,12 @@ $effect(() => {
           </div>
         {/if}
       </div>
-      {#if showArtifacts}<SessionArtifacts />{/if}
-      {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
+      {#if showArtifacts || scope?.openspec}
+        <SideDock>
+          {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
+          {#if showArtifacts}<SessionArtifacts />{/if}
+        </SideDock>
+      {/if}
       </div>
     {:else if tab === 'source'}
       <Lazy load={screens.source} props={{ scopeId: scope?.id ?? '', repos: git, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null, onRefresh: () => loadGit(true), onOpenSession: openSession }} />
@@ -401,7 +419,8 @@ $effect(() => {
 <style>
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The workspace's folder, said once here: a session header used to repeat it under every session. */
-  .hz-scope-path { flex: 0 1 auto; min-width: 0; max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11.5px var(--mono); }
+  .hz-scope-path { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: copy; overflow-wrap: anywhere; color: var(--muted); font: 11.5px var(--mono); }
+  .hz-scope-path:hover { color: var(--text); }
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
@@ -410,6 +429,5 @@ $effect(() => {
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */
   @media (max-width: 700px) {
     .hz-sessions-row { flex-direction: column; }
-    .hz-sessions-row > :global(.os-progress-col) { order: -1; flex: 0 1 auto; max-height: 15%; }
-  }
+    }
 </style>

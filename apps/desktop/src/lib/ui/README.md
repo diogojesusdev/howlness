@@ -9,6 +9,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Button` | a text button, optional leading icon | `<button class="ws-btn-small/tiny/new">` |
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
+| `SideDock` / `DockPanel` | the column of side panels beside the chat; each panel is a `DockPanel` | a side `<aside>` with its own width, handle and strip |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
 | `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
@@ -31,8 +32,8 @@ Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, dele
 ```
 
 ## CollapseToggle
-Props: `side` (`left` \| `right`: the edge the panel hugs), `collapsed`, `label` (lower-case panel name: builds "Collapse the …" / "Expand the …"), `variant` (`button` in the open panel's header \| `strip` for the collapsed tab), `title` (strip text), `onToggle(next)`; the strip takes children for a count or dot.
-Only the toggle itself is clickable — the header around it is not.
+Props: `side` (`left` \| `right`: the edge the panel hugs), `collapsed`, `label` (lower-case panel name: builds "Collapse the …" / "Expand the …"), `variant` (`button` in the open panel's header \| `title` the panel's name in that header, a button too \| `strip` the collapsed panel as a vertical tab \| `row` the collapsed panel as a horizontal row), `title` (visible text), `onToggle(next)`; strip, row and title take children for a count or dot.
+The arrow **and the title** collapse the panel, and a collapsed strip or row is clickable along its whole length: never make only a small icon the target.
 ```svelte
 {#if collapsed}
   <CollapseToggle variant="strip" side="left" collapsed label="repos panel" title="Workspaces" onToggle={(next) => (collapsed = next)} />
@@ -40,6 +41,14 @@ Only the toggle itself is clickable — the header around it is not.
   <CollapseToggle side="left" collapsed={false} label="repos panel" onToggle={(next) => (collapsed = next)} />
 {/if}
 ```
+## SideDock, DockPanel
+`SideDock` is the one column to the right of the chat; it holds `DockPanel`s stacked vertically with one shared, resizable width. `DockPanel` props: `id`, `title`, `label`, `icon?`, `open`, `onToggle(open)`, snippets `extra` (next to the title), `actions` (right of the header), `edge` (what the collapsed form shows: a count, a dot), children = the body. Open panels share the column's height, collapsed ones are compact header rows; with every panel collapsed the column shrinks to thin full-height strips.
+```svelte
+<SideDock>
+  <DockPanel id="notes" title="Notes" label="notes panel" {open} onToggle={(next) => (open = next)}>…</DockPanel>
+</SideDock>
+```
+
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
 ## Menu, Tab, Chip

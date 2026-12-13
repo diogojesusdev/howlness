@@ -861,9 +861,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     New Session
   </Button>
 
-  <!-- The whole strip collapses the panel; the buttons inside stop the click so they keep their own job. -->
+  <!-- The title and the arrow both collapse the panel (the same toggle as every side panel). -->
   <div class="ws-sessions-head hz-ws-head">
-    <h3 class="ws-sessions-title">Workspaces</h3>
+    <h3 class="ws-sessions-title">
+      {#if onCollapse}<CollapseToggle variant="title" side="left" collapsed={false} label="repos and folders panel" title="Workspaces" onToggle={() => onCollapse?.()} />{:else}Workspaces{/if}
+    </h3>
     {#if onCollapse}
       <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
     {/if}

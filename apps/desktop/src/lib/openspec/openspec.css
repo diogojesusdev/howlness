@@ -263,11 +263,8 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-chat-sep { color: var(--faint); }
 
 /* ---------- MAI Workstation's OpenSpec progress column (ChangeProgressColumn), on the right of the chat ---------- */
-.os-progress-col { flex: 0 1 auto; width: min(var(--os-col-width, 330px), 100%); max-width: 100%; min-width: 0; min-height: 0; border: 1px solid var(--border); border-left: 0; background: var(--bg); padding-bottom: 4px; }
-.ws-rail.os-progress-col { max-height: none; }
-.os-progress-col.collapsed { width: 34px; display: flex; flex-direction: column; }
+.os-progress-col { min-width: 0; padding-bottom: 4px; }
 .os-progress-col .ws-top { padding: 2px 8px 0; }
-.os-progress-col .ws-panel-head { padding: 3px 8px 2px; }
 .os-progress-col .ws-progress { display: block; padding: 0; border: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }
 .os-progress-col .ws-progress-wrap, .os-progress-col .ws-progress-main { min-width: 0; }
 .os-progress-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
@@ -277,11 +274,8 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-needs-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .os-code-body { gap: 8px; width: 100%; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .os-code-body > * { width: 100%; }
-.os-progress-div { flex: none; }
 /* The progress column stacks above the chat only when there is not enough width for both. */
 @media (max-width: 700px) {
-  .os-progress-col { width: 100%; border-right: 1px solid var(--border); border-bottom: 0; }
-  .os-progress-col .os-progress-div { display: none; }
 }
 .ws-count.warn { color: var(--warn); }
 /* The OpenSpec artifacts and Retro tabs of an OpenSpec folder. */

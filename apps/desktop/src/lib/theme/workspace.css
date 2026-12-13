@@ -1080,6 +1080,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); }
 .ws-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); overflow-x: auto; scrollbar-width: none; }
 .ws-tabs::-webkit-scrollbar { height: 0; }
+/* The tabs about the workspace's things (Artifacts, My Notes, Terminal, Memory) sit at the right end of the row. */
+.ws-tabs-gap { flex: 1 1 auto; min-width: 8px; }
 .ws-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 0; font-size: 13.5px; font-weight: 500; color: var(--muted); text-decoration: none; cursor: pointer; white-space: nowrap; flex: none; transition: color .14s, background .14s, border-color .14s; }
 .ws-tab:hover { color: var(--text); background: rgba(240, 228, 212, 0.05); }
 .ws-tab.active { color: #f0e4d4; font-weight: 700; background: rgba(217, 164, 65, 0.22); border-color: var(--border-strong); border-bottom-color: var(--primary); }
@@ -1365,11 +1367,11 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-head-actions { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
 /* Add is pressed while its form is open: the button says Close and keeps the accent */
 .hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
-.hz-strip { display: flex; justify-content: center; padding: 6px 0; min-width: 0; }
+.hz-strip { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
 @media (min-width: 1101px) {
   .hz-layout.rail-collapsed { grid-template-columns: 34px 1px minmax(0, 1fr); }
-  .hz-layout.rail-collapsed > .hz-rail { padding: 0; }
 }
+.hz-layout.rail-collapsed > .hz-rail { padding: 0; }
 /* Narrow windows stack the workspace rail while keeping the chat inside the window. */
 @media (max-width: 1100px) {
   .hz-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
