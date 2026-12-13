@@ -22,6 +22,7 @@ import { readPanelCollapsed, writePanelCollapsed } from './panelState';
 import { untrack } from 'svelte';
 import './openspec.css';
 import { lastSeen, remember } from './lastSeen';
+import { changeOf } from './changeOf';
 
 /**
  * MAI Workstation's "OpenSpec progress" column, on the right of the chat in an
@@ -69,7 +70,7 @@ $effect(() => {
 let followed = '';
 $effect(() => {
   const session = store.activeSession;
-  const change = session?.scopeId === scopeId ? session.openspec?.change : null;
+  const change = session?.scopeId === scopeId ? changeOf(session, store.app?.sessions ?? []) : null;
   const key = change ? `${session!.id}|${change}` : '';
   if (key === followed) return;
   followed = key;

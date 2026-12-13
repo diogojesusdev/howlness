@@ -24,7 +24,7 @@ let busy = $state(false);
 let selected = $state<Set<string>>(new Set());
 let ran = $state<Set<string>>(new Set());
 
-const sessionChange = $derived(store.session(store.sessionId ?? '')?.openspec?.change);
+const sessionChange = $derived(store.changeOfSession(store.sessionId));
 const plans = $derived(steps.map((step) => {
   const plan = planStep(step);
   return {
@@ -42,7 +42,7 @@ function toggle(label: string) {
 
 /** The change an OpenSpec effect works on: its own, or the one of this session. */
 function changeOf(effect: { change?: string }): string {
-  const change = effect.change ?? store.session(store.sessionId ?? '')?.openspec?.change;
+  const change = effect.change ?? store.changeOfSession(store.sessionId);
   if (!change || !store.scopeId) throw new Error('This step needs an OpenSpec change, and this session has none.');
   return change;
 }

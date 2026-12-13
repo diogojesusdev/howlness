@@ -15,7 +15,7 @@ import Button from '../../ui/Button.svelte';
 
   const session = $derived(sessionId ? store.session(sessionId) : null);
   const scopeId = $derived(session?.scopeId ?? store.scopeId);
-  const change = $derived(block.meta.change ?? session?.openspec?.change ?? null);
+  const change = $derived(block.meta.change ?? store.changeOfSession(sessionId));
 
   let report = $state<ChangeReport | null>(null);
   let loading = $state(false);

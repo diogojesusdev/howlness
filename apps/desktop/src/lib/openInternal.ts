@@ -52,7 +52,7 @@ async function openReference(target: Extract<InternalTarget, { kind: 'pr' | 'jir
     else store.toast('error', `Could not find ${target.repo}#${target.number}.`);
     return;
   }
-  const change = target.change ?? store.session(store.sessionId ?? '')?.openspec?.change ?? null;
+  const change = target.change ?? store.changeOfSession(store.sessionId);
   if (!scopeId || !change) {
     store.toast('error', `Task ${target.id} needs an OpenSpec change to look in.`);
     return;

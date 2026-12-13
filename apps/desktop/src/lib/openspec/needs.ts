@@ -1,4 +1,5 @@
 import type { SessionSummary } from '@howlness/protocol';
+import { changeOf } from './changeOf';
 
 /**
  * Which changes of a folder have a session that waits for the user (a
@@ -14,8 +15,10 @@ export function needsYou(session: SessionSummary): boolean {
 export function needsByChange(sessions: SessionSummary[], scopeId: string): Map<string, number> {
   const out = new Map<string, number>();
   for (const session of sessions) {
-    const change = session.openspec?.change;
-    if (session.scopeId !== scopeId || !change || !needsYou(session)) continue;
+    if (session.scopeId !== scopeId || !needsYou(session)) continue;
+    // A sub-agent waiting for the user is its change's question too.
+    const change = changeOf(session, sessions);
+    if (!change) continue;
     out.set(change, (out.get(change) ?? 0) + 1);
   }
   return out;

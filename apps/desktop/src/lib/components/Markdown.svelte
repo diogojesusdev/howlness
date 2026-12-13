@@ -10,7 +10,7 @@ let { text = '', proseClass = '', streaming = false }: { text?: string; proseCla
 let host = $state<HTMLDivElement | undefined>();
 // Two primitives, not one freshly built object per store change: `chips` used to be a new object on every session
 // list update, so every message on screen re-rendered — and re-parsed and re-sanitised — while a turn streamed.
-const change = $derived(store.session(store.sessionId ?? '')?.openspec?.change ?? null);
+const change = $derived(store.changeOfSession(store.sessionId));
 const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
 let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase } }));
 let mermaidReady = false;
