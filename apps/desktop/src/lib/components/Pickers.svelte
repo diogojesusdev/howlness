@@ -319,7 +319,7 @@ async function chooseModel(item: ModelInfo) {
     {/if}
   </div>
 
-  <div class="hl-picker">
+  <div class="hl-picker hl-picker-skills">
     <button type="button" class="hl-picker-btn" class:on={open === 'skills'} class:pending={waits('skills')} title={pickTitle('skills', 'Skills forced for this session; automatic lets the model choose')} onclick={() => toggle('skills')}>
       {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
       <span class="hl-picker-label">skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
