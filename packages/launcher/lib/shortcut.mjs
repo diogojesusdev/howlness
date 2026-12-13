@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { ensureWindowedNode } from './gui-node.mjs';
 import { run } from './proc.mjs';
 import { startMenuDir } from './paths.mjs';
 import { readState, updateState } from './state.mjs';
@@ -28,14 +29,15 @@ const SCRIPT = [
 ].join('; ');
 
 /**
- * The Start-menu entry (current user, no admin): `node.exe <launcher>\bin\howlness.mjs`, minimized so the console that
- * hosts the launcher for a moment barely shows. Rewritten only when the node, launcher or icon it points at changed.
+ * The Start-menu entry (current user, no admin): the window-less copy of node (`<home>\bin\howlnessw.exe`) running
+ * `<launcher>\bin\howlness.mjs`, so no console window opens at all (the plain node, minimized, is the fallback).
+ * Rewritten only when the node, launcher or icon it points at changed.
  */
 export async function ensureShortcut(ctx) {
   const file = shortcutPath(ctx.env);
   if (!file || process.platform !== 'win32') return null;
   const icon = path.join(ctx.layout.launcher, 'icon.ico');
-  const spec = { target: ctx.node, args: `"${ctx.launcherBin}"`, dir: ctx.layout.home, icon: fs.existsSync(icon) ? icon : '' };
+  const spec = { target: ensureWindowedNode(ctx) ?? ctx.node, args: `"${ctx.launcherBin}"`, dir: ctx.layout.home, icon: fs.existsSync(icon) ? icon : '' };
   const recorded = JSON.stringify(spec);
   if (fs.existsSync(file) && readState(ctx.layout.state).shortcut === recorded) return file;
   fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { PACKAGE_ROOT, readLauncherVersion } from './context.mjs';
 import { electronExe, isInstalled, prune, readPayloadManifest } from './install.mjs';
 import { payloadDir } from './paths.mjs';
+import { ensureWindowedNode } from './gui-node.mjs';
 import { ensureShortcut } from './shortcut.mjs';
 import { readState, updateState } from './state.mjs';
 import { installFirst } from './update.mjs';
@@ -86,7 +87,7 @@ function launch(ctx, exe, appDir) {
 /** `howlness update --background`, detached, so it never delays the window. */
 export function startBackgroundUpdate(ctx) {
   try {
-    const child = spawn(ctx.node, [ctx.launcherBin, 'update', '--background'], { cwd: ctx.layout.home, env: { ...ctx.env }, detached: true, stdio: 'ignore', windowsHide: true });
+    const child = spawn(ensureWindowedNode(ctx) ?? ctx.node, [ctx.launcherBin, 'update', '--background'], { cwd: ctx.layout.home, env: { ...ctx.env }, detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => undefined);
     child.unref();
   } catch (error) {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { main } from '../lib/cli.mjs';
+import { asWindowedExe } from '../lib/gui-node.mjs';
 import { appLog, cleanup, cleanupPacks, electronFiles, payloadFiles, readJson, startRegistry, testEnv } from './harness.mjs';
 
 let registry;
@@ -246,13 +247,14 @@ describe('uninstall', () => {
 
 describe('start-menu shortcut', { skip: process.platform !== 'win32' }, () => {
   // The shell itself is the judge: read the file back through the COM object Explorer uses.
-  it('points at node and the launcher copy, minimized', async () => {
+  it('points at a window-less node and the launcher copy', async () => {
     const env = testEnv(registry.url);
     await launcher(env);
     const file = path.join(env.HOWLNESS_START_MENU, 'howlness.lnk');
     const script = '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK_FILE); ConvertTo-Json @{ t = $s.TargetPath; a = $s.Arguments; w = $s.WorkingDirectory; s = $s.WindowStyle } -Compress';
     const read = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, LNK_FILE: file } }));
-    assert.equal(read.t.toLowerCase(), process.execPath.toLowerCase());
+    // The window-less copy of node: no console opens when the shortcut is used.
+    assert.equal(read.t.toLowerCase(), path.join(env.HOWLNESS_HOME, 'bin', 'howlnessw.exe').toLowerCase());
     assert.equal(read.a.toLowerCase(), `"${path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')}"`.toLowerCase());
     assert.equal(read.w.toLowerCase(), env.HOWLNESS_HOME.toLowerCase());
     assert.equal(read.s, 7);
@@ -272,5 +274,23 @@ describe('restart to apply an update', () => {
     assert.equal(code, 0);
     assert.ok(startedAt >= (await exited) - 50, 'the launcher started before the old app had exited');
     assert.equal(appLog(env).at(-1), 'start 1.0.1 launcher=yes');
+  });
+});
+
+describe('window-less node', () => {
+  it('flips the PE subsystem from console to windowed and touches nothing else', () => {
+    const pe = Buffer.alloc(512);
+    pe.writeUInt32LE(0x80, 0x3c);
+    pe.write('PE\0\0', 0x80, 'latin1');
+    pe.writeUInt16LE(3, 0x80 + 24 + 68);
+    const out = asWindowedExe(pe);
+    assert.equal(out.readUInt16LE(0x80 + 24 + 68), 2);
+    assert.equal(pe.readUInt16LE(0x80 + 24 + 68), 3, 'the input is not modified');
+    out.writeUInt16LE(3, 0x80 + 24 + 68);
+    assert.deepEqual(out, pe);
+  });
+
+  it('refuses a file that is not a Windows executable', () => {
+    assert.throws(() => asWindowedExe(Buffer.from('#!/usr/bin/env node\n'.repeat(10))), /not a Windows executable/);
   });
 });
