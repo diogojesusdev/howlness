@@ -83,6 +83,12 @@ const backendOptions = [
   { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
 ];
 
+/** The backend the buttons point at: the saved one until another is picked, then the pending choice. */
+let pendingBackend = $state<'openrouter' | 'copilot' | null>(null);
+const targetBackend = $derived<'openrouter' | 'copilot'>(pendingBackend ?? backend);
+const backendChanged = $derived(targetBackend !== backend);
+const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
+
 $effect(() => {
   void loadHosts();
   void loadViewPreference();
@@ -177,6 +183,16 @@ async function chooseBackend(id: 'openrouter' | 'copilot'): Promise<void> {
   if (id === 'copilot') await store.checkCopilot();
 }
 
+/**
+ * Apply commits the pending backend. It stays pending when the save failed (the failure is toasted), so Apply can be
+ * pressed again without picking the backend anew.
+ */
+async function applyBackend(): Promise<void> {
+  if (!pendingBackend || pendingBackend === backend) return;
+  await chooseBackend(pendingBackend);
+  if (store.app?.settings.backend === pendingBackend) pendingBackend = null;
+}
+
 const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
 </script>
 
@@ -208,15 +224,46 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {#if !store.copilotOnly}
     <div class="hl-row" role="radiogroup" aria-label="Agent backend">
       {#each backendOptions as option (option.id)}
-        <Button class={` ${backend === option.id ? 'on' : ''} ${saving === 'backend' ? 'is-busy' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note} onclick={() => void chooseBackend(option.id)}>
-          {#if saving === 'backend'}<Spinner size={11} />{:else}<Icon name={option.icon} size={13} />{/if}
+        <Button class={` ${targetBackend === option.id ? 'on' : ''}`} role="radio" aria-checked={targetBackend === option.id} title={option.note}
+          onclick={() => (pendingBackend = option.id)}>
+          <Icon name={option.icon} size={13} />
           {option.label}
         </Button>
       {/each}
+      <Button variant="primary" class={` ${saving === 'backend' ? 'is-busy' : ''}`} disabled={!backendChanged || saving === 'backend'} onclick={() => void applyBackend()}>
+        {#if saving === 'backend'}<Spinner size={11} />{:else}<Icon name="check" size={13} />{/if}
+        Apply
+      </Button>
     </div>
-    <small class="ws-faint">{backendOptions.find((option) => option.id === backend)?.note} New sessions use this backend; existing sessions keep the one they started on.</small>
+    <small class="ws-faint">
+      Backend: {backendLabel(backend)}{#if backendChanged} · pick Apply to switch to {backendLabel(targetBackend)}{:else} · up to date{/if}.
+      New sessions use this backend; existing sessions keep the one they started on.
+    </small>
     {:else}
       <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter (PI), run <code>npx howlness --full</code>.</small>
+    {/if}
+
+    {#if targetBackend === 'openrouter' || backend === 'openrouter'}
+      <Field label="OpenRouter API key">
+        <div class="hl-row" style="flex-wrap:nowrap">
+          <span style="flex:1;min-width:0"><Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" aria-label="OpenRouter API key" /></span>
+          <Button variant="send" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
+            {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
+            {keyBusy ? 'Saving…' : 'Save key'}
+          </Button>
+        </div>
+        <div class="hl-chips">
+          {#if store.app?.openrouter}
+            <Chip tone="ok"><Icon name="circle-check" size={11} />Key saved — {store.app.openrouterKeyHint ?? 'sk-or-…'}</Chip>
+          {:else}
+            <Chip tone="warn"><Icon name="circle-alert" size={11} />No key yet</Chip>
+          {/if}
+          {#if store.app?.mock}
+            <Chip tone="info" title="The dev engine runs the mock model; a key still exercises this path"><Icon name="flask" size={11} />mock provider</Chip>
+          {/if}
+        </div>
+        <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
+      </Field>
     {/if}
 
     {#if backend === 'copilot'}
@@ -265,25 +312,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
     {/if}
   </Card>
-
-  {#if !store.copilotOnly}
-  <Card as="section" aria-label="OpenRouter" icon="key-round" title="OpenRouter">
-    {#snippet actions()}
-<Chip variant="count">{store.app?.mock ? 'mock provider' : store.app?.openrouter ? `key configured${store.app.openrouterKeyHint ? ` · ${store.app.openrouterKeyHint}` : ''}` : 'no key'}</Chip>
-{/snippet}
-    <div class="hl-field">
-      <span>API key</span>
-      <div class="hl-row">
-        <Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
-        <Button variant="send" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
-          {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
-          {keyBusy ? 'Saving…' : 'Save key'}
-        </Button>
-      </div>
-      <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
-    </div>
-  </Card>
-  {/if}
 
   <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
     {#snippet actions()}
