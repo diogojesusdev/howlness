@@ -1329,7 +1329,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-state { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; flex: 0 1 auto; }
 /* A session's own header (ChatView) still uses .hz-id for its name row; a workspace's header above is the single .hz-head */
 .hz-id { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.hz-id h2 { margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hz-id h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hz-id h2::before { display: none; }
 .hz-right { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }

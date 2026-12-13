@@ -1823,8 +1823,8 @@ const kindLabel = $derived(session && !lead
   }
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-model), .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
-  .hl-session-title { font-size: 15px; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
+  .hl-session-title { font-size: 13px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
