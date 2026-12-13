@@ -27,9 +27,9 @@ import { changeOf } from './changeOf';
 /**
  * MAI Workstation's "OpenSpec progress" column, on the right of the chat in an
  * OpenSpec folder's Sessions tab: everything about the change at once, no
- * tabs. The step rail with Next, then a Code row (per repo: its checkout,
- * environment and what its pull request asks), a Checks row, the change's files folded in one row and the task
- * bar. The column can be resized and hidden to a strip; both are remembered
+ * tabs. The change's files folded in one row at the top, then the step rail with Next and the task bar,
+ * a Checks row, and a Code row (per repo: its checkout,
+ * environment and what its pull request asks). The column can be resized and hidden to a strip; both are remembered
  * per folder. It is open until the user collapses it in that workspace, and from then on the
  * workspace keeps their choice (see `panelState`). The change follows the active session's tag, else the last
  * pick for this folder, else the newest change.
@@ -175,6 +175,9 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {#if detail && tab === 'credits'}
                   <ChangeCredits {scopeId} {detail} />
                 {:else}
+                {#if detail}
+                  <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
+                {/if}
                 {#if selected}
                   <ChangeProgress {scopeId} change={selected} {detail} compact qa={answered} {qaStep}
                     onQa={(step) => detail && progressView.toggleQa(scopeId, detail.id, step)}>
@@ -193,7 +196,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   {:else}
                     <ChecksStrip {scopeId} {detail} />
                   {/if}
-                  <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
                 {:else if selected && !watch.error}
                   <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
                 {/if}
