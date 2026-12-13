@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutPaths, relativeToRoot, rootLabel, shortPath, stripRootCd, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
+import { cutPaths, midPath, relativeToRoot, rootLabel, shortPath, stripRootCd, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
 
 const ROOT = 'C:/Users/dijes/Desktop/Current/PG/_Self/AI Research/howlness';
 const WORKTREE = `${ROOT}/.worktrees/tool-rows`;
@@ -128,5 +128,19 @@ describe('rootLabel', () => {
   it('names the last folder of the root', () => {
     expect(rootLabel(ROOT)).toBe('howlness');
     expect(rootLabel(`${WORKTREE}/`)).toBe('tool-rows');
+  });
+});
+
+describe('midPath', () => {
+  it('keeps the drive and the last folders of a long path, cutting the middle', () => {
+    expect(midPath('C:\\Users\\dijes\\AppData\\Roaming\\com.howlness.app\\repos\\howlness')).toBe('C:\\…\\repos\\howlness');
+    expect(midPath('/home/dijes/src/howlness/apps/desktop')).toBe('/home/…/apps/desktop');
+  });
+
+  it('leaves a path short enough to read whole, without a trailing separator', () => {
+    expect(midPath('C:\\Users\\dijes\\proj')).toBe('C:\\Users\\dijes\\proj');
+    expect(midPath('C:\\Users\\dijes\\Desktop\\Current\\proj')).toBe('C:\\…\\Current\\proj');
+    expect(midPath('C:\\Users\\dijes\\proj\\')).toBe('C:\\Users\\dijes\\proj');
+    expect(midPath('')).toBe('');
   });
 });

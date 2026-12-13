@@ -76,6 +76,20 @@ export function shortPath(path: string, keep = 2): string {
   return `…/${parts.slice(-keep).join('/')}`;
 }
 
+/**
+ * A path in a header slot (the workspace's folder): its first segment and its last ones, with the middle cut out, so the
+ * drive and the folder the sessions run in both survive. The whole path belongs in the element's tooltip.
+ */
+export function midPath(path: string, max = 32, keep = 2): string {
+  const clean = path.replace(/[\\/]+$/, '');
+  if (clean.length <= max) return clean;
+  const parts = clean.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= keep + 1) return clean;
+  const sep = clean.includes('\\') ? '\\' : '/';
+  const root = clean.startsWith('/') ? '/' : '';
+  return `${root}${parts[0]}${sep}…${sep}${parts.slice(-keep).join(sep)}`;
+}
+
 /** Cuts the middle out of the long paths in a line, so the end survives where a tail ellipsis would eat it. */
 export function cutPaths(text: string, max = PATH_MAX): string {
   return text.replace(PATH_RUN, (path: string, offset: number) => {

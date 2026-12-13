@@ -460,24 +460,8 @@ const firstPrompt = $derived.by(() => {
   return item ? item.text.trim() : '';
 });
 
-/**
- * The header's one answer to "why this session and what is it doing": the goal the agent wrote down, or the prompt it
- * was started with, with the plan's state. Always rendered, empty or not, so switching sessions never moves the thread.
- */
-const headline = $derived.by(() => {
-  const goal = store.plan.goal;
-  const todos = store.plan.todos;
-  const asked = firstLine(firstPrompt);
-  const text = goal
-    ? `Goal: ${goal.objective}`
-    : asked ? `Asked: ${asked.length > 120 ? `${asked.slice(0, 120)}…` : asked}` : '';
-  return {
-    text,
-    status: goal && goal.status !== 'active' ? goal.status : '',
-    steps: todos.length > 0 ? `${todos.filter((todo) => todo.status === 'completed').length}/${todos.length} steps` : '',
-    title: goal ? `${goal.objective}${goal.doneWhen ? ` — DoD: ${goal.doneWhen}` : ''}` : firstPrompt,
-  };
-});
+/** What this session was first asked: the header has no second line for it, so it is the title's tooltip. */
+const askedLine = $derived(firstLine(firstPrompt));
 
 let markOffsets = $state<number[]>([]);
 /** The thread's own height, which the rail places the marks against: a mark sits at its offset ÷ this. */
@@ -1092,6 +1076,11 @@ const parent = $derived(session && store.app ? parentOf(session, store.app.sessi
 const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find((item) => item.id === session.continuedFrom) ?? null : null);
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
+/** The title without the lead's prefix, which its badge already says. */
+const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title) : '');
+/** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
+const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
+
 const kindLabel = $derived(session && !lead
   ? session.kind === 'temporary'
       ? { icon: 'play' as const, text: 'run' }
@@ -1146,13 +1135,47 @@ const kindLabel = $derived(session && !lead
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
           {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title="Double-click to rename">{lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title}</h2>
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         {#if session.state === 'interrupted'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         <span class="grow"></span>
+        <div class="hl-head-chips">
+          {#if continuedFrom}
+            <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
+              <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
+            </Button>
+          {/if}
+          {#if session.branch}<Chip class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
+          {#if session.model}<Chip class="hl-model" tone="info" title={session.model}><Icon name="cpu" size={12} /><span class="hl-chip-text">{shortModel(session.model)}</span></Chip>{/if}
+          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
+          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
+          {#if session.skillsUsed?.length}
+            <span class="ws-head-menu hl-skills-wrap">
+              <Button size="sm" title={`Skills this session loaded, and when (${session.skillsUsed.length})`} aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
+                <Icon name="sparkles" size={12} /><span class="hl-skills-count">{session.skillsUsed.length}</span>
+              </Button>
+              {#if skillsOpen}
+                <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
+                  {#if skillsBusy}
+                    <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
+                  {:else if skillLoads.length === 0}
+                    <div class="hl-skills-empty">Nothing recorded yet.</div>
+                  {:else}
+                    {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
+                      <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
+                        <span class="hl-skills-load-name">{use.name}</span>
+                        <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
+                      </div>
+                    {/each}
+                  {/if}
+                </Menu>
+              {/if}
+            </span>
+          {/if}
+        </div>
         <div class="hz-head-actions">
           <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <IconButton icon={copied ? 'check' : 'link-2'} label={copied ? 'Link copied' : 'Copy a link to this session'} onclick={copyLink} />
@@ -1185,57 +1208,6 @@ const kindLabel = $derived(session && !lead
             {/if}
           </span>
         </div>
-      </div>
-      <div class="hl-headline" title={headline.title || undefined}>
-        {#if headline.text}<span class="hl-headline-text">{headline.text}</span>{/if}
-        {#if headline.status}
-          {#if headline.text}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
-          <span class="hl-headline-status {headline.status}">{headline.status}</span>
-        {/if}
-        {#if headline.steps}
-          {#if headline.text || headline.status}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
-          <span class="hl-headline-steps">{headline.steps}</span>
-        {/if}
-        {#if live}
-          {#if headline.text || headline.status || headline.steps}<span class="hl-headline-sep" aria-hidden="true">·</span>{/if}
-          <span class="hl-headline-live"><Spinner size={10} /><span class="hl-headline-live-text">{live.label}</span></span>
-        {/if}
-      </div>
-      <div class="ws-chips">
-        {#if session.cwd}<span class="ws-faint small hl-pathline" title={session.cwd}>{session.cwd}</span>{/if}
-        {#if session.branch}<Chip><Icon name="git-branch" size={12} />{session.branch}</Chip>{/if}
-        {#if session.model}<Chip tone="info"><Icon name="cpu" size={12} />{shortModel(session.model)}</Chip>{/if}
-        {#if continuedFrom}
-          <Button size="sm" variant="ghost" title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
-            <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
-          </Button>
-        {/if}
-        {#if session.presetName && !(lead && session.presetId === 'orchestrator')}<Chip><Icon name="bot" size={12} />{session.presetName}</Chip>{/if}
-        {#if session.skillsUsed?.length}
-          <span class="ws-head-menu hl-skills-wrap">
-            <Button size="sm" title="Skills this session loaded, and when" aria-expanded={skillsOpen} onclick={() => toggleSkills(session.id)}>
-              <Icon name="sparkles" size={12} />Skills {session.skillsUsed.length}
-            </Button>
-            {#if skillsOpen}
-              <Menu class="hl-skills-list" role="dialog" aria-label="Skills loaded in this session">
-                {#if skillsBusy}
-                  <div class="hl-skills-empty"><Spinner size={11} /> Loading…</div>
-                {:else if skillLoads.length === 0}
-                  <div class="hl-skills-empty">Nothing recorded yet.</div>
-                {:else}
-                  {#each skillLoads as use, index (`${use.at}-${use.name}-${index}`)}
-                    <div class="hl-skills-load" title={`last ${use.how === 'read' ? 'opened the skill file' : 'picked for this session'} · ${new Date(use.at).toLocaleString()}`}>
-                      <span class="hl-skills-load-name">{use.name}</span>
-                      <span class="hl-skills-load-time">{fmtClock(use.at)}</span>
-                    </div>
-                  {/each}
-                {/if}
-              </Menu>
-            {/if}
-          </span>
-        {/if}
-        {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
-        {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
       </div>
       {#if head}{@render head(session)}{/if}
       {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
@@ -1642,20 +1614,20 @@ const kindLabel = $derived(session && !lead
     background: #2a2413; color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);
   }
   .ws-messages-wrap > :global(.hl-jump-latest:hover) { background: #38301a; }
-  .hl-session-title { font-size: 15px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The header's one line of why and what now: the same height on every session, so the thread never moves under it. */
-  .hl-headline {
-    display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 16px;
-    font: 11.5px var(--mono); line-height: 16px; color: var(--muted);
-  }
-  .hl-headline-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-headline-sep { flex: none; color: var(--faint); }
-  .hl-headline-status { flex: none; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
-  .hl-headline-status.done { color: var(--ok); }
-  .hl-headline-status.blocked { color: var(--error); }
-  .hl-headline-steps { flex: none; color: var(--faint); }
-  .hl-headline-live { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; color: var(--accent); }
-  .hl-headline-live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The header's one line: the title takes what it needs and the chips keep their size, so a long title ellipsises
+     instead of pushing the actions out of the window (the row never wraps). */
+  .ws-chat-head .hz-id { flex-wrap: nowrap; }
+  /* Branch, model, cost and the session's preset, right up against its actions. Below these widths the branch keeps
+     its icon and its tooltip, then the preset gives way, so the row stays one line down to the narrowest window. */
+  .hl-head-chips { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .hl-head-chips > :global(*) { flex: none; }
+  /* A chip whose text can be long keeps its icon and hands the end of the text to its tooltip. */
+  .hl-chip-text { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-model .hl-chip-text { max-width: 18ch; }
+  @media (max-width: 1040px) { .hl-branch-text { display: none; } }
+  @media (max-width: 880px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
+  /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
+  .hl-session-title { font-size: 15px; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }

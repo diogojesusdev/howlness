@@ -24,6 +24,7 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import { terminals } from '../terminals.svelte';
+import { midPath } from '../toolText';
 
 let git = $state<ScopeGitRepo[] | null>(null);
 let openError = $state<string | null>(null);
@@ -234,6 +235,7 @@ $effect(() => {
         {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
       </span>
       <h2>{scope?.label}</h2>
+      {#if scope?.path}<span class="hz-scope-path" title={scope.path}>{midPath(scope.path)}</span>{/if}
       {#if scope?.openspec}
         {#if current}
           <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
@@ -398,6 +400,8 @@ $effect(() => {
 
 <style>
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The workspace's folder, said once here: a session header used to repeat it under every session. */
+  .hz-scope-path { flex: 0 1 auto; min-width: 0; max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11.5px var(--mono); }
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
