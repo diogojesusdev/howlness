@@ -27,9 +27,24 @@ const openTurnEnd = $derived(store.session(store.sessionId)?.lastTurnEndedAt ?? 
 // The conversation on screen has been read: opening a finished session marks its turn read, and a turn that ends
 // while it is open is read as it happens. One effect here keeps every rail and card mark in step; it only runs when
 // the session or its last turn changes, so marking the open session unread by hand stays that way.
+// "Looking" also means the window is in front: a turn that ends while the user is in another app stays unread until
+// they come back.
+const isAttended = () => typeof document === 'undefined' || (document.visibilityState === 'visible' && document.hasFocus());
+let attended = $state(isAttended());
+$effect(() => {
+  const update = () => (attended = isAttended());
+  window.addEventListener('focus', update);
+  window.addEventListener('blur', update);
+  document.addEventListener('visibilitychange', update);
+  return () => {
+    window.removeEventListener('focus', update);
+    window.removeEventListener('blur', update);
+    document.removeEventListener('visibilitychange', update);
+  };
+});
 $effect(() => {
   const id = openSessionId;
-  if (!id || !openTurnEnd) return;
+  if (!id || !openTurnEnd || !attended) return;
   untrack(() => {
     const session = store.session(id);
     if (session) store.markSessionSeen(session);

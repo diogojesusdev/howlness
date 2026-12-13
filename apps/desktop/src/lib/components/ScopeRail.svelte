@@ -845,7 +845,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {/if}
         </span>
       </button>
-      <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
+      {#if !archived && sessionUnread(session)}
+        <span class="hz-new-tag" title={`New answer, finished ${fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}`}>new</span>
+      {:else}
+        <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
+      {/if}
       {@render sessionMenu(session, archived ? 'archived' : 'session', archived ? null : session.title || 'Untitled session')}
     {/if}
   </li>
@@ -916,6 +920,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <Button class="hz-restore" title="Bring this session back to the list and open it" onclick={() => void sessionAction(session, 'restore')}>Restore</Button>
         {:else}
           <span class="hz-swap">
+            {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
             <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
             <div class="ws-card-actions">{@render sessionMenu(session, 'session', shown)}</div>
           </span>
@@ -1448,11 +1453,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess.drop-before::after { top: -3px; }
   .hz-sess.drop-after::after { bottom: -3px; }
   .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
-  /* Unread: a bright bar, a tint and a bold title, which survive the selected, working and nested rows. */
-  .hz-sess.unread:not(.on) { border-left-color: var(--accent); background: rgba(224, 184, 101, 0.08); }
-  .hz-sess.unread .hz-sess-name { color: var(--text); font-weight: 700; }
-  .hz-card.unread:not(.selected) { border-left: 3px solid var(--accent); background: rgba(224, 184, 101, 0.08); }
-  .hz-card.unread .ws-card-title { font-weight: 700; }
+  /* Unread: an accent-filled row with a wide bar, a full-contrast bold title and a NEW tag in place of the age. It is
+     clearly louder than the selected row (a faint amber tint, 2px bar) and than a working one (just a pulsing dot),
+     and it flashes once when it appears. */
+  .hz-sess.unread:not(.on) { border-left-color: transparent; box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
+  .hz-sess.unread .hz-sess-name { color: #fff6e6; font-weight: 700; }
+  .hz-card.unread:not(.selected) { border-left: 3px solid transparent; box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
+  .hz-card.unread .ws-card-title { color: #fff6e6; font-weight: 700; }
+  .hz-new-tag { flex: none; padding: 0 5px; margin-right: 4px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  @keyframes hz-unread-in {
+    0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+    100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .hz-sess.unread, .hz-card.unread { animation: none !important; } }
   .hz-unread-badge { flex: none; padding: 0 5px; border: 1px solid var(--accent); color: var(--accent); font: 600 10px/15px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
