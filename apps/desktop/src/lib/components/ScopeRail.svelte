@@ -882,7 +882,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
            group the spawner sits, so it is never a row of a list here: not of a change's group, and not of "Other". -->
       {@const inLeadBlock = new Set(leadWorkerIds(store.app?.sessions ?? [], scope.id))}
       {@const sessions = (query.trim() ? all.filter((session) => matches(session.title)) : all).filter((session) => !inLeadBlock.has(session.id))}
-      {@const groups = railGroups(scope, sessions)}
+      {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
+      {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
+      <!-- A session the orchestrator launched is drawn once, in its "Launched by the orchestrator" block: not again in a
+           change's group or in "Other". -->
+      {@const groups = railGroups(scope, sessions.filter((session) => !underOrchestrator.has(session.id)))}
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
       {@const archivedAll = (archivedByScope.get(scope.id) ?? []).filter((session) => !inGroups.has(session.id))}
       {@const archived = query.trim() ? archivedAll.filter((session) => matches(session.title)) : archivedAll}
@@ -890,8 +894,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const reviews = query.trim() ? allReviews.filter((session) => matches(session.title)) : allReviews}
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
-      {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
-      {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" aria-label={scope.label}
