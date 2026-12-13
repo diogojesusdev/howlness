@@ -123,7 +123,9 @@ body { overflow: hidden; }
 .hl-tool > summary::-webkit-details-marker { display: none; }
 .hl-tool[open] > summary { border-bottom: 1px solid var(--border); }
 .hl-tool-name { color: var(--accent); }
-.hl-tool-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long command shrinks to the row and ends in "…"; the whole call is in the row's tooltip and its body. */
+.hl-tool-title { flex: 0 1 auto; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-tool-name { flex: none; }
 .hl-tool-ok { margin-left: auto; color: var(--ok); }
 .hl-tool-bad { margin-left: auto; color: var(--error); }
 .hl-tool-body { padding: 5px 8px; display: grid; gap: 5px; min-width: 0; }

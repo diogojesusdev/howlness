@@ -118,7 +118,7 @@ export function toolRowTitle(title: string, args: unknown): string {
 /** The one line a collapsed tool row shows: the session root taken out, paths inside it relative, long paths by their end. */
 export function toolRowText(title: string, args: unknown, root: string, max = ROW_MAX): string {
   const line = cutPaths(relativeToRoot(stripRootCd(callLine(title, args), root), root));
-  return line.length > max ? line.slice(0, max) : line;
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
 /** Whether this call's row would repeat the session root, so its group can say the root once in its header instead. */
