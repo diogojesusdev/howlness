@@ -4,6 +4,9 @@ import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
 import { api } from '../api';
 import { toolSessions } from '../related';
+import { toolTarget } from '../toolTarget';
+import { openInternal } from '../openInternal';
+import Button from '../ui/Button.svelte';
 import { toolFolds } from '../foldState.svelte';
 import { planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
@@ -51,6 +54,8 @@ const displayName = $derived(toolDisplayName(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));
+/** The file or artifact the call worked on, as a button that goes there. */
+const place = $derived(toolTarget(item, root));
 
 /** Ticks while the call runs so its elapsed time counts up live; `item.at` is when the call started. */
 let now = $state(Date.now());
@@ -109,6 +114,11 @@ const elapsedMs = $derived.by(() => {
     {/if}
   </div>
 </details>
+{#if place}
+  <div class="hl-tool-sessions">
+    <Button size="sm" variant="ghost" icon={place.icon} title={`Go to ${place.label}`} onclick={() => openInternal(place.target)}>{place.label}</Button>
+  </div>
+{/if}
 {#if touched}
   <div class="hl-tool-sessions"><RelatedSessions refs={touched.ids.map((id) => ({ id }))} note={touched.note} /></div>
 {/if}
