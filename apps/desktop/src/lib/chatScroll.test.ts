@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM_SLACK, JUMP_SLACK, shouldRepin, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
+import { BOTTOM_SLACK, JUMP_SLACK, endDistance, shouldRepin, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
 
 describe('followAfterScroll', () => {
   it('stops following as soon as the reader scrolls up', () => {
@@ -81,6 +81,21 @@ describe('showJumpToLatest', () => {
   });
   it('shows whenever the end is out of view, following or not', () => {
     expect(showJumpToLatest(JUMP_SLACK + 1, true)).toBe(true);
+  });
+});
+
+describe('endDistance', () => {
+  it('is 0 at the bottom, the distance that is left, and never negative', () => {
+    expect(endDistance({ scrollHeight: 1000, scrollTop: 600, clientHeight: 400 })).toBe(0);
+    expect(endDistance({ scrollHeight: 1000, scrollTop: 300, clientHeight: 400 })).toBe(300);
+    // a thread shorter than its box: there is nothing to scroll, so nothing is left to reach
+    expect(endDistance({ scrollHeight: 200, scrollTop: 0, clientHeight: 400 })).toBe(0);
+    // a browser can overshoot the end by a fraction of a pixel: that is the end too
+    expect(endDistance({ scrollHeight: 1000, scrollTop: 600.5, clientHeight: 400 })).toBe(0);
+  });
+  it('feeds shouldRepin: at the end there is nothing to pin, away from it a following view is pinned', () => {
+    expect(shouldRepin(true, false, endDistance({ scrollHeight: 1000, scrollTop: 600, clientHeight: 400 }))).toBe(false);
+    expect(shouldRepin(true, false, endDistance({ scrollHeight: 1000, scrollTop: 300, clientHeight: 400 }))).toBe(true);
   });
 });
 

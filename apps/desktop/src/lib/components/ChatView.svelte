@@ -15,7 +15,7 @@ import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
-import { followAfterScroll, isHistoryPress, mayStick, shouldRepin, showJumpToLatest } from '../chatScroll';
+import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
@@ -324,6 +324,21 @@ const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.pa
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
 let pinFrame = 0;
 
+/** How far the view is from the end of the thread (0 at the bottom): what the "Latest" control reads. */
+let distanceFromEnd = $state(0);
+
+/**
+ * The one place the view scrolls itself: it pins the thread to its end while the reader follows it (not while they
+ * hold a selection in it), then records how far from the end it is. Every way the end can move, new output, a
+ * refresh, a resize of the box or of the thread, ends here, so following and the position never disagree.
+ */
+function pinThread() {
+  const box = scroller;
+  if (!box) return;
+  if (shouldRepin(follow, selectionInThread, endDistance(box))) box.scrollTop = box.scrollHeight;
+  distanceFromEnd = endDistance(box);
+}
+
 $effect(() => {
   // keep the thread pinned to the bottom while following it
   if (follow && scroller) {
@@ -339,7 +354,7 @@ $effect(() => {
     if (pinFrame) return;
     pinFrame = requestAnimationFrame(() => {
       pinFrame = 0;
-      if (scroller && mayStick(follow, selectionInThread)) scroller.scrollTop = scroller.scrollHeight;
+      pinThread();
     });
   }
 });
@@ -352,7 +367,7 @@ $effect(() => {
   const observer = new ResizeObserver(() => {
     // the width changed: the prompts moved, so the rail has to measure them again
     resized += 1;
-    if (follow && mayStick(follow, selectionInThread)) box.scrollTop = box.scrollHeight;
+    pinThread();
   });
   observer.observe(box);
   return () => observer.disconnect();
@@ -407,21 +422,6 @@ $effect(() => {
   requestAnimationFrame(() => document.querySelector<HTMLElement>('.ws-composer [data-prompt-editor]')?.focus());
 });
 
-/** How far the view is from the end of the thread, kept up to date by scrolling and by the thread changing size. */
-let distanceFromEnd = $state(0);
-function measureEnd() {
-  const box = scroller;
-  if (!box) return;
-  let distance = Math.max(0, box.scrollHeight - box.scrollTop - box.clientHeight);
-  // A following view that is not at the end (a session just opened, its history just loaded, content that grew) is
-  // taken to the end here, so following and the position never disagree.
-  if (shouldRepin(follow, selectionInThread, distance)) {
-    box.scrollTop = box.scrollHeight;
-    distance = Math.max(0, box.scrollHeight - box.scrollTop - box.clientHeight);
-  }
-  distanceFromEnd = distance;
-}
-
 $effect(() => {
   // Growing or shrinking content (a streamed line, a block folding, the live strip or the next steps appearing) moves
   // the end without a scroll event, so the distance is read again whenever the window or the thread changes size.
@@ -432,19 +432,19 @@ $effect(() => {
   void draft;
   void store.sessionId;
   void follow;
-  const observer = new ResizeObserver(measureEnd);
+  const observer = new ResizeObserver(pinThread);
   observer.observe(box);
   box.querySelectorAll('.hl-thread').forEach((node) => observer.observe(node));
   // twice: the second frame sees the layout of a thread that was swapped in during the first
-  let frame = requestAnimationFrame(() => { measureEnd(); frame = requestAnimationFrame(measureEnd); });
+  let frame = requestAnimationFrame(() => { pinThread(); frame = requestAnimationFrame(pinThread); });
   return () => { observer.disconnect(); cancelAnimationFrame(frame); };
 });
 
 let lastTop = 0;
 function onScroll() {
   if (!scroller) return;
-  const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-  distanceFromEnd = Math.max(0, distance);
+  const distance = endDistance(scroller);
+  distanceFromEnd = distance;
   setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
   lastTop = scroller.scrollTop;
   scrollTop = scroller.scrollTop;

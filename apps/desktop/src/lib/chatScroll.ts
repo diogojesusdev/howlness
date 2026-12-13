@@ -8,6 +8,18 @@
 /** How close to the bottom (px) counts as "at the bottom" when the reader scrolls there. */
 export const BOTTOM_SLACK = 8;
 
+/** What a scroll box reports of itself: `scrollHeight`, `scrollTop` and `clientHeight`. */
+export interface ScrollBox {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}
+
+/** How far the view sits from the end of the thread (px, never negative): 0 is the bottom, where following keeps it. */
+export function endDistance(box: ScrollBox): number {
+  return Math.max(0, box.scrollHeight - box.scrollTop - box.clientHeight);
+}
+
 /** How far from the end (px) the reader may be before the "Latest" control is worth showing: a few lines of slack. */
 export const JUMP_SLACK = 24;
 
