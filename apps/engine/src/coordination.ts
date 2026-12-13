@@ -640,6 +640,84 @@ export function transcriptText(items: TimelineItem[], options: { limit: number; 
   return [head, ...lines.map((line) => line.text)].join('\n');
 }
 
+/** A span in the words a reader scans: 850ms, 12.3s, 4m 05s, 2h 10m. */
+function span(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(Math.floor(seconds % 60)).padStart(2, '0')}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+/** How long the quiet between two items must be before diagnostics calls it a stall. */
+export const STALL_MS = 60_000;
+
+/**
+ * read_session's diagnostics: what went wrong or slow in a session, worked out from its transcript, so an agent asked
+ * "why did that session stall" or "what failed there" reads one short report instead of paging through the thread.
+ * Failures with the first line of why, the slowest calls, the long quiet gaps, the errors the thread shows, settings
+ * that changed mid-way, and the file the whole transcript lives in for anything this does not say.
+ */
+export function diagnosticsText(items: TimelineItem[], context: { file?: string; state?: string; now?: number } = {}): string {
+  if (items.length === 0) return `The transcript is empty.${context.file ? ` File: ${context.file}` : ''}`;
+  const at = (item: TimelineItem) => Date.parse(item.at);
+  const index = new Map(items.map((item, position) => [item, position]));
+  const tools = items.filter((item): item is Extract<TimelineItem, { kind: 'tool' }> => item.kind === 'tool');
+  const failed = tools.filter((tool) => tool.ok === false);
+  const running = tools.filter((tool) => tool.ok === undefined && tool.resultText === undefined);
+  const slowest = tools.filter((tool) => typeof tool.durationMs === 'number').sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0)).slice(0, 5);
+  const errors = items.filter((item): item is Extract<TimelineItem, { kind: 'error' }> => item.kind === 'error');
+  const cancelled = items.filter((item) => item.kind === 'cancelled').length;
+  const compactions = items.filter((item) => item.kind === 'compaction').length;
+  const prompts = items.filter((item) => item.kind === 'user').length;
+  const changes = items.filter((item): item is Extract<TimelineItem, { kind: 'config' }> => item.kind === 'config');
+
+  const gaps: Array<{ from: number; to: number; ms: number }> = [];
+  for (let position = 1; position < items.length; position += 1) {
+    const before = at(items[position - 1]!);
+    const after = at(items[position]!);
+    if (Number.isFinite(before) && Number.isFinite(after) && after - before >= STALL_MS) gaps.push({ from: position - 1, to: position, ms: after - before });
+  }
+  gaps.sort((a, b) => b.ms - a.ms);
+
+  const first = at(items[0]!);
+  const last = at(items[items.length - 1]!);
+  const lines = [
+    `Transcript: ${items.length} items, ${prompts} prompt${prompts === 1 ? '' : 's'}, ${tools.length} tool call${tools.length === 1 ? '' : 's'}${Number.isFinite(first) && Number.isFinite(last) ? `, ${span(last - first)} from the first item to the last (last at ${items[items.length - 1]!.at})` : ''}${context.state ? ` · state now: ${context.state}` : ''}.`,
+    context.file ? `File (one JSON item per line, grep it for anything below): ${context.file}` : '',
+    `Failed tool calls: ${failed.length}${running.length ? ` · still running or never finished: ${running.length}` : ''} · errors shown to the user: ${errors.length} · cancelled messages: ${cancelled} · compactions: ${compactions}`,
+  ];
+  if (failed.length) {
+    lines.push('', 'Failed calls (newest last):');
+    for (const tool of failed.slice(-8)) {
+      const why = tool.resultText ? oneLine(tool.resultText.trim().split('\n').find((line) => line.trim()) ?? '', 200) : 'no output';
+      lines.push(`- [${index.get(tool)}] ${tool.name}${tool.title && tool.title !== tool.name ? ` (${oneLine(tool.title, 100)})` : ''} at ${tool.at}: ${why}`);
+    }
+    if (failed.length > 8) lines.push(`  … and ${failed.length - 8} earlier`);
+  }
+  if (errors.length) {
+    lines.push('', 'Errors shown in the thread:');
+    for (const error of errors.slice(-5)) lines.push(`- [${index.get(error)}] ${error.at}: ${oneLine(error.text, 300)}`);
+  }
+  if (slowest.length) {
+    lines.push('', 'Slowest tool calls:');
+    for (const tool of slowest) lines.push(`- [${index.get(tool)}] ${tool.name}${tool.title && tool.title !== tool.name ? ` (${oneLine(tool.title, 100)})` : ''}: ${span(tool.durationMs ?? 0)}${tool.ok === false ? ' (failed)' : ''}`);
+  }
+  if (gaps.length) {
+    lines.push('', `Quiet gaps of ${span(STALL_MS)} or more (longest first; the machine asleep, a slow model call or a wait looks like this):`);
+    for (const gap of gaps.slice(0, 5)) lines.push(`- ${span(gap.ms)} between [${gap.from}] ${items[gap.from]!.kind} and [${gap.to}] ${items[gap.to]!.kind}, at ${items[gap.from]!.at}`);
+  }
+  if (context.now !== undefined && Number.isFinite(last) && context.state === 'running' && context.now - last >= STALL_MS) {
+    lines.push('', `It says it is running but nothing has been written for ${span(context.now - last)}: it may be stuck on a slow call.`);
+  }
+  if (changes.length) {
+    lines.push('', 'Settings changed along the way:');
+    for (const change of changes.slice(-8)) lines.push(`- [${index.get(change)}] ${change.at}: ${transcriptLine(change)}`);
+  }
+  return lines.filter((line, position, all) => line !== '' || (position > 0 && all[position - 1] !== '')).join('\n').trim();
+}
+
 /**
  * The line the model sees before a message another session wrote, so it knows
  * the user did not write it and how to answer.

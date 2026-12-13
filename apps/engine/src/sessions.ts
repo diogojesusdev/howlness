@@ -83,6 +83,7 @@ import {
   configureRefusal,
   CoordinationLimits,
   CoordinatorReports,
+  diagnosticsText,
   lastAssistantText,
   LeadLocks,
   LEAD_KEPT,
@@ -4226,6 +4227,12 @@ export class SessionHost {
         return transcriptText(this.#timeline.list(sessionId), { limit: options.limit ?? 30, before: options.before });
       case 'plan':
         return describePlan(meta.plan);
+      case 'diagnostics':
+        return diagnosticsText(this.#timeline.list(sessionId), {
+          file: this.#timeline.file(sessionId),
+          state: this.#coordinated(sessionId)?.running ? 'running' : record.state,
+          now: Date.now(),
+        });
       case 'artifacts':
         return this.#artifactList(sessionId);
       case 'notes':

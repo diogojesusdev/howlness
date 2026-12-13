@@ -136,8 +136,8 @@ export interface SessionCatalog {
   approvals?: string[];
 }
 
-export type SessionPart = 'summary' | 'transcript' | 'plan' | 'artifacts' | 'notes';
-export const SESSION_PARTS: SessionPart[] = ['summary', 'transcript', 'plan', 'artifacts', 'notes'];
+export type SessionPart = 'summary' | 'transcript' | 'plan' | 'artifacts' | 'notes' | 'diagnostics';
+export const SESSION_PARTS: SessionPart[] = ['summary', 'transcript', 'plan', 'artifacts', 'notes', 'diagnostics'];
 export type WaitCondition = 'idle' | 'turn_end' | 'text';
 export const WAIT_CONDITIONS: WaitCondition[] = ['idle', 'turn_end', 'text'];
 /** Transcript items read_session returns by default, and at most. */
@@ -1206,7 +1206,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       description:
         'Read another session, in any repo or folder, by id or by the session link the app copies. part: summary (default: state, '
         + 'model, goal and todos, artifacts, its last result), transcript (the last `limit` messages and tool calls, '
-        + `default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}; \`before\` pages back), plan, artifacts (the list; read one with `
+        + `default ${READ_ITEMS_DEFAULT}, at most ${READ_ITEMS_MAX}; \`before\` pages back), diagnostics (what failed, what was slow, where it sat idle, the transcript file to grep: start here to find out what went wrong in a session), plan, artifacts (the list; read one with `
         + 'read_session_artifacts) or notes (the user\'s My Notes of its repo or folder). Read-only; long texts are cut and say so.',
       promptSnippet: 'read_session: read another session (summary, transcript, plan, artifacts, notes) by id or link, any scope.',
       promptGuidelines: [

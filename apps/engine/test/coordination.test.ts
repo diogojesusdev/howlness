@@ -3,6 +3,7 @@ import type { SessionSummary, TimelineItem } from '@howlness/protocol';
 import {
   archiveRefusal,
   childReport,
+  diagnosticsText,
   configureRefusal,
   LeadLocks,
   leadRole,
@@ -373,5 +374,40 @@ describe('inter-session helpers', () => {
 
   it('tells the model who wrote a message', () => {
     expect(senderNote({ sessionId: 's9', title: 'Planner' })).toMatch(/^<session_sender>\nhowlness: this message comes from the session "Planner" \(`s9`\), not from the user\./);
+  });
+});
+
+describe('read_session diagnostics', () => {
+  const T0 = Date.parse('2026-12-13T10:00:00.000Z');
+  const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
+
+  it('says the transcript is empty rather than reporting nothing', () => {
+    expect(diagnosticsText([], { file: 'x.jsonl' })).toBe('The transcript is empty. File: x.jsonl');
+  });
+
+  it('reports failures with their cause, the slowest calls, the quiet gaps and the changed settings', () => {
+    const items: TimelineItem[] = [
+      { kind: 'user', id: 'u1', at: at(0), text: 'Fix it' },
+      { kind: 'tool', id: 't1', at: at(1), callId: 'c1', name: 'bash', title: 'npm test', resultText: '\nError: 3 tests failed\n  at x', ok: false, durationMs: 42_000 },
+      { kind: 'tool', id: 't2', at: at(50), callId: 'c2', name: 'read', title: 'a.ts', resultText: 'ok', ok: true, durationMs: 12 },
+      { kind: 'config', id: 'cf1', at: at(51), changes: [{ field: 'effort', from: 'high', to: 'low', applied: true }] },
+      { kind: 'tool', id: 't3', at: at(400), callId: 'c3', name: 'bash', title: 'sleep' },
+      { kind: 'error', id: 'e1', at: at(401), text: 'Provider returned 529' },
+    ];
+    const text = diagnosticsText(items, { file: 'C:/data/s.timeline.jsonl', state: 'idle' });
+    expect(text).toContain('Transcript: 6 items, 1 prompt, 3 tool calls, 6m 41s from the first item');
+    expect(text).toContain('File (one JSON item per line, grep it for anything below): C:/data/s.timeline.jsonl');
+    expect(text).toContain('Failed tool calls: 1 · still running or never finished: 1 · errors shown to the user: 1');
+    expect(text).toContain('- [1] bash (npm test) at 2026-12-13T10:00:01.000Z: Error: 3 tests failed');
+    expect(text).toContain('- [5] 2026-12-13T10:06:41.000Z: Provider returned 529');
+    expect(text).toContain('- [1] bash (npm test): 42s (failed)');
+    expect(text).toContain('5m 49s between [3] config and [4] tool');
+    expect(text).toContain('settings changed: effort high → low');
+  });
+
+  it('warns about a session that says it is running but has written nothing for a while', () => {
+    const items: TimelineItem[] = [{ kind: 'user', id: 'u1', at: at(0), text: 'Go' }];
+    expect(diagnosticsText(items, { state: 'running', now: T0 + 5 * 60_000 })).toContain('running but nothing has been written for 5m 00s');
+    expect(diagnosticsText(items, { state: 'idle', now: T0 + 5 * 60_000 })).not.toContain('nothing has been written');
   });
 });
