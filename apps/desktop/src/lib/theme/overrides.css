@@ -199,9 +199,13 @@ body { overflow: hidden; }
 .hl-pending-mark { position: absolute; top: -5px; right: -5px; display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; background: var(--warn); color: #211909; border: 1px solid #201c19; }
 /* The glyph is drawn in the badge's own dark ink, not in the picker's amber. */
 .hl-pending-mark .hl-ico { color: #211909; flex: none; }
-/* Apply now: one quiet action for everything that waits, sitting where the chip and its button were. */
-.hl-apply-pending { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: transparent; }
-.hl-apply-pending:hover:not(:disabled) { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+/* Apply now is one amber pill: the waiting count and the action in a single compact control, so the picker
+   row ends with one affordance and no words that grow with each waiting field. Amber tint, mono type and the
+   play glyph make it read as an action, not as another status chip. */
+.ws-btn-tiny.hl-apply-pending { display: inline-flex; align-items: center; gap: 4px; height: 26px; min-height: 26px; padding: 0 8px; font-family: var(--mono); font-size: 11.5px; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border-strong)); background: color-mix(in srgb, var(--warn) 8%, #201c19); }
+.ws-btn-tiny.hl-apply-pending:hover:not(:disabled) { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, #201c19); }
+.ws-btn-tiny.hl-apply-pending .hl-ico { opacity: 1; }
+.hl-apply-pending-count { font-variant-numeric: tabular-nums; }
 /* In the composer the pickers sit in the action row: they take the free space and wrap, leaving Send on the right. */
 .hl-composer-pickers { flex: 1000 1 0; min-width: 0; display: flex; }
 .hl-composer-pickers > .hl-pickers { flex: 1 1 auto; min-width: 0; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPendingConfig, pendingApplyTitle, pendingConfigLabel } from './pendingConfig';
+import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle, pendingConfigLabel } from './pendingConfig';
 
 describe('the pending-config label', () => {
   it('counts the fields waiting for the next prompt, in the order they were picked', () => {
@@ -14,15 +14,26 @@ describe('the pending-config label', () => {
   });
 });
 
-describe('the Apply now button', () => {
+describe('the apply pill', () => {
+  it('counts the distinct settings that wait', () => {
+    expect(pendingApplyCount(['mode', 'context'])).toBe(2);
+    expect(pendingApplyCount(['effort'])).toBe(1);
+    expect(pendingApplyCount(['mode', 'mode'])).toBe(1);
+    expect(pendingApplyCount(undefined)).toBe(0);
+    expect(pendingApplyCount([])).toBe(0);
+  });
+
+  it('names what it does from the count, so the meaning is not colour alone', () => {
+    expect(pendingApplyAria(['effort'])).toBe('Apply 1 pending setting now');
+    expect(pendingApplyAria(['mode', 'skills'])).toBe('Apply 2 pending settings now');
+    expect(pendingApplyAria(undefined)).toBeNull();
+  });
+
   it('names what waits, and what pressing it does', () => {
     expect(pendingApplyTitle(['effort']))
       .toBe('1 pending: effort — stops the running turn, applies it and continues where it stopped');
     expect(pendingApplyTitle(['mode', 'skills']))
       .toBe('2 pending: mode, skills — stops the running turn, applies them and continues where it stopped');
-  });
-
-  it('has no tooltip without a pending field, so the button is not drawn', () => {
     expect(pendingApplyTitle(undefined)).toBeNull();
     expect(pendingApplyTitle([])).toBeNull();
   });

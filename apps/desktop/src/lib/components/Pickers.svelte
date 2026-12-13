@@ -5,7 +5,7 @@ import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ConfigField, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
-import { isPendingConfig, pendingApplyTitle } from '../pendingConfig';
+import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -27,12 +27,14 @@ const preset = $derived(store.presets.find((item) => item.id === store.picks.pre
 const pendingModel = $derived(store.session(store.sessionId)?.pendingModel ?? null);
 /** The other settings picked mid-turn, which apply from the next prompt (or Apply now). */
 const pendingConfig = $derived<ConfigField[]>(store.session(store.sessionId)?.pendingConfig ?? []);
-/** Everything that waits, each field once: the deferred model shares the button with the other picks. */
+/** Everything that waits, each field once: the deferred model shares the pill with the other picks. */
 const waiting = $derived<ConfigField[]>(pendingModel ? [...new Set<ConfigField>([...pendingConfig, 'model'])] : pendingConfig);
+const applyCount = $derived(pendingApplyCount(waiting));
 const applyTitle = $derived(pendingApplyTitle(waiting));
+const applyAria = $derived(pendingApplyAria(waiting));
 const running = $derived(store.session(store.sessionId)?.state === 'running');
-/** One quiet action applies every waiting pick, and it exists only while it has something to apply. */
-const canApplyNow = $derived(applyTitle !== null && running);
+/** One pill applies every waiting pick, and it exists only while it has something to apply. */
+const canApplyNow = $derived(applyCount > 0 && running);
 
 /** Whether this picker's value, picked during the running turn, is not in force yet. */
 function waits(field: ConfigField): boolean {
@@ -386,7 +388,11 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   {#if canApplyNow}
-    <Button variant="ghost" size="sm" icon="play" class="hl-apply-pending" title={applyTitle ?? undefined} onclick={() => void store.applyPendingConfigNow()}>Apply now</Button>
+    <!-- One pill for everything that waits: the count and the action, no words to grow with it. -->
+    <Button size="sm" class="hl-apply-pending" title={applyTitle ?? undefined} aria-label={applyAria ?? undefined}
+      onclick={() => void store.applyPendingConfigNow()}>
+      <Icon name="clock" size={11} /><span class="hl-apply-pending-count">{applyCount}</span><Icon name="play" size={11} />
+    </Button>
   {/if}
 </div>
 
