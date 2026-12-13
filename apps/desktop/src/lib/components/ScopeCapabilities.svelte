@@ -1,9 +1,10 @@
 <script lang="ts">
 /**
  * The workspace's own Capabilities tab: every skill, agent, MCP server and CLI tool a session here can use, with what
- * Configure says, what this workspace says, and what that comes to. A row is switched here or left to Configure, and
- * "Use Configure's setting" drops the override again. Authoring (upload, edit, delete, install) stays in Configure:
- * one place creates a resource, this page only decides what this workspace may use.
+ * Configure says and what this workspace says. A row is switched here or left to Configure, and the reset arrow next to
+ * the controls drops the override again. Only the exception is written out: an overridden row carries a "Set here" chip
+ * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Configure: one place
+ * creates a resource, this page only decides what this workspace may use.
  */
 import type { CliToolMode, ScopeCapabilityRow, ScopeCliCapabilityRow } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -11,6 +12,7 @@ import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 
 let { scopeId }: { scopeId: string } = $props();
@@ -48,7 +50,7 @@ const modeWord = (mode: CliToolMode): string => (mode === 'disabled' ? 'off' : m
 
 /** The identity is one app-wide pick: named here so the row is complete, never switched from this page. */
 function identityNote(tool: ScopeCliCapabilityRow): string {
-  return tool.identityNoun && tool.selected ? `, ${tool.identityNoun} ${tool.selected}` : '';
+  return tool.identityNoun && tool.selected ? ` · ${tool.identityNoun} ${tool.selected}` : '';
 }
 
 let section = $state<Section>('skills');
@@ -112,9 +114,8 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
       {/if}
     </div>
     <span class="ws-faint small">
-      What sessions in {scope?.label ?? 'this workspace'} may use. Each row follows <strong>Configure</strong> unless you
-      change it here, and changing it here affects this workspace only. CLI modes are enforced on every command; skills,
-      agents and MCP servers are what sessions here load or start.
+      What sessions in {scope?.label ?? 'this workspace'} may use: every row follows <strong>Configure</strong> until this
+      workspace changes it, and a change here reaches no other workspace.
     </span>
   </header>
 
@@ -145,26 +146,33 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
       {#each caps.cli as tool (tool.id)}
         <div class="caps-row" data-testid={`cap-cli-${tool.id}`}>
           <div class="caps-main">
-            <span class="caps-name">{tool.name}{#if !tool.installed}<Chip tone="warn">not installed</Chip>{/if}</span>
-            <span class="ws-faint small">
-              Configure: {modeWord(tool.defaultMode)} by default{identityNote(tool)}.
+            <span class="caps-name">
+              <span class="caps-label">{tool.name}</span>
+              {#if !tool.installed}<Chip tone="warn">not installed</Chip>{/if}
+              {#if tool.overrideMode}
+                <Chip class="caps-own" title={`Set here (Configure: ${modeWord(tool.inheritedMode)})`}>Set here</Chip>
+              {/if}
             </span>
+            <span class="ws-faint small caps-meta">Configure: {modeWord(tool.inheritedMode)} by default{identityNote(tool)}</span>
           </div>
           <div class="caps-controls">
-            {#each MODES as item (item.id)}
-              <Button size="sm" class={tool.mode === item.id ? 'caps-selected' : ''} pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id}
-                title={`${item.hint}. Applies to this workspace's sessions at their next command.`}
-                onclick={() => void setMode(tool, item.id)}>{item.label}</Button>
-            {/each}
-            <span class="caps-from" class:own={!!tool.overrideMode}>{tool.overrideMode ? 'set here' : 'from Configure'}</span>
-            {#if tool.overrideMode}
-              <Button size="sm" class="caps-quiet" onclick={() => void setMode(tool, null)} title="Follow Configure again">Use Configure's setting</Button>
-            {/if}
+            <div class="caps-seg" role="radiogroup" aria-label={`${tool.name} access in this workspace`}>
+              {#each MODES as item (item.id)}
+                <Button size="sm" variant={tool.mode === item.id ? 'primary' : 'default'} class="caps-choice" pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id}
+                  title={`${item.hint}. Applies to this workspace's sessions at their next command.`}
+                  onclick={() => void setMode(tool, item.id)}>{item.label}<span class="caps-default" class:on={tool.defaultMode === item.id}> · default</span></Button>
+              {/each}
+            </div>
+            <span class="caps-slot">
+              {#if tool.overrideMode}
+                <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
+              {/if}
+            </span>
           </div>
         </div>
       {/each}
     </div>
-    <p class="ws-faint small">Installing a tool and the context, profile or account sessions use stay app-wide: those are facts about this machine, not about a workspace. They are in Configure → CLI tools.</p>
+    <p class="ws-faint small caps-foot">A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Configure → CLI tools.</p>
   {:else}
     {#if groups.length > 1}
       <div class="caps-subtabs" role="tablist" aria-label="Where these come from">
@@ -179,7 +187,12 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
         {#each group.rows as row (row.id)}
           <div class="caps-row" data-testid={`cap-${row.kind}-${row.id}`}>
             <div class="caps-main">
-              <span class="caps-name">{row.id}</span>
+              <span class="caps-name">
+                <span class="caps-label">{row.id}</span>
+                {#if row.override}
+                  <Chip class="caps-own" title={`Set here (Configure: ${row.inherited})`}>Set here</Chip>
+                {/if}
+              </span>
               {#if row.description}<span class="ws-faint small caps-desc">{row.description}</span>{/if}
               {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}
                 <span class="ws-faint small">Turning it on trusts it: howlness will run its program for this workspace's sessions.</span>
@@ -190,23 +203,24 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
               {#if fixed(row)}<span class="ws-faint small">The Copilot CLI's own list: its switch is app-wide (Configure → {row.kind === 'mcp' ? 'MCP servers' : 'Skills'}).</span>{/if}
             </div>
             <div class="caps-controls">
-              <Button size="sm" class={row.effective === 'on' ? 'caps-selected' : ''} pressed={row.effective === 'on'} disabled={fixed(row)}
-                title="Sessions in this workspace load or start it"
-                onclick={() => void setRow(row, 'on')}>On</Button>
-              <Button size="sm" class={row.effective === 'off' ? 'caps-selected' : ''} pressed={row.effective === 'off'} disabled={fixed(row)}
-                title="Sessions in this workspace do not load or start it"
-                onclick={() => void setRow(row, 'off')}>Off</Button>
-              <span class="caps-from" class:own={!!row.override}>
-                {row.override ? `set here (Configure: ${row.inherited})` : `from Configure (${row.inherited})`}
+              <div class="caps-seg" role="radiogroup" aria-label={`${row.id} in this workspace`}>
+                <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
+                  title="Sessions in this workspace load or start it"
+                  onclick={() => void setRow(row, 'on')}>On</Button>
+                <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
+                  title="Sessions in this workspace do not load or start it"
+                  onclick={() => void setRow(row, 'off')}>Off</Button>
+              </div>
+              <span class="caps-slot">
+                {#if row.override}
+                  <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+                {/if}
               </span>
-              {#if row.override}
-                <Button size="sm" class="caps-quiet" onclick={() => void setRow(row, null)} title="Follow Configure again">Use Configure's setting</Button>
-              {/if}
             </div>
           </div>
         {/each}
       </div>
-      <p class="ws-faint small">Changes apply to new sessions in this workspace. A session that is already open keeps the skills, agents and servers it started with.</p>
+      <p class="ws-faint small caps-foot">New sessions only: a session that is already open keeps the skills, agents and servers it started with.</p>
     {:else}
       <Card variant="empty"><p>Nothing of this kind comes from {ORIGINS.find((entry) => entry.id === origin)?.label ?? 'here'}.</p></Card>
     {/if}
@@ -224,16 +238,27 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
   /* Selected and quiet only change colour: every control keeps the one small-button height (24px), so a row never
      shifts when the choice moves. */
   .scope-caps :global(.caps-selected) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.15); }
-  .scope-caps :global(.caps-quiet) { color: var(--muted); border-color: var(--border); }
-  .scope-caps :global(.caps-quiet:hover:not(:disabled)) { color: var(--text); }
   .caps-count { opacity: .6; font-size: 11px; margin-left: 2px; }
   .caps-off { color: var(--warn); font-size: 11px; margin-left: 6px; }
   .caps-list { display: grid; gap: 6px; }
-  .caps-list > .caps-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); background: var(--panel); }
+  /* Two columns on every row: the text, then a control column of one fixed shape. The mode group is the same three
+     buttons on every row of a section and the slot after it never collapses, so both ends of the column are at the same
+     x down the page whatever a row says. */
+  .caps-list > .caps-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 10px; border: 1px solid var(--border); background: var(--panel); }
   .caps-main { display: grid; gap: 2px; min-width: 0; }
-  .caps-name { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-size: 12.5px; }
+  .caps-name { display: inline-flex; gap: 7px; align-items: center; min-height: var(--ctl-sm); font-weight: 600; font-size: 12.5px; min-width: 0; }
+  .caps-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .caps-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caps-desc { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; max-width: 62ch; }
-  .caps-controls { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .caps-from { font-size: 11px; color: var(--muted); white-space: nowrap; }
-  .caps-from.own { color: var(--accent, var(--text)); font-weight: 600; }
+  .caps-controls { display: flex; gap: 6px; align-items: center; justify-content: flex-end; align-self: start; }
+  .caps-seg { display: flex; gap: 4px; align-items: center; }
+  /* `primary` is the taller `ws-btn-new` and `default` the 24px `ws-btn-tiny`: pin both to the small control height and
+     one font size, so picking a mode recolours the row and never resizes it. The " · default" marker keeps its width
+     where it is not shown, so the group is exactly as wide and each button exactly where it is on every row. */
+  .scope-caps :global(.caps-choice) { height: var(--ctl-sm); min-height: var(--ctl-sm); padding: 0 10px; font-size: 12px; justify-content: flex-start; }
+  .caps-default { font-size: 11px; opacity: .6; visibility: hidden; }
+  .caps-default.on { visibility: visible; }
+  /* The reset action lives in this slot and nowhere else: empty on an inherited row, one 26px icon on an overridden one. */
+  .caps-slot { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-width: 26px; flex: none; }
+  .caps-foot { margin: 0; }
 </style>
