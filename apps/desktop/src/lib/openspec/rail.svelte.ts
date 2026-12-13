@@ -127,7 +127,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null));
   if (other.length) {
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
-    groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other), describe });
+    groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other) });
   }
   // Only the selected change's group stays (the others keep running), plus any that waits for the user.
   const selected = railChanges.selected(scope.id);
