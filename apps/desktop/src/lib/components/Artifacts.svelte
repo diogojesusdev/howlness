@@ -525,7 +525,7 @@ $effect(() => {
 
 {#snippet diffPane()}
   <p class={`hl-compare c-${mode}`}>{MARK_WORD[changeMarks.get(selected ?? '') ?? 'M']} · vs <code>{comparing}</code></p>
-  <FileDiff patch={shownPatch} empty="No differences in this file for this comparison." />
+  <FileDiff patch={shownPatch} path={selected ?? ''} empty="No differences in this file for this comparison." />
 {/snippet}
 
 <div class="hl-artifacts">
@@ -648,7 +648,7 @@ $effect(() => {
           <header class="hl-deleted-head"><code class="hl-deleted-path" title={selected}>{selected}</code>
             <span class="hl-tree-mark k-D">deleted</span></header>
           <p class={`hl-compare c-${mode}`}>Removed · vs <code>{comparing}</code></p>
-          <FileDiff patch={shownPatch} empty="The file is gone from the working tree." />
+          <FileDiff patch={shownPatch} path={selected ?? ''} empty="The file is gone from the working tree." />
         </section>
       {:else if selected}
         {#if binary}

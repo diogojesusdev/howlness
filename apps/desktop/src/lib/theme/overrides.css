@@ -137,6 +137,15 @@ body { overflow: hidden; }
 .hl-diff-del { background: rgba(181, 83, 60, .16); color: #e8b3a6; }
 .hl-diff-hunk { color: #8aa9c0; }
 
+/* Syntax colours of highlight.js output: the one palette the editor, file snippets and every diff use. */
+.hl-syntax .hljs-keyword, .hl-syntax .hljs-built_in, .hl-syntax .hljs-literal, .hl-syntax .hljs-selector-tag { color: #d19a66; }
+.hl-syntax .hljs-string, .hl-syntax .hljs-regexp { color: #98c379; }
+.hl-syntax .hljs-number, .hl-syntax .hljs-symbol, .hl-syntax .hljs-bullet { color: #e5c07b; }
+.hl-syntax .hljs-comment, .hl-syntax .hljs-quote { color: #7f7a70; font-style: italic; }
+.hl-syntax .hljs-title, .hl-syntax .hljs-name, .hl-syntax .hljs-section, .hl-syntax .hljs-attr, .hl-syntax .hljs-attribute, .hl-syntax .hljs-property { color: #61afef; }
+.hl-syntax .hljs-type, .hl-syntax .hljs-class, .hl-syntax .hljs-variable, .hl-syntax .hljs-template-variable, .hl-syntax .hljs-meta { color: #c678dd; }
+.hl-syntax .hljs-tag, .hl-syntax .hljs-selector-class, .hl-syntax .hljs-selector-id { color: #e06c75; }
+
 /* questions + approvals */
 .hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 5px 7px; display: grid; gap: 4px; min-width: 0; }
 .hl-ask-q { font: 600 15px var(--chat); border-left: 2px solid var(--warn); padding: 1px 0 1px 7px; }

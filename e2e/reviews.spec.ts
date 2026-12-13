@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { AppState } from '@howlness/protocol';
 import { checkGitHubNames } from './github-names';
 
@@ -38,6 +38,11 @@ async function prepareRepo(scopeId: string): Promise<void> {
 }
 
 const section = (page: Page, name: string) => page.getByRole('region', { name });
+/** Picks an option of a UI-kit Select: a button named "<label>: <value>" that opens a list of options. */
+async function choose(page: Page, scope: Locator, label: string, option: string) {
+  await scope.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
 async function startReview(page: Page) {
   await page.getByRole('button', { name: 'AI code review', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'AI code review' });
@@ -91,8 +96,8 @@ test('switching sections keeps the workspace and review state without reloading 
   await sections.getByRole('button', { name: /PR Reviews/ }).click();
   await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
   await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Changed file', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: /Pending review/ }).click();
+  await expect(page.getByRole('button', { name: /^Changed file:/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
   await page.getByLabel('Summary', { exact: true }).fill('Unsent review summary');
   const initialDiffLoads = diffLoads;
   const initialThreadLoads = threadLoads;
@@ -167,7 +172,7 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
     dialogs.push(dialog.message());
     void dialog.accept();
   });
-  await page.getByRole('tab', { name: /Pending review/ }).click();
+  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
   await expect(section(page, 'Draft comments').getByText('src/a.ts:2')).toBeVisible();
   fs.writeFileSync(headFile, NEW);
   // The page polls the pull request every 15 seconds: it notices the push and marks the draft whose lines the push edited.
@@ -183,18 +188,20 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   await expect(posted.getByRole('button', { name: 'Open the review on GitHub' })).toBeVisible();
 
   // 5.12: mark the posted comment by hand.
-  await posted.getByRole('combobox', { name: 'Addressed status' }).selectOption('addressed');
+  await choose(page, posted, 'Addressed status', 'Addressed');
   await expect(posted.getByText('Addressed (by you)')).toBeVisible();
 
   // ...and the threads on GitHub: outdated by a later commit, with the author's reply.
   const threads = section(page, 'Threads on GitHub');
-  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
-  await threads.getByRole('button', { name: /Refresh|Load threads/ }).click();
+  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
+  await page.getByRole('button', { name: /Reload the threads/ }).click();
   const thread = threads.locator('[data-thread="950"]');
   await expect(thread).toBeVisible();
+  // A thread folds to one row; opening it shows its replies and its status.
+  if (await thread.getByRole('button', { name: /^Thread status:/ }).count() === 0) await thread.getByRole('button').first().click();
   await expect(thread.getByText('outdated')).toBeVisible();
   await expect(thread.getByText(/Renamed in the next commit/)).toBeVisible();
-  await thread.getByRole('combobox', { name: 'Thread status' }).selectOption('partial');
+  await choose(page, thread, 'Thread status', 'Partly addressed');
   await expect(thread.getByText('Partly addressed (by you)')).toBeVisible();
 });
 
@@ -210,9 +217,9 @@ test('the diff can take the full width: the review panel and the reviews list cl
   const narrow = (await diff.boundingBox())!.width;
 
   // Clicking the open panel's tab closes it; hiding the list gives the diff the rest.
-  await page.getByRole('tab', { name: 'GitHub', exact: true }).click();
+  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
   await expect(section(page, 'Threads on GitHub')).toBeHidden();
-  await page.getByRole('button', { name: 'Hide the reviews list' }).click();
+  await page.getByRole('button', { name: 'Collapse the reviews list' }).first().click();
   await expect.poll(async () => (await diff.boundingBox())!.width).toBeGreaterThan(narrow + 300);
 
   // A line number in the diff opens a comment form right under that line, and the comment lands in the pending review.
@@ -221,9 +228,9 @@ test('the diff can take the full width: the review panel and the reviews list cl
   await inline.getByRole('textbox').fill('Inline note');
   await inline.getByRole('button', { name: 'Add to review' }).click();
   await expect(inline).toBeHidden();
-  await expect(page.getByRole('button', { name: /^Pending review \(1\)/ })).toBeVisible();
+  await expect(page.locator('[data-pending-count="1"]')).toBeVisible();
   await expect(diff.locator('[data-inline-draft]', { hasText: 'Inline note' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show the reviews list' }).click();
+  await page.getByRole('button', { name: 'Expand the reviews list' }).click();
   await expect(page.locator('.hl-git-card', { hasText: `widgets #${number}` })).toBeVisible();
 });
 
@@ -243,7 +250,7 @@ test('Post sends one drafted comment to GitHub after one confirmation', async ({
     void dialog.accept();
   });
   const drafts = section(page, 'Draft comments');
-  await page.getByRole('tab', { name: /Pending review/ }).click();
+  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
   await drafts.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(drafts.locator('[data-draft]')).toHaveCount(0);
   await page.getByRole('tab', { name: 'History' }).click();
@@ -260,20 +267,20 @@ test('comments load automatically with full context, and editable drafts save pr
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
   await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  await expect(section(page, 'Pull request state').getByText('✅ reviewer')).toBeVisible();
+  await expect(section(page, 'Pull request state').getByTitle('Approved')).toContainText('reviewer');
   await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Changed file', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Changed file:/ })).toBeVisible();
   // Other people's threads show inline in the diff, collapsed until opened.
   const inlineThread = page.locator('[data-inline-thread]').first();
   await expect(inlineThread).toBeVisible();
   await inlineThread.getByRole('button').first().click();
-  await expect(inlineThread.getByRole('button', { name: /Quote to Copilot|Open on GitHub/ }).first()).toBeVisible();
+  await expect(inlineThread.getByRole('button', { name: /Discuss this thread|Open on GitHub/ }).first()).toBeVisible();
   await page.setViewportSize({ width: 980, height: 760 });
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('.hl-review-main, .hl-review-work, .hl-review-work > .hl-scroll')]
       .every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
-  await page.getByRole('tab', { name: /Pending review/ }).click();
-  await page.getByText('Add a line comment', { exact: true }).last().click();
+  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
+  await page.getByText('Comment on a line outside the diff', { exact: true }).click();
   await page.getByLabel('New-file line').fill('2');
   await page.getByLabel('Comment text').fill('Please name this value after its purpose.');
   await page.getByRole('button', { name: 'Add local draft' }).click();

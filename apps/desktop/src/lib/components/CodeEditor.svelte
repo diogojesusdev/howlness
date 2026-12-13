@@ -92,7 +92,7 @@ function onKeydown(event: KeyboardEvent): void {
     {#each { length: lines } as _, index (index)}<div>{index + 1}</div>{/each}
   </div>
   <div class="ce-body">
-    {#if html !== null}<div class="ce-layer" aria-hidden="true"><pre class="ce-inner hljs" style={`transform:translate(${-scroll.left}px, ${-scroll.top}px)`}>{@html html}</pre></div>{/if}
+    {#if html !== null}<div class="ce-layer" aria-hidden="true"><pre class="ce-inner hljs hl-syntax" style={`transform:translate(${-scroll.left}px, ${-scroll.top}px)`}>{@html html}</pre></div>{/if}
   <textarea bind:this={element} bind:value class="ce-text" class:colored={html !== null} oninput={() => oninput?.(value)} aria-label={label} spellcheck="false" autocomplete="off" wrap="off" {readonly}
     onkeydown={onKeydown} onscroll={syncScroll} onselect={() => onselect?.()} onmouseup={() => onselect?.()} onkeyup={() => onselect?.()}></textarea>
   </div>
@@ -115,13 +115,6 @@ function onKeydown(event: KeyboardEvent): void {
     display: block; margin: 0; padding: 8px 10px; width: max-content; min-width: 100%; box-sizing: border-box; background: transparent;
     font: inherit; white-space: pre; tab-size: 2; color: var(--text); will-change: transform;
   }
-  .ce-inner :global(.hljs-keyword), .ce-inner :global(.hljs-built_in), .ce-inner :global(.hljs-literal), .ce-inner :global(.hljs-selector-tag) { color: #d19a66; }
-  .ce-inner :global(.hljs-string), .ce-inner :global(.hljs-attr-string), .ce-inner :global(.hljs-regexp) { color: #98c379; }
-  .ce-inner :global(.hljs-number), .ce-inner :global(.hljs-symbol), .ce-inner :global(.hljs-bullet) { color: #e5c07b; }
-  .ce-inner :global(.hljs-comment), .ce-inner :global(.hljs-quote) { color: #7f7a70; font-style: italic; }
-  .ce-inner :global(.hljs-title), .ce-inner :global(.hljs-name), .ce-inner :global(.hljs-section), .ce-inner :global(.hljs-attr), .ce-inner :global(.hljs-attribute), .ce-inner :global(.hljs-property) { color: #61afef; }
-  .ce-inner :global(.hljs-type), .ce-inner :global(.hljs-class), .ce-inner :global(.hljs-variable), .ce-inner :global(.hljs-template-variable), .ce-inner :global(.hljs-meta) { color: #c678dd; }
-  .ce-inner :global(.hljs-tag), .ce-inner :global(.hljs-selector-class), .ce-inner :global(.hljs-selector-id) { color: #e06c75; }
   .ce-text {
     position: relative; flex: 1; min-width: 0; margin: 0; padding: 8px 10px; resize: none; border: 0; outline: none; background: transparent;
     color: var(--text); font: inherit; white-space: pre; overflow: auto; tab-size: 2;

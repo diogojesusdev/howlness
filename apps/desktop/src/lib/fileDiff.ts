@@ -1,4 +1,5 @@
 /** Reading one file's unified patch (`git diff`) into rows the Files tab can draw. */
+import { highlightLines } from './fileSnippet';
 
 export type DiffMark = 'M' | 'A' | 'D';
 export type DiffMode = 'head' | 'base';
@@ -27,7 +28,8 @@ export function parsePatch(patch: string): DiffRow[] {
   let oldLine = 0;
   let newLine = 0;
   let inHunk = false;
-  for (const line of patch.split('\n')) {
+  // A trailing newline is not one more line, but a blank line inside a hunk is context whose space an editor trimmed.
+  for (const line of patch.replace(/\n+$/, '').split('\n')) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
     if (hunk) {
       inHunk = true;
@@ -43,7 +45,29 @@ export function parsePatch(patch: string): DiffRow[] {
     if (line.startsWith('\\')) rows.push({ kind: 'note', text: line.slice(2) });
     else if (line.startsWith('+')) rows.push({ kind: 'add', text: line.slice(1), newLine: newLine++ });
     else if (line.startsWith('-')) rows.push({ kind: 'del', text: line.slice(1), oldLine: oldLine++ });
-    else if (line.startsWith(' ')) rows.push({ kind: 'ctx', text: line.slice(1), oldLine: oldLine++, newLine: newLine++ });
+    else if (line.startsWith(' ') || line === '') rows.push({ kind: 'ctx', text: line.slice(1), oldLine: oldLine++, newLine: newLine++ });
   }
   return rows;
+}
+
+const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Each row's text as syntax-coloured HTML, coloured the way the Files tab colours the file (`highlightLines`). The new
+ * side (context and additions) and the old side (context and removals) are each coloured as one text, so a comment or
+ * string that spans lines keeps its colour; hunk headers and notes stay plain.
+ */
+export function highlightDiff(rows: readonly DiffRow[], path: string): string[] {
+  const newSide: number[] = [];
+  const oldSide: number[] = [];
+  rows.forEach((row, index) => {
+    if (row.kind === 'ctx' || row.kind === 'add') newSide.push(index);
+    if (row.kind === 'ctx' || row.kind === 'del') oldSide.push(index);
+  });
+  const out = rows.map((row) => escape(row.text));
+  const newHtml = highlightLines(newSide.map((index) => rows[index].text), path);
+  newSide.forEach((index, at) => { out[index] = newHtml[at] ?? out[index]; });
+  const oldHtml = highlightLines(oldSide.map((index) => rows[index].text), path);
+  oldSide.forEach((index, at) => { if (rows[index].kind === 'del') out[index] = oldHtml[at] ?? out[index]; });
+  return out;
 }

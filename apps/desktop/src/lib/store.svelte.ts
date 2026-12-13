@@ -227,6 +227,8 @@ class Store {
    */
   modelSwitch = $state<{ from: string | null; to: string } | null>(null);
   reviews = $state<Review[]>([]);
+  /** The pull request the PR Reviews tab shows; null shows the first in the list. */
+  reviewId = $state<string | null>(null);
   drafts = $state<ReviewCommentDraft[]>([]);
   toasts = $state<Toast[]>([]);
 
@@ -2111,6 +2113,19 @@ class Store {
   }
 
   // ---------- reviews ----------
+
+  /** Shows one pull request in the PR Reviews tab: the way back from a review session to its PR. */
+  openReview(id: string): void {
+    this.reviewId = id;
+    this.tab = 'reviews';
+  }
+
+  /** Opens a review session in the Workspace tab like any other session, under the repository it belongs to. */
+  openReviewSession(scopeId: string, sessionId: string): void {
+    this.tab = 'workspace';
+    this.scopeId = scopeId;
+    void this.selectSession(sessionId);
+  }
 
   async loadReviews(): Promise<void> {
     this.reviews = await api.get<Review[]>('/api/reviews');

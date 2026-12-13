@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markOfStatus, parsePatch } from './fileDiff';
+import { highlightDiff, markOfStatus, parsePatch } from './fileDiff';
 
 describe('markOfStatus', () => {
   it('names the change git status means', () => {
@@ -23,5 +23,29 @@ describe('parsePatch', () => {
   it('says so for a binary file and is empty for no patch', () => {
     expect(parsePatch('Binary files a/x and b/x differ\n')[0]?.kind).toBe('note');
     expect(parsePatch('')).toEqual([]);
+  });
+});
+
+describe('parsePatch blank context', () => {
+  it('reads an empty line inside a hunk as context, so the numbers after it stay right', () => {
+    const rows = parsePatch('@@ -1,3 +1,3 @@\n a\n\n-b\n+c\n');
+    expect(rows.map((row) => row.kind)).toEqual(['hunk', 'ctx', 'ctx', 'del', 'add']);
+    expect(rows[4]).toMatchObject({ text: 'c', newLine: 3 });
+  });
+});
+
+describe('highlightDiff', () => {
+  it('colours both sides of a Java patch and keeps hunk headers plain', () => {
+    const rows = parsePatch('@@ -1,2 +1,2 @@\n import java.util.List;\n-private int a = 1;\n+private String a = "x";\n');
+    const html = highlightDiff(rows, 'src/Main.java');
+    expect(html[0]).toBe('@@ -1,2 +1,2 @@');
+    expect(html[1]).toContain('hljs-keyword');
+    expect(html[2]).toContain('hljs-');
+    expect(html[3]).toContain('hljs-string');
+  });
+
+  it('escapes text it cannot colour', () => {
+    const rows = parsePatch('@@ -1 +1 @@\n-<a>\n+<b>\n');
+    expect(highlightDiff(rows, 'notes.unknown')).toEqual(['@@ -1 +1 @@', '&lt;a&gt;', '&lt;b&gt;']);
   });
 });

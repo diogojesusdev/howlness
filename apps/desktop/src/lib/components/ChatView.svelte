@@ -1181,6 +1181,15 @@ const launcher = $derived.by(() => {
   return store.app.sessions.find((item) => item.id === session.parentId) ?? null;
 });
 /** The session this one continues ("Continue on another backend/model"), when it still exists. */
+/** The pull request a review session reviews: the header links back to it. */
+const reviewOf = $derived(session?.reviewId ? store.reviews.find((item) => item.id === session.reviewId) ?? null : null);
+/** Reviews are read when the PR Reviews tab opens; a review session opened first reads them once for its link. */
+let reviewsAsked = false;
+$effect(() => {
+  if (!session?.reviewId || reviewOf || reviewsAsked) return;
+  reviewsAsked = true;
+  untrack(() => void store.loadReviews().catch(() => {}));
+});
 const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find((item) => item.id === session.continuedFrom) ?? null : null);
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
@@ -1261,6 +1270,11 @@ const kindLabel = $derived(session && !lead
         {#if showsPlanStale(session)}<PlanStaleMark size={13} />{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
+          {#if reviewOf}
+            <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
+              <Icon name="git-pull-request" size={12} />{reviewOf.repo.split('/').pop()} #{reviewOf.number}
+            </Button>
+          {/if}
           {#if continuedFrom}
             <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
               <Icon name="handoff" size={12} />Continued from {continuedFrom.title}

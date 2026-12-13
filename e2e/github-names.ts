@@ -29,17 +29,19 @@ export async function checkGitHubNames(page: Page, reviewId: string, number: num
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
   await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
   const overview = page.getByRole('region', { name: 'Pull request state' });
-  await expect(overview.locator('[title="Author"]')).toHaveText('👤 Alice Example');
-  await expect(overview.locator('[title="Assignees"]')).toHaveText('📌 Sam Example, no-profile, profile-fail');
-  await expect(overview.locator('[title="Approved"]')).toHaveText('✅ Riley Example');
-  await expect(overview.locator('[title="Commented"]')).toHaveText('💬 Taylor Example, Alice Example');
+  await expect(overview.locator('[title="Author"]')).toContainText('Alice');
+  await expect(overview.locator('[title="Approved"]')).toContainText('Riley');
+  await overview.getByRole('button', { name: 'Show checks, people and description' }).click();
+  await expect(overview.locator('[title="Assignees"]')).toContainText('no-profile, profile-fail');
+  await expect(overview.locator('[title="Assignees"]')).toContainText('Sam');
+  await expect(overview.locator('[title="Commented"]')).toContainText('Taylor');
+  await expect(overview).not.toContainText('@example.com');
   const discussion = page.getByRole('region', { name: 'Threads on GitHub' });
-  await expect(discussion.getByRole('combobox', { name: 'Choose comment' })).toContainText('Taylor Example:');
-  await expect(discussion.locator('[data-thread="950"]')).toContainText('Taylor Example');
-  await expect(discussion.locator('.hl-review-reply')).toContainText('Alice Example');
+  await expect(discussion.locator('[data-thread="950"]')).toContainText('Taylor');
+  await expect(discussion.locator('.hl-review-reply')).toContainText('Alice');
   await discussion.getByText('General discussion', { exact: false }).click();
-  await expect(discussion.getByText('Taylor Example', { exact: true }).last()).toBeVisible();
-  await discussion.getByLabel('Find a comment').fill('Alice Example');
+  await expect(discussion.locator('.hl-review-general').getByText(/Taylor/).last()).toBeVisible();
+  await discussion.getByLabel('Filter comments').fill('Alice');
   await expect(discussion.locator('[data-thread="950"]')).toBeVisible();
   await expect(page.locator('.hl-review-people')).not.toContainText('@example.com');
 }

@@ -1,16 +1,20 @@
 <script lang="ts">
-import { parsePatch } from '../fileDiff';
+import { highlightDiff, parsePatch } from '../fileDiff';
 
-/** One file's unified patch: added lines green, removed lines red, with the old and new line numbers. */
-let { patch, empty = 'No differences.' }: { patch: string; empty?: string } = $props();
+/**
+ * One file's unified patch: added lines green, removed lines red, with the old and new line numbers. With `path` the
+ * code is syntax-coloured the way the Files tab colours the file.
+ */
+let { patch, path = '', empty = 'No differences.' }: { patch: string; path?: string; empty?: string } = $props();
 
 const rows = $derived(parsePatch(patch));
+const html = $derived(highlightDiff(rows, path));
 </script>
 
 {#if rows.length === 0}
   <p class="fd-empty">{empty}</p>
 {:else}
-  <div class="fd" role="table" aria-label="Changes in the file">
+  <div class="fd hl-syntax" role="table" aria-label="Changes in the file">
     {#each rows as row, index (index)}
       {#if row.kind === 'hunk'}
         <div class="fd-row fd-hunk" role="row"><span class="fd-num"></span><span class="fd-num"></span><span class="fd-sign"></span><span class="fd-text">{row.text}</span></div>
@@ -19,7 +23,7 @@ const rows = $derived(parsePatch(patch));
       {:else}
         <div class="fd-row fd-{row.kind}" role="row">
           <span class="fd-num">{row.oldLine ?? ''}</span><span class="fd-num">{row.newLine ?? ''}</span>
-          <span class="fd-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span><span class="fd-text">{row.text}</span>
+          <span class="fd-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span><span class="fd-text">{@html html[index]}</span>
         </div>
       {/if}
     {/each}
