@@ -1254,7 +1254,7 @@ const kindLabel = $derived(session && !lead
           <span class="hl-lead-badge" title={lead === 'change master'
             ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
             : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}>
-            <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} />{lead}
+            <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
           </span>
         {/if}
         {#if renaming}
@@ -1281,10 +1281,9 @@ const kindLabel = $derived(session && !lead
             </Button>
           {/if}
           {#if session.branch}<Chip class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
-          {#if session.taintedBy?.length}<Chip class="hl-taint" tone="" title={`This session read untrusted content (${session.taintedBy.join(', ')}). Sending data out, reading secrets, writing outside the folder and changing permissions ask you first, whatever the approval mode.`}><Icon name="shield-alert" size={12} /><span class="hl-chip-text">untrusted input</span></Chip>{/if}
           {#if session.model}<Chip class="hl-model" tone="info" title={session.model}><Icon name="cpu" size={12} /><span class="hl-chip-text">{shortModel(session.model)}</span></Chip>{/if}
-          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
-          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
+          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip class="hl-cost" tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
+          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip class="hl-cost" tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
         </div>
         <div class="hz-head-actions">
@@ -1797,8 +1796,21 @@ const kindLabel = $derived(session && !lead
   /* The model id is shown whole (the full id is also the tooltip): it never truncates, the branch gives way before it. */
   :global(.hl-model) .hl-chip-text { max-width: none; overflow: visible; text-overflow: clip; }
   .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
-  @media (max-width: 1040px) { .hl-branch-text { display: none; } }
-  @media (max-width: 880px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
+  /* The row answers to its own width, not the window: side panels make the chat pane narrow on a wide window. Each step
+     drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
+  .ws-chat-head { container: chat-head / inline-size; }
+  .ws-chat-head .hz-head-actions { flex: none; }
+  @container chat-head (max-width: 900px) { .hl-branch-text { display: none; } .hl-head-chips > :global(.hl-opt) { display: none; } }
+  @container chat-head (max-width: 720px) {
+    :global(.hl-model) .hl-chip-text { display: none; }
+    .hl-lead-text { display: none; }
+    .hl-lead-badge { padding: 2px 5px; }
+  }
+  @container chat-head (max-width: 600px) {
+    .hl-head-chips > :global(.hl-cost) { display: none; }
+    .hl-kind-stack { display: none; }
+  }
+  @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-model), .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: 15px; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-title-emoji { flex: none; font-size: 16px; line-height: 1; }
