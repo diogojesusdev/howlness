@@ -37,6 +37,7 @@ async function harness() {
   const appended: TimelineItem[] = [];
   const prompts: string[] = [];
   const tiers: string[] = [];
+  const efforts: string[] = [];
   let release: (() => void) | null = null;
   const fakeSession = {
     id: 'copilot-session-1',
@@ -45,7 +46,7 @@ async function harness() {
     contextSelection: () => ({ contextTier: null, contextOptions: [] }),
     setModel: async () => undefined,
     setContextTier: async (tier: string) => void tiers.push(tier),
-    setEffort: async () => undefined,
+    setEffort: async (effort: string) => void efforts.push(effort),
     prompt: (text: string) => {
       prompts.push(text);
       return new Promise((resolve) => { release = () => resolve({ stopReason: 'end_turn' }); });
@@ -85,7 +86,7 @@ async function harness() {
     attachments: { textOf: async () => null } as never,
     secrets: { names: () => [] } as never,
   });
-  return { host, scope, appended, prompts, tiers, release: () => release?.() };
+  return { host, scope, appended, prompts, tiers, efforts, release: () => release?.() };
 }
 
 const traces = (appended: TimelineItem[]) => appended
@@ -175,6 +176,31 @@ describe('settings picked during a running turn', () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('Continue the same task from where it stopped');
     expect(traces(appended).at(-1)).toEqual([{ field: 'context', from: 'model maximum', to: 'long_context', applied: true }]);
+    await host.dispose();
+  }, 60_000);
+
+  it('records an effort picked mid-turn as applied now, and only the fields that really wait as pending', async () => {
+    const { host, scope, appended, efforts } = await harness();
+    const created = await host.create({ scope, title: 'mid-turn effort', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+
+    await host.message(created.record.id, 'Work.');
+    // Effort goes to the open session at once; the mode is read when the next prompt composes.
+    const picked = await host.configure(created.record.id, { thinking: 'max', mode: 'autopilot' });
+    expect(efforts).toEqual(['max']);
+    expect(picked.thinking).toBe('max');
+    expect(picked.pendingConfig).toEqual(['mode']);
+    expect(traces(appended).at(-1)).toEqual([
+      { field: 'mode', from: 'normal', to: 'autopilot', applied: false },
+      { field: 'effort', from: 'medium', to: 'max', applied: true },
+    ]);
+
+    // The waiting field is in force with the next prompt, and the trace says so.
+    await host.abort(created.record.id);
+    await host.message(created.record.id, 'Go on.');
+    const after = host.summary(host.record(created.record.id)!);
+    expect(after.pendingConfig).toBeUndefined();
+    expect(traces(appended).filter((changes) => changes.some((change) => change.field === 'mode')).at(-1))
+      .toEqual([{ field: 'mode', from: 'normal', to: 'autopilot', applied: true }]);
     await host.dispose();
   }, 60_000);
 });

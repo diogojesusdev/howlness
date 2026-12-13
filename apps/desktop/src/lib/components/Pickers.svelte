@@ -2,10 +2,10 @@
 import Input from '../ui/Input.svelte';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
-import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
+import type { AssetOrigin, ConfigField, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
-import { isPendingConfig, pendingConfigLabel } from '../pendingConfig';
+import { isPendingConfig, pendingApplyTitle } from '../pendingConfig';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -26,9 +26,23 @@ const preset = $derived(store.presets.find((item) => item.id === store.picks.pre
 /** A model picked mid-turn that waits for the next prompt: the running turn is still on the old one. */
 const pendingModel = $derived(store.session(store.sessionId)?.pendingModel ?? null);
 /** The other settings picked mid-turn, which apply from the next prompt (or Apply now). */
-const pendingConfig = $derived(store.session(store.sessionId)?.pendingConfig ?? []);
-const pendingLabel = $derived(pendingConfigLabel(pendingConfig));
+const pendingConfig = $derived<ConfigField[]>(store.session(store.sessionId)?.pendingConfig ?? []);
+/** Everything that waits, each field once: the deferred model shares the button with the other picks. */
+const waiting = $derived<ConfigField[]>(pendingModel ? [...new Set<ConfigField>([...pendingConfig, 'model'])] : pendingConfig);
+const applyTitle = $derived(pendingApplyTitle(waiting));
 const running = $derived(store.session(store.sessionId)?.state === 'running');
+/** One quiet action applies every waiting pick, and it exists only while it has something to apply. */
+const canApplyNow = $derived(applyTitle !== null && running);
+
+/** Whether this picker's value, picked during the running turn, is not in force yet. */
+function waits(field: ConfigField): boolean {
+  return isPendingConfig(waiting, field);
+}
+
+/** A picker's tooltip: its own explanation, and what a waiting value means for this turn. */
+function pickTitle(field: ConfigField, base: string): string {
+  return waits(field) ? `${base} · applies from your next prompt, not to the turn that is running` : base;
+}
 
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
@@ -160,9 +174,9 @@ async function chooseModel(item: ModelInfo) {
 }
 </script>
 
-{#snippet pendingDot(field: 'mode' | 'preset' | 'skills' | 'approvals' | 'context')}
-  {#if isPendingConfig(pendingConfig, field)}
-    <span class="hl-pending-dot" title="applies on the next turn" aria-label="applies on the next turn"><Icon name="clock" size={10} /></span>
+{#snippet pendingMark(field: ConfigField)}
+  {#if waits(field)}
+    <span class="hl-pending-mark" aria-label="applies from the next prompt"><Icon name="clock" size={9} /></span>
   {/if}
 {/snippet}
 
@@ -186,10 +200,10 @@ async function chooseModel(item: ModelInfo) {
   <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
   {#if store.presets.length > 0 && !preset?.hidden}
     <div class="hl-picker">
-      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} title="Agent preset: the system prompt and tools the agent starts with" onclick={() => toggle('preset')}>
+      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} class:pending={waits('preset')} title={pickTitle('preset', 'Agent preset: the system prompt and tools the agent starts with')} onclick={() => toggle('preset')}>
         {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
         <span class="hl-picker-label">agent</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
-        {@render pendingDot('preset')}
+        {@render pendingMark('preset')}
         <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
       </button>
       {#if open === 'preset'}
@@ -214,15 +228,12 @@ async function chooseModel(item: ModelInfo) {
   {/if}
 
   <div class="hl-picker hl-picker-model">
-    <button type="button" class="hl-picker-btn" class:on={open === 'model'} title={pendingModel ? 'Model: this one applies from your next prompt, the running turn stays on the old one' : 'Model'} onclick={() => toggle('model')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'model'} class:pending={waits('model')} title={pickTitle('model', 'Model: the one this session runs on')} onclick={() => toggle('model')}>
       {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
-      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}{#if pendingModel} · next prompt{/if}</span>
-      {#if pendingModel}<span class="hl-pending-dot" title="applies on the next turn" aria-label="applies on the next turn"><Icon name="clock" size={10} /></span>{/if}
+      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
+      {@render pendingMark('model')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
-    {#if pendingModel && store.session(store.sessionId)?.state === 'running'}
-      <Button size="sm" icon="play" title="Stop the running turn, switch to this model and continue where it stopped" onclick={() => void store.applyPendingModelNow()}>Apply now</Button>
-    {/if}
     {#if open === 'model'}
       <div class="hl-picker-pop" role="menu" use:fitPicker>
         <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
@@ -239,9 +250,10 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} title="Reasoning effort" onclick={() => toggle('thinking')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} class:pending={waits('effort')} title={pickTitle('effort', 'Reasoning effort')} onclick={() => toggle('thinking')}>
       {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
       <span class="hl-picker-label">effort</span><span class="hl-picker-value">{thinking}</span>
+      {@render pendingMark('effort')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'thinking'}
@@ -257,11 +269,11 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'context'} title={copilot ? 'Context size: choices supported by Copilot CLI' : 'Context size: token limit before automatic compaction'}
+    <button type="button" class="hl-picker-btn" class:on={open === 'context'} class:pending={waits('context')} title={pickTitle('context', copilot ? 'Context size: choices supported by Copilot CLI' : 'Context size: token limit before automatic compaction')}
       disabled={saving === 'context'} onclick={() => toggle('context')}>
       {#if saving === 'context'}<Spinner size={11} />{:else}<Icon name="layers" size={13} />{/if}
       <span class="hl-picker-label">context</span><span class="hl-picker-value">{contextLabel}</span>
-      {@render pendingDot('context')}
+      {@render pendingMark('context')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'context'}
@@ -293,10 +305,10 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'mode'} title="Mode: how freely the agent works before asking you" onclick={() => toggle('mode')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'mode'} class:pending={waits('mode')} title={pickTitle('mode', 'Mode: how freely the agent works before asking you')} onclick={() => toggle('mode')}>
       {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name="sliders" size={13} />{/if}
       <span class="hl-picker-label">mode</span><span class="hl-picker-value">{mode}</span>
-      {@render pendingDot('mode')}
+      {@render pendingMark('mode')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'mode'}
@@ -313,10 +325,10 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} title="Skills forced for this session; automatic lets the model choose" onclick={() => toggle('skills')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} class:pending={waits('skills')} title={pickTitle('skills', 'Skills forced for this session; automatic lets the model choose')} onclick={() => toggle('skills')}>
       {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
       <span class="hl-picker-label">skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
-      {@render pendingDot('skills')}
+      {@render pendingMark('skills')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'skills'}
@@ -353,10 +365,10 @@ async function chooseModel(item: ModelInfo) {
   </div>
 
   <div class="hl-picker hl-picker-end">
-    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} title={`Tool permissions: ${approvalsLabel.hint}${store.picks.approvals ? '' : ' (the global setting from Settings)'}`} onclick={() => toggle('approvals')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} class:pending={waits('approvals')} title={pickTitle('approvals', `Tool permissions: ${approvalsLabel.hint}${store.picks.approvals ? '' : ' (the global setting from Settings)'}`)} onclick={() => toggle('approvals')}>
       {#if saving === 'approvals'}<Spinner size={11} />{:else}<Icon name={approvalsLabel.icon} size={13} />{/if}
       <span class="hl-picker-label">perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
-      {@render pendingDot('approvals')}
+      {@render pendingMark('approvals')}
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
     {#if open === 'approvals'}
@@ -373,11 +385,8 @@ async function chooseModel(item: ModelInfo) {
     {/if}
   </div>
 
-  {#if pendingLabel && running}
-    <div class="hl-pending-config" title="Picked while this turn is running: they apply from the next turn, or now with Apply now">
-      <span class="hl-pending-chip"><Icon name="clock" size={10} />{pendingLabel}</span>
-      <Button size="sm" icon="play" title="Stop the running turn, apply these settings and continue where it stopped" onclick={() => void store.applyPendingConfigNow()}>Apply now</Button>
-    </div>
+  {#if canApplyNow}
+    <Button variant="ghost" size="sm" icon="play" class="hl-apply-pending" title={applyTitle ?? undefined} onclick={() => void store.applyPendingConfigNow()}>Apply now</Button>
   {/if}
 </div>
 
@@ -403,9 +412,4 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
   .hl-picker-pop .hl-picker-item small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.4; margin-top: 1px; }
-  /* A pick made mid-turn waits for the next one: a small clock, never a second line of text. */
-  .hl-pending-dot { display: inline-flex; align-items: center; color: var(--warn); margin-left: 1px; }
-  .hl-picker-btn:has(.hl-pending-dot) { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
-  .hl-pending-config { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-  .hl-pending-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: 999px; color: var(--warn); font-size: 10.5px; white-space: nowrap; }
 </style>

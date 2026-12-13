@@ -1333,14 +1333,6 @@ class Store {
     }
   }
 
-  /**
-   * Applies the model picked mid-turn for "the next prompt" right now: the same stop, switch and continue the
-   * mid-turn dialog's interrupt choice does.
-   */
-  async applyPendingModelNow(): Promise<void> {
-    await this.applyPendingConfigNow();
-  }
-
   /** Cancels a mid-turn model switch: the model stays the one that was running. */
   cancelModelSwitch(): void {
     const pending = this.modelSwitch;

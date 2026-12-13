@@ -3868,9 +3868,8 @@ export class SessionHost {
       approvals: record.approvals ?? null,
     };
     const changes: ConfigChange[] = [];
-    // Picks of a running turn: shown in the thread now as waiting, in force on the next prompt.
-    const picked: ConfigChange[] = [];
-    const recordChange = (change: ConfigChange) => (running ? picked : changes).push(change);
+    /** Every field this call changed, in the order it changed them; the trace keeps that order. */
+    const recordChange = (change: ConfigChange) => changes.push(change);
     if (patch.contextLimit !== undefined || patch.contextTier !== undefined) {
       if (record.backend === 'copilot') {
         if (patch.contextLimit !== undefined) throw fail('Copilot uses context tiers, not token limits.', 400);
@@ -4000,6 +3999,8 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
+    // Effort reaches the open session, and PI reads the level when it builds each request, so the running
+    // turn takes it too: recorded as applied now, never as pending.
     if (patch.thinking && record.thinking !== before.thinking) recordChange({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
     if (patch.model && (record.model !== before.model || record.pendingModel)) {
       const deferred = record.pendingModel ?? null;
@@ -4010,12 +4011,15 @@ export class SessionHost {
       const label = (limit: number | null, tier: string | null) => tier ?? (limit ? `${limit.toLocaleString('en-US')} tokens` : 'model maximum');
       recordChange({ field: 'context', from: label(before.contextLimit, before.contextTier), to: label(record.contextLimit ?? null, record.contextTier ?? null), applied: !running });
     }
+    // What a running turn still has to pick up: only the fields that are not in force yet. Effort and a
+    // model applied now already reached the live session, so the running turn has them and they are not
+    // pending; mode, skills, approvals, preset and a deferred model wait for the next prompt.
+    const picked = running ? changes.filter((change) => !change.applied) : [];
     if (picked.length) {
-      // One item per call, coalescing every field it changed: the thread shows them waiting for the next prompt.
       record.pendingConfig = [...(record.pendingConfig ?? []), ...picked];
       record.pendingSince = record.pendingSince ?? nowIso();
     }
-    this.#appendConfig(sessionId, [...changes, ...picked]);
+    this.#appendConfig(sessionId, changes);
     if (patch.model || patch.thinking || patch.contextLimit !== undefined || patch.contextTier !== undefined) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();
