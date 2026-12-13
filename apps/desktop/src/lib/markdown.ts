@@ -2,11 +2,13 @@ import DOMPurify from 'dompurify';
 import { ChatCache } from './chatCache';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
-import { parseInternalHref } from './internalLinks';
+import { fileCodeHref, parseInternalHref } from './internalLinks';
 import { chipContextVersion, chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
 
 /** The chip context of the render in progress; `marked` renders synchronously, so a module variable is safe. */
 let chipContext: ChipContext = NO_CHIPS;
+/** Whether the inline element being rendered sits inside a link: a link inside a link is not valid HTML. */
+let insideLink = false;
 
 /**
  * Two parsers: one that highlights code and one that only escapes it. A
@@ -42,8 +44,16 @@ function createMarked(highlight: boolean): Marked {
         }
         return `<pre><code class="hljs language-${escapeAttr(language)}">${body}</code></pre>`;
       },
+      codespan({ text }: { text: string }) {
+        const href = insideLink ? null : fileCodeHref(text);
+        if (!href) return false;
+        return `<a href="#" class="hl-ilink hl-filecode" data-hl="${escapeAttr(href)}"><code>${escapeHtml(text)}</code></a>`;
+      },
       link({ href, title, tokens }: { href: string; title?: string | null; tokens: unknown[] }) {
+        const wasInside = insideLink;
+        insideLink = true;
         const text = this.parser.parseInline(tokens as never);
+        insideLink = wasInside;
         const internal = parseInternalHref(href);
         const chip = isChipTarget(internal) ? internal : internal ? null : targetOfUrl(href);
         if (chip) {

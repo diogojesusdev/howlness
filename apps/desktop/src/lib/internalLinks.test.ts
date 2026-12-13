@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
+import { fileCodeHref, fileOfCode, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
 import { parseRich } from './rich';
 
 describe('parseInternalHref', () => {
@@ -63,5 +63,31 @@ describe('artifact links', () => {
   it('parses an artifact href and a refs line', () => {
     expect(parseInternalHref('howlness:artifact/a1b2')).toEqual({ kind: 'artifact', id: 'a1b2' });
     expect(parseRefLine('artifact: a1b2 | Icon concepts')).toEqual({ target: { kind: 'artifact', id: 'a1b2' }, label: 'Icon concepts' });
+  });
+});
+
+describe('files written as inline code', () => {
+  it('turns a path with a folder or a line into a file target', () => {
+    expect(fileOfCode('apps/engine/src/plan.ts:139-169')).toEqual({ kind: 'file', path: 'apps/engine/src/plan.ts', from: 139, to: 169 });
+    expect(fileOfCode('apps/engine/src/sessions.ts')).toEqual({ kind: 'file', path: 'apps/engine/src/sessions.ts', from: null, to: null });
+    expect(fileOfCode('src/a.ts#L10-20')).toEqual({ kind: 'file', path: 'src/a.ts', from: 10, to: 20 });
+    expect(fileOfCode('./src/a.ts:7')).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: null });
+    expect(fileOfCode('index.ts:12')).toEqual({ kind: 'file', path: 'index.ts', from: 12, to: null });
+    expect(fileOfCode('src/a.ts:12:5')?.from).toBe(12);
+    expect(fileOfCode('.github/workflows/release.yml')?.path).toBe('.github/workflows/release.yml');
+  });
+
+  it('leaves everything else as code', () => {
+    for (const text of ['index.ts', 'package.json', 'v1.2.3', 'a/b', 'PlanWatch', '#nudgeStalePlan', 'set_goal', 'github.com/a/b.go', 'https://x.com/a.ts', '/etc/hosts.conf', 'C:\\a\\b.ts', '../secret.ts', 'src/a.ts foo', 'npm run build.sh now', 'x = a.b']) {
+      expect(fileOfCode(text), text).toBeNull();
+    }
+  });
+
+  it('writes the link the app opens, with the lines', () => {
+    expect(fileCodeHref('apps/engine/src/plan.ts:139-169')).toBe('howlness:file/apps/engine/src/plan.ts#L139-169');
+    expect(fileCodeHref('src/a.ts:7')).toBe('howlness:file/src/a.ts#L7');
+    expect(fileCodeHref('src/a.ts')).toBe('howlness:file/src/a.ts');
+    expect(parseInternalHref(fileCodeHref('src/a.ts:7-9')!)).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: 9 });
+    expect(fileCodeHref('PlanWatch')).toBeNull();
   });
 });

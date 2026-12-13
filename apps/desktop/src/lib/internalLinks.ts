@@ -71,6 +71,33 @@ export function parseInternalHref(href: string): InternalTarget | null {
   return id ? { kind: kind as 'session' | 'change' | 'artifact', id } : null;
 }
 
+/** Hosts a path in code that starts with one of these is a web address, not a file. */
+const WEB_HOST = /^[\w-]+\.(com|org|net|io|dev|app|ai|co|gov|edu)$/i;
+
+/**
+ * A file the agent wrote as inline code: `apps/engine/src/plan.ts`, `src/a.ts:139-169`, `src/a.ts#L10`. It becomes the
+ * same link as `howlness:file/...` (click to open, hover to see the lines), so the agent does not have to remember
+ * to write one. Only a relative path with an extension counts, and it needs a folder in it or a line number after it:
+ * `index.ts` alone, `v1.2.3`, `a/b`, a URL or an absolute path stays plain code.
+ */
+export function fileOfCode(text: string): Extract<InternalTarget, { kind: 'file' }> | null {
+  const match = /^([\w@.+-]+(?:\/[\w@.+-]+)*\/)?([\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?:(?::|#L?)(\d+)(?:-L?(\d+))?)?(?::\d+)?$/.exec(String(text ?? '').trim());
+  if (!match) return null;
+  const [, folder = '', name = '', from, to] = match;
+  if (!folder && !from) return null;
+  const path = `${folder}${name}`;
+  if (path.includes('..')) return null;
+  if (WEB_HOST.test(path.split('/')[0] ?? '')) return null;
+  return { kind: 'file', path: path.replace(/^\.\//, ''), from: from ? Number(from) : null, to: to ? Number(to) : null };
+}
+
+/** The `howlness:file` link of a file written as inline code, or null when the text is not one. */
+export function fileCodeHref(text: string): string | null {
+  const file = fileOfCode(text);
+  if (!file) return null;
+  return `howlness:file/${file.path}${file.from ? `#L${file.from}${file.to ? `-${file.to}` : ''}` : ''}`;
+}
+
 /**
  * One line of a `howl-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
  * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`.

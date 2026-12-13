@@ -105,6 +105,10 @@ $effect(() => {
 {/if}
 
 <style>
+  /* A file written as inline code is a link too: keep it looking like code, with the link's colour. */
+  :global(a.hl-filecode) { text-decoration: none; }
+  :global(a.hl-filecode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
+  :global(a.hl-filecode:hover code) { text-decoration-style: solid; }
   :global(.md-mermaid) { position: relative; display: block; margin: 8px 0; }
   :global(.md-mermaid-interactive) { cursor: zoom-in; }
   :global(.md-mermaid-interactive:focus-visible) { outline: 1px solid var(--info); outline-offset: 2px; }
