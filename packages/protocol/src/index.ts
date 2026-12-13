@@ -1692,6 +1692,8 @@ export interface AttachmentRef {
   kind: 'image' | 'text' | 'document';
   extractedChars?: number;
   note?: string;
+  /** This attachment's number in its session (#1, #2, …): given once, kept for the life of the session. */
+  number?: number;
 }
 
 export interface QuestionChoice {
@@ -2457,3 +2459,4 @@ export interface DesktopUpdateStatus {
   launcherOutdated: string | null;
 }
 export * from './next-actions.js';
+export * from './refs.js';

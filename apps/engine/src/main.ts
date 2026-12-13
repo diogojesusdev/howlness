@@ -2,7 +2,8 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, QuestionAnswer, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, Settings } from '@howlness/protocol';
+import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -779,11 +780,24 @@ async function main(): Promise<void> {
     })
 
     // attachments
-    .post('/api/attachments', ({ req, raw }) => {
+    // `?session=<id>` numbers the upload in that session (#1, #2, …) so the page can put its token in the prompt.
+    .post('/api/attachments', ({ req, raw, url }) => {
       const name = decodeURIComponent(String(req.headers['x-filename'] ?? 'file'));
       const mime = String(req.headers['content-type'] ?? 'application/octet-stream');
       const ref = attachments.add({ name, mime, bytes: raw });
-      return ref;
+      const session = url.searchParams.get('session');
+      return session ? sessions.numberAttachments(session, [ref]).attachments[0]! : ref;
+    })
+    // Inline references (⟦kind:id⟧ in a prompt): what the menu offers for a query, and what a reference points at now.
+    .get('/api/refs/suggest', async ({ url }) => {
+      const scope = url.searchParams.get('scope') ?? '';
+      const groups = (url.searchParams.get('groups') ?? '').split(',').map((item) => item.trim()).filter((item): item is RefGroupId => REF_GROUPS.some((group) => group.id === item));
+      return { candidates: await sessions.suggestRefs(scope, url.searchParams.get('session') || null, url.searchParams.get('q') ?? '', groups.length ? groups : undefined) };
+    })
+    .post('/api/refs/resolve', async ({ body }) => {
+      const input = jsonBody<{ scope?: string; session?: string | null; refs?: PromptRef[] }>(body);
+      const refs = (Array.isArray(input.refs) ? input.refs : []).filter((ref): ref is PromptRef => !!ref && isRefKind(ref.kind) && typeof ref.id === 'string' && ref.id.length > 0);
+      return { refs: await sessions.resolveRefs(input.scope ?? '', input.session ?? null, refs) };
     })
     .get('/api/attachments/:id/raw', ({ params, res }) => {
       const item = attachments.get(params.id);

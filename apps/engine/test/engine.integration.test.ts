@@ -368,6 +368,68 @@ describe('engine and chat flows (mock provider)', () => {
     }
   }, 120_000);
 
+  it('numbers attachments per session, keeps the numbers, and tells the agent what each inline reference means', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const upload = async (name: string, session: string | null) => {
+      const response = await fetch(`${harness.base}/api/attachments${session ? `?session=${session}` : ''}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent(name) },
+        body: png,
+      });
+      expect(response.ok).toBe(true);
+      return await response.json() as { id: string; name: string; number?: number };
+    };
+    const token = (kind: string, id: string) => `⟦${kind}:${id}⟧`;
+    fs.writeFileSync(path.join(harness.workspace, 'notes.txt'), 'hello');
+
+    const session = await createSession('Hello there');
+    await waitForAssistant(session.id);
+    const first = await upload('one.png', session.id);
+    const second = await upload('two.png', session.id);
+    expect([first.number, second.number]).toEqual([1, 2]);
+
+    // Two pictures in two bullets, a file, a file that is gone, and a picture number nobody uploaded.
+    const text = `[echo] - bullet one ${token('att', '2')} - bullet two ${token('att', '1')} - read ${token('file', 'notes.txt')} not ${token('file', 'missing.txt')} nor ${token('att', '7')}`;
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text, attachments: [first, second] });
+    const echoed = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.items.find((item) => item.kind === 'assistant' && item.text?.includes('PROMPT-END')) ?? null;
+    });
+    const prompt = echoed.text!;
+    expect(prompt).toContain('- ⟦att:2⟧ · image #2 · two.png · image/png · 70 B (picture 2 of 2 attached to this message)');
+    expect(prompt).toContain('- ⟦att:1⟧ · image #1 · one.png · image/png · 70 B (picture 1 of 2 attached to this message)');
+    expect(prompt).toContain('- ⟦file:notes.txt⟧ · file · notes.txt · 5 B');
+    expect(prompt).toContain('- ⟦file:missing.txt⟧ · file · BROKEN: the file does not exist any more');
+    expect(prompt).toContain('- ⟦att:7⟧ · attachment · BROKEN: this session has no attachment #7');
+
+    // The thread keeps the user's text as typed, and the attachments carry their numbers.
+    const sent = (await chat(session.id)).items.find((item) => item.kind === 'user' && item.text?.includes('bullet one'));
+    expect(sent?.text).toBe(text);
+    expect(sent?.attachments?.map((item) => item.number)).toEqual([1, 2]);
+
+    // A later prompt can use an earlier attachment by its number, and a new one gets the next number.
+    const third = await upload('three.png', session.id);
+    expect(third.number).toBe(3);
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: `[echo] again ${token('att', '1')} and ${token('att', '3')}`, attachments: [third] });
+    const again = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.items.filter((item) => item.kind === 'assistant' && item.text?.includes('PROMPT-END') && item.text.includes('again')).at(0) ?? null;
+    });
+    expect(again.text).toContain('- ⟦att:1⟧ · image #1 · one.png');
+    expect(again.text).toContain('- ⟦att:3⟧ · image #3 · three.png');
+
+    // What the composer asks the engine: what a reference points at, and what the menu offers.
+    const resolved = await harness.api<{ refs: Array<{ ref: { kind: string; id: string }; ok: boolean; label: string }> }>('POST', '/api/refs/resolve', {
+      scope: scopeId, session: session.id, refs: [{ kind: 'att', id: '2' }, { kind: 'file', id: 'notes.txt' }, { kind: 'file', id: 'nope.txt' }, { kind: 'att', id: '9' }],
+    });
+    expect(resolved.refs.map((item) => item.ok)).toEqual([true, true, false, false]);
+    expect(resolved.refs[0]!.label).toBe('image #2');
+    const menu = await harness.api<{ candidates: Array<{ group: string; ref: { kind: string; id: string }; label: string }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&q=notes&groups=files`);
+    expect(menu.candidates).toEqual([expect.objectContaining({ group: 'files', ref: { kind: 'file', id: 'notes.txt' } })]);
+    const sessionsMenu = await harness.api<{ candidates: Array<{ ref: { kind: string; id: string } }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&groups=sessions`);
+    expect(sessionsMenu.candidates.map((item) => item.ref.id)).toContain(session.id);
+  }, 90_000);
+
   it('delivers files attached to a question answer', async () => {
     const session = await createSession('[ask] Which screenshot should I use?');
     const question = await waitForQuestion(session.id);

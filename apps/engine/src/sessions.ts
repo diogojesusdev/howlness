@@ -18,6 +18,10 @@ import type {
   MessageSender,
   ModelInfo,
   OpenSpecSessionTag,
+  PromptRef,
+  RefCandidate,
+  RefGroupId,
+  RefInfo,
   PendingConfigField,
   Preset,
   QueuedMessage,
@@ -42,6 +46,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
+import { mapRefs } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
@@ -110,6 +115,8 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
+import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources } from './references.js';
+import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, staleTodoNote, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
@@ -232,6 +239,22 @@ export interface SessionRecord {
   compactions?: number;
 }
 
+/** The stored attachment numbers: attachment id to a positive whole number; anything else is dropped. */
+function sanitizeNumbers(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (value && typeof value === 'object') {
+    for (const [id, number] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof number === 'number' && Number.isInteger(number) && number > 0) out[id] = number;
+    }
+  }
+  return out;
+}
+
+/** The attachments of a message that have a number, in the shape the reference table needs. */
+function numberedAttachments(attachments: AttachmentRef[]): RefAttachment[] {
+  return attachments.flatMap((item) => (item.number ? [{ id: item.id, number: item.number, name: item.name, kind: item.kind, mime: item.mime, size: item.size }] : []));
+}
+
 interface SessionMeta {
   questions: Question[];
   approvals: Approval[];
@@ -244,6 +267,8 @@ interface SessionMeta {
   artifacts: SessionArtifact[];
   /** What the last turns cost and where the time went (read_session diagnostics). */
   turns: TurnRecord[];
+  /** The number each attachment of this session has (#1, #2, …): given once, kept for the life of the session. */
+  attachmentNumbers: Record<string, number>;
 }
 
 /** One question of an ask_user call waiting for the user, and the call it belongs to. */
@@ -642,6 +667,7 @@ export class SessionHost {
       if (!cached.plan) cached.plan = emptyPlan();
       if (!Array.isArray(cached.artifacts)) cached.artifacts = [];
       if (!Array.isArray(cached.turns)) cached.turns = [];
+      if (!cached.attachmentNumbers || typeof cached.attachmentNumbers !== 'object') cached.attachmentNumbers = {};
       return cached;
     }
     const stored = readJson<Partial<SessionMeta>>(this.#metaFile(record.id), {});
@@ -653,6 +679,7 @@ export class SessionHost {
       plan: sanitizePlan(stored.plan),
       artifacts: sanitizeArtifacts(stored.artifacts),
       turns: sanitizeTurns(stored.turns),
+      attachmentNumbers: sanitizeNumbers(stored.attachmentNumbers),
     };
     this.#metas.set(record.id, meta);
     this.#migrateLegacyArtifacts(record, meta);
@@ -1140,7 +1167,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
 
     let live: LiveSession;
     try {
@@ -1156,7 +1183,8 @@ export class SessionHost {
 
     let settled: Promise<void> | undefined;
     if (input.prompt) {
-      const started = await this.#startRun(live, input.prompt, input.attachments ?? [], input.from, input.quotes, undefined, input.sender);
+      const numbered = this.numberAttachments(record.id, input.attachments ?? [], input.prompt);
+      const started = await this.#startRun(live, numbered.text, numbered.attachments, input.from, input.quotes, undefined, input.sender);
       settled = started.settled;
       if (!input.wait) settled.catch((error) => this.#failRun(live, error));
     }
@@ -1255,7 +1283,7 @@ export class SessionHost {
     if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -1549,6 +1577,7 @@ export class SessionHost {
     if (record.cwd && !fs.existsSync(record.cwd)) {
       throw fail('The folder of this session is gone (its worktree was removed): the chat can be read but not continued. Start a new session.', 409);
     }
+    ({ text, attachments } = this.numberAttachments(sessionId, attachments, text));
     const live = await this.#ensureLive(record);
     if (!options.from && !options.sender) {
       this.#remember(record);
@@ -2778,7 +2807,7 @@ export class SessionHost {
     // known to the agent without restarting anything.
     const secretNames = this.#secrets.names();
     if (secretNames.length) parts.push(secretsGuidance(secretNames));
-    parts.push(text);
+    parts.push(await withReferenceTable(text, this.refSources(record.scopeId, record.cwd, record.id), numberedAttachments(attachments)));
     const files = await this.#attachmentsText(attachments);
     if (files) parts.push(`\n\n<attached_files>\n${files}\n</attached_files>`);
     return parts.filter(Boolean).join('\n\n');
@@ -2799,12 +2828,81 @@ export class SessionHost {
     }
   }
 
+  /**
+   * Gives each attachment its number in this session. A number the page already holds (it uploaded to this session, or
+   * numbered a new session's draft 1, 2, …) is kept when it is free; otherwise the next free one is taken, and the
+   * tokens in `text` follow the change. The same attachment keeps its number across prompts.
+   */
+  numberAttachments(sessionId: string, attachments: AttachmentRef[], text = ''): { attachments: AttachmentRef[]; text: string } {
+    if (attachments.length === 0) return { attachments, text };
+    const record = this.#records.get(sessionId);
+    if (!record) return { attachments, text };
+    const meta = this.#meta(record);
+    const numbers = meta.attachmentNumbers;
+    const taken = new Set(Object.values(numbers));
+    const renumbered = new Map<string, string>();
+    let changed = false;
+    const next = () => {
+      let n = taken.size ? Math.max(...taken) + 1 : 1;
+      while (taken.has(n)) n += 1;
+      return n;
+    };
+    const out = attachments.map((attachment) => {
+      let number = numbers[attachment.id];
+      if (!number) {
+        number = attachment.number && Number.isInteger(attachment.number) && attachment.number > 0 && !taken.has(attachment.number) ? attachment.number : next();
+        numbers[attachment.id] = number;
+        taken.add(number);
+        changed = true;
+      }
+      if (attachment.number && attachment.number !== number) renumbered.set(String(attachment.number), String(number));
+      return attachment.number === number ? attachment : { ...attachment, number };
+    });
+    if (changed) this.#saveMeta(record, meta);
+    const fixed = renumbered.size && text ? mapRefs(text, (ref) => (ref.kind === 'att' && renumbered.has(ref.id) ? { kind: 'att', id: renumbered.get(ref.id)! } : null)) : text;
+    return { attachments: out, text: fixed };
+  }
+
+  /** The lookups references resolve against: this session's (or a new session's) folder and what howlness knows. */
+  refSources(scopeId: string, cwd: string, sessionId: string | null): RefSources {
+    const scope = this.#scopes.get(scopeId);
+    const numbers = sessionId ? this.#meta(this.#records.get(sessionId) ?? ({ id: sessionId } as SessionRecord)).attachmentNumbers : {};
+    return folderRefSources(cwd || scope?.path || '', {
+      attachments: () => Object.entries(numbers).flatMap(([id, number]): RefAttachment[] => {
+        const stored = this.#attachments.get(id);
+        return stored ? [{ id, number, name: stored.name, kind: stored.kind, mime: stored.mime, size: stored.size }] : [];
+      }).sort((a, b) => a.number - b.number),
+      sessions: () => [...this.#records.values()]
+        .filter((item) => item.scopeId === scopeId && !item.archivedAt && !item.parentId)
+        .sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
+        .map((item) => ({ id: item.id, title: item.title, state: this.#live.get(item.id)?.running ? 'running' : item.state, scope: scope?.label ?? scopeId })),
+      workspaces: () => this.#scopes.list().map((item) => ({ id: item.id, label: item.label, path: item.path })),
+      artifacts: () => this.#artifacts.list(scopeId).artifacts.map((item) => ({ id: item.id, title: item.title, kind: item.kind, size: item.size })),
+    }, [cwd, scope?.path].filter((item): item is string => !!item));
+  }
+
+  /** What the references of a prompt point at now (the composer's chips and hover cards). */
+  async resolveRefs(scopeId: string, sessionId: string | null, refs: PromptRef[]): Promise<RefInfo[]> {
+    const record = sessionId ? this.#records.get(sessionId) : undefined;
+    const scope = this.#scopes.get(scopeId);
+    if (!record && !scope) throw fail('scope not found', 404);
+    return resolveRefs(refs.slice(0, 60), this.refSources(scopeId, record?.cwd ?? scope!.path, record?.id ?? null));
+  }
+
+  /** What the reference menu offers for the typed query. */
+  async suggestRefs(scopeId: string, sessionId: string | null, query: string, groups?: RefGroupId[]): Promise<RefCandidate[]> {
+    const record = sessionId ? this.#records.get(sessionId) : undefined;
+    const scope = this.#scopes.get(scopeId);
+    if (!record && !scope) throw fail('scope not found', 404);
+    return suggestRefs(this.refSources(scopeId, record?.cwd ?? scope!.path, record?.id ?? null), query, groups);
+  }
+
   async #attachmentsText(attachments: AttachmentRef[]): Promise<string> {
     const files: string[] = [];
     for (const attachment of attachments) {
       if (attachment.kind === 'image') continue;
       const content = await this.#attachments.textOf(attachment.id);
-      if (content) files.push(`## Attached file: ${attachment.name}\n\n${content}`);
+      if (content) files.push(`## Attached file${attachment.number ? ` #${attachment.number}` : ''}: ${attachment.name}\n\n${content}`);
     }
     return files.join('\n\n');
   }
@@ -3485,6 +3583,7 @@ export class SessionHost {
     if (!pending) throw fail('that question is not waiting for an answer', 409);
     const text = answer.trim();
     if (!text && attachments.length === 0) throw fail('the answer is empty', 400);
+    attachments = this.numberAttachments(sessionId, attachments).attachments;
     // The single-answer route answers one question; answering a question of a batch submits that batch,
     // with the questions it did not answer reported to the agent as left blank.
     await this.#submitAnswers(live, pending.batch, [{ questionId, answer: text, attachments }]);

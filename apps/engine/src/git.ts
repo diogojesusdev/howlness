@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { exec } from './exec.js';
+import { exec, git } from './exec.js';
 
 export interface RepoStatus {
   branch: string | null;
@@ -380,4 +380,50 @@ export async function fileDiff(dir: string, file: string, mode: 'head' | 'base')
   }
   const status = !existed ? 'added' : !exists ? 'deleted' : patch.trim() ? 'modified' : 'unchanged';
   return { mode, against, status, patch };
+}
+
+/** Local branch names, newest commit first; empty when `dir` is not a repository. */
+export async function listBranches(dir: string): Promise<string[]> {
+  try {
+    const out = await git(dir, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads', 'refs/remotes/origin']);
+    const names = out.split('\n').map((line) => line.trim()).filter((name) => name && name !== 'origin' && !name.endsWith('/HEAD'));
+    return [...new Set(names.map((name) => name.replace(/^origin\//, '')))];
+  } catch {
+    return [];
+  }
+}
+
+export interface CommitSummary {
+  hash: string;
+  subject: string;
+  author: string;
+  date: string;
+}
+
+const COMMIT_FORMAT = '%H%x1f%s%x1f%an%x1f%cs';
+
+function commitOf(line: string): CommitSummary | null {
+  const [hash, subject, author, date] = line.split('\x1f');
+  return hash && /^[0-9a-f]{7,40}$/.test(hash) ? { hash, subject: subject ?? '', author: author ?? '', date: date ?? '' } : null;
+}
+
+/** The newest commits of the checked-out branch. */
+export async function recentCommits(dir: string, limit = 40): Promise<CommitSummary[]> {
+  try {
+    const out = await git(dir, ['log', `-${Math.max(1, Math.min(200, limit))}`, `--format=${COMMIT_FORMAT}`]);
+    return out.split('\n').map(commitOf).filter((commit): commit is CommitSummary => commit !== null);
+  } catch {
+    return [];
+  }
+}
+
+/** One commit by (a prefix of) its hash, or null when there is none. */
+export async function commitInfo(dir: string, hash: string): Promise<CommitSummary | null> {
+  if (!/^[0-9a-f]{7,40}$/i.test(hash)) return null;
+  try {
+    const out = await git(dir, ['log', '-1', `--format=${COMMIT_FORMAT}`, `${hash}^{commit}`]);
+    return commitOf(out.trim());
+  } catch {
+    return null;
+  }
 }

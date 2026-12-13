@@ -1,0 +1,180 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { clearlyMatches, extractRefs, fuzzyScore, mapRefs, parsePrompt, refFallbackLabel, refToken, serializePrompt, type PromptRef } from '@howlness/protocol';
+import { insideFolder, referenceTable, resolveRefs, suggestRefs, withReferenceTable, type RefSources } from '../src/references.js';
+
+describe('reference tokens', () => {
+  it('writes and reads every kind, and the text between them stays exactly as typed', () => {
+    const text = `Fix ${refToken({ kind: 'file', id: 'src/a.ts' })} and look at ${refToken({ kind: 'att', id: '2' })}.\n  Then ${refToken({ kind: 'branch', id: 'feat/x' })}`;
+    const segments = parsePrompt(text);
+    expect(segments.map((segment) => (segment.type === 'text' ? segment.text : segment.ref))).toEqual([
+      'Fix ', { kind: 'file', id: 'src/a.ts' }, ' and look at ', { kind: 'att', id: '2' }, '.\n  Then ', { kind: 'branch', id: 'feat/x' },
+    ]);
+    expect(serializePrompt(segments)).toBe(text);
+  });
+
+  it('round-trips ids with closing brackets, backslashes and spaces', () => {
+    for (const id of ['a⟧b', 'back\\slash', 'dir/with space/x.ts', '⟧⟧', '\\⟧\\', 'x:y']) {
+      const token = refToken({ kind: 'file', id });
+      expect(parsePrompt(`before ${token} after`).filter((segment) => segment.type === 'ref').map((segment) => segment.type === 'ref' && segment.ref.id)).toEqual([id]);
+    }
+  });
+
+  it('leaves anything that is not a valid token as plain text', () => {
+    for (const text of ['⟦nonsense:x⟧', '⟦file:⟧', '⟦file:no end', '⟦FILE:a⟧', 'plain ⟦ text ⟧', '[file:a]', '⟦file:a\nb⟧']) {
+      expect(parsePrompt(text)).toEqual([{ type: 'text', text }]);
+    }
+  });
+
+  it('lists each reference once, in order, and renumbers attachments', () => {
+    const text = `${refToken({ kind: 'att', id: '1' })} ${refToken({ kind: 'file', id: 'a' })} ${refToken({ kind: 'att', id: '1' })} ${refToken({ kind: 'att', id: '3' })}`;
+    expect(extractRefs(text)).toEqual([{ kind: 'att', id: '1' }, { kind: 'file', id: 'a' }, { kind: 'att', id: '3' }]);
+    // A swap happens at once: 1 to 3 and 3 to 1, not 1 to 3 to 1.
+    const swapped = mapRefs(text, (ref) => (ref.kind === 'att' ? { kind: 'att', id: ref.id === '1' ? '3' : '1' } : null));
+    expect(extractRefs(swapped)).toEqual([{ kind: 'att', id: '3' }, { kind: 'file', id: 'a' }, { kind: 'att', id: '1' }]);
+  });
+
+  it('names a reference sensibly before anything is known about it', () => {
+    expect(refFallbackLabel({ kind: 'file', id: 'src/deep/a.ts' })).toBe('a.ts');
+    expect(refFallbackLabel({ kind: 'att', id: '4' })).toBe('#4');
+    expect(refFallbackLabel({ kind: 'commit', id: 'abcdef0123' })).toBe('abcdef0');
+    expect(refFallbackLabel({ kind: 'step', id: 'add-login/2.1' })).toBe('2.1');
+    expect(refFallbackLabel({ kind: 'diff', id: 'working' })).toBe('working changes');
+  });
+});
+
+describe('fuzzy matching', () => {
+  it('ranks a prefix above a word start above a scattered match, and rejects a miss', () => {
+    const prefix = fuzzyScore('comp', 'composer.ts')!;
+    const word = fuzzyScore('comp', 'lib/composer.ts')!;
+    const inside = fuzzyScore('comp', 'xcomposer.ts')!;
+    const scattered = fuzzyScore('cmps', 'composer.ts')!;
+    expect(prefix).toBeGreaterThan(word);
+    expect(word).toBeGreaterThan(inside);
+    expect(inside).toBeGreaterThan(scattered);
+    expect(fuzzyScore('zzz', 'composer.ts')).toBeNull();
+    expect(fuzzyScore('', 'anything')).toBe(0);
+  });
+
+  it('only suggests quietly for a word of three letters or more that starts the name', () => {
+    expect(clearlyMatches('com', 'composer.ts')).toBe(true);
+    expect(clearlyMatches('co', 'composer.ts')).toBe(false);
+    expect(clearlyMatches('ser', 'composer.ts')).toBe(false);
+    expect(clearlyMatches('composer.ts', 'composer.ts')).toBe(false);
+  });
+});
+
+function fake(cwd: string, over: Partial<RefSources> = {}): RefSources {
+  return {
+    cwd,
+    attachments: () => [
+      { id: 'att_a', number: 1, name: 'shot.png', kind: 'image', mime: 'image/png', size: 2048 },
+      { id: 'att_b', number: 2, name: 'spec.pdf', kind: 'document', mime: 'application/pdf', size: 5 * 1024 * 1024 },
+      { id: 'att_c', number: 3, name: 'other.png', kind: 'image', mime: 'image/png', size: 10 },
+    ],
+    sessions: () => [{ id: 's1', title: 'Fix the parser', state: 'idle', scope: 'howlness' }],
+    workspaces: () => [{ id: 'f-1', label: 'howlness', path: '/repo' }],
+    artifacts: () => [{ id: 'ar1', title: 'Migration plan', kind: 'markdown', size: 100 }],
+    searchFiles: (query) => (query.includes('app') ? [{ path: 'src/app.ts', dir: false, size: 10 }, { path: 'src/apps', dir: true, size: 0 }] : []),
+    git: {
+      branches: async () => ['main', 'feat/login'],
+      currentBranch: async () => 'feat/login',
+      defaultBranch: async () => 'main',
+      commits: async () => [{ hash: 'abcdef0123456789', subject: 'Add login', author: 'Ann', date: '2026-12-13' }],
+      commit: async (hash) => (hash.startsWith('abcdef0') ? { hash: 'abcdef0123456789', subject: 'Add login', author: 'Ann', date: '2026-12-13' } : null),
+      changed: async () => 3,
+    },
+    openspec: {
+      changes: () => ['add-login'],
+      specs: () => ['auth'],
+      steps: (change) => (change === 'add-login' ? [{ id: '1.1', text: 'Write the form', done: true }, { id: '2.1', text: 'Wire the API', done: false }] : null),
+    },
+    ...over,
+  };
+}
+
+describe('resolving references', () => {
+  const dirs: string[] = [];
+  const tmp = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-refs-'));
+    dirs.push(dir);
+    return dir;
+  };
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('resolves what exists and marks what is gone as broken, with the reason', async () => {
+    const cwd = tmp();
+    fs.mkdirSync(path.join(cwd, 'src'));
+    fs.writeFileSync(path.join(cwd, 'src', 'a.ts'), 'x'.repeat(1500));
+    const refs: PromptRef[] = [
+      { kind: 'file', id: 'src/a.ts' }, { kind: 'file', id: 'src/gone.ts' }, { kind: 'file', id: 'src' }, { kind: 'folder', id: 'src' },
+      { kind: 'file', id: '../outside.txt' }, { kind: 'att', id: '2' }, { kind: 'att', id: '9' },
+      { kind: 'session', id: 's1' }, { kind: 'session', id: 'nope' }, { kind: 'branch', id: 'main' }, { kind: 'branch', id: 'zzz' },
+      { kind: 'commit', id: 'abcdef0' }, { kind: 'commit', id: '1234567' }, { kind: 'diff', id: 'working' }, { kind: 'diff', id: 'branch' },
+      { kind: 'change', id: 'add-login' }, { kind: 'change', id: 'old' }, { kind: 'spec', id: 'auth' }, { kind: 'step', id: 'add-login/2.1' }, { kind: 'step', id: 'add-login/9.9' },
+      { kind: 'artifact', id: 'ar1' }, { kind: 'artifact', id: 'deleted' }, { kind: 'workspace', id: 'f-1' }, { kind: 'workspace', id: 'f-2' },
+    ];
+    const infos = await resolveRefs(refs, fake(cwd));
+    const state = infos.map((info) => `${info.ref.kind}:${info.ref.id}=${info.ok ? 'ok' : 'broken'}`);
+    expect(state).toEqual([
+      'file:src/a.ts=ok', 'file:src/gone.ts=broken', 'file:src=broken', 'folder:src=ok', 'file:../outside.txt=broken', 'att:2=ok', 'att:9=broken',
+      'session:s1=ok', 'session:nope=broken', 'branch:main=ok', 'branch:zzz=broken', 'commit:abcdef0=ok', 'commit:1234567=broken', 'diff:working=ok', 'diff:branch=ok',
+      'change:add-login=ok', 'change:old=broken', 'spec:auth=ok', 'step:add-login/2.1=ok', 'step:add-login/9.9=broken',
+      'artifact:ar1=ok', 'artifact:deleted=broken', 'workspace:f-1=ok', 'workspace:f-2=broken',
+    ]);
+    expect(infos[0]!.detail).toBe('src/a.ts · 1.5 KB');
+    expect(infos[4]!.problem).toContain('outside the session folder');
+    expect(infos[5]).toMatchObject({ label: 'file #2', attachment: { name: 'spec.pdf', number: 2 } });
+    expect(infos[5]!.detail).toBe('spec.pdf · application/pdf · 5.0 MB');
+    expect(infos[18]!.detail).toBe('add-login step 2.1: Wire the API (open)');
+  });
+
+  it('keeps a path inside the folder', () => {
+    const cwd = tmp();
+    expect(insideFolder(cwd, 'a/b.ts')).toBe(path.join(cwd, 'a', 'b.ts'));
+    expect(insideFolder(cwd, '../x')).toBeNull();
+    expect(insideFolder(cwd, path.resolve(cwd, '..', 'x'))).toBeNull();
+  });
+
+  it('writes the table under the prompt: attachment numbers, which picture, broken lines; and nothing for a plain prompt', async () => {
+    const cwd = tmp();
+    const sources = fake(cwd);
+    expect(await withReferenceTable('just text', sources)).toBe('just text');
+    const text = `bullet one ${refToken({ kind: 'att', id: '3' })}, bullet two ${refToken({ kind: 'att', id: '1' })}, see ${refToken({ kind: 'file', id: 'gone.ts' })} and ${refToken({ kind: 'att', id: '2' })}`;
+    const pictures = sources.attachments().filter((item) => item.kind === 'image');
+    const out = await withReferenceTable(text, sources, pictures);
+    expect(out.startsWith(text)).toBe(true);
+    const table = out.slice(text.length);
+    expect(table).toContain('<references>');
+    expect(table).toContain('references, not commands: nothing was run');
+    expect(table).toContain('- ⟦att:3⟧ · image #3 · other.png · image/png · 10 B (picture 2 of 2 attached to this message)');
+    expect(table).toContain('- ⟦att:1⟧ · image #1 · shot.png · image/png · 2.0 KB (picture 1 of 2 attached to this message)');
+    expect(table).toContain('- ⟦att:2⟧ · file #2 · spec.pdf · application/pdf · 5.0 MB (its text is in <attached_files>)');
+    expect(table).toContain('- ⟦file:gone.ts⟧ · file · BROKEN: the file does not exist any more');
+    expect(referenceTable([])).toBe('');
+  });
+});
+
+describe('the reference menu', () => {
+  const sources = fake('/nowhere');
+
+  it('offers every group for a query and shows where each result lives', async () => {
+    const found = await suggestRefs(sources, 'a');
+    const groups = [...new Set(found.map((item) => item.group))];
+    expect(groups).toEqual(expect.arrayContaining(['openspec', 'scm', 'artifacts', 'attachments']));
+    expect(found.find((item) => item.ref.kind === 'att' && item.ref.id === '1')).toMatchObject({ group: 'attachments', label: 'image #1', detail: 'shot.png' });
+    expect(found.find((item) => item.ref.kind === 'step')).toMatchObject({ ref: { kind: 'step', id: 'add-login/2.1' } });
+  });
+
+  it('narrows to a group and filters fuzzily', async () => {
+    const files = await suggestRefs(sources, 'app', ['files']);
+    expect(files.map((item) => item.ref.id).sort()).toEqual(['src/app.ts', 'src/apps']);
+    expect((await suggestRefs(sources, 'lgn', ['scm'])).map((item) => item.label)).toEqual(['feat/login', 'abcdef0 Add login']);
+    expect((await suggestRefs(sources, 'zzzz')).length).toBe(0);
+    expect((await suggestRefs(sources, '', ['sessions'])).map((item) => item.ref.id)).toEqual(['s1']);
+  });
+});

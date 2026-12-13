@@ -476,7 +476,11 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const systemText = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer').map((message) => textOf(message.content)).join('\n');
   const systemLines = systemProbe ? systemText.split('\n').filter((line) => line.toLowerCase().includes(systemProbe.toLowerCase())).slice(0, 10) : [];
 
-  const reply = systemProbe && !hasToolResult
+  // [echo]: answer with the whole prompt as the model received it (the reference table included).
+  const wantsEcho = /\[echo\]/i.test(text) && !hasToolResult;
+  const reply = wantsEcho
+    ? `PROMPT-START\n${text}\nPROMPT-END`
+    : systemProbe && !hasToolResult
     ? (systemLines.length ? `System prompt has "${systemProbe}":\n${systemLines.join('\n')}` : `System prompt has no "${systemProbe}".`)
     : hasToolResult
     ? 'The tool call finished, so I can continue. Nothing else is needed here.\n\nThe mock provider is doing its job: tool calls, results and the follow-up turn all flow through the same session.'
