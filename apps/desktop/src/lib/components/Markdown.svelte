@@ -8,8 +8,11 @@ import DiagramViewer from './DiagramViewer.svelte';
 let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
-let chips = $derived({ change: store.session(store.sessionId ?? '')?.openspec?.change ?? null, jiraBase: store.app?.settings.jiraBaseUrl ?? null });
-let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips }));
+// Two primitives, not one freshly built object per store change: `chips` used to be a new object on every session
+// list update, so every message on screen re-rendered — and re-parsed and re-sanitised — while a turn streamed.
+const change = $derived(store.session(store.sessionId ?? '')?.openspec?.change ?? null);
+const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
+let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase } }));
 let mermaidReady = false;
 
 /** What each drawn diagram shows, by the figure in the message that shows it. */

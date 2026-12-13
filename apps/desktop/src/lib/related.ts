@@ -89,6 +89,14 @@ export function mentionedIds(text: string, known: Iterable<string>): string[] {
 }
 
 /**
+ * The session ids a reply names, kept by the identity of the item. `buildRelated` runs again for every appended item,
+ * and scraping every earlier reply again (a compiled regex for each known id) was most of what a streamed line cost;
+ * items never change once they are in the timeline. The known ids are part of the entry, so a session that appears
+ * later still counts.
+ */
+const mentionScan = new WeakMap<TimelineItem, { known: string; ids: string[] }>();
+
+/**
  * For each turn (the stretch after a user message), the sessions to show under its last assistant message:
  * started or messaged by `self` during the turn, the ones a `links` item or a session tool call of the turn names,
  * plus the ones the replies mention. Returns assistant item id → refs, best relation first. The last turn's card is
@@ -98,6 +106,15 @@ export function mentionedIds(text: string, known: Iterable<string>): string[] {
 export function buildRelated(items: TimelineItem[], self: SessionSummary, sessions: SessionSummary[]): Map<string, RelatedRef[]> {
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const result = new Map<string, RelatedRef[]>();
+  const known = sessions.filter((session) => session.scopeId === self.scopeId && session.id !== self.id).map((session) => session.id);
+  const knownKey = known.join('\u0000');
+  const mentionedBy = (item: TimelineItem, text: string): string[] => {
+    const cached = mentionScan.get(item);
+    if (cached && cached.known === knownKey) return cached.ids;
+    const ids = mentionedIds(text, known);
+    mentionScan.set(item, { known: knownKey, ids });
+    return ids;
+  };
   let start = 0;
   const flush = (end: number, startAt: number, endAt: number, isLast: boolean) => {
     const turn = items.slice(start, end);
@@ -123,8 +140,7 @@ export function buildRelated(items: TimelineItem[], self: SessionSummary, sessio
       if (session.launchedBy === self.id && time(session.createdAt) >= startAt && time(session.createdAt) < endAt) add(session.id, 'launched');
       if (session.messagedBy === self.id && time(session.messagedAt) >= startAt && time(session.messagedAt) < endAt) add(session.id, 'messaged');
     }
-    const known = sessions.filter((session) => session.scopeId === self.scopeId && session.id !== self.id).map((session) => session.id);
-    for (const assistant of assistants) for (const id of mentionedIds(assistant.text, known)) add(id, 'mentioned');
+    for (const assistant of assistants) for (const id of mentionedBy(assistant, assistant.text)) add(id, 'mentioned');
     if (refs.size) {
       result.set(key, [...refs].map(([id, relation]) => ({ id, relation }))
         .sort((a, b) => RELATION_RANK[a.relation] - RELATION_RANK[b.relation]));

@@ -101,7 +101,7 @@ let copied = $state(false);
 let retrying = $state(false);
 /** Messages from other sessions show folded; the ids the user opened. */
 let openedMsgs = $state<Record<string, boolean>>({});
-const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; };
+const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; layoutTick += 1; };
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The queued message being edited inline, and the one the engine is acting on. */
 let editingId = $state<string | null>(null);
@@ -340,7 +340,7 @@ $effect(() => {
     void store.questions.length;
     void store.approvals.length;
     requestAnimationFrame(() => {
-      if (scroller && mayStick(follow, selectingInThread())) scroller.scrollTop = scroller.scrollHeight;
+      if (scroller && mayStick(follow, selectionInThread)) scroller.scrollTop = scroller.scrollHeight;
     });
   }
 });
@@ -353,18 +353,31 @@ $effect(() => {
   const observer = new ResizeObserver(() => {
     // the width changed: the prompts moved, so the rail has to measure them again
     resized += 1;
-    if (follow && mayStick(follow, selectingInThread())) box.scrollTop = box.scrollHeight;
+    if (follow && mayStick(follow, selectionInThread)) box.scrollTop = box.scrollHeight;
   });
   observer.observe(box);
   return () => observer.disconnect();
 });
 
-/** Text is selected inside the thread: moving the view would drop the selection the reader is working on. */
-function selectingInThread(): boolean {
-  const selection = window.getSelection();
-  if (!scroller || !selection || selection.isCollapsed || selection.rangeCount === 0) return false;
-  return scroller.contains(selection.anchorNode);
-}
+/**
+ * Text is selected inside the thread: moving the view would drop the selection the reader is working on. Kept as a
+ * flag the browser's own `selectionchange` keeps, because reading the selection (`window.getSelection()`) forces
+ * layout: asking it on every streamed line and every resize of the thread stalled a long thread for hundreds of
+ * milliseconds per update.
+ */
+let selectionInThread = false;
+
+$effect(() => {
+  const box = scroller;
+  if (!box) return;
+  const update = () => {
+    const selection = window.getSelection();
+    selectionInThread = !!selection && !selection.isCollapsed && selection.rangeCount > 0 && box.contains(selection.anchorNode);
+  };
+  update();
+  document.addEventListener('selectionchange', update);
+  return () => document.removeEventListener('selectionchange', update);
+});
 
 /** The reader took over (scroll up, click, select, expand): stop following until they return to the bottom. */
 function pauseFollow() {
@@ -465,33 +478,45 @@ let scrollTop = $state(0);
 let atBottom = $state(true);
 /** Bumped when the thread's window changes size: text rewraps, so every prompt below it moves. */
 let resized = $state(0);
+/** Bumped when a row changes height without the thread's list changing: an opened tool card, an unfolded message. */
+let layoutTick = $state(0);
+/**
+ * What can move a prompt within the thread: the prompts themselves, the density (rows come and go), which groups are
+ * folded, the window's width, the turn boundary (its group folds when it ends), a row opening or closing, and a view
+ * being cleared. Items arriving at the end of a running turn move nothing above them, so measuring the prompts again
+ * for those would only cost a read of every one on the thread that is already the largest thing on screen.
+ */
+const markGeometry = $derived(`${promptMarks.map((mark) => mark.id).join('\u0000')}|${density}|${JSON.stringify(foldOverride)}|${resized}|${running}|${clearedAt ?? ''}|${layoutTick}`);
+/** The geometry `markOffsets` was measured for; `''` means a session switch cleared it. */
+let measuredGeometry = '';
 
 /** How close to the bottom (px) still counts as reading the newest prompt. */
 const BOTTOM_SLACK = 24;
 
 $effect(() => {
-  // Where each prompt sits in the thread, to mark the one the reader is nearest to. Measured from the DOM in one
-  // read per change rather than per scroll, so a long session does not pay for the rail.
+  // Where each prompt sits in the thread, to mark the one the reader is nearest to. The thread's height and the reader's
+  // place in it follow every change (the rail draws a band of what is on screen), but the prompts' own offsets are
+  // measured only when something can have moved them.
   const marks = promptMarks;
   const box = scroller;
-  // folding a group moves every prompt below it, and so does the window resizing (the text rewraps)
+  const geometry = markGeometry;
   void entries;
-  void density;
-  void foldOverride;
-  void resized;
   if (!box || marks.length < 2) {
     markOffsets = [];
     threadHeight = 0;
     threadView = 0;
+    measuredGeometry = '';
     return;
   }
   const frame = requestAnimationFrame(() => {
-    const top = box.getBoundingClientRect().top;
-    markOffsets = [...box.querySelectorAll<HTMLElement>('[data-prompt-id]')]
-      .map((node) => node.getBoundingClientRect().top - top + box.scrollTop);
     threadHeight = box.scrollHeight;
     threadView = box.clientHeight;
     atBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= BOTTOM_SLACK;
+    if (geometry === measuredGeometry) return;
+    measuredGeometry = geometry;
+    const top = box.getBoundingClientRect().top;
+    markOffsets = [...box.querySelectorAll<HTMLElement>('[data-prompt-id]')]
+      .map((node) => node.getBoundingClientRect().top - top + box.scrollTop);
   });
   return () => cancelAnimationFrame(frame);
 });
@@ -504,6 +529,7 @@ $effect(() => () => {
   threadHeight = 0;
   threadView = 0;
   scrollTop = 0;
+  measuredGeometry = '';
   lastTop = 0;
   atBottom = true;
 });
@@ -1204,6 +1230,7 @@ const kindLabel = $derived(session && !lead
   <div class="ws-messages-wrap">
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div class="ws-messages" bind:this={scroller} onscroll={onScroll} onmouseup={captureSelection}
+      ontogglecapture={() => (layoutTick += 1)}
       onmousedown={(event) => { quotePos = null; if (isHistoryPress(event.target as HTMLElement | null)) pauseFollow(); }}
       onwheel={(event) => { if (event.deltaY < 0) pauseFollow(); }}
       onkeydown={(event) => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) pauseFollow(); }}

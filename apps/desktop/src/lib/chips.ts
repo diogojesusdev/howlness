@@ -19,12 +19,39 @@ type ChipTarget = Extract<InternalTarget, { kind: 'pr' | 'jira' | 'task' }>;
 
 /** What earlier messages taught us about Jira: the site, project prefixes, and the titles the agent wrote. */
 const learned = { base: null as string | null, prefixes: new Set<string>(), titles: new Map<string, string>() };
+/**
+ * Bumped whenever a render teaches the chips something new. `renderMarkdown` caches its HTML by text and chips, and a
+ * body rendered before a Jira base was learned would keep its bare label: the version is part of that key.
+ */
+let learnedVersion = 0;
+
+/** Changes when a render can no longer be reused: see `learnedVersion`. */
+export function chipContextVersion(): number {
+  return learnedVersion;
+}
 
 export function learnJira(key: string, info: { base?: string | null; title?: string | null } = {}): void {
   const prefix = /^([A-Z][A-Z0-9]+)-\d+$/.exec(key)?.[1];
-  if (prefix) learned.prefixes.add(prefix);
-  if (info.base) learned.base = info.base.replace(/\/+$/, '');
-  if (info.title?.trim()) learned.titles.set(key, info.title.trim());
+  let changed = false;
+  if (prefix && !learned.prefixes.has(prefix)) {
+    learned.prefixes.add(prefix);
+    changed = true;
+  }
+  if (info.base) {
+    const base = info.base.replace(/\/+$/, '');
+    if (base !== learned.base) {
+      learned.base = base;
+      changed = true;
+    }
+  }
+  if (info.title?.trim()) {
+    const title = info.title.trim();
+    if (learned.titles.get(key) !== title) {
+      learned.titles.set(key, title);
+      changed = true;
+    }
+  }
+  if (changed) learnedVersion += 1;
 }
 
 export function jiraTitle(key: string): string | null {
@@ -40,6 +67,7 @@ export function resetLearnedJira(): void {
   learned.base = null;
   learned.prefixes.clear();
   learned.titles.clear();
+  learnedVersion += 1;
 }
 
 /** `SPRINT-123-add-thing` belongs to Jira issue `SPRINT-123`. */

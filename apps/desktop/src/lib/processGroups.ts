@@ -27,11 +27,11 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
  * by a tool), and neither has a turn that stopped on a tool call.
  */
 export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
-  if (running) return { process: [...items], answer: [] };
+  if (running) return { process: items.slice(), answer: [] };
   let lastTool = -1;
   items.forEach((item, index) => { if (item.kind === 'tool') lastTool = index; });
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
-  if (first === -1) return { process: [...items], answer: [] };
+  if (first === -1) return { process: items.slice(), answer: [] };
   return { process: items.slice(0, first), answer: items.slice(first) };
 }
 
@@ -64,32 +64,43 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
     const turnItems = items.slice(start, end);
     const live = running && last;
     const { process, answer } = splitTurn(turnItems, live);
-    const answerIds = new Set(answer.map((item) => item.id));
+    // The answer is a suffix of the turn, so an index says which rows are the answer: no Set of its ids per turn.
+    const answerStart = turnItems.length - answer.length;
     let answerShown = false;
     const hasWork = process.some(isProcess);
 
     let run: TimelineItem[] = [];
     const flush = (next?: TimelineItem) => {
       if (run.length === 0) return;
+      // Counted in one pass rather than three filters: this runs for every turn on every appended item.
+      let tools = 0;
+      let thoughts = 0;
+      let notes = 0;
+      for (const item of run) {
+        if (item.kind === 'tool') tools += 1;
+        else if (item.kind === 'thinking') thoughts += 1;
+        else if (item.kind === 'assistant') notes += 1;
+      }
       entries.push({
         kind: 'process',
         id: run[0].id,
         items: run,
-        tools: run.filter((item) => item.kind === 'tool').length,
-        thoughts: run.filter((item) => item.kind === 'thinking').length,
-        notes: run.filter((item) => item.kind === 'assistant').length,
+        tools,
+        thoughts,
+        notes,
         ms: runMs(run, next),
         live,
       });
       run = [];
     };
     turnItems.forEach((item, index) => {
-      if (!answerIds.has(item.id) && isProcess(item)) {
+      const inAnswer = index >= answerStart;
+      if (!inAnswer && isProcess(item)) {
         run.push(item);
         return;
       }
       flush(item);
-      if (answerIds.has(item.id) && item.kind === 'assistant') {
+      if (inAnswer && item.kind === 'assistant') {
         entries.push({ kind: 'item', item, answer: { label: !answerShown && hasWork } });
         answerShown = true;
       } else entries.push({ kind: 'item', item });

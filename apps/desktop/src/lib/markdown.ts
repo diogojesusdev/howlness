@@ -1,8 +1,9 @@
 import DOMPurify from 'dompurify';
+import { ChatCache } from './chatCache';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
 import { parseInternalHref } from './internalLinks';
-import { chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
+import { chipContextVersion, chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
 
 /** The chip context of the render in progress; `marked` renders synchronously, so a module variable is safe. */
 let chipContext: ChipContext = NO_CHIPS;
@@ -77,11 +78,29 @@ function escapeAttr(text: string): string {
   return escapeHtml(text).replace(/'/g, '&#39;').replace(/\n/g, '&#10;');
 }
 
+/**
+ * Recently rendered messages, by the exact inputs of the render. A row is drawn again for reasons that have nothing to
+ * do with its text — the density changes, a group folds, the reader comes back to the session — and the parse with its
+ * syntax highlighting is the expensive half of drawing one message. A read marks an entry as recent, so a long thread
+ * keeps the messages the reader is actually looking at. Only finished messages are kept: a streaming answer is new text
+ * at every frame, and letting those through would push the settled ones out.
+ *
+ * The limit holds a whole long thread's worth of bodies (the worst session here has 150), so switching density does not
+ * evict the half it is about to draw again; very large bodies are left to be re-rendered rather than hold megabytes.
+ */
+const renderedCache = new ChatCache<string>(400);
+const CACHED_HTML_LIMIT = 16_000;
+
 /** Markdown → sanitised HTML, with mermaid blocks left as placeholders and references turned into chips. */
 export function renderMarkdown(text: string, options: { highlight?: boolean; chips?: ChipContext } = {}): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : marked;
-  chipContext = options.chips ?? NO_CHIPS;
+  const chips = options.chips ?? NO_CHIPS;
+  // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key.
+  const key = `${options.highlight === false ? 'plain' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${text}`;
+  const cached = options.highlight === false ? undefined : renderedCache.get(key);
+  if (cached !== undefined) return cached;
+  chipContext = chips;
   let html: string;
   try {
     html = linkifyText(parser.parse(text) as string, chipContext);
@@ -89,10 +108,12 @@ export function renderMarkdown(text: string, options: { highlight?: boolean; chi
     html = `<p>${escapeHtml(text)}</p>`;
   }
   chipContext = NO_CHIPS;
-  return DOMPurify.sanitize(html, {
+  const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,
   });
+  if (options.highlight !== false && rendered.length <= CACHED_HTML_LIMIT) renderedCache.set(key, rendered);
+  return rendered;
 }
 
 export function escapeText(text: string): string {
