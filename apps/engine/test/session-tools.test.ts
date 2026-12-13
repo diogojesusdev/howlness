@@ -17,7 +17,6 @@ function makeBridge(overrides: Partial<SessionBridge> = {}): SessionBridge {
     renameSession: vi.fn(),
     archiveSessions: vi.fn(),
     sessionRoster: () => [{ id: 's2', title: 'Other work', state: 'idle', branch: null }],
-    parallelBudget: () => ({ working: [], cap: 4 }),
     sessionCatalog: () => catalog,
     ...overrides,
   };
@@ -505,67 +504,4 @@ describe('session tools', () => {
     });
   });
 
-  /**
-   * The parallel cap, as an agent meets it: the fifth start in a scope whose four
-   * agent-started sessions are all working is refused before anything is created.
-   * It is the failure this comes from: an orchestrator answered twelve requests
-   * with twelve new sessions instead of handing the work on.
-   */
-  describe('the parallel cap', () => {
-    const workingOf = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `w${index + 1}`, title: `Work ${index + 1}` }));
-    function capped(budget: { working: Array<{ id: string; title: string }>; cap: number }, overrides: Partial<SessionBridge> = {}) {
-      const bridge = makeBridge({ parallelBudget: () => budget, ...overrides });
-      return { bridge, tools: createCustomTools(makeHost(bridge)) };
-    }
-
-    it('refuses the fifth start, names the sessions holding the slots and the two moves that are left', async () => {
-      const { bridge, tools } = capped({ working: workingOf(4), cap: 4 });
-      const refused = outputOf(await findTool(tools, 'start_session').execute('c1', { prompt: 'Do it.' }));
-      expect(refused).toMatch(/^Not started: The parallel limit of 4 working sessions was reached/);
-      expect(refused).toContain('is not queued');
-      for (let index = 1; index <= 4; index += 1) expect(refused).toContain(`Work ${index} (w${index})`);
-      expect(refused).toContain('message_session');
-      expect(refused).toContain('wait_for_session');
-      expect(bridge.startSession).not.toHaveBeenCalled();
-      // Refused before the per-message claim, so the turn still has its full budget.
-      expect(outputOf(await findTool(tools, 'message_session').execute('c2', { session_id: 's2', text: 'x' }))).toMatch(/^Message sent/);
-    });
-
-    it('frees a slot as soon as one of those sessions goes idle', async () => {
-      const budget = { working: workingOf(4), cap: 4 };
-      const { bridge, tools } = capped(budget);
-      expect(outputOf(await findTool(tools, 'start_session').execute('c1', { prompt: 'A' }))).toMatch(/^Not started: The parallel limit/);
-      budget.working = workingOf(3);
-      expect(outputOf(await findTool(tools, 'start_session').execute('c2', { prompt: 'B' }))).not.toMatch(/parallel limit/);
-      expect(bridge.startSession).toHaveBeenCalledTimes(1);
-    });
-
-    it('counts no session the user started, so their own work never refuses a start', async () => {
-      // Sessions the user created hold no slot: the engine leaves them out of `working` (coordination.test.ts
-      // pins the filter), so a scope with only the user's sessions working has its full budget.
-      const { bridge, tools } = capped({ working: [], cap: 1 });
-      expect(outputOf(await findTool(tools, 'start_session').execute('c1', { prompt: 'A' }))).not.toMatch(/parallel limit/);
-      expect(bridge.startSession).toHaveBeenCalledTimes(1);
-    });
-
-    it('follows settings: a cap of 6 lets a fifth start through', async () => {
-      const { bridge, tools } = capped({ working: workingOf(5), cap: 6 });
-      expect(outputOf(await findTool(tools, 'start_session').execute('c1', { prompt: 'A' }))).not.toMatch(/parallel limit/);
-      expect(bridge.startSession).toHaveBeenCalledTimes(1);
-    });
-
-    it('shows the budget in list_sessions, so the limit is seen before it refuses a start', async () => {
-      const { tools } = capped({ working: workingOf(2), cap: 4 });
-      const listed = outputOf(await findTool(tools, 'list_sessions').execute('c1', {}));
-      expect(listed).toMatch(/^Working sessions: 2 of 4\n/);
-      expect(listed).toContain('Other work');
-    });
-
-    it('says the limit wherever the per-message limit is said', () => {
-      const tools = createCustomTools(makeHost(makeBridge()));
-      for (const name of ['start_session', 'message_session', 'list_sessions']) expect(findTool(tools, name)).toBeTruthy();
-      expect(findTool(tools, 'start_session').description).toContain('parallel limit');
-      expect(findTool(tools, 'message_session').description).toContain('parallel limit');
-    });
-  });
 });

@@ -2059,8 +2059,6 @@ export interface Settings {
   /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
   lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
   defaultPresetId: string | null;
-  /** How many sessions another session may keep working at once in one scope; 4 when unset, clamped to 1-16. */
-  maxParallelSessions?: number | null;
   /** UI preference: navigation rail collapsed. */
   hosts: string[];
   approvalPolicy: ApprovalPolicy;

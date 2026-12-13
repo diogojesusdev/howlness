@@ -361,16 +361,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           ariaLabel="Default agent preset"
           onchange={(next) => patch({ defaultPresetId: next }, 'preset')} />
       </div>
-      <Field label="Parallel sessions" style="min-width:160px">
-        <Input type="number" min="1" max="16" value={settings?.maxParallelSessions ?? 4} aria-label="Sessions an agent may keep working at once"
-          onchange={(event) => patch({ maxParallelSessions: Number(event.currentTarget.value) || 4 }, 'parallel')} />
-      </Field>
     </div>
     {#if store.app?.settings.defaultModel}
       <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
     {/if}
-    <small class="ws-faint">Parallel sessions: how many sessions another session may keep working in this repo or folder at once.
-      At the limit it hands the work to one that already exists instead of starting another.</small>
   </Card>
 
   <Card as="section" aria-label="Approvals" icon="shield-check" title="Tool permissions">

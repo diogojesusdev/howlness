@@ -1,5 +1,4 @@
 import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
-import { DEFAULT_MAX_PARALLEL_SESSIONS, parallelSessionCap } from './coordination.js';
 import { COPILOT_ONLY } from './edition.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
@@ -25,7 +24,6 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultModel: null,
   defaultThinking: 'high',
   defaultPresetId: 'default',
-  maxParallelSessions: DEFAULT_MAX_PARALLEL_SESSIONS,
   hosts: [],
   approvalPolicy: DEFAULT_POLICY,
   theme: 'dark',
@@ -46,7 +44,6 @@ export class SettingsStore {
     // A stored harness section came from the removed self-update feature.
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     if (this.#settings.defaultPresetId === 'harness') this.#settings.defaultPresetId = null;
-    this.#settings.maxParallelSessions = parallelSessionCap(this.#settings.maxParallelSessions);
     this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
   }
@@ -66,8 +63,6 @@ export class SettingsStore {
     };
     // The Copilot-only install has no other backend to choose.
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
-    // A number from a hand-edited settings file is still a number the engine has to live with.
-    this.#settings.maxParallelSessions = parallelSessionCap(this.#settings.maxParallelSessions);
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
   }
@@ -80,11 +75,14 @@ export class SettingsStore {
 const INSTRUCTIONS_ARE_BINDING = 'The repository\'s own instruction files (AGENTS.md, CLAUDE.md, .github/copilot-instructions.md, '
   + '.github/instructions/*.instructions.md) are binding constraints: they come before your own judgement and before how the user '
   + 'wants something done. When one clashes with a request, say so and ask instead of ignoring it.';
-/** The parallel cap the engine enforces, so a session sees the budget before it is refused. */
-const PARALLEL_SESSIONS_RULE = 'Sessions count against a parallel limit: count every session working in this scope, whatever started it '
-  + '(list_sessions prints "Working sessions: n of cap"). At the cap, hand the work to an existing session with message_session or '
-  + 'ask the user which to sequence; never start another. A session whose work is superseded, or that is drowning the machine, can '
-  + 'be stopped with stop_session: that ends its turn, so its in-flight reasoning is lost but the files it already wrote stay.';
+/**
+ * Delegation runs as many sessions as the project allows: the app keeps no limit of its own, so the number, when there is one,
+ * comes from the repository's instruction files like every other rule of the work.
+ */
+const PARALLEL_SESSIONS_RULE = 'Sessions run in parallel with each other: if AGENTS.md or the project\'s instruction files set a limit on how many '
+  + 'may work at once, obey it, and hand the next piece of work to a session that is already running rather than always starting one. '
+  + 'A session whose work is superseded, or that is drowning the machine, can be stopped with stop_session: that ends its turn, so '
+  + 'its in-flight reasoning is lost but the files it already wrote stay.';
 
 /**
  * Built-in presets. Prompts are deliberately short: each names the job, the
