@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen } from './sessionsSeen';
+import { countUnread, isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen } from './sessionsSeen';
 
 const session = (id: string, overrides: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -77,5 +77,21 @@ describe('what the user has read of a repo\'s sessions', () => {
     expect(sameSeen({ a: 'x' }, { a: 'x' })).toBe(true);
     expect(sameSeen({ a: 'x' }, { a: 'y' })).toBe(false);
     expect(sameSeen({ a: 'x' }, { a: 'x', b: 'y' })).toBe(false);
+  });
+});
+
+describe('countUnread', () => {
+  it('counts finished sessions the user has not read, and drops one as it is opened or back as it is marked unread', () => {
+    const list = [session('a'), session('b'), session('c', { state: 'running' })];
+    expect(countUnread(list, {})).toBe(2);
+    const seen = markSeen({}, list[0]!, list);
+    expect(countUnread(list, seen)).toBe(1);
+    expect(countUnread(list, markUnread(seen, list[0]!, list))).toBe(2);
+  });
+
+  it('keeps a session the user marked unread unread across a reload', () => {
+    const list = [session('a')];
+    writeSeen('scope', markUnread(markSeen({}, list[0]!, list), list[0]!, list));
+    expect(isUnread(list[0]!, readSeen('scope'))).toBe(true);
   });
 });

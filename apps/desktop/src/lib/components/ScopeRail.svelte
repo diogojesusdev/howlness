@@ -9,7 +9,7 @@ import { findOrchestrator, launchedSessions, launchedState, leadBlockWorkerIds, 
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
-import { isUnread } from '../sessionsSeen';
+import { countUnread, isUnread } from '../sessionsSeen';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
 import { store } from '../store.svelte';
@@ -764,7 +764,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
   {@const spawner = worker && session.parentId ? (store.app?.sessions ?? []).find((item) => item.id === session.parentId) ?? null : null}
-  <li class="hz-sess" class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
+  <li class="hz-sess" class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested} class:hz-sess-worker={worker}
     class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
@@ -858,7 +858,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const tag = info.tag}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
   <li class="hz-card-item">
-    <div class="ws-card hz-card" class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
+    <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
       role="button" tabindex="0" aria-current={active ? 'true' : undefined}
       title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
@@ -1109,6 +1109,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 <span class="hz-scope-cost" title={`Estimated spend of this workspace: every session it ran, archived ones included`}>{fmtUsdCents(spend)}</span>
               {/if}
               {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
+              {#if !showSessions && countUnread(sessions, store.seenSessions(scope.id)) > 0}
+                {@const n = countUnread(sessions, store.seenSessions(scope.id))}
+                <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
+              {/if}
               {#if status.waiting > 0}<StateMark state="needs" title="A session waits for you" />
               {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
               {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
@@ -1171,7 +1175,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                       <span class="hz-group-label">{group.label}</span>
                       {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
                       {#if group.state}<StateMark state={group.state} />{/if}
-                      {#if !groupOpen && group.sessions.length > 0}<span class="hz-sess-count">{group.sessions.length}</span>{/if}
+                      {#if !groupOpen && group.sessions.length > 0}
+                        {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
+                        {#if n > 0}<span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
+                        <span class="hz-sess-count">{group.sessions.length}</span>
+                      {/if}
                     </button>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
@@ -1432,6 +1440,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess.drop-before::after { top: -3px; }
   .hz-sess.drop-after::after { bottom: -3px; }
   .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
+  /* Unread: a bright bar, a tint and a bold title, which survive the selected, working and nested rows. */
+  .hz-sess.unread:not(.on) { border-left-color: var(--accent); background: rgba(224, 184, 101, 0.08); }
+  .hz-sess.unread .hz-sess-name { color: var(--text); font-weight: 700; }
+  .hz-card.unread:not(.selected) { border-left: 3px solid var(--accent); background: rgba(224, 184, 101, 0.08); }
+  .hz-card.unread .ws-card-title { font-weight: 700; }
+  .hz-unread-badge { flex: none; padding: 0 5px; border: 1px solid var(--accent); color: var(--accent); font: 600 10px/15px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
   .hz-sess-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; padding: 4px 4px 4px 5px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }

@@ -44,6 +44,10 @@ export function isUnread(session: SessionSummary, seen: SessionsSeen): boolean {
   return finishedAt(session) > (Date.parse(seen[session.id] ?? '') || 0);
 }
 
+/** How many of `sessions` finished a turn the user has not read: what a collapsed workspace or group header announces. */
+export const countUnread = (sessions: SessionSummary[], seen: SessionsSeen): number =>
+  sessions.filter((session) => isUnread(session, seen)).length;
+
 /** The seen map after the user read the session's last turn, without the sessions that no longer exist. */
 export function markSeen(seen: SessionsSeen, session: SessionSummary, existing: SessionSummary[]): SessionsSeen {
   const next = alive(seen, existing);
