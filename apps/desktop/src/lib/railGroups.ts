@@ -1,4 +1,4 @@
-import type { Component } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { isOrchestrator } from './orchestration';
 
@@ -21,7 +21,7 @@ export interface RailGroup {
   state?: 'running' | 'needs' | null;
   sessions: SessionSummary[];
   /** Rendered at the top of the group, before its sessions (OpenSpec: the change's change master card). */
-  lead?: Component<{ scope: Scope; group: RailGroup }>;
+  lead?: Component<{ scope: Scope; group: RailGroup; rowMenu?: Snippet<[SessionSummary]> }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;
   /** How a session of the group is listed: as a card (see RailRowInfo) instead of a plain row. */

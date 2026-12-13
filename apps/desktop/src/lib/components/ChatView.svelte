@@ -20,7 +20,7 @@ import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
-import { leadRole, parentOf, recoveryLabel } from '../orchestration';
+import { leadRole, parentOf, recoveryLabel, workerTitle } from '../orchestration';
 import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -1169,7 +1169,6 @@ const parent = $derived(session && store.app ? parentOf(session, store.app.sessi
  */
 const launcher = $derived.by(() => {
   if (!session?.parentId || !store.app) return null;
-  if (parent?.session.id === session.parentId) return null;
   return store.app.sessions.find((item) => item.id === session.parentId) ?? null;
 });
 /** The session this one continues ("Continue on another backend/model"), when it still exists. */
@@ -1177,12 +1176,14 @@ const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
 /** The title without the lead's prefix, which its badge already says. */
-const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.title) : '');
+const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId ? workerTitle(session.title) : session.title) : '');
 /** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
 const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
 
 const kindLabel = $derived(session && !lead
-  ? session.kind === 'temporary'
+  ? session.parentId
+    ? { icon: 'git-fork' as const, text: 'sub-agent', worker: true }
+    : session.kind === 'temporary'
       ? { icon: 'play' as const, text: 'run' }
       : session.kind === 'review'
         ? { icon: 'scan-search' as const, text: 'review' }
@@ -1222,7 +1223,7 @@ const kindLabel = $derived(session && !lead
     {:else if session}
       <div class="hz-id">
         {#if kindLabel}
-          <span class="ws-key"><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+          <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
         {/if}
         {#if lead}
           <span class="hl-lead-badge" title={lead === 'change master'
@@ -1238,8 +1239,8 @@ const kindLabel = $derived(session && !lead
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
         {/if}
         {#if launcher}
-          <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session that launched this one`} onclick={() => void store.selectSession(launcher!.id)}>
-            <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">{launcher.title}</span>
+          <Button size="sm" variant="ghost" class="hl-launcher" title={`${launcher.title} · the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
+            <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">of {launcher.title}</span>
           </Button>
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
@@ -1733,6 +1734,7 @@ const kindLabel = $derived(session && !lead
      toolbar button (the toolbar's actions sit at the end of the row). */
   :global(.hl-launcher) { flex: none; max-width: 24ch; overflow: hidden; color: var(--muted); }
   :global(.hl-launcher):hover { color: var(--text); }
+  .hl-worker-key { background: var(--info); }
   .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }

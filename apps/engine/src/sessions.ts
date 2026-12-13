@@ -4162,7 +4162,7 @@ export class SessionHost {
     this.#spawning.set(parent.record.id, spawning + 1);
     const child = await this.create({
       scope,
-      title: `${name} · ${request.task.slice(0, 40)}`,
+      title: request.name?.trim() ? `${name} · ${request.task.slice(0, 40)}` : request.task.slice(0, 60),
       kind: 'work',
       cwd: parent.record.cwd,
       presetId,

@@ -1,7 +1,8 @@
 <script lang="ts">
+import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, waitingFor, workerTitle, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
@@ -18,7 +19,7 @@ import StateMark from './StateMark.svelte';
  * the session (the engine never makes a second), so there is no "Start" step. Right under the card are the
  * sessions it launched or messaged.
  */
-let { scope, group }: { scope: Scope; group?: RailGroup } = $props();
+let { scope, group, rowMenu }: { scope: Scope; group?: RailGroup; rowMenu?: Snippet<[SessionSummary]> } = $props();
 
 let busy = $state(false);
 const everySession = $derived(store.app?.sessions ?? []);
@@ -52,7 +53,11 @@ async function open() {
   }
 }
 
-const openLaunched = (item: SessionSummary) => void store.openSession(item.scopeId, item.id);
+const openLaunched = (item: SessionSummary, event?: Event) => {
+  // The row's ⋯ menu is its own control: a click inside it must not open the session.
+  if ((event?.target as HTMLElement | null)?.closest('.ws-head-menu')) return;
+  void store.openSession(item.scopeId, item.id);
+};
 </script>
 
 <div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'}
@@ -86,13 +91,13 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
           ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
           : [item.title, cardLine(item, everySession).text].join('\n')}
         role="button" tabindex="0" aria-current={store.sessionId === item.id ? 'true' : undefined}
-        onclick={() => openLaunched(item)}
-        onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openLaunched(item); } }}>
+        onclick={(event) => openLaunched(item, event)}
+        onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); openLaunched(item); } }}>
         {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
         <StateMark state={stateMark(item)} seed={item.id} />
         {#if row.worker}
-          <span class="ws-launched-title">{item.title}</span>
-          <span class="ws-launched-worker" title={`A sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}`}>sub-agent</span>
+          <span class="ws-launched-title">{workerTitle(item.title)}</span>
+          {#if item.presetName}<span class="ws-launched-worker" title={`A sub-agent · agent ${item.presetName}`}>{item.presetName}</span>{/if}
         {:else}
           {#if itemRole}
             <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
@@ -102,6 +107,7 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
           <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
         {/if}
         <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
+        {#if rowMenu}{@render rowMenu(item)}{/if}
       </div>
     {/each}
   </div>
@@ -109,6 +115,10 @@ const openLaunched = (item: SessionSummary) => void store.openSession(item.scope
 
 <style>
   .os-tag-ico { margin-right: 3px; }
+  /* The launched rows' ⋯ menu (drawn by the rail) shows only while its row is hovered, focused or open. */
+  .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
+  .ws-launched-row :global(.hz-sess-more) { width: 20px; }
+  .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more) { opacity: 1; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 10px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }

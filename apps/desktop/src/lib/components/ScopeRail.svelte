@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { findOrchestrator, launchedSessions, launchedState, leadBlockWorkerIds, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { findOrchestrator, launchedSessions, launchedState, leadBlockWorkerIds, leadRole, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -753,6 +753,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   </span>
 {/snippet}
 
+{#snippet sessionMenuFor(session: SessionSummary)}
+  {@render sessionMenu(session, 'session', session.title || 'Untitled session')}
+{/snippet}
+
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false, worker = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
@@ -818,7 +822,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-            <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            <span class="hz-sess-name">{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if session.openspec}
               <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec.change}${session.openspec.stage ? `, stage ${session.openspec.stage}` : ''}`}>{session.openspec.stage ?? 'change'}</span>
@@ -830,7 +834,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {#if worker}
             <!-- A sub-agent is one of its spawner's workers, never a session the user started: the fork says so. -->
             <span class="hz-sess-agent hz-worker-cue" title={`Sub-agent${spawner ? ` of ${spawner.title}` : ''}${session.presetName ? ` · agent ${session.presetName}` : ''}`}>
-              <Icon name="git-fork" size={9} />sub-agent{#if session.presetName}<span class="hz-worker-preset">· {session.presetName}</span>{/if}
+              <Icon name="git-fork" size={9} />{#if session.presetName}<span class="hz-worker-preset">{session.presetName}</span>{:else}worker{/if}
             </span>
           {:else if session.presetName}
             <span class="hz-sess-agent" title={`Agent: ${session.presetName}`}>
@@ -1145,7 +1149,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           </span>
         </div>
 
-        {#if showSessions}<div class="hz-lead"><LeadCard {scope} /></div>{/if}
+        {#if showSessions}<div class="hz-lead"><LeadCard {scope} rowMenu={sessionMenuFor} /></div>{/if}
 
         {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
 
@@ -1171,7 +1175,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                     </button>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
-                        {#if Lead}<li class="hz-group-lead"><Lead {scope} {group} /></li>{/if}
+                        {#if Lead}<li class="hz-group-lead"><Lead {scope} {group} rowMenu={sessionMenuFor} /></li>{/if}
                         <!-- A sub-agent is a worker of a session, so it is a nested row even here, never a card of its own.
                              The ones the orchestrator card draws in its own block are left out: they are listed once, there. -->
                         {#each nestLaunched(group.sessions.filter((session) => !inLeadBlock.has(session.id))) as row (row.session.id)}
@@ -1409,6 +1413,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-card:focus-within .ws-card-time { visibility: hidden; }
   .hz-card.menu-open .ws-card-time { display: none; }
   .hz-card .hz-sess-menu { align-self: center; }
+  .hz-card .hz-sess-more { opacity: 1; }
   .hz-card .ws-card-title { font-size: 12.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
   .hz-tag-ico { margin-right: 3px; }
@@ -1451,8 +1456,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
-  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; }
-  .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { color: var(--muted); }
+  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
+  /* The ⋯ shows only on hover (or keyboard focus, or while its menu is open); it stays in the tab order and keeps its width. */
+  .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { opacity: 1; color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }

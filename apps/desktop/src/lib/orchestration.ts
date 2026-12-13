@@ -117,6 +117,9 @@ export function launchedLine(session: SessionSummary): { text: string; tone: '' 
   }
 }
 
+/** A sub-agent's title without the "sub-agent · " prefix older sessions were given: the row and header already say it is one. */
+export const workerTitle = (title: string): string => title.replace(/^sub-agent\s·\s*/i, '') || title;
+
 /** Whether a session is a sub-agent: one another session spawned with the `task` tool (`parentId`). */
 export const isWorker = (session: Pick<SessionSummary, 'parentId'>): boolean => !!session.parentId;
 
