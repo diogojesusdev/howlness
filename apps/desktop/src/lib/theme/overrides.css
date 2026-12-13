@@ -138,8 +138,13 @@ body { overflow: hidden; }
 .hl-diff-hunk { color: #8aa9c0; }
 
 /* questions + approvals */
-.hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 6px 8px; display: grid; gap: 5px; min-width: 0; }
-.hl-ask-q { font: 600 var(--chat-agent-size) var(--chat); border-left: 2px solid var(--warn); padding: 2px 0 2px 7px; }
+.hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 5px 7px; display: grid; gap: 4px; min-width: 0; }
+.hl-ask-q { font: 600 15px var(--chat); border-left: 2px solid var(--warn); padding: 1px 0 1px 7px; }
+/* A settled question is history, not a decision: smaller type and tighter padding, like an answered permission. */
+.hl-ask.settled { padding: 3px 7px 4px; gap: 2px; }
+.hl-ask.settled .hl-ask-tag { font-size: 10px; }
+.hl-ask.settled .hl-ask-context { font-size: 12.5px; line-height: 1.45; }
+.hl-ask.settled .hl-ask-q { font-size: 13.5px; }
 /* A question pinned above the composer scrolls inside itself when it is tall; its answer buttons stay in view. */
 /* The pinned card is a column of its own height: the explanation takes what is left and scrolls, everything else keeps its size. */
 .hl-ask-pinned .hl-ask { max-height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; gap: 4px; }
@@ -147,7 +152,7 @@ body { overflow: hidden; }
 .hl-ask-pinned .hl-ask > .hl-ask-scroll { flex: 1 1 auto; min-height: 44px; overflow-y: auto; display: grid; gap: 4px; align-content: start; }
 .hl-ask-pinned .hl-ask > .hl-ask-choices { max-height: 38%; overflow-y: auto; }
 /* The question reads like the agent's own turns, so its text is the size of an agent output. */
-.hl-ask-context { color: var(--muted); font-size: var(--chat-agent-size); }
+.hl-ask-context { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .hl-ask .hl-prose { font-family: var(--chat); font-size: inherit; line-height: 1.4; }
 .hl-ask .hl-prose p { margin: 0 0 4px; }
 .hl-ask .hl-prose ul, .hl-ask .hl-prose ol { margin: 2px 0 4px; padding-left: 18px; }
@@ -158,7 +163,7 @@ body { overflow: hidden; }
 .hl-ask .hl-prose > :first-child { margin-top: 0; }
 .hl-ask .hl-prose > :last-child { margin-bottom: 0; }
 .hl-ask-choices { display: grid; gap: 3px; }
-.hl-ask-choice { display: grid; gap: 2px; border: 1px solid var(--border-strong); background: #201c19; padding: 5px 8px; cursor: pointer; text-align: left; font: 13.5px var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
+.hl-ask-choice { display: grid; gap: 2px; border: 1px solid var(--border-strong); background: #201c19; padding: 4px 7px; cursor: pointer; text-align: left; font: 12.5px var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
 .hl-ask-choice:hover { border-color: var(--warn); background: #241f14; }
 .hl-ask-choice.on { border-color: var(--warn); background: #2a2413; }
 .hl-ask-choice small { color: var(--muted); }

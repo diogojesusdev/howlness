@@ -188,7 +188,7 @@ async function dismiss() {
 }
 </script>
 
-<div class="hl-ask" class:drag={dragOver} bind:this={card}
+<div class="hl-ask" class:drag={dragOver} class:settled bind:this={card}
   role="group" aria-label={single ? 'Question from the agent' : `Questions from the agent (${step + 1} of ${total})`}
   ondragover={(event) => {
     if (settled) return;
@@ -374,7 +374,7 @@ async function dismiss() {
   .hl-ask-pickers { display: flex; min-width: 0; }
   .hl-ask.drag { border-color: var(--primary); }
   .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
-  .hl-ask-results { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .hl-ask-results { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hl-ask-results li { display: flex; flex-direction: column; gap: 2px; }
   .hl-ask-results-q { font-weight: 600; }
   .hl-ask-results-a { display: flex; align-items: center; gap: 4px; color: var(--muted, var(--faint)); }
