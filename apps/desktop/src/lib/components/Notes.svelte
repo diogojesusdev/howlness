@@ -180,8 +180,11 @@ $effect(() => {
   return () => clearTimeout(timer);
 });
 
+/** The folder as a value of its own: the prop is rebuilt by `Lazy` on every page refresh, a derived string is not. */
+const folderKey = $derived(scopeId);
+
 $effect(() => {
-  void scopeId;
+  void folderKey;
   // The note on screen belongs to the scope being left: save it before
   // resetting. untrack keeps this effect tied to the scope, not to the text.
   untrack(() => save());

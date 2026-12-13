@@ -12,7 +12,7 @@ import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svel
 import ArtifactDoc from '../openspec/ArtifactDoc.svelte';
 import FileDiff from './FileDiff.svelte';
 import { MARK_WORD, markOfStatus, type DiffMode } from '../fileDiff';
-import { tick } from 'svelte';
+import { tick, untrack } from 'svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -43,7 +43,7 @@ async function loadRelated(): Promise<void> {
 }
 
 $effect(() => {
-  void scopeId; void change; void isOpenspec;
+  void folderKey; void change; void isOpenspec;
   void loadRelated();
 });
 
@@ -494,21 +494,32 @@ $effect(() => {
   if (node) node.scrollTop = node.scrollHeight;
 });
 
+/**
+ * The folder as a value of its own. The screen is rendered through `Lazy`, whose props object is rebuilt whenever the
+ * page re-renders (the window coming back into view refreshes the state), and an effect that read the prop itself
+ * would run again each time and reset the pane. A derived string only changes when the folder does.
+ */
+const folderKey = $derived(scopeId);
+
+// A different folder starts the pane over. Only the folder is tracked: the reset and the first read touch other state
+// (and the API client), and the window coming back into view refreshes that state, which must never close the open file.
 $effect(() => {
-  void scopeId;
-  selected = null;
-  content = '';
-  dirty = false;
-  filter = '';
-  expanded = {};
-  children = {};
-  matches = [];
-  termAbort?.abort();
-  termAbort = null;
-  termRunning = false;
-  termOpen = false;
-  termOutput = '';
-  void load();
+  void folderKey;
+  untrack(() => {
+    selected = null;
+    content = '';
+    dirty = false;
+    filter = '';
+    expanded = {};
+    children = {};
+    matches = [];
+    termAbort?.abort();
+    termAbort = null;
+    termRunning = false;
+    termOpen = false;
+    termOutput = '';
+    void load();
+  });
 });
 </script>
 
@@ -571,7 +582,7 @@ $effect(() => {
                     <span class={`hl-change-status s-${change.mark}`}>{MARK_WORD[change.mark]}</span>
                   </button>
                   {#if change.mark !== 'D'}
-                    <button type="button" class="hl-add" title={`Add ${change.path} to the prompt`} aria-label={`Add ${change.path} to the prompt`}
+                    <button type="button" class="hl-add" title={`Quote ${change.path} in the prompt`} aria-label={`Quote ${change.path} in the prompt`}
                       onclick={() => addFile(change.path)}>
                       <Icon name="message-square-plus" size={12} />
                     </button>
@@ -612,7 +623,7 @@ $effect(() => {
                 {#if markOf(row)}{@const mark = markOf(row)!}<span class={`hl-tree-mark k-${mark}`}>{MARK_WORD[mark]}</span>{/if}
               </button>
               {#if !row.entry.dir && row.mark !== 'D'}
-                <button type="button" class="hl-add" title={`Add ${row.entry.path} to the prompt`} aria-label={`Add ${row.entry.path} to the prompt`}
+                <button type="button" class="hl-add" title={`Quote ${row.entry.path} in the prompt`} aria-label={`Quote ${row.entry.path} in the prompt`}
                   onclick={() => addFile(row.entry.path)}>
                   <Icon name="message-square-plus" size={12} />
                 </button>
@@ -650,12 +661,12 @@ $effect(() => {
               onPick={(range, text) => { picked = range; pickedText = text; }}>
               {#snippet actions()}
                 {#if picked}
-                  <Button class="hl-add-picked" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={addPicked} title={target ? `Add the selection to the prompt of “${target}”` : 'Add the selection to the next message'}>
-                    <Icon name="quote" size={13} />Add {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}
+                  <Button class="hl-add-picked" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={addPicked} title={target ? `Quote the selection in the prompt of “${target}”` : 'Quote the selection in the next message'}>
+                    <Icon name="quote" size={13} />Quote {picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}–${picked.end}`}
                   </Button>
                 {/if}
-                <Button onclick={() => selected && addFile(selected)} title={target ? `Add this file to the prompt of “${target}”` : 'Add this file to the next message'}>
-                  <Icon name="message-square-plus" size={13} />Add file
+                <Button onclick={() => selected && addFile(selected)} title={target ? `Quote this file in the prompt of “${target}”` : 'Quote this file in the next message'}>
+                  <Icon name="quote" size={13} />Quote file
                 </Button>
               {/snippet}
             </ArtifactDoc>
