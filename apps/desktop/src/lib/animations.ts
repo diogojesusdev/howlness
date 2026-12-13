@@ -6,16 +6,16 @@
  */
 
 /**
- * Above this many working sessions the rail's state marks stop pulsing (they stay green, and the chat's own working
- * chip still breathes). Every pulsing mark is its own animation the page restyles each frame: with eight sessions
- * streaming that was 40 % of the main thread's busy time in a headless Chromium (2.5 s of every 10 s against 1.4 s
- * without the pulses), and it grows with the number of marks, not with what they show.
+ * Above this many working sessions the rail's state marks switch to a quiet pulse: same breath and same green, at half
+ * the frequency and without the ring, so the rail still reads as working while the number of animations and their
+ * repaint rate fall. It is a degradation, not a kill switch — with animations always on, a still dot reads as broken.
+ * The guard is cheap to keep: both keyframes animate only `opacity` and `transform`, which the compositor runs.
  */
-export const PULSE_LIMIT = 4;
+export const PULSE_LIMIT = 8;
 
-export type PulseLoad = 'on' | 'limited';
+export type PulseLoad = 'on' | 'quiet';
 
-export const pulseLoad = (running: number): PulseLoad => (running > PULSE_LIMIT ? 'limited' : 'on');
+export const pulseLoad = (running: number): PulseLoad => (running > PULSE_LIMIT ? 'quiet' : 'on');
 
 /** Puts the load on <html>, where the stylesheet's rule reads it; a no-op when it did not change. */
 export function applyPulseLoad(running: number): void {

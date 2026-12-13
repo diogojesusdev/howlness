@@ -769,9 +769,11 @@ table.clickable tbody tr.group-row { cursor: default; }
 /* Our animations always run: the app does not honour `prefers-reduced-motion` for its own marks (Windows' "Animation
    effects: off" is the default on many machines and would hide the running pulse). Only these two guards apply. */
 
-/* Many sessions working: the rail's marks stay lit but stop pulsing (see PULSE_LIMIT in lib/animations.ts). */
-:root[data-pulse='limited'] .ws-status.running { animation: none; }
-:root[data-pulse='limited'] .ws-status.running::after { content: none; }
+/* Many sessions working: the rail's marks keep breathing, at half the frequency and without the ring, so the rail
+   still reads as working with fewer animations and a lower repaint rate (see PULSE_LIMIT in lib/animations.ts). The
+   chat's own working dot stays at the full pulse: it is one element, not one per session. */
+:root[data-pulse='quiet'] .ws-status.running { animation-duration: 3.6s; }
+:root[data-pulse='quiet'] .ws-status.running::after { content: none; }
 
 /* Questions from paused Copilot runs (Needs you tab and run page) */
 .question-card.focused { border-color: var(--warn); box-shadow: 0 0 0 3px rgba(201, 150, 46, 0.25); }
