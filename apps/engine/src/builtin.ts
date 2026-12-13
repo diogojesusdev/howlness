@@ -10,6 +10,8 @@ export interface BuiltinSkill {
   name: string;
   description: string;
   content: string;
+  /** Off until the user switches it on (Customize → Skills); every other built-in is always on. */
+  optIn?: boolean;
 }
 
 /** Adapted from MAI Workstation's pr-review skill; reviewer sessions of the Reviews page use it. */
@@ -556,6 +558,81 @@ Drop the Issue line when there is no issue, and the optional sections (Testing, 
 - Claiming tests, deployments or verification that did not happen.
 - Describing changes that are not in the diff; if the diff has unrelated changes, tell the user instead.`;
 
+const KUBERNETES_SKILL = `# Kubernetes with kubectl
+
+Use the \`kubectl\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only refuses anything that changes the cluster and anything that prints secret values; read/write still asks for approval like any command.
+
+## Explore cheaply
+
+1. Find where you are first: \`kubectl config current-context\`, then \`kubectl get ns\`. Never switch the user's context (\`kubectl config use-context\`); add \`--context <name>\` to a command instead.
+2. Scope every call: \`-n <namespace>\`, or \`-A\` only for a quick overview.
+3. Narrow the output before it reaches you:
+   - \`kubectl get pods -n web -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,RESTARTS:.status.containerStatuses[*].restartCount\`
+   - \`kubectl get deploy web -n web -o jsonpath='{.spec.template.spec.containers[*].image}'\`
+   - \`-l app=web\`, \`--field-selector status.phase!=Running\`, \`--no-headers | head -20\`
+4. Diagnose in this order: \`get\` the object, \`describe\` it (read the Events at the bottom), \`logs\`, then \`get events --sort-by=.lastTimestamp -n <ns>\`.
+5. Logs are big: \`kubectl logs <pod> -n <ns> --tail=100 --since=15m\`, add \`-c <container>\` for multi-container pods and \`--previous\` after a restart. Filter with \`| grep -i error\`.
+
+Other read commands that help: \`top pods\`, \`rollout status|history\`, \`explain <resource>.<field>\`, \`api-resources\`, \`auth can-i\`, \`config view --minify\` (not \`--raw\`).
+
+## Avoid
+
+- \`get secret -o yaml|json\`, \`config view --raw\`: they print credentials and are refused in read-only. To check a secret exists, \`get secret <name>\` (names only) is enough.
+- \`get ... -o yaml\` of a whole namespace: use jsonpath or custom columns.
+- \`exec\`, \`port-forward\`, \`cp\`, \`apply\`, \`delete\`, \`edit\`, \`patch\`, \`scale\`, \`rollout restart\`, \`drain\`, \`cordon\`: changes or access beyond reading. They need read/write.
+
+## When something is refused
+
+Read the refusal. If the CLI is off or read-only and the task needs more, do not look for a way around it: say which command you need and why, and ask the user to switch kubectl in Customize → CLI tools. For changes, show the exact command and what it will do before running it, name the context and namespace, and prefer \`--dry-run=server\` first.`;
+
+const AWS_SKILL = `# AWS with the aws CLI
+
+Use the \`aws\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only allows \`describe-\`, \`list-\`, \`get-\` style calls and refuses anything that changes a resource or prints secret values; read/write still asks for approval like any command.
+
+## Explore cheaply
+
+1. Check who you are before anything else: \`aws sts get-caller-identity\` (and the profile in use: \`--profile <name>\`; never export or print keys). If SSO has expired the user must run \`aws sso login --profile <name>\`; tell them, do not retry in a loop.
+2. Pin the region: \`--region eu-west-1\`, or \`aws configure get region\`.
+3. Shape the output on the server with \`--query\` (JMESPath) and \`--output table|text|json\`:
+   - \`aws ec2 describe-instances --query 'Reservations[].Instances[].{id:InstanceId,state:State.Name,type:InstanceType}' --output table\`
+   - \`aws s3api list-buckets --query 'Buckets[].Name' --output text\`
+4. Page: \`--max-items 50\` or \`--page-size\`; the default pagination can return thousands of rows.
+5. Logs: \`aws logs tail <group> --since 30m --follow\` is a stream, so use \`--since 30m\` without \`--follow\`; \`aws logs filter-log-events --log-group-name <g> --filter-pattern ERROR --start-time <ms> --limit 50\`.
+6. Unknown service or command: \`aws <service> help | head -60\` or \`aws <service> <command> help\`.
+
+## Avoid
+
+- \`secretsmanager get-secret-value\`, \`ssm get-parameter --with-decryption\`, \`kms decrypt\`: print secrets; refused in read-only.
+- \`s3 ls\` of a huge bucket without \`--summarize --human-readable\` and a prefix; \`s3 cp|mv|rm|sync\`, \`put-\`, \`create-\`, \`delete-\`, \`update-\`, \`terminate-\`, \`run-instances\`, \`iam\` changes: need read/write.
+- Reading S3 object bodies into the chat: download only what the task needs.
+
+## When something is refused
+
+Do not look for a way around it. Say which command you need and why, and ask the user to switch the AWS CLI to read/write in Customize → CLI tools. For changes, name the account (\`get-caller-identity\`), region and resource, and use \`--dry-run\` where the service has it.`;
+
+const GITHUB_SKILL = `# GitHub with the gh CLI
+
+Use the \`gh\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only allows \`view\`, \`list\`, \`status\`, \`diff\`, \`checks\` and \`gh api\` GET calls, and refuses everything that creates, edits, merges, comments or pushes; read/write still asks for approval like any command.
+
+## Explore cheaply
+
+1. Know where you are: \`gh repo view --json nameWithOwner,defaultBranchRef\`, \`gh auth status\` (which account and host). For GitHub Enterprise use \`GH_HOST=<host>\` or \`--repo <host>/<owner>/<repo>\`.
+2. Prefer \`--json\` with the fields you need and \`--jq\`: \`gh pr list --json number,title,author,isDraft --jq '.[] | "\\(.number) \\(.title) (\\(.author.login))"'\`.
+3. Always limit: \`--limit 20\`, \`--state open\`, \`--search 'is:open review-requested:@me'\`.
+4. A pull request: \`gh pr view <n> --json title,body,state,mergeable,reviewDecision,statusCheckRollup\`, \`gh pr diff <n> --name-only\` before the whole diff, \`gh pr checks <n>\`.
+5. CI: \`gh run list --limit 10\`, \`gh run view <id> --log-failed | tail -80\` (never the full log).
+6. Anything else through the API, read only: \`gh api repos/{owner}/{repo}/pulls/<n>/comments --jq '.[] | {path,line,body}'\`, with \`--paginate\` only when you need every page.
+
+## Avoid
+
+- \`gh auth token\`, \`gh auth status --show-token\`: print the token; refused.
+- \`gh api -X POST|PUT|PATCH|DELETE\`, \`-f/-F\` fields (they turn the call into a POST), \`gh pr create|merge|close|comment|review\`, \`gh issue create|edit|comment\`, \`gh release create\`, \`gh repo delete|edit\`, \`gh workflow run\`: need read/write.
+- Dumping whole diffs or logs into the chat.
+
+## When something is refused
+
+Do not look for a way around it. Say which command you need and why, and ask the user to switch the GitHub CLI to read/write in Customize → CLI tools. Before a change that others will see (a comment, a review, a merge), show the exact text and target and wait for the user's go-ahead.`;
+
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'howlness-verify',
@@ -626,6 +703,24 @@ Rules:
   },
   JAVA_CONVENTIONS_SKILL,
   {
+    name: 'kubernetes',
+    optIn: true,
+    description: 'Explore and debug a Kubernetes cluster with kubectl: find the context, scope and filter output, read logs and events, and know what read-only mode refuses. Use when a task involves pods, deployments, namespaces or a cluster.',
+    content: KUBERNETES_SKILL,
+  },
+  {
+    name: 'aws',
+    optIn: true,
+    description: 'Explore AWS with the aws CLI: check the identity and region, shape output with --query, page results, read logs, and know what read-only mode refuses. Use when a task involves AWS resources, S3, EC2, IAM or CloudWatch.',
+    content: AWS_SKILL,
+  },
+  {
+    name: 'github',
+    optIn: true,
+    description: 'Work with GitHub through the gh CLI: pull requests, issues, CI runs and the API, with JSON output and limits, and know what read-only mode refuses. Use when a task involves a GitHub repository, pull request, issue or workflow run.',
+    content: GITHUB_SKILL,
+  },
+  {
     name: 'openspec-human-summary',
     description: OPENSPEC_HUMAN_SUMMARY_DESCRIPTION,
     content: OPENSPEC_HUMAN_SUMMARY,
@@ -639,3 +734,5 @@ Rules:
 ];
 
 export const BUILTIN_SKILL_NAMES = new Set(BUILTIN_SKILLS.map((skill) => skill.name));
+/** Built-in skills that start switched off. */
+export const OPT_IN_SKILL_NAMES = new Set(BUILTIN_SKILLS.filter((skill) => skill.optIn).map((skill) => skill.name));

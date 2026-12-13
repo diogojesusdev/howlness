@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AssetContent, AssetInstallResult, AssetOrigin, SkillInfo } from '@howlness/protocol';
 import { AssetError, assertAssetName } from './assets.js';
-import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES } from './builtin.js';
+import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './builtin.js';
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
 import { copilotSkillRoot } from './copilot/resources.js';
@@ -146,6 +146,7 @@ export function listSkills(cwd: string): SkillInfo[] {
       if (!skill || seen.has(skill.name)) continue;
       seen.add(skill.name);
       if (isDisabled('skill', skill.origin, skill.name)) skill.disabled = true;
+      if (skill.origin === 'builtin' && OPT_IN_SKILL_NAMES.has(skill.name)) skill.optIn = true;
       skills.push(skill);
     }
   }

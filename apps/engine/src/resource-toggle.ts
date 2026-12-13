@@ -2,7 +2,7 @@ import type { AssetOrigin, ResourceKind, ResourceToggleRequest, ResourceToggleRe
 import { AssetError } from './assets.js';
 import { invalidateAgents, listAgents } from './agents.js';
 import { listMcpServers, toggleMcpServer } from './mcp.js';
-import { setDisabled } from './resource-state.js';
+import { isOptInBuiltin, setDisabled } from './resource-state.js';
 import { invalidateSkills, listSkills } from './skills.js';
 
 interface Row {
@@ -42,7 +42,7 @@ export function toggleResources(input: ResourceToggleRequest): ResourceToggleRes
 
   const byOrigin = new Map<AssetOrigin, string[]>();
   for (const row of targets) {
-    if (row.origin === 'builtin') {
+    if (row.origin === 'builtin' && !isOptInBuiltin(kind, row.id)) {
       skipped.push(row.id);
       continue;
     }

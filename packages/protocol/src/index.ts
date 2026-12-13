@@ -1545,6 +1545,8 @@ export interface SkillInfo {
   overridesBuiltin?: boolean;
   /** Switched off in Configure: still listed, but not loaded into sessions. */
   disabled?: boolean;
+  /** A built-in that ships switched off: the user turns it on in Configure. */
+  optIn?: boolean;
 }
 
 /** One moment a session used a skill. */

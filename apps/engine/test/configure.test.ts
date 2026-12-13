@@ -100,7 +100,7 @@ describe('enable and disable', () => {
     expect(skills.find((entry) => entry.name === 'mine')?.disabled).toBeUndefined();
     const on = toggleResources({ kind: 'skill', all: true, origin: 'copilot', disabled: false, cwd });
     expect(on.changed.sort()).toEqual(['cop-one', 'cop-two']);
-    expect(listSkills(cwd).some((entry) => entry.disabled)).toBe(false);
+    expect(listSkills(cwd).some((entry) => entry.disabled && !entry.optIn)).toBe(false);
   });
 
   it('keeps disabled skills listed but out of prompts and the loader filter', () => {
@@ -149,3 +149,34 @@ describe('enable and disable', () => {
     expect(fs.existsSync(path.join(home, 'agents', 'archive.zip'))).toBe(true);
   });
 });
+
+describe('opt-in built-in skills', () => {
+  it('ships kubernetes, aws and github switched off, and lets the user switch them on and off', () => {
+    const state = () => Object.fromEntries(listSkills(cwd).filter((entry) => entry.optIn).map((entry) => [entry.name, Boolean(entry.disabled)]));
+    expect(state()).toEqual({ aws: true, github: true, kubernetes: true });
+    expect(disabledSkillFiles(cwd).size).toBeGreaterThanOrEqual(3);
+    // Everything else built in stays on, and cannot be switched.
+    expect(listSkills(cwd).find((entry) => entry.name === 'howlness-verify')?.disabled).toBeFalsy();
+    expect(toggleResources({ kind: 'skill', ids: ['howlness-verify'], disabled: true, cwd }).skipped).toEqual(['howlness-verify']);
+
+    expect(toggleResources({ kind: 'skill', ids: ['kubernetes'], disabled: false, cwd }).changed).toEqual(['kubernetes']);
+    expect(state()).toEqual({ aws: true, github: true, kubernetes: false });
+    expect(forceSkillPrompt(cwd, ['kubernetes'])).toContain('kubectl');
+    expect(toggleResources({ kind: 'skill', ids: ['kubernetes'], disabled: true, cwd }).changed).toEqual(['kubernetes']);
+    expect(state().kubernetes).toBe(true);
+    expect(forceSkillPrompt(cwd, ['kubernetes'])).toBe('');
+  });
+
+  it('writes skills that name the CLI modes and do not ask for secrets', () => {
+    for (const name of ['kubernetes', 'aws', 'github']) {
+      const text = readSkillText(name);
+      expect(text).toMatch(/read-only/);
+      expect(text).toMatch(/Customize → CLI tools/);
+      expect(text.length).toBeLessThan(4500);
+    }
+  });
+});
+
+function readSkillText(name: string): string {
+  return fs.readFileSync(listSkills(cwd).find((entry) => entry.name === name)!.path, 'utf8');
+}

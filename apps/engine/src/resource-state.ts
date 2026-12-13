@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { AssetOrigin, ResourceKind } from '@howlness/protocol';
+import { OPT_IN_SKILL_NAMES } from './builtin.js';
 import { copilotDisabledNames } from './copilot/resources.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
@@ -12,10 +13,12 @@ import { readJson, writeJson } from './store.js';
  * `disabledSkills` / `disabledMcpServers` as a starting point; after that the
  * two tools are independent. Keys are `<origin>:<id>`, so a user skill and a
  * Copilot skill with the same name switch independently. Builtins are never
- * disabled.
+ * disabled, except the few that ship switched off (`optIn`), which are listed in `enabledOptIn` once switched on.
  */
 interface StateFile {
   seeded?: boolean;
+  /** Opt-in built-in skills the user switched on. */
+  enabledOptIn?: string[];
   disabled: Record<ResourceKind, string[]>;
 }
 
@@ -35,6 +38,7 @@ function load(): StateFile {
   const raw = readJson<Partial<StateFile>>(stateFile(), {});
   const state = empty();
   state.seeded = raw.seeded === true;
+  if (Array.isArray(raw.enabledOptIn)) state.enabledOptIn = raw.enabledOptIn.filter((entry): entry is string => typeof entry === 'string');
   for (const kind of ['skill', 'agent', 'mcp'] as const) {
     const list = raw.disabled?.[kind];
     if (Array.isArray(list)) state.disabled[kind] = list.filter((entry): entry is string => typeof entry === 'string');
@@ -57,14 +61,27 @@ function save(state: StateFile): void {
 }
 
 export function isDisabled(kind: ResourceKind, origin: AssetOrigin, id: string): boolean {
-  if (origin === 'builtin') return false;
+  if (origin === 'builtin') return isOptInBuiltin(kind, id) && !(load().enabledOptIn ?? []).includes(id);
   return load().disabled[kind].includes(key(origin, id));
 }
 
-/** Switch resources on or off. Returns the ids that actually changed; builtins never do. */
+/** Switch resources on or off. Returns the ids that actually changed; only the opt-in built-in skills can be switched. */
+/** Whether a built-in is one of the few that start switched off. */
+export function isOptInBuiltin(kind: ResourceKind, id: string): boolean {
+  return kind === 'skill' && OPT_IN_SKILL_NAMES.has(id);
+}
+
 export function setDisabled(kind: ResourceKind, origin: AssetOrigin, ids: string[], disabled: boolean): string[] {
-  if (origin === 'builtin') return [];
   const state = load();
+  if (origin === 'builtin') {
+    const on = new Set(state.enabledOptIn ?? []);
+    const changed = ids.filter((id) => isOptInBuiltin(kind, id) && (disabled ? on.delete(id) : !on.has(id) && Boolean(on.add(id))));
+    if (changed.length) {
+      state.enabledOptIn = [...on].sort();
+      save(state);
+    }
+    return changed;
+  }
   const current = new Set(state.disabled[kind]);
   const changed: string[] = [];
   for (const id of ids) {

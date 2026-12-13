@@ -25,6 +25,8 @@ export interface LibraryItem {
   source: string;
   path: string | null;
   overridesBuiltin?: boolean;
+  /** A built-in that starts switched off. */
+  optIn?: boolean;
   /** Switched off in Configure: listed, but not offered to sessions. */
   disabled?: boolean;
 }
@@ -57,7 +59,7 @@ const groups = $derived([
   { origin: 'project' as const, label: 'Current Session Workspace', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
   { origin: 'user' as const, label: 'Your library', note: kind === 'skill' ? 'Installed or written by you, plus the skills already in ~/.agents/skills.' : 'Installed or written by you.' },
   { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
-  { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on. Editing one keeps your copy; revert restores the embedded version.' },
+  { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on, except the CLI skills (kubernetes, aws, github), which start off. Editing one keeps your copy; revert restores the embedded version.' },
 ].map((group) => ({ ...group, items: items.filter((item) => item.origin === group.origin) })).filter((group) => group.items.length > 0));
 
 let chosen = $state(loadSubtab(kind));
@@ -311,7 +313,7 @@ async function install(overwrite = false): Promise<void> {
         note={group.note}
         total={group.items.length}
         off={group.items.filter((entry) => entry.disabled).length}
-        locked={group.origin === 'builtin'} />
+        locked={group.origin === 'builtin' && !group.items.some((entry) => entry.optIn)} />
       <div class="library-items">
         {#each group.items as item (item.id)}
           <div class="library-item" class:on={editing?.id === item.id} class:off={item.disabled}>
@@ -326,14 +328,16 @@ async function install(overwrite = false): Promise<void> {
             </button>
             <span class="library-item-actions">
               {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
-              {#if item.origin !== 'builtin'}
+              {#if item.origin !== 'builtin' || item.optIn}
                 <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
                   <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
                 </Button>
+              {/if}
+              {#if item.origin !== 'builtin'}
                 <Button variant="danger" size="sm" disabled={working === item.id} title="Delete" aria-label={`Delete ${item.name}`} onclick={() => removeItem(item)}>
                   <Icon name="trash" size={12} />
                 </Button>
-              {:else}
+              {:else if !item.optIn}
                 <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
               {/if}
             </span>
