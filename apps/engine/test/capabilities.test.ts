@@ -10,7 +10,7 @@ const snapshot: CapabilitySnapshot = {
     { id: 'git', name: 'Git', mode: 'read-write', defaultMode: 'read-write', installed: true, selected: null, identityNoun: '' },
   ],
   skills: [
-    { name: 'howlness-verify', origin: 'builtin', enabled: true, optIn: false, description: 'Verify a change.', path: '/x/verify/SKILL.md' },
+    { name: 'ui-check', origin: 'builtin', enabled: true, optIn: false, description: 'Verify a change.', path: '/x/ui-check/SKILL.md' },
     { name: 'kubernetes', origin: 'builtin', enabled: false, optIn: true, description: 'Explore a cluster.', path: '/x/kubernetes/SKILL.md' },
   ],
   mcp: [
@@ -69,7 +69,7 @@ describe('request_capability', () => {
     const error = (input: Record<string, unknown>) => { const result = ask(input); return result.ok ? '' : result.error; };
     expect(error({ kind: 'cli', name: 'kubectl', state: 'read-only' })).toContain('already read-only');
     expect(error({ kind: 'cli', name: 'git', state: 'installed' })).toContain('already installed');
-    expect(error({ kind: 'skill', name: 'howlness-verify', state: 'on' })).toContain('already on');
+    expect(error({ kind: 'skill', name: 'ui-check', state: 'on' })).toContain('already on');
     expect(error({ kind: 'mcp', name: 'jira', state: 'on' })).toContain('already on');
     expect(error({ kind: 'cli', name: 'terraform', state: 'read-only' })).toContain('no CLI tool called terraform');
     expect(error({ kind: 'skill', name: 'nope', state: 'on' })).toContain('no skill called nope');

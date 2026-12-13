@@ -1355,7 +1355,7 @@ describe('engine and chat flows (mock provider)', () => {
     expect(agents.agents.some((agent) => agent.id === 'default' && agent.origin === 'builtin')).toBe(true);
 
     const skills = await harness.api<{ skills: Array<{ name: string; origin: string }> }>('GET', `/api/skills?cwd=${cwd}`);
-    expect(skills.skills.some((skill) => skill.name === 'howlness-verify' && skill.origin === 'builtin')).toBe(true);
+    expect(skills.skills.some((skill) => skill.name === 'ui-check' && skill.origin === 'builtin')).toBe(true);
 
     const original = await harness.api<{ content: string }>('GET', `/api/agents/code-reviewer/content?cwd=${cwd}`);
     await harness.api('PUT', '/api/agents/code-reviewer/content', {
@@ -1439,21 +1439,21 @@ rl.on('line', (line) => {
 
   it('records the skills a session used, and when', async () => {
     type Payload = { uses: Array<{ name: string; how: string; at: string }>; skills: Array<{ name: string; source: string }> };
-    const session = await createSession('Use the land skill.', { skills: ['howlness-land'] });
+    const session = await createSession('Use the review skill.', { skills: ['pr-review'] });
     let payload = await harness.api<Payload>('GET', `/api/sessions/${session.id}/skills`);
-    expect(payload.uses).toEqual([expect.objectContaining({ name: 'howlness-land', how: 'picked' })]);
-    expect(payload.skills.map((entry) => entry.name)).toEqual(['howlness-land']);
+    expect(payload.uses).toEqual([expect.objectContaining({ name: 'pr-review', how: 'picked' })]);
+    expect(payload.skills.map((entry) => entry.name)).toEqual(['pr-review']);
 
     // A skill added mid-session is recorded when it is added, not when the session started.
-    await harness.api('POST', `/api/sessions/${session.id}/config`, { skills: ['howlness-land', 'howlness-verify'] });
+    await harness.api('POST', `/api/sessions/${session.id}/config`, { skills: ['pr-review', 'ui-check'] });
     payload = await harness.api<Payload>('GET', `/api/sessions/${session.id}/skills`);
-    expect(payload.uses.filter((use) => use.name === 'howlness-verify' && use.how === 'picked')).toHaveLength(1);
-    expect(payload.uses.filter((use) => use.name === 'howlness-land')).toHaveLength(1);
-    expect(payload.skills.map((entry) => entry.name)).toEqual(['howlness-land', 'howlness-verify']);
+    expect(payload.uses.filter((use) => use.name === 'ui-check' && use.how === 'picked')).toHaveLength(1);
+    expect(payload.uses.filter((use) => use.name === 'pr-review')).toHaveLength(1);
+    expect(payload.skills.map((entry) => entry.name)).toEqual(['pr-review', 'ui-check']);
 
     // The summary carries the names, so the sessions panel can show a count without another call.
     const state = await harness.api<{ sessions: Array<{ id: string; skillsUsed?: string[] }> }>('GET', '/api/state');
-    expect(state.sessions.find((item) => item.id === session.id)?.skillsUsed).toEqual(['howlness-land', 'howlness-verify']);
+    expect(state.sessions.find((item) => item.id === session.id)?.skillsUsed).toEqual(['pr-review', 'ui-check']);
   }, 60_000);
 
   it('records a skill the agent opened itself', async () => {

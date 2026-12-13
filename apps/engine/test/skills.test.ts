@@ -34,7 +34,7 @@ afterEach(() => {
 describe('skill library', () => {
   it('ships howlness skills as builtins', () => {
     const skills = listSkills(cwd);
-    const verify = skills.find((entry) => entry.name === 'howlness-verify');
+    const verify = skills.find((entry) => entry.name === 'ui-check');
     expect(verify?.origin).toBe('builtin');
     expect(verify?.editable).toBe(true);
     expect(skillPaths(cwd).some((dir) => dir.includes('.builtin'))).toBe(true);
@@ -82,14 +82,14 @@ describe('skill library', () => {
   });
 
   it('keeps a user copy of a builtin and reverts to the embedded version', () => {
-    saveSkill({ cwd, name: 'howlness-verify', content: skill('howlness-verify', 'my version'), target: 'user' });
-    const edited = listSkills(cwd).find((entry) => entry.name === 'howlness-verify');
+    saveSkill({ cwd, name: 'ui-check', content: skill('ui-check', 'my version'), target: 'user' });
+    const edited = listSkills(cwd).find((entry) => entry.name === 'ui-check');
     expect(edited?.origin).toBe('user');
     expect(edited?.overridesBuiltin).toBe(true);
-    expect(readSkill(cwd, 'howlness-verify').content).toContain('my version');
+    expect(readSkill(cwd, 'ui-check').content).toContain('my version');
 
-    expect(revertSkill('howlness-verify')).toBe(true);
-    const builtin = listSkills(cwd).find((entry) => entry.name === 'howlness-verify');
+    expect(revertSkill('ui-check')).toBe(true);
+    const builtin = listSkills(cwd).find((entry) => entry.name === 'ui-check');
     expect(builtin?.origin).toBe('builtin');
     expect(builtin?.overridesBuiltin).toBeUndefined();
   });

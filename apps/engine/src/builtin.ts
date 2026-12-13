@@ -633,61 +633,41 @@ Use the \`gh\` CLI from the shell. Howlness lets the user set it to **off**, **r
 
 Do not look for a way around it. Say which command you need and why, and call \`request_capability\` (kind cli, name gh, state read-write) so the user gets a card to click; you cannot switch it yourself. Before a change that others will see (a comment, a review, a merge), show the exact text and target and wait for the user's go-ahead.`;
 
+const UI_CHECK = `# Check a UI change
+
+Any time a change touches what a user sees — a page, a component, a layout, a style, an interaction — a passing test proves nothing about it. Look at it in a running app, act like the user, and read the console before you claim it works.
+
+## Before you start
+
+1. Run the app the way the project runs it (its dev server, a built binary, a preview) and note the URL and any credentials.
+2. Know what you changed and what the user should see: the expected text, the control, the state. That expectation is the assertion later.
+3. Use the browser tooling you have (a headless browser, a Playwright install, the harness's \`ui_*\` tools). Do not ask the user to look instead; ask only when the state is one you cannot reach — a native window, a real account, a hardware feature.
+
+## The loop
+
+1. Open the page, then read it as text with a snapshot: cheaper and more reliable than a screenshot for finding controls.
+2. Act one step at a time — click, fill, select, press, navigate — and re-read after each action.
+3. Assert what the user should see (text, role and name, URL) and wait for it. A timeout is a failure, not a flake to retry blindly.
+4. Read the console and the network log: uncaught errors, failed requests, 4xx/5xx responses. A page that looks right while logging an error is not verified.
+5. Take a screenshot when the outcome is visual, and attach it when the user would want to see it.
+
+## What to cover
+
+- the state you changed, and the states you might have broken: empty, error, a narrow width, a very long value, the first visit with nothing stored;
+- a fresh and a returning user where the difference matters (nothing configured vs configured, a remembered preference vs the default);
+- the keyboard path for anything interactive: tab order, Enter and Space, Escape;
+- at least two widths for layout work (for example 1280 and 1100 px) and the point where content wraps or truncates.
+
+## Before you report
+
+Say what you exercised and at which sizes, what you did not reach, and anything you noticed but left alone. A console error you saw and did not mention costs more than the bug itself.`;
+
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
-    name: 'howlness-verify',
+    name: 'ui-check',
     description:
-      'Verify a change to howlness before claiming it works: run the checks, exercise anything that renders, and report what was not verified. Use when a task changes code in this repository.',
-    content: `# Verify a howlness change
-
-Use this before you tell the user a change works. \`AGENTS.md\` is the source of truth; this is the short version.
-
-1. Run \`npm run check\` (engine \`tsc\` + desktop \`svelte-check\`).
-2. Run \`npm run test:unit\`.
-3. Run \`npm run test:integration\` when the engine or a session flow changed (~90 s; it boots a real engine with the mock provider).
-4. Anything that renders is **not verified** until you looked at it in the running app. Use \`ui_open\`, \`ui_snapshot\`, \`ui_act\` and \`ui_assert\`, then read \`ui_logs\` before claiming it works. A unit test says nothing about a button that does nothing.
-5. Do not run \`git push\` to \`main\` and do not force-push. Landing goes through \`node scripts/worktree.mjs land <slug>\`.
-
-Close with three lines: what changed, what you ran, and what you did not verify. A half-tested claim costs more than an honest gap.`,
-  },
-  {
-    name: 'howlness-ui-check',
-    description:
-      'Check a howlness screen in the running app with the ui_* tools, including console errors and failed requests. Use before reporting that a UI change works.',
-    content: `# Check a howlness screen
-
-The harness has a browser built in, one context per session. Do not write a throwaway Playwright script and do not ask the user to look.
-
-1. \`ui_open\` with no arguments opens the address of the running app; use \`ui_open({ cdp })\` to attach to the desktop window (start it with HOWLNESS_CDP_PORT=9333).
-2. \`ui_snapshot\` reads the page as compact text with refs. Prefer it to a screenshot for finding controls.
-3. \`ui_act\` performs one action by ref (click, fill, type, press, select, goto, reload, wait). Re-snapshot after each action.
-4. \`ui_assert\` waits for the text, role/name, element or URL that proves the change. This is the definition of "it works"; a timeout means it does not.
-5. \`ui_logs\` lists console errors, uncaught page errors, failed requests and 4xx/5xx responses. Read it before you report success.
-6. \`ui_screenshot\` attaches what you saw to the chat when it helps the user.
-
-If the change is engine or protocol code, remember the engine must restart before the UI can see it. A change to the desktop shell (apps/desktop/electron) needs the app window to be closed and reopened.`,
-  },
-  {
-    name: 'howlness-land',
-    description:
-      'Land a finished howlness branch on main through the worktree script. Use when the work is committed, verified and ready to merge.',
-    content: `# Land a branch on main
-
-There are no pull requests here. A session merges its own work, and only through the script:
-
-\`\`\`powershell
-node scripts/worktree.mjs land <slug>
-\`\`\`
-
-It rebases onto current \`main\`, runs \`npm run verify\` on the **rebased** tree, fast-forwards \`main\`, pushes if an origin exists, then removes the worktree and branch. It refuses when the primary checkout is dirty, when the branch conflicts, or when verification fails; in every refusal \`main\` is untouched.
-
-Rules:
-
-- Never \`git push\` to \`main\` directly and never \`--force\`.
-- Resolve a conflict in the worktree, then run \`land\` again. Never overwrite the other side.
-- If \`verify\` fails after the rebase, fix it or ask. Someone else's change and yours disagree, and that is real information.
-- \`--no-verify\` is only for documentation-only branches.
-- If the primary checkout has changes you did not make, stop: another session is running. Write your work in your own worktree and leave those files alone.`,
+      'Check a change to anything a user sees in a running app: act like the user, assert what should appear, and read the console and network log before claiming it works. Use whenever a task touches UI, layout, styling or interaction in any project.',
+    content: UI_CHECK,
   },
   {
     name: 'pr-review',

@@ -300,7 +300,7 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
   const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ prompt: 'Use the land skill.', title: 'Skill history', skills: ['howlness-land'] }),
+    body: JSON.stringify({ prompt: 'Use the review skill.', title: 'Skill history', skills: ['pr-review'] }),
   });
   expect(created.ok).toBe(true);
 
@@ -315,7 +315,7 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
   await button.click();
   const history = page.locator('.hl-skills-list');
   await expect(history).toBeVisible();
-  await expect(history).toContainText('howlness-land');
+  await expect(history).toContainText('pr-review');
   await expect(history.locator('.hl-skills-load')).toHaveCount(1);
 });
 

@@ -119,13 +119,13 @@ describe('enable and disable', () => {
   });
 
   it('refuses to switch off or remove howlness\'s own resources', () => {
-    const skillResult = toggleResources({ kind: 'skill', ids: ['howlness-verify'], disabled: true, cwd });
+    const skillResult = toggleResources({ kind: 'skill', ids: ['ui-check'], disabled: true, cwd });
     expect(skillResult.changed).toEqual([]);
-    expect(skillResult.skipped).toEqual(['howlness-verify']);
-    expect(listSkills(cwd).find((entry) => entry.name === 'howlness-verify')?.disabled).toBeUndefined();
+    expect(skillResult.skipped).toEqual(['ui-check']);
+    expect(listSkills(cwd).find((entry) => entry.name === 'ui-check')?.disabled).toBeUndefined();
     const agentResult = toggleResources({ kind: 'agent', ids: ['default'], disabled: true, cwd });
     expect(agentResult.changed).toEqual([]);
-    expect(() => deleteSkill(cwd, 'howlness-verify')).toThrow();
+    expect(() => deleteSkill(cwd, 'ui-check')).toThrow();
     expect(() => deleteAgent(cwd, 'default')).toThrow();
   });
 
@@ -156,8 +156,8 @@ describe('opt-in built-in skills', () => {
     expect(state()).toEqual({ aws: true, github: true, kubernetes: true });
     expect(disabledSkillFiles(cwd).size).toBeGreaterThanOrEqual(3);
     // Everything else built in stays on, and cannot be switched.
-    expect(listSkills(cwd).find((entry) => entry.name === 'howlness-verify')?.disabled).toBeFalsy();
-    expect(toggleResources({ kind: 'skill', ids: ['howlness-verify'], disabled: true, cwd }).skipped).toEqual(['howlness-verify']);
+    expect(listSkills(cwd).find((entry) => entry.name === 'ui-check')?.disabled).toBeFalsy();
+    expect(toggleResources({ kind: 'skill', ids: ['ui-check'], disabled: true, cwd }).skipped).toEqual(['ui-check']);
 
     expect(toggleResources({ kind: 'skill', ids: ['kubernetes'], disabled: false, cwd }).changed).toEqual(['kubernetes']);
     expect(state()).toEqual({ aws: true, github: true, kubernetes: false });
