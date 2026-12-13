@@ -337,7 +337,7 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-next-btn.is-running:disabled { opacity: 1; cursor: default; border-color: var(--primary); }
 .ws-run-bubble.is-running:disabled { opacity: 1; cursor: default; }
 .ws-menu-item .ws-spinner-tiny { margin-left: 0; margin-right: 3px; }
-@media (prefers-reduced-motion: reduce) { .ws-next-btn.is-running, .ws-run-bubble.is-running { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-animations='on']) .ws-next-btn.is-running, :root:not([data-animations='on']) .ws-run-bubble.is-running { animation: none; } }
 .ws-files-row { display: grid; gap: 4px; padding-left: 4px; }
 .ws-main { gap: 6px; }
 
@@ -424,8 +424,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-status.done::before { content: ''; width: 4px; height: 7.5px; margin-top: -1.5px; border-right: 2px solid var(--ok); border-bottom: 2px solid var(--ok); transform: rotate(42deg); }
 /* The global reduced-motion rule stops animations: a running session keeps the plain static dot. */
 @media (prefers-reduced-motion: reduce) {
-  .ws-status.running { animation: none; }
-  .ws-status.running::after { content: none; }
+  :root:not([data-animations='on']) .ws-status.running { animation: none; }
+  :root:not([data-animations='on']) .ws-status.running::after { content: none; }
 }
 .ws-card-body { flex: 1; min-width: 0; }
 .ws-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1393,7 +1393,7 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-skills-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ws-skills-name { color: #d6b8ee; font-weight: 600; }
 @keyframes ws-sa-pulse { 0%, 100% { background: rgba(127, 183, 217, 0.08); } 50% { background: rgba(127, 183, 217, 0.28); } }
-@media (prefers-reduced-motion: reduce) { .ws-sa-badge { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-animations='on']) .ws-sa-badge { animation: none; } }
 .ws-sa-card { border: 1px solid rgba(127, 183, 217, 0.35); border-left: 3px solid #7fb7d9; background: rgba(127, 183, 217, 0.04); font-size: 12px; }
 .ws-sa-card.done { border-left-color: var(--ok, #8fbf6a); }
 .ws-sa-card.failed { border-left-color: var(--error); }
@@ -1428,7 +1428,7 @@ button.hz-run-state:not(:disabled):hover { color: var(--text); border-color: rgb
 .hz-run-state.exited { color: var(--warn); border-color: var(--warn); }
 .hz-run-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(138, 154, 91, .6); animation: hz-pulse 2s infinite; }
 @keyframes hz-pulse { 70% { box-shadow: 0 0 0 6px rgba(138, 154, 91, 0); } 100% { box-shadow: 0 0 0 0 rgba(138, 154, 91, 0); } }
-@media (prefers-reduced-motion: reduce) { .hz-run-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-animations='on']) .hz-run-dot { animation: none; } }
 .hz-run-url { font-size: 12px; color: var(--primary); text-decoration: none; }
 .hz-run-url:hover { text-decoration: underline; }
 .hz-play { color: var(--ok); border-color: var(--ok); }

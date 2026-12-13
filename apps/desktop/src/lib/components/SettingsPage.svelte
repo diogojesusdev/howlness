@@ -15,6 +15,7 @@ import { githubNames } from '../githubNames.svelte';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
+import { readAnimations, setAnimations, type Animations } from '../animations';
 import Icon from './Icon.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
@@ -26,6 +27,19 @@ let keyBusy = $state(false);
 let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 let viewPreference = $state<ViewPreference | null>(null);
+/** The window's animation choice: a localStorage preference, so it applies the moment it is picked. */
+let animations = $state<Animations>(readAnimations());
+const ANIMATION_OPTIONS = [
+  { value: 'on', label: 'Always on' },
+  { value: 'system', label: 'Follow the system' },
+  { value: 'off', label: 'Off' },
+];
+
+function chooseAnimations(next: string) {
+  const value: Animations = next === 'system' || next === 'off' ? next : 'on';
+  animations = value;
+  setAnimations(value);
+}
 
 const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'copilot');
@@ -299,6 +313,15 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
 
   {:else}
+  <Card as="section" aria-label="Appearance" icon="sparkles" title="Appearance">
+    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <Field label="Animations">
+        <Select options={ANIMATION_OPTIONS} value={animations} onchange={chooseAnimations} ariaLabel="Animations" />
+      </Field>
+    </div>
+    <small class="ws-faint">Windows' "Animation effects" setting is what usually stills the running dot's pulse and the other small animations. "Always on" keeps them going anyway; "Follow the system" is the behaviour from before.</small>
+  </Card>
+
   {#if viewPreference}
     <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
       <div class="hl-row" role="radiogroup" aria-label="Open howlness in">

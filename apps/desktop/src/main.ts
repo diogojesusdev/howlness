@@ -2,12 +2,16 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 import { store } from './lib/store.svelte';
+import { initAnimations } from './lib/animations';
 import { reloadWindow } from './lib/shell';
 import { registerOpenSpecRail } from './lib/openspec/rail.svelte';
 import { prefetchScreens } from './lib/screens';
 
 // Features hook into generic extension points before the first render.
 registerOpenSpecRail();
+// The window's animation choice, on <html> before anything draws: `on` by default, so a system set to reduce motion
+// does not leave the running marks still.
+initAnimations();
 
 const target = document.getElementById('app');
 if (!target) throw new Error('missing #app');

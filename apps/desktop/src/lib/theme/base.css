@@ -760,13 +760,21 @@ table.clickable tbody tr.group-row { cursor: default; }
   .cards { grid-template-columns: 1fr; }
 }
 
+/* Animations: a window preference (see lib/animations.ts) that forces ours on, follows the system, or stops them.
+   `on` is the default, because Windows' "Animation effects: off" otherwise hides the running pulse; with it the system
+   preference is ignored. `system` (or no choice yet) behaves exactly as before. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  :root:not([data-animations='on']) *, :root:not([data-animations='on']) *::before, :root:not([data-animations='on']) *::after { animation: none !important; transition: none !important; }
   /* A spinner is the only sign that work is running, so it keeps turning (a frozen ring reads as a hang). */
-  .ws-spinner { animation: spin 0.8s linear infinite !important; }
-  .spin { animation: spin 1s linear infinite !important; }
-  .nav-icon.spinning { animation: spin 2s linear infinite !important; }
+  :root:not([data-animations='on']) .ws-spinner { animation: spin 0.8s linear infinite !important; }
+  :root:not([data-animations='on']) .spin { animation: spin 1s linear infinite !important; }
+  :root:not([data-animations='on']) .nav-icon.spinning { animation: spin 2s linear infinite !important; }
 }
+/* Forced off: the same quiet page, whatever the system says. Spinners keep turning for the reason above. */
+:root[data-animations='off'] *, :root[data-animations='off'] *::before, :root[data-animations='off'] *::after { animation: none !important; transition: none !important; }
+:root[data-animations='off'] .ws-spinner { animation: spin 0.8s linear infinite !important; }
+:root[data-animations='off'] .spin { animation: spin 1s linear infinite !important; }
+:root[data-animations='off'] .nav-icon.spinning { animation: spin 2s linear infinite !important; }
 
 /* Questions from paused Copilot runs (Needs you tab and run page) */
 .question-card.focused { border-color: var(--warn); box-shadow: 0 0 0 3px rgba(201, 150, 46, 0.25); }
