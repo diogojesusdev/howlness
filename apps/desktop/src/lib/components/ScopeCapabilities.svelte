@@ -2,7 +2,7 @@
 /**
  * The workspace's own Capabilities tab: every skill, agent, MCP server and CLI tool a session here can use, with what
  * Configure says and what this workspace says. A row is switched here or left to Configure, and the reset arrow next to
- * the controls drops the override again. Only the exception is written out: an overridden row carries a "Set here" chip
+ * the controls drops the override again. Only the exception is written out: an overridden row carries an "Overrides global" chip
  * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Configure: one place
  * creates a resource, this page only decides what this workspace may use.
  */
@@ -134,7 +134,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
     <span class="caps-actions">
       <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section === 'cli' ? 'cli' : section === 'mcp' ? 'mcp' : section === 'agents' ? 'agents' : 'skills')}>Manage in Configure</Button>
       {#if caps && overrideCount > 0}
-        <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow Configure again for every capability in this workspace">Reset all</Button>
+        <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow Configure again for every capability in this workspace">Reset to global</Button>
       {/if}
     </span>
   </div>
@@ -150,7 +150,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
               <span class="caps-label">{tool.name}</span>
               {#if !tool.installed}<Chip tone="warn">not installed</Chip>{/if}
               {#if tool.overrideMode}
-                <Chip class="caps-own" title={`Set here (Configure: ${modeWord(tool.inheritedMode)})`}>Set here</Chip>
+                <Chip class="caps-own" title={`Overrides global (Configure: ${modeWord(tool.inheritedMode)})`}>Overrides global</Chip>
               {/if}
             </span>
             <span class="ws-faint small caps-meta">Configure: {modeWord(tool.inheritedMode)} by default{identityNote(tool)}</span>
@@ -190,7 +190,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
               <span class="caps-name">
                 <span class="caps-label">{row.id}</span>
                 {#if row.override}
-                  <Chip class="caps-own" title={`Set here (Configure: ${row.inherited})`}>Set here</Chip>
+                  <Chip class="caps-own" title={`Overrides global (Configure: ${row.inherited})`}>Overrides global</Chip>
                 {/if}
               </span>
               {#if row.description}<span class="ws-faint small caps-desc">{row.description}</span>{/if}
