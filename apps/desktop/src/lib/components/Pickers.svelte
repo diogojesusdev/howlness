@@ -9,6 +9,7 @@ import { floating } from '../ui/floating';
 import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 
 let { compact = false, answer = false, inline = false }: { compact?: boolean; answer?: boolean; inline?: boolean } = $props();
@@ -205,11 +206,14 @@ async function chooseModel(item: ModelInfo) {
         <div class="hl-picker-pop" role="menu" use:floating>
           {@render originTabs('preset', presetCounts, presetTabs.current)}
           {#each presetItems as item (item.id)}
-            <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
-              title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
-              onclick={() => apply('preset', 'presetId', item.id)}>
-              <span>{item.name}</span>
-            </button>
+            <div class="hl-picker-row">
+              <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
+                title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
+                onclick={() => apply('preset', 'presetId', item.id)}>
+                <span>{item.name}</span>
+              </button>
+              <ResourceActions resource={{ kind: 'agent', name: item.id, cwd: store.cwd ?? '', scopeId: store.scopeId }} folder={item.origin !== 'builtin'} />
+            </div>
           {/each}
           {#if presetCounts[presetTabs.current] === 0}
             <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
@@ -337,17 +341,20 @@ async function chooseModel(item: ModelInfo) {
         </button>
         {@render originTabs('skills', skillCounts, skillTabs.current)}
         {#each skills as skill (skill.path)}
-          <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
-            title={`${skill.source} · ${skill.description || skill.name}`}
-            onclick={() => {
-              const next = store.picks.skills.includes(skill.name)
-                ? store.picks.skills.filter((name: string) => name !== skill.name)
-                : [...store.picks.skills, skill.name];
-              void apply('skills', 'skills', next, true);
-            }}>
-            <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
-            <span>{skill.name}</span>
-          </button>
+          <div class="hl-picker-row">
+            <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
+              title={`${skill.source} · ${skill.description || skill.name}`}
+              onclick={() => {
+                const next = store.picks.skills.includes(skill.name)
+                  ? store.picks.skills.filter((name: string) => name !== skill.name)
+                  : [...store.picks.skills, skill.name];
+                void apply('skills', 'skills', next, true);
+              }}>
+              <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
+              <span>{skill.name}</span>
+            </button>
+            <ResourceActions resource={{ kind: 'skill', name: skill.name, cwd: store.cwd ?? '', scopeId: store.scopeId }} />
+          </div>
         {/each}
         {#if skillsNote}
           <div class="hl-picker-item"><small>{skillsNote}</small></div>
@@ -408,6 +415,9 @@ async function chooseModel(item: ModelInfo) {
   .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: 11px; border-bottom-width: 2px; }
   .hl-picker-tabs :global(.subtab-count) { min-width: 0; padding: 0 3px; font-size: 10px; }
   .hl-picker-item.multi { display: flex; align-items: center; }
+  .hl-picker-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
+  .hl-picker-row > :global(.hl-picker-item) { flex: 1; min-width: 0; border-bottom: 0; }
+  .hl-picker-row :global(.res-actions) { padding: 0 4px; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
   .hl-picker-pop .hl-picker-item small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.4; margin-top: 1px; }

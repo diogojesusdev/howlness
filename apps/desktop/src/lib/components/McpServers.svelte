@@ -12,6 +12,7 @@ import { api } from '../api';
 import { store } from '../store.svelte';
 import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
+import ResourceActions from './ResourceActions.svelte';
 import ImportReview from './ImportReview.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
@@ -539,6 +540,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
               <span class="mcp-item-meta">{server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · {server.exposure}</span>
             </button>
             <div class="mcp-item-actions">
+              <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }} />
               {#if server.origin !== 'user' && !server.trusted}
                 <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
                   <Icon name="shield-check" size={12} /> Trust

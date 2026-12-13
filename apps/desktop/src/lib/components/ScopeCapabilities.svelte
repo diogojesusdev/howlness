@@ -12,6 +12,7 @@ import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
+import ResourceActions from './ResourceActions.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -203,6 +204,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
               {#if fixed(row)}<span class="ws-faint small">The Copilot CLI's own list: its switch is app-wide (Configure → {row.kind === 'mcp' ? 'MCP servers' : 'Skills'}).</span>{/if}
             </div>
             <div class="caps-controls">
+              <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
               <div class="caps-seg" role="radiogroup" aria-label={`${row.id} in this workspace`}>
                 <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
                   title="Sessions in this workspace load or start it"

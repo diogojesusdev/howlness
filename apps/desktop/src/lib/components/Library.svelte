@@ -12,6 +12,7 @@ import { store } from '../store.svelte';
 import BulkUpload from './BulkUpload.svelte';
 import GroupBar from './GroupBar.svelte';
 import Icon from './Icon.svelte';
+import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
 import { loadSubtab, saveSubtab } from '../subtab-store';
@@ -328,6 +329,7 @@ async function install(overwrite = false): Promise<void> {
             </button>
             <span class="library-item-actions">
               {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
+              <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />
               {#if item.origin !== 'builtin' || item.optIn}
                 <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
                   <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}

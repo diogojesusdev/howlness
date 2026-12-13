@@ -52,6 +52,7 @@ import { CliInstaller, detectTools } from './cli-tools-detect.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
+import { parseViewableKind, viewResource } from './resource-view.js';
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -479,6 +480,17 @@ async function main(): Promise<void> {
       return scope;
     })
     .delete('/api/scopes/:id', ({ params }) => ({ removed: scopes.remove(params.id) }))
+    // A skill, agent or MCP server read as Markdown, and its folder shown in the file explorer: resolved by name so the
+    // caller never supplies a path.
+    .get('/api/resources/view', ({ url }) => viewResource(
+      parseViewableKind(url.searchParams.get('kind')), url.searchParams.get('name') ?? '', url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')))
+    .post('/api/resources/open', async ({ body }) => {
+      const input = jsonBody<{ kind: string; name: string; cwd?: string; scopeId?: string | null }>(body);
+      const view = viewResource(parseViewableKind(input.kind), input.name ?? '', input.cwd ?? '', input.scopeId);
+      if (!view.dir) throw new HttpError(404, 'This one ships inside howlness: there is no folder to show.');
+      try { await openTarget(view.dir, 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
+      return { ok: true };
+    })
     .post('/api/scopes/:id/open', async ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');

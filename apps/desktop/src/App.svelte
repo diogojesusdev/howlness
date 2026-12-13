@@ -8,6 +8,7 @@ import Button from './lib/ui/Button.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import RefHover from './lib/components/RefHover.svelte';
   import Toasts from './lib/components/Toasts.svelte';
+  import ResourceViewer from './lib/components/ResourceViewer.svelte';
   import { store } from './lib/store.svelte';
   import { screens } from './lib/screens';
 
@@ -72,6 +73,7 @@ import Button from './lib/ui/Button.svelte';
     {/if}
   </main>
   <RefHover />
+  <ResourceViewer />
   <Toasts />
 </div>
 
