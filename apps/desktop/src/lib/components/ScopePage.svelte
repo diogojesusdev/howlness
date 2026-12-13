@@ -247,10 +247,10 @@ $effect(() => {
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
   <div class="hz-head">
     <span class="ws-key">
-      <Icon name={scope?.kind === 'repo' ? 'git-branch' : 'folder'} size={13} />
-      {scope?.kind === 'repo' ? 'Repo' : 'Folder'}
+      <Icon name={scope?.kind === 'repo' ? 'git-branch' : scope?.internal ? 'circle-dashed' : 'folder'} size={13} />
+      {scope?.kind === 'repo' ? 'Repo' : scope?.internal ? 'No workspace' : 'Folder'}
     </span>
-    <h2 class="hz-name">{scope?.label}</h2>
+    <h2 class="hz-name">{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.path}
       <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
     {/if}
@@ -380,15 +380,18 @@ $effect(() => {
           <div class="ws-chat ws-chat-empty">
             <div class="hl-empty" style="height:auto">
               <Card variant="empty">
-                <h2>{scope?.label}</h2>
+                <h2>{scope?.internal ? 'No workspace' : scope?.label}</h2>
                 <p>No session selected. Start one with <strong>New session</strong>, or pick one from the list on the left.</p>
                 <div class="hl-keys">
                   <Button variant="primary" onclick={() => newSession()}>
                     <Icon name="plus" size={14} />New session
                   </Button>
-                  <Button onclick={() => void openOrchestrator()}>
-                    <Icon name="workflow" size={14} />Orchestrator
-                  </Button>
+                  <!-- A session with no workspace has nothing to orchestrate: no Orchestrator button here. -->
+                  {#if !scope?.internal}
+                    <Button onclick={() => void openOrchestrator()}>
+                      <Icon name="workflow" size={14} />Orchestrator
+                    </Button>
+                  {/if}
                 </div>
               </Card>
             </div>

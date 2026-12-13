@@ -12,7 +12,7 @@ import { SettingsStore, keyHint, openRouterKey } from './config.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
-import { SessionHost } from './sessions.js';
+import { NO_ORCHESTRATOR, SessionHost } from './sessions.js';
 import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { COPILOT_ONLY, EDITION } from './edition.js';
@@ -467,6 +467,8 @@ async function main(): Promise<void> {
     .post('/api/scopes/:id/orchestrator', async ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
+      // The app's own folder holds the sessions that belong to no workspace: no orchestrator leads it.
+      if (scope.internal) throw new HttpError(409, NO_ORCHESTRATOR);
       const input = body ? jsonBody<{
         model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
         contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;

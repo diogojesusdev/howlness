@@ -73,6 +73,12 @@ export interface Scope {
   openspec?: OpenSpecInfo | null;
   /** Repo scopes: whether the app's clone of the repo is there. Computed on every read, never stored. */
   clone?: ScopeClone;
+  /**
+   * The app's own folder, where sessions that belong to no repo or folder run. It is a real scope so
+   * artifacts, My Notes, memory and terminals keep working, but it is never a workspace the user sees
+   * or picks, and it has no orchestrator. Derived from the folder's path, never stored.
+   */
+  internal?: boolean;
 }
 
 /** The app's clone of a repo scope: being fetched (or waiting its turn), failed with a readable error, or on disk. */

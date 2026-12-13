@@ -63,7 +63,7 @@ $effect(() => {
       <div class="hl-empty">
         <Card variant="empty">
           <h2>Add a repo or a folder</h2>
-          <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New</strong>: it runs in the app's own Scratch folder.</p>
+          <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New Session</strong>: it runs in the app's own private folder, never as a workspace of its own, and shows under <strong>No workspace</strong>.</p>
           <div class="hl-keys">
             <Chip><Icon name="plus" size={12} />Add a repo or folder</Chip>
             <Chip><Icon name="plus" size={12} />New</Chip>

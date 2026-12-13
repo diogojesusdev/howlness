@@ -308,7 +308,7 @@ Sessions (new/resume/fork/rename/archive/delete), timeline UI, streaming markdow
 
 ### M2 — Scopes, worktrees, source control (≈2 weeks) → release 0.1
 
-Repos/folders/Scratch, app-owned clones + fetch, worktrees with branch naming and guards, pre-push hook, scope rail with status dots/reorder/search, source-control sub-tab with branch/ahead/behind/PR chips, commit-and-push handoff prompts, worktree removal safety, host detection via `gh`.
+Repos/folders, app-owned clones + fetch, worktrees with branch naming and guards, pre-push hook, scope rail with status dots/reorder/search, source-control sub-tab with branch/ahead/behind/PR chips, commit-and-push handoff prompts, worktree removal safety, host detection via `gh`.
 
 **DoD**: can add a repo, start two isolated sessions, commit and push one branch through the agent, remove a clean worktree, and be refused on a dirty one.
 
@@ -352,7 +352,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] empty/loading/error states (P1)
 
 ### 11.2 Scopes
-- [ ] add folder / repo / Scratch (+Quick) (P2)
+- [ ] add folder / repo (+Quick) (P2)
 - [ ] rename, reorder (drag + menu), search, remove (P2)
 - [ ] open in Explorer / VS Code / GitHub (P2)
 - [ ] status dots: waiting, running, sub-agents (P2)
@@ -543,6 +543,14 @@ Web search (2026-12-13), after DuckDuckGo's HTML endpoint started answering "lim
 | W5 | Staying unblocked | One search at a time, a gap per engine, ten-minute cache, and a circuit breaker per engine: a block takes it out for 1 min doubling to 15, two plain errors for 20 s doubling to 5 min; a search that finds all engines cooling down fails at once. The error lists what was tried and tells the agent what to do instead (web_fetch on a page it can name, or say the answer is unchecked). |
 | W6 | Keys | Optional: `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY` (also from the secrets store) puts an API engine first. Search stays keyless by default. |
 
+Sessions that belong to no workspace (2026-12-13), decided with the user:
+
+| # | Question | Decision |
+|---|---|---|
+| N1 | What holds a session with no repo or folder? | The app's own private folder (`paths.scratch()`, `<dataDir>/scratch`) as one real `Scope`, marked `internal` on every read from its path: artifacts, My Notes, agent memory, terminals, cost and retro are keyed by a scope id, so they keep working. It is never a workspace the user sees or picks and never gets an orchestrator (the route and `ensureOrchestrator` refuse, 409). |
+| N2 | How does the rail show it? | One section of its own inside the workspace list, titled **No workspace**, dashed and muted: the sessions with the usual rows, their archived ones and PR reviews, search and its own collapse state, and none of a workspace row's parts (lead card, change picker, totals, drag, rename). |
+| N3 | What about an install whose `scopes.json` already has "Scratch"? | No migration: the scope is recognised by its path, so its tree disappears from the workspace list and its sessions (an orchestrator one included) show in the new section. |
+
 ## 14. Implementation status (0.1)
 
 Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence):
@@ -554,7 +562,7 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Sessions: create/resume/rename/archive/delete, streaming, tool cards, thinking, stop, steering, follow-ups | shipped |
 | Questions (`ask_user`, blocking) and tool approvals (once/session/always/deny, deny list) | shipped |
 | Presets (Default, Code reviewer, Developer, Explorer, Orchestrator) + editor, skills, model/effort pickers | shipped |
-| Scopes (repo/folder/Scratch), app clones, worktrees, push guard, git state | shipped |
+| Scopes (repo/folder, plus the app's own private folder for sessions with no workspace), app clones, worktrees, push guard, git state | shipped |
 | Orchestrator tools (start/message/rename/archive/list/link) + digest | shipped |
 | Sub-agents (`task`) as child sessions with cards and usage | shipped |
 | Run/Stop (`profile.json`/`run.json`, deterministic stop) | shipped |

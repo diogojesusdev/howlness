@@ -8,6 +8,7 @@ import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { findOrchestrator, launchedSessions, launchedState, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
+import { noWorkspaceSessions } from '../noWorkspace';
 import { isUnread } from '../sessionsSeen';
 import { api } from '../api';
 import { splitRepoInput, repoSearchOf, pickFolder } from '../shell';
@@ -89,11 +90,42 @@ function setExpanded(next: Record<string, boolean>) {
   }
 }
 
-// The selected repo or folder opens (it stays open after the selection moves on).
+/**
+ * Whether the "No workspace" section shows its sessions. Its own state, remembered on this machine like the repos
+ * and folders' rows: it is a section of the rail, not a workspace, so it has no row of its own.
+ */
+const NO_WORKSPACE_KEY = 'howlness.rail.noWorkspace';
+let noWorkspaceOpen = $state(readNoWorkspaceOpen());
+
+function readNoWorkspaceOpen(): boolean {
+  try {
+    const stored = localStorage.getItem(NO_WORKSPACE_KEY);
+    return stored === null ? true : stored === '1';
+  } catch {
+    return true;
+  }
+}
+
+function toggleNoWorkspace() {
+  noWorkspaceOpen = !noWorkspaceOpen;
+  try {
+    localStorage.setItem(NO_WORKSPACE_KEY, noWorkspaceOpen ? '1' : '0');
+  } catch {
+    // Storage blocked: the section still keeps its state until the window closes.
+  }
+}
+
+// The selected repo or folder opens (it stays open after the selection moves on), and so does the section its
+// session belongs to when that is the app's own folder.
 $effect(() => {
   const id = store.scopeId;
-  if (id) untrack(() => { if (expanded[id] !== true) setExpanded({ ...expanded, [id]: true }); });
+  if (!id) return;
+  untrack(() => {
+    if (internalScope?.id === id) { if (!noWorkspaceOpen) toggleNoWorkspace(); }
+    else if (expanded[id] !== true) setExpanded({ ...expanded, [id]: true });
+  });
 });
+
 /** Scopes whose archived sessions are showing. */
 let archivedOpen = $state<Record<string, boolean>>({});
 let reviewsOpen = $state<Record<string, boolean>>({});
@@ -152,8 +184,18 @@ const reviewsByScope = $derived.by(() => {
   return map;
 });
 
+/**
+ * The app's own folder: where the sessions that belong to no repo or folder run. It is a real scope (artifacts,
+ * My Notes, memory and terminals are keyed by a scope id) but never a workspace, so it gets no row and no
+ * orchestrator — the rail shows its sessions in a section of their own.
+ */
+const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.internal === true) ?? null);
+
+/** The repos and folders the rail lists, in the user's order: the app's own folder is not one of them. */
+const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal).length);
+
 const scopes = $derived.by(() => {
-  const list = store.app?.scopes ?? [];
+  const list = (store.app?.scopes ?? []).filter((scope) => !scope.internal);
   if (!query.trim()) return list;
   return list.filter((scope) => matches(`${scope.label} ${scope.host ?? ''} ${scope.repo ?? ''} ${scope.path}`)
     || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
@@ -166,6 +208,17 @@ function matches(text: string): boolean {
   const haystack = text.toLowerCase();
   return words.every((word) => haystack.includes(word));
 }
+
+/** The sessions that belong to no repo or folder, split the way the "No workspace" section shows them. */
+const noWorkspace = $derived(noWorkspaceSessions(
+  store.app?.sessions ?? [],
+  internalScope?.id ?? null,
+  internalScope ? sessionOrder[internalScope.id] : undefined,
+  query,
+));
+const noWorkspaceCount = $derived(noWorkspace.live.length + noWorkspace.reviews.length + noWorkspace.archived.length);
+/** Shown while it holds a session (a search narrows that), and while the user is working in it. */
+const showNoWorkspace = $derived(!!internalScope && (noWorkspaceCount > 0 || store.scopeId === internalScope.id));
 
 const archivedByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
@@ -423,6 +476,8 @@ async function add(pickedFolder?: string) {
 async function newTopLevel() {
   if (newBusy) return;
   newBusy = true;
+  // The new session shows under "No workspace": open the section, even when that scope was already selected.
+  if (!noWorkspaceOpen) toggleNoWorkspace();
   try {
     await store.newTopLevelSession();
   } catch (error) {
@@ -484,6 +539,9 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
       await store.archiveSession(session.id, false);
     }
     if (kind === 'delete') await store.deleteSession(session.id);
+  } catch (error) {
+    // A lead cannot be deleted or archived; say why instead of failing silently.
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busyId = null;
   }
@@ -856,7 +914,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
 <div class="ws-top hz-scopes">
   <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
-  <Button variant="primary" class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session with no repo or folder: it runs in the app's own Scratch folder" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
+  <Button variant="primary" class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
     {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
     New Session
   </Button>
@@ -877,7 +935,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     </span>
   </div>
 
-  {#if (store.app?.scopes.length ?? 0) > 3}
+  {#if workspaceCount > 3}
     <div class="hz-search-wrap">
       <Icon name="search" size={13} />
       <Input type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions" oninput={(event) => (query = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} class="hz-search" />
@@ -954,8 +1012,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       <span class="ws-faint small">Reconnecting to the engine…</span>
       <Button size="sm" title="Ask the engine for your repos and folders again" onclick={() => void store.retryState()}>Retry</Button>
     </div>
-  {:else if (store.app?.scopes.length ?? 0) === 0 && !adding}
-    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a top-level session with <strong>+ New Session</strong>.</p>
+  {:else if workspaceCount === 0 && !adding}
+    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a session that belongs to no workspace with <strong>+ New Session</strong>.</p>
   {/if}
 
   <ul class="hz-scope-list">
@@ -1210,10 +1268,88 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {/if}
       </li>
     {/each}
+
+    <!-- The sessions that belong to no repo or folder: a section of their own, never a workspace row with a
+         lead, a change picker, totals or a drag handle. -->
+    {#if internalScope && showNoWorkspace}
+      {@const id = internalScope.id}
+      <li class="hz-none" class:on={store.scopeId === id}>
+        <div class="hz-none-head">
+          <button type="button" class="hz-scope-caret" aria-expanded={noWorkspaceOpen}
+            aria-label={`${noWorkspaceOpen ? 'Hide' : 'Show'} the sessions with no workspace`} onclick={toggleNoWorkspace}>
+            <Icon name={noWorkspaceOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+          </button>
+          <button type="button" class="hz-none-name" aria-expanded={noWorkspaceOpen}
+            title="Sessions that belong to no repo or folder: they run in the app's own private folder" onclick={toggleNoWorkspace}>
+            <span class="hz-scope-icon" aria-hidden="true"><Icon name="circle-dashed" size={14} /></span>
+            <span class="hz-scope-name">No workspace</span>
+            {#if noWorkspace.live.length > 0}<span class="hz-sess-count" title={`${noWorkspace.live.length} session${noWorkspace.live.length === 1 ? '' : 's'}`}>{noWorkspace.live.length}</span>{/if}
+          </button>
+        </div>
+        {#if noWorkspaceOpen}
+          <ul class="hz-sess-list hz-none-list" aria-label="Sessions with no workspace">
+            {#each noWorkspace.live as session (session.id)}
+              {@render sessionRow(id, session)}
+            {/each}
+            {#if noWorkspace.reviews.length > 0}
+              <li class="hz-sess-archived">
+                <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[id] || !!query.trim()}
+                  onclick={() => (reviewsOpen = { ...reviewsOpen, [id]: !reviewsOpen[id] })}>
+                  <Icon name={reviewsOpen[id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
+                  <span>PR reviews</span>
+                  <span class="hz-sess-count">{noWorkspace.reviews.length}</span>
+                </button>
+              </li>
+              {#if reviewsOpen[id] || query.trim()}
+                {#each noWorkspace.reviews as session (session.id)}
+                  {@render sessionRow(id, session)}
+                {/each}
+              {/if}
+            {/if}
+            {#if noWorkspace.archived.length > 0}
+              <li class="hz-sess-archived">
+                <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[id]}
+                  onclick={() => (archivedOpen = { ...archivedOpen, [id]: !archivedOpen[id] })}>
+                  <Icon name={archivedOpen[id] ? 'chevron-down' : 'chevron-right'} size={11} />
+                  <span>Archived</span>
+                  <span class="hz-sess-count">{noWorkspace.archived.length}</span>
+                </button>
+                <button type="button" class="hz-archived-clear" disabled={bulkBusy === id}
+                  aria-label={`Delete all ${noWorkspace.archived.length} archived session${noWorkspace.archived.length === 1 ? '' : 's'} with no workspace`}
+                  title="Delete all archived sessions with no workspace"
+                  onclick={() => void deleteArchived(internalScope, noWorkspace.archived, id, 'No workspace')}>
+                  {#if bulkBusy === id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}
+                </button>
+              </li>
+              {#if archivedOpen[id]}
+                {#each noWorkspace.archived as session (session.id)}
+                  {@render sessionRow(id, session, true)}
+                {/each}
+              {/if}
+            {/if}
+            {#if noWorkspace.live.length + noWorkspace.reviews.length === 0 && noWorkspace.archived.length === 0}
+              <li class="ws-faint small hz-group-empty">No session. Start one with <strong>+ New Session</strong>.</li>
+            {/if}
+          </ul>
+        {/if}
+      </li>
+    {/if}
   </ul>
 </div>
 
 <style>
+  /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as
+     something else than a repo or folder row from the first glance. */
+  .hz-none { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  .hz-none-head { display: flex; align-items: stretch; min-width: 0; border: 1px dashed var(--border-strong); background: rgba(240, 228, 212, 0.03); }
+  .hz-none.on > .hz-none-head { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+  .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+  .hz-none-name:hover, .hz-none.on .hz-none-name { color: var(--text); }
+  .hz-none-name .hz-scope-name { color: inherit; font-weight: 600; font-style: italic; }
+  .hz-none-name .hz-sess-count { margin-left: auto; }
+  /* Its sessions keep the usual rows, one quiet guide line in from the section's edge */
+  .hz-none-list { border-left-style: dashed; }
+
   .hz-rail-reconnect { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }
   .hz-scope-edit { cursor: default; }
   .hz-rename-action { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }

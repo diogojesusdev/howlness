@@ -1154,7 +1154,7 @@ const kindLabel = $derived(session && !lead
         <span class="ws-key">
           <Icon name="message-square" size={13} />new session
         </span>
-        <h2>New session · {scope?.label}</h2>
+        <h2>New session · {scope?.internal ? 'No workspace' : scope?.label}</h2>
       </div>
     {:else if session}
       <div class="hz-id">

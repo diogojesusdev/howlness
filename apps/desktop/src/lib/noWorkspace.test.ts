@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionSummary } from '@howlness/protocol';
+import { noWorkspaceSessions } from './noWorkspace';
+
+const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
+  id, scopeId: 'own', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-09T10:00:00.000Z',
+  updatedAt: '2026-12-09T10:00:00.000Z', cwd: '/x', costUsd: 0, tokens: 0,
+  ...over,
+} as SessionSummary);
+
+const ids = (list: SessionSummary[]) => list.map((item) => item.id);
+
+describe('noWorkspaceSessions', () => {
+  it('keeps only the app folder\'s own sessions, split into open, reviews and archived', () => {
+    const list = [
+      session('a'),
+      session('elsewhere', { scopeId: 'work' }),
+      session('review', { kind: 'review' }),
+      session('old', { archivedAt: '2026-12-09T11:00:00.000Z' }),
+    ];
+    const split = noWorkspaceSessions(list, 'own');
+    expect(ids(split.live)).toEqual(['a']);
+    expect(ids(split.reviews)).toEqual(['review']);
+    expect(ids(split.archived)).toEqual(['old']);
+  });
+
+  it('has nothing at all when the app folder was never used', () => {
+    expect(noWorkspaceSessions([session('a')], null)).toEqual({ live: [], reviews: [], archived: [] });
+    expect(noWorkspaceSessions([], 'own')).toEqual({ live: [], reviews: [], archived: [] });
+  });
+
+  it('lists a lead an older installs made there as a row, so it stays reachable', () => {
+    const split = noWorkspaceSessions([session('orch', { kind: 'orchestrator' }), session('a')], 'own');
+    expect(ids(split.live)).toEqual(['orch', 'a']);
+  });
+
+  it('follows the rail order the user dragged the rows into', () => {
+    const list = [session('a', { createdAt: '2026-12-09T10:00:00.000Z' }), session('b', { createdAt: '2026-12-08T10:00:00.000Z' }), session('c', { createdAt: '2026-12-07T10:00:00.000Z' })];
+    expect(ids(noWorkspaceSessions(list, 'own', ['c', 'b', 'a']).live)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('narrows every list by the search words, newest updated first among reviews', () => {
+    const list = [
+      session('fix login'),
+      session('other'),
+      session('fix review', { kind: 'review', updatedAt: '2026-12-01T10:00:00.000Z' }),
+      session('fix older review', { kind: 'review', updatedAt: '2026-12-09T10:00:00.000Z' }),
+      session('fix archived', { archivedAt: '2026-12-09T10:00:00.000Z' }),
+    ];
+    expect(ids(noWorkspaceSessions(list, 'own', undefined, 'fix').live)).toEqual(['fix login']);
+    expect(ids(noWorkspaceSessions(list, 'own', undefined, 'fix').reviews)).toEqual(['fix older review', 'fix review']);
+    expect(ids(noWorkspaceSessions(list, 'own', undefined, 'fix archived').archived)).toEqual(['fix archived']);
+  });
+});

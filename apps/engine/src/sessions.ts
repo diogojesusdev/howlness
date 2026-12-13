@@ -360,6 +360,12 @@ const cleanTitle = (text: string): string => String(text ?? '')
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 /**
+ * Why the app's own folder has no orchestrator: it is where sessions that belong to no repo or folder run,
+ * so there is no workspace for one to lead. Exported so the route and the host refuse with the same words.
+ */
+export const NO_ORCHESTRATOR = 'A session with no workspace has no orchestrator';
+
+/**
  * Extra system-prompt text for a session, added by a feature module at
  * register time (OpenSpec tells tagged sessions about their change). Runs when
  * a session opens; a contributor that has nothing to say returns null.
@@ -1202,12 +1208,14 @@ export class SessionHost {
   /**
    * The workspace's orchestrator: the existing one, or a new idle session on the
    * `orchestrator` preset. The app creates it when the user or another lead first
-   * needs it, so a workspace never has two.
+   * needs it, so a workspace never has two. The app's own folder (sessions that
+   * belong to no repo or folder) is no workspace and has none, ever.
    */
   ensureOrchestrator(
     scope: Scope,
     choices: Pick<Parameters<SessionHost['create']>[0], 'model' | 'thinking' | 'mode' | 'approvals' | 'contextLimit' | 'contextTier'> = {},
   ): Promise<{ session: SessionSummary; created: boolean }> {
+    if (scope.internal) return Promise.reject(fail(NO_ORCHESTRATOR, 409));
     return this.#leads.ensure(
       `orchestrator:${scope.id}`,
       () => this.orchestratorOf(scope.id),

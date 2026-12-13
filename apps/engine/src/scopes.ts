@@ -74,6 +74,8 @@ export class ScopeStore {
     this.#scopes = Array.isArray(data.scopes) ? data.scopes.filter((s) => s?.id) : [];
     // Stored data can still carry `self`, the flag of the removed harness scope.
     for (const scope of this.#scopes) delete (scope as { self?: boolean }).self;
+    // `internal` is derived from the folder's path on every read, so a stored one would only go stale.
+    for (const scope of this.#scopes) delete (scope as { internal?: boolean }).internal;
     this.#ordered = data.ordered === true;
   }
 
@@ -93,7 +95,16 @@ export class ScopeStore {
       }
     }
     if (out.kind === 'repo') out = { ...out, clone: this.#cloneOf(out) };
-    return out;
+    // Last, so no feature's decoration can drop it: the app's own folder is never a normal workspace.
+    return this.isInternal(out) ? { ...out, internal: true } : out;
+  }
+
+  /**
+   * Whether this is the app's own folder (sessions that belong to no repo or folder). It is matched by its
+   * path, so a `scopes.json` written before the rail hid it — with a label like "Scratch" — needs no migration.
+   */
+  isInternal(scope: Pick<Scope, 'path'>): boolean {
+    return !!scope.path && normalizePath(scope.path) === normalizePath(paths.scratch());
   }
 
   #cloneOf(scope: Scope): ScopeClone {

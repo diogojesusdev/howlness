@@ -23,6 +23,7 @@ import {
   ChevronUp,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
   CircleDot,
   CircleHelp,
   CircleSlash,
@@ -138,6 +139,8 @@ export const ICONS = {
   'circle-dot': CircleDot,
   'circle-help': CircleHelp,
   'circle-slash': CircleSlash,
+  /** A session that belongs to no repo or folder (the rail's "No workspace" section). */
+  'circle-dashed': CircleDashed,
   'circle-x': CircleX,
   clock: Clock,
   code: Code,

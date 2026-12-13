@@ -273,10 +273,15 @@ class Store {
     }
   }
 
-  /** Opens the workspace the user last had open, else the first one; nothing when the engine has none. */
+  /**
+   * Opens the workspace the user last had open, else the first one; nothing when the engine has none. The app's own
+   * folder (sessions with no workspace) is only opened when it is the one the user had open.
+   */
   async openRememberedScope(): Promise<void> {
     const lastScope = localStorage.getItem('howlness.scope');
-    const scope = this.app?.scopes.find((s) => s.id === lastScope) ?? this.app?.scopes[0] ?? null;
+    const scope = this.app?.scopes.find((s) => s.id === lastScope)
+      ?? this.app?.scopes.find((s) => !s.internal)
+      ?? null;
     if (scope) await this.selectScope(scope.id);
     else this.loading = false;
   }
@@ -1824,9 +1829,9 @@ class Store {
   }
 
   /**
-   * A session that belongs to no repo or folder ("+ New" at the top of the rail):
-   * it runs in the app's own Scratch folder, which is created and listed the first
-   * time it is used.
+   * A session that belongs to no repo or folder ("+ New Session" at the top of the rail):
+   * it runs in the app's own private folder, which the engine creates the first time it is
+   * used. The rail shows it under "No workspace", never as a repo or folder of its own.
    */
   async newTopLevelSession(): Promise<void> {
     const scope = await api.post<Scope>('/api/scopes/scratch', {});
@@ -1838,7 +1843,7 @@ class Store {
     await api.del(`/api/scopes/${id}`);
     await this.refreshState();
     if (this.scopeId === id) {
-      const next = this.app?.scopes[0] ?? null;
+      const next = this.app?.scopes.find((scope) => !scope.internal) ?? null;
       if (next) await this.selectScope(next.id);
       else {
         this.scopeId = null;

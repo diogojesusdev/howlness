@@ -754,8 +754,9 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
   per OpenSpec folder (`<dataDir>/openspec/memory/`) and was later generalized — see §4.17.
 - **Who sees it:** every session of the scope gets `<agent_memory>` (the rules and the notes, highest priority first)
   through `addPromptContributor` when it opens, and the four tools through `addToolHostContributor`. This is universal:
-  a plain folder, an OpenSpec folder, a tagged session and an untagged one all get it. Scope-less sessions (Scratch) do
-  not. MAI re-sent the list before every message; here it is the list when the session opened, and the text says
+  a plain folder, an OpenSpec folder, a tagged session and an untagged one all get it — a session with no repo or folder
+  included, because it runs in the app's own private folder, which is a scope like any other. MAI re-sent the list before
+  every message; here it is the list when the session opened, and the text says
   `memory_list` shows it now. Copilot CLI sessions (no howlness tools yet, §4.6) get the list read-only with a pointer
   to the tab.
 - **Semantics kept from MAI:** `MEMORY_PRIORITIES` low/normal/high, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same
@@ -1026,7 +1027,7 @@ and the feature now only contributes it.
   the old directory can be deleted by hand.
 - **Universal, not opt-in.** `main.ts` owns the `ScopeMemory` and the `MemoryTurns`, and registers a prompt contributor
   and a tool-host contributor on the session store with no filter: every non-null scope gets `<agent_memory>` and the
-  four tools, OpenSpec folder or not. A scope with no session of its own (Scratch) gets neither, as before.
+  four tools, OpenSpec folder or not — the app's own private folder (the sessions with no workspace) included.
   `scopes.use({ removed })` deletes the scope's file. Copilot CLI sessions still see the list read-only.
 - **Routes and events.** `GET/POST /api/scopes/:id/memory`, `PUT/DELETE /api/scopes/:id/memory/:memoryId`, publishing
   `memory.changed` (`EngineEvent`, carrying the scope id) instead of overloading `openspec.changed`. The
