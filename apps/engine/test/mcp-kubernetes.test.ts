@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import {
   ensureKubernetesMcp,
+  findNpmCli,
+  NPM_MISSING,
   installKubernetesPreset,
   KUBERNETES_DISABLED_TOOLS,
   kubeconfigFile,
@@ -107,5 +109,38 @@ describe('Kubernetes MCP preset', () => {
     expect(copilotMcpServers(cwd).map((server) => server.name)).toEqual([]);
     const asked = copilotMcpServers(cwd, ['kubernetes']);
     expect(asked).toEqual([expect.objectContaining({ name: 'kubernetes', command: binary, args: [] })]);
+  });
+});
+
+describe('finding npm', () => {
+  const cli = (dir: string) => path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+
+  it('finds the script next to a plain Node binary', () => {
+    const dir = path.join('C:', 'node');
+    const found = findNpmCli({ execPath: path.join(dir, 'node.exe'), env: { PATH: '' }, exists: (file) => file === cli(dir) });
+    expect(found).toBe(cli(dir));
+  });
+
+  it('finds it through an npm.cmd on PATH when the running binary is Electron (no npm beside it)', () => {
+    const electron = path.join('C:', 'Apps', 'howlness', 'howlness.exe');
+    const nodeDir = path.join('C:', 'Program Files', 'nodejs');
+    const found = findNpmCli({
+      execPath: electron,
+      env: { PATH: ['C:\\Windows', nodeDir].join(path.delimiter) },
+      platform: 'win32',
+      exists: (file) => file === path.join(nodeDir, 'npm.cmd') || file === cli(nodeDir),
+    });
+    expect(found).toBe(cli(nodeDir));
+  });
+
+  it('finds the Unix layout, with npm under ../lib next to bin/', () => {
+    const script = path.join('/usr', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    const found = findNpmCli({ execPath: path.join('/usr', 'bin', 'node'), env: {}, platform: 'linux', exists: (file) => path.normalize(file) === path.normalize(script) });
+    expect(path.normalize(found ?? '')).toBe(path.normalize(script));
+  });
+
+  it('returns null when there is no npm, and the install says what is missing', async () => {
+    expect(findNpmCli({ execPath: 'C:\\x\\app.exe', env: { PATH: '' }, exists: () => false })).toBeNull();
+    expect(NPM_MISSING).toMatch(/Install Node\.js/);
   });
 });

@@ -83,14 +83,47 @@ export function kubernetesServerConfig(input: { binary: string; kubeconfig?: str
   };
 }
 
-/** Node ships npm next to itself; `npm.cmd` cannot start without a shell on Windows. */
+export const NPM_MISSING = 'npm was not found: howlness looked next to its own Node and on PATH. Install Node.js (nodejs.org) or put npm on PATH, then install again.';
+
+/** Where a Node install keeps npm's script, relative to the folder holding `node` (Windows) or `bin/` (Unix). */
+const NPM_CLI = [
+  path.join('node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.join('..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+];
+
+/**
+ * npm's own script, found without starting `npm` itself (`npm.cmd` cannot be spawned without a shell on Windows, and a
+ * bare `npm` is not there at all under the desktop app, whose Node is Electron's). Looks next to the running binary,
+ * next to `HOWLNESS_NODE`, then in every PATH folder that holds `npm`/`npm.cmd`. Null when there is none.
+ */
+export function findNpmCli(options: {
+  execPath?: string;
+  env?: Record<string, string | undefined>;
+  exists?: (file: string) => boolean;
+  platform?: string;
+} = {}): string | null {
+  const exists = options.exists ?? fs.existsSync;
+  const env = options.env ?? process.env;
+  const dirs: string[] = [path.dirname(options.execPath ?? process.execPath)];
+  if (env.HOWLNESS_NODE?.trim()) dirs.push(path.dirname(env.HOWLNESS_NODE.trim()));
+  const names = (options.platform ?? process.platform) === 'win32' ? ['npm.cmd', 'npm.exe', 'npm'] : ['npm'];
+  for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)) {
+    if (names.some((name) => exists(path.join(dir, name)))) dirs.push(dir);
+  }
+  for (const dir of dirs) {
+    for (const relative of NPM_CLI) {
+      const file = path.join(dir, relative);
+      if (exists(file)) return file;
+    }
+  }
+  return null;
+}
+
 function npmCommand(): { command: string; prefix: string[] } {
-  const base = path.dirname(process.execPath);
-  const cli = [
-    path.join(base, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    path.join(base, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-  ].find((file) => fs.existsSync(file));
-  return cli ? { command: process.execPath, prefix: [cli] } : { command: 'npm', prefix: [] };
+  const cli = findNpmCli();
+  if (!cli) throw new Error(NPM_MISSING);
+  // The running binary is Node (or Electron as Node: `exec` adds ELECTRON_RUN_AS_NODE for it).
+  return { command: process.execPath, prefix: [cli] };
 }
 
 const defaultRunner: Runner = (command, args, options) => exec(command, args, { timeoutMs: options.timeoutMs });
