@@ -43,6 +43,8 @@ export class TerminalView {
   /** The title the shell set with an escape sequence, shown when the user has not named the terminal. */
   shellTitle = $state('');
   connected = $state(false);
+  /** The shell has printed something. A shell that is still starting (a slow profile, a busy machine) shows a blank screen until it does. */
+  hasOutput = $state(false);
   /** Output arrived while another terminal was showing. */
   unread = $state(false);
   visible = false;
@@ -172,6 +174,7 @@ export class TerminalView {
       }
       if (message.type === 'output') {
         this.term.write(message.data);
+        this.hasOutput = true;
         if (!this.visible) this.unread = true;
       } else if (message.type === 'exit') {
         this.exitCode = message.code;

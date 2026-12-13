@@ -247,6 +247,8 @@ function profileLabel(id: string): string {
           <Chip tone={activeView.exitCode === 0 ? 'info' : 'err'} title="The shell has exited">exited {activeView.exitCode}</Chip>
         {:else if activeView && !activeView.connected}
           <Chip tone="warn" title="Reconnecting to the engine">reconnecting</Chip>
+        {:else if activeView && !activeView.hasOutput}
+          <Chip tone="info" title="The shell has not printed anything yet: a slow profile or a busy machine makes it take a few seconds">starting…</Chip>
         {/if}
         <span class="ws-faint small hl-term-cwd" title={active?.cwd}>{active?.cwd ?? ''}</span>
         {@render newButtons('sm')}
