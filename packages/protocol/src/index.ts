@@ -1775,6 +1775,15 @@ export interface ToolImage {
   name: string;
 }
 
+/** One setting of a session that changed: the trace the thread keeps of it. */
+export interface ConfigChange {
+  field: 'model' | 'effort' | 'context';
+  from: string | null;
+  to: string;
+  /** false: the running turn keeps the old value and the new one applies from the next prompt. */
+  applied: boolean;
+}
+
 export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }
   | { kind: 'assistant'; id: string; at: string; text: string; model?: string; }
@@ -1787,7 +1796,8 @@ export type TimelineItem =
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
   | { kind: 'error'; id: string; at: string; text: string; }
-  | { kind: 'compaction'; id: string; at: string; summary?: string; };
+  | { kind: 'compaction'; id: string; at: string; summary?: string; }
+  | { kind: 'config'; id: string; at: string; changes: ConfigChange[]; };
 
 export interface SessionMetrics {
   contextTokens: number;
@@ -1996,6 +2006,7 @@ export type EngineEvent =
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
+  | { type: 'config'; sessionId: string; seq: number; at: string; changes: ConfigChange[]; }
   | { type: 'queue'; sessionId: string; seq: number; at: string; steering: string[]; items: QueuedMessage[]; }
   | { type: 'plan'; sessionId: string; seq: number; at: string; plan: SessionPlan; }
   | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }

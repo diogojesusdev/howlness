@@ -835,6 +835,10 @@ class Store {
         }
         return;
       }
+      case 'config': {
+        if (isSelected) this.appendItem({ kind: 'config', id: `cf_${event.seq}`, at: event.at, changes: event.changes });
+        return;
+      }
       case 'links': {
         if (isSelected) {
           this.appendItem({ kind: 'links', id: `l_${event.seq}`, at: event.at, sessionIds: event.sessionIds, note: event.note });
@@ -1243,6 +1247,17 @@ class Store {
       this.picks = { ...this.picks, [kind]: options.from !== undefined ? options.from : before };
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /**
+   * Applies the model picked mid-turn for "the next prompt" right now: the same stop, switch and continue the
+   * mid-turn dialog's interrupt choice does.
+   */
+  async applyPendingModelNow(): Promise<void> {
+    const session = this.session(this.sessionId);
+    if (!session?.pendingModel) return;
+    this.modelSwitch = { from: session.model ?? null, to: session.pendingModel };
+    await this.resolveModelSwitch('interrupt');
   }
 
   /** Cancels a mid-turn model switch: the model stays the one that was running. */

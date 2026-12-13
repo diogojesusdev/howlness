@@ -1,6 +1,7 @@
 <script lang="ts">
 import Input from '../ui/Input.svelte';
 import Tab from '../ui/Tab.svelte';
+import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ModelInfo, SessionMode } from '@howlness/protocol';
 import { contextTiers, fmtContext, shortModel } from '../format';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
@@ -21,6 +22,9 @@ let presetTabs = $state<OriginTabs>({ current: 'workspace', chosen: null });
 let skillTabs = $state<OriginTabs>({ current: 'workspace', chosen: null });
 
 const preset = $derived(store.presets.find((item) => item.id === store.picks.presetId) ?? store.presets[0] ?? null);
+/** A model picked mid-turn that waits for the next prompt: the running turn is still on the old one. */
+const pendingModel = $derived(store.session(store.sessionId)?.pendingModel ?? null);
+
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
 const thinking = $derived(store.picks.thinking || 'high');
 const mode = $derived(store.picks.mode || 'normal');
@@ -198,11 +202,14 @@ async function chooseModel(item: ModelInfo) {
   {/if}
 
   <div class="hl-picker hl-picker-model">
-    <button type="button" class="hl-picker-btn" class:on={open === 'model'} title="Model" onclick={() => toggle('model')}>
+    <button type="button" class="hl-picker-btn" class:on={open === 'model'} title={pendingModel ? 'Model: this one applies from your next prompt, the running turn stays on the old one' : 'Model'} onclick={() => toggle('model')}>
       {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
-      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
+      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}{#if pendingModel} · next prompt{/if}</span>
       <Icon name="chevron-down" size={11} class="hl-picker-caret" />
     </button>
+    {#if pendingModel && store.session(store.sessionId)?.state === 'running'}
+      <Button size="sm" icon="play" title="Stop the running turn, switch to this model and continue where it stopped" onclick={() => void store.applyPendingModelNow()}>Apply now</Button>
+    {/if}
     {#if open === 'model'}
       <div class="hl-picker-pop" role="menu" use:fitPicker>
         <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />

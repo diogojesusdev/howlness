@@ -35,6 +35,7 @@ async function harness() {
   const scope: Scope = { id: 'scope_models', kind: 'folder', label: 'models', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
   const selected: string[] = [];
   const closed: string[] = [];
+  const appended: unknown[] = [];
   const fakeSession = {
     id: 'copilot-session-1',
     currentModelId: () => selected.at(-1) ?? 'model-a',
@@ -52,7 +53,7 @@ async function harness() {
   };
   const host = new SessionHost({
     hub: new EventHub(),
-    timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
+    timeline: { append: (_id: string, item: unknown) => void appended.push(item), list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
     models: {} as never,
@@ -68,8 +69,37 @@ async function harness() {
     attachments: { textOf: async () => null } as never,
     secrets: { names: () => [] } as never,
   });
-  return { host, scope, selected, closed };
+  return { host, scope, selected, closed, appended };
 }
+
+describe('the trace of a setting change', () => {
+  const traces = (appended: unknown[]) => appended.filter((item) => (item as { kind?: string }).kind === 'config').map((item) => (item as { changes: unknown[] }).changes);
+
+  it('records a model change that applies at once, and one that waits for the next prompt', async () => {
+    const { host, scope, appended } = await harness();
+    const created = await host.create({ scope, title: 'trace', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+
+    await host.configure(created.record.id, { model: 'copilot/model-b' });
+    expect(traces(appended)).toEqual([[{ field: 'model', from: 'copilot/model-a', to: 'copilot/model-b', applied: true }]]);
+
+    await host.configure(created.record.id, { model: 'copilot/model-a', modelTiming: 'defer' });
+    expect(traces(appended).at(-1)).toEqual([{ field: 'model', from: 'copilot/model-b', to: 'copilot/model-a', applied: false }]);
+
+    // The next prompt applies it, and the thread says so.
+    await host.message(created.record.id, 'Go on.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(traces(appended).at(-1)).toEqual([{ field: 'model', from: 'copilot/model-b', to: 'copilot/model-a', applied: true }]);
+    await host.dispose();
+  }, 60_000);
+
+  it('records nothing when the pick is the value the session already has', async () => {
+    const { host, scope, appended } = await harness();
+    const created = await host.create({ scope, title: 'same', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    await host.configure(created.record.id, { model: 'copilot/model-a' });
+    expect(traces(appended)).toEqual([]);
+    await host.dispose();
+  }, 60_000);
+});
 
 describe('model timing', () => {
   it('applies a deferred model to the next prompt, not to the turn it was picked in', async () => {

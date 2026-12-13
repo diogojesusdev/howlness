@@ -6,6 +6,7 @@ import type {
   ApprovalMode,
   ApprovalPolicy,
   AttachmentRef,
+  ConfigChange,
   BackendCapabilities,
   BackendId,
   ChatPayload,
@@ -1641,6 +1642,13 @@ export class SessionHost {
     }
   }
 
+  /** Records, in the thread and for whoever is watching it, that a setting of the session changed. */
+  #appendConfig(sessionId: string, changes: ConfigChange[]): void {
+    if (changes.length === 0) return;
+    this.#timeline.append(sessionId, { kind: 'config', id: timelineItemId('cf'), at: nowIso(), changes });
+    this.#hub.publish({ type: 'config', sessionId, changes });
+  }
+
   #appendLinks(sessionId: string, sessionIds: string[], note: string): void {
     this.#timeline.append(sessionId, { kind: 'links', id: timelineItemId('l'), at: nowIso(), sessionIds, note });
     this.#hub.publish({ type: 'links', sessionId, sessionIds, note });
@@ -2497,7 +2505,9 @@ export class SessionHost {
         await live.session.setModel(capped as never);
         record.contextWindow = (capped as { contextWindow?: number }).contextWindow ?? record.contextWindow ?? null;
       }
+      const previous = record.model;
       record.model = reference;
+      if (previous !== reference) this.#appendConfig(record.id, [{ field: 'model', from: previous ?? null, to: reference, applied: true }]);
     } catch (error) {
       this.#hub.publish({
         type: 'notice',
@@ -3499,6 +3509,8 @@ export class SessionHost {
   ): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    const before = { model: record.model, thinking: record.thinking, contextLimit: record.contextLimit ?? null, contextTier: record.contextTier ?? null };
+    const changes: ConfigChange[] = [];
     if (patch.contextLimit !== undefined || patch.contextTier !== undefined) {
       const current = this.#live.get(sessionId);
       if (current?.running) throw fail('Stop the current turn before changing context size.', 409);
@@ -3608,6 +3620,17 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
+    if (patch.thinking && record.thinking !== before.thinking) changes.push({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
+    if (patch.model && (record.model !== before.model || record.pendingModel)) {
+      const deferred = record.pendingModel ?? null;
+      const to = deferred ?? record.model;
+      if (to && to !== before.model) changes.push({ field: 'model', from: before.model ?? null, to: to, applied: !deferred });
+    }
+    if ((record.contextLimit ?? null) !== before.contextLimit || (record.contextTier ?? null) !== before.contextTier) {
+      const label = (limit: number | null, tier: string | null) => tier ?? (limit ? `${limit.toLocaleString('en-US')} tokens` : 'model maximum');
+      changes.push({ field: 'context', from: label(before.contextLimit, before.contextTier), to: label(record.contextLimit ?? null, record.contextTier ?? null), applied: true });
+    }
+    this.#appendConfig(sessionId, changes);
     if (patch.model || patch.thinking || patch.contextLimit !== undefined || patch.contextTier !== undefined) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();

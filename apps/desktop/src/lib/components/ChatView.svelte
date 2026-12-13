@@ -460,6 +460,9 @@ const firstPrompt = $derived.by(() => {
   return item ? item.text.trim() : '';
 });
 
+/** A setting's value as the thread's trace row says it: a model by its short name. */
+const configLabel = (field: string, value: string) => (field === 'model' ? shortModel(value) : value);
+
 /** What this session was first asked: the header has no second line for it, so it is the title's tooltip. */
 const askedLine = $derived(firstLine(firstPrompt));
 
@@ -1351,6 +1354,10 @@ const kindLabel = $derived(session && !lead
                 </div>
               </div>
             </div>
+          {:else if item.kind === 'config'}
+            <div class="ws-faint small hl-config-trace" title={new Date(item.at).toLocaleString()}>
+              {#each item.changes as change, index (change.field)}{index > 0 ? ' · ' : '— '}{change.field} {change.from ? `${configLabel(change.field, change.from)} → ` : ''}{configLabel(change.field, change.to)}{change.applied ? '' : ' (from the next prompt)'}{/each} —
+            </div>
           {:else if item.kind === 'compaction'}
             <div class="ws-faint small hl-compaction">— context compacted —</div>
           {:else if item.kind === 'error'}
@@ -1685,6 +1692,7 @@ const kindLabel = $derived(session && !lead
   :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
   :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-compaction { text-align: center; padding: 4px; }
+  .hl-config-trace { text-align: center; padding: 4px; }
   .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { color: var(--muted); }
