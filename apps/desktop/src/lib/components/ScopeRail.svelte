@@ -19,6 +19,7 @@ import CollapseToggle from '../ui/CollapseToggle.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
+import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
@@ -1105,10 +1106,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-name">{scope.label}</span>
+              {#if scope.openspec}<OpenSpecTag info={scope.openspec} />{/if}
               {#if spend > 0}
                 <span class="hz-scope-cost" title={`Estimated spend of this workspace: every session it ran, archived ones included`}>{fmtUsdCents(spend)}</span>
               {/if}
-              {#if scope.openspec?.storeId}<span class="hz-os-badge" title={`OpenSpec store ${scope.openspec.storeId} · ${scope.openspec.activeChanges} active change${scope.openspec.activeChanges === 1 ? '' : 's'}`}>spec</span>{/if}
               {#if !showSessions && countUnread(sessions, store.seenSessions(scope.id)) > 0}
                 {@const n = countUnread(sessions, store.seenSessions(scope.id))}
                 <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
@@ -1378,9 +1379,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-rename-action { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
   .hz-rename-action:hover:not(:disabled), .hz-rename-action:focus-visible { color: var(--primary); background: rgba(240, 228, 212, 0.1); }
   .hz-rename-action:disabled { opacity: .5; cursor: default; }
-
-  /* An OpenSpec planning store (the folder has .openspec-store/store.yaml). */
-  .hz-os-badge { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); }
 
   /* What the whole workspace has cost, to the cent, so two of them can be compared at a glance. */
   .hz-scope-cost { flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }

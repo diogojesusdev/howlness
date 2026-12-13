@@ -21,6 +21,7 @@ import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
+import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
@@ -251,6 +252,7 @@ $effect(() => {
       {scope?.kind === 'repo' ? 'Repo' : scope?.internal ? 'No workspace' : 'Folder'}
     </span>
     <h2 class="hz-name">{scope?.internal ? 'No workspace' : scope?.label}</h2>
+    {#if scope?.openspec}<OpenSpecTag info={scope.openspec} size={12} />{/if}
     {#if scope?.path}
       <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
     {/if}
