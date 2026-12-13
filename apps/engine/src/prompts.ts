@@ -11,6 +11,7 @@ export const NEXT_STEPS_GUIDANCE = 'Use suggest_next_steps before your final rep
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
   'Rich blocks are fenced code blocks whose info string is howl-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
+  'Always write them as a fence, exactly like this tabs block (the fence lines are alone on their lines):\n```howl-tabs\n=== Overview\nOne paragraph.\n=== Data\n| Name | Value |\n|---|---|\n| a | 1 |\n```\nNever write <howl-tabs>…</howl-tabs> or any other <howl-…> tags: they are not rendered and show as plain text.',
   '- howl-code: a code excerpt. Keys: title, lang, why, file (path or path:10-40). With file and no body, the app reads the lines from the session folder and shows them right away (folded past 12 lines, with an Open in Files button): use that, instead of pasting the lines yourself, when the lines are the point of the answer. Otherwise a link is enough.',
   '- howl-diff: a unified diff. Keys: title, file, why.',
   '- howl-tasks: a checklist. Keys: title. Body lines like "- [ ] 1.1 Title" ("[x]" done, "[~]" in progress, "[!]" blocked), "## Group" headings, indented detail lines.',

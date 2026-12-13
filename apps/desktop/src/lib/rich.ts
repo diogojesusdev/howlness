@@ -27,6 +27,9 @@ export interface TabPane {
 
 /** `mai-` is the old prefix: sessions saved before the rename still draw. */
 const OPEN = /^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)\s*$/;
+/** Models sometimes write `<howl-tabs title="x">…</howl-tabs>` instead of a fence: accepted as the same block. */
+const TAG_OPEN = /<(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)((?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*)\s*>/i;
+const TAG_ATTR = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
 /**
@@ -48,7 +51,19 @@ export function parseRich(input: string): Segment[] {
   for (let index = 0; index < lines.length; index += 1) {
     const opening = OPEN.exec(lines[index] ?? '');
     if (!opening) {
-      text.push(lines[index] ?? '');
+      const line = lines[index] ?? '';
+      const tag = TAG_OPEN.exec(line);
+      const tagged = tag ? readTag(lines, index, tag) : null;
+      if (!tag || !tagged) {
+        text.push(line);
+        continue;
+      }
+      const before = line.slice(0, tag.index);
+      if (before.trim()) text.push(before);
+      flush();
+      segments.push({ type: 'block', block: tagged.block });
+      index = tagged.end;
+      if (tagged.after.trim()) text.push(tagged.after);
       continue;
     }
     const fence = opening[1]!;
@@ -73,6 +88,30 @@ export function parseRich(input: string): Segment[] {
   }
   flush();
   return segments;
+}
+
+/** The block of a `<howl-kind>` tag opened on `lines[index]`, with the text left after its closing tag; null while unclosed. */
+function readTag(lines: string[], index: number, tag: RegExpExecArray): { block: RichBlock; end: number; after: string } | null {
+  const kind = tag[1]!.toLowerCase() as RichKind;
+  const close = new RegExp(`</(?:howl|mai)-${kind}\\s*>`, 'i');
+  const first = (lines[index] ?? '').slice(tag.index + tag[0].length);
+  const body: string[] = [];
+  let piece = first;
+  for (let cursor = index; cursor < lines.length; cursor += 1) {
+    if (cursor > index) piece = lines[cursor] ?? '';
+    const end = close.exec(piece);
+    if (end) {
+      if (piece.slice(0, end.index).trim() || body.length === 0) body.push(piece.slice(0, end.index));
+      const block = toBlock(kind, body.length && !body[0]!.trim() ? body.slice(1) : body);
+      for (const attr of tag[2]!.matchAll(TAG_ATTR)) {
+        const key = attr[1]!.toLowerCase();
+        if (!(key in block.meta)) block.meta[key] = attr[2] ?? attr[3] ?? attr[4] ?? '';
+      }
+      return { block, end: cursor, after: piece.slice(end.index + end[0].length) };
+    }
+    body.push(piece);
+  }
+  return null;
 }
 
 function toBlock(kind: RichKind, body: string[]): RichBlock {

@@ -1,6 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { parseFileRange, parseRich, parseTabs, parseTasks, sliceLines } from './rich';
 
+describe('parseRich with XML-style tags', () => {
+  it('reads a tabs tag with a table body like the fenced form', () => {
+    const tagged = parseRich('<howl-tabs>\n=== Index\n| Group | Ideas |\n|---|---|\n| a | b |\n=== Notes\nplain\n</howl-tabs>');
+    const fenced = parseRich('```howl-tabs\n=== Index\n| Group | Ideas |\n|---|---|\n| a | b |\n=== Notes\nplain\n```');
+    expect(tagged).toEqual(fenced);
+    expect(tagged).toHaveLength(1);
+    expect(parseTabs((tagged[0] as { block: { body: string } }).block.body).map((tab) => tab.title)).toEqual(['Index', 'Notes']);
+  });
+
+  it('takes a tag glued to the paragraph before it, and text after the closing tag', () => {
+    const segments = parseRich('Here is the map: <howl-tabs>=== One\nfirst\n=== Two\nsecond</howl-tabs> Done.');
+    expect(segments.map((segment) => segment.type)).toEqual(['text', 'block', 'text']);
+    expect((segments[0] as { text: string }).text).toBe('Here is the map: ');
+    expect((segments[2] as { text: string }).text).toBe(' Done.');
+    expect(segments[1]).toMatchObject({ block: { kind: 'tabs', body: '=== One\nfirst\n=== Two\nsecond' } });
+  });
+
+  it('turns attributes into meta and handles a one-line tag', () => {
+    const [segment] = parseRich('<howl-code title="Handler" lang=ts>const a = 1;</howl-code>');
+    expect(segment).toMatchObject({ type: 'block', block: { kind: 'code', meta: { title: 'Handler', lang: 'ts' }, body: 'const a = 1;' } });
+  });
+
+  it('leaves an unclosed tag as text while streaming', () => {
+    const segments = parseRich('Intro\n<howl-tabs>\n=== One\nfirst');
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.type).toBe('text');
+  });
+});
+
 describe('parseRich', () => {
   it('keeps plain markdown as text', () => {
     const segments = parseRich('# Title\n\nSome **bold** text.');
