@@ -25,7 +25,9 @@
 .hl-sess-row:hover { border-color: var(--border-strong); background: rgba(240, 228, 212, 0.03); }
 .hl-sess-row.needs { border-color: rgba(217, 164, 65, 0.4); }
 .hl-sess-emoji { font-size: 12px; }
-.hl-sess-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 220px; }
+/* The name takes the room its row has (the grid caps the column at what fits and the text ellipsises past that), so
+   a long name is not cut at a fixed width while the row has space left. */
+.hl-sess-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .hl-sess-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-sess-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .hl-sess-sub.amber { color: var(--warn); }
@@ -33,7 +35,9 @@
 .hl-sess-sub.red { color: var(--error); }
 .hl-sess-time { color: var(--faint); font-size: 11px; white-space: nowrap; }
 
-/* The strip both groups sit in, at the right end of the header row area. */
-.hl-head-sessions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px 16px; min-width: 0; }
+/* The strip both groups sit in, under the title row. A group is as wide as its rows need and never wider than the
+   strip; when the two do not fit side by side the second wraps to its own line (left aligned) instead of being
+   squeezed against the window's right edge. */
+.hl-head-sessions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 2px 16px; min-width: 0; }
 .hl-head-sessions > * { flex: 0 1 auto; min-width: 0; }
 .hl-head-sessions:empty { display: none; }
