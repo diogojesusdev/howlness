@@ -41,7 +41,15 @@ const sameSite = (host: string, known: Iterable<string>) => [...known].some((ent
 const NETWORK_COMMAND = /(?:^|[\s;&|(`])(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|nc|ncat|netcat|telnet|scp|sftp|ftp|ssh|rsync|Start-BitsTransfer|certutil\s+-urlcache|bitsadmin|git\s+(?:push|clone|fetch|pull|remote\s+add)|npm\s+publish)\b/i;
 const FETCHERS = /(?:^|[\s;&|(`])(?:curl|wget|nc|ncat|netcat|telnet|scp|sftp|ftp|ssh|rsync|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i;
 
-const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app|\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
+/**
+ * Where a credential lives. The app's own data folder is on the list (settings.json, `openrouter-key.bin`, sessions,
+ * notes, memory, `.builtin`), with one boundary: the `repos/` area under it is work. The harness keeps every
+ * session's worktree in `<data>/repos/worktrees/<id>/<task>`, so a path that continues into `repos/` is where the
+ * session already stands, not a secret — without the boundary every command naming its own folder read as one.
+ * The loose `.howlness` alternative (an app/config folder) gets the mirror-image guard: the `.howlness` inside
+ * `com.howlness.app` is part of that name, not a folder called `.howlness`, and matching it would undo the boundary.
+ */
+const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/]repos[\\/])|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
 
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 
@@ -74,6 +82,32 @@ export interface TaintContext {
   writableDirs?: readonly string[];
 }
 
+/** One of the session's own folders as a pattern: both slash styles, any letter case, ending on a path boundary. */
+const ownFolderPattern = (dir: string) => {
+  const slashes = dir
+    .replace(/\\/g, '/')
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\//g, '[\\\\/]');
+  return new RegExp(slashes + '(?=[\\\\/\\s"\'`;|&)]|$)', 'gi');
+};
+
+/**
+ * The command text with the session's own folders taken out.
+ *
+ * A shell command says where it is in almost every line (`cd "<worktree>" && …`), and the harness keeps every
+ * session's worktree inside the app data folder (`%APPDATA%\com.howlness.app\repos\worktrees\<id>\<task>`), whose
+ * name the secret rule matches — so without this, naming the folder the session already stands in read as "a likely
+ * secret or credential". Only those folders go, and only their path text: a path that continues into the data folder
+ * some other way (`../../openrouter-key.bin`, `sessions/index.json`), a `.env`, a `~/.ssh/…` is still there to match.
+ */
+export function withoutOwnFolders(text: string, context: TaintContext): string {
+  let out = text;
+  for (const dir of new Set([context.cwd, ...(context.writableDirs ?? [])].filter(Boolean).map((dir) => path.resolve(dir)))) {
+    out = out.replace(ownFolderPattern(dir), '<session folder>');
+  }
+  return out;
+}
+
 /**
  * Why this call needs the user because untrusted content is in the session's context, or null. Always null for a
  * clean session. `state.hosts` is what the session has already legitimately used; callers add to it on approval.
@@ -99,13 +133,17 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
   }
 
   if (SHELL.has(toolName) && command) {
-    if (SECRET_FILES.test(command)) return `${why}; the command reads a likely secret or credential`;
-    if (PERSISTENCE.test(command)) return `${why}; the command would leave something behind (shell profile, hook, scheduled task, startup entry)`;
-    if (NETWORK_COMMAND.test(command)) {
-      const hosts = hostsIn(command);
+    // The pattern rules read the command with the session's own folders taken out (see `withoutOwnFolders`): naming
+    // where you already are is neither a credential nor a host. The redirect rule below keeps the command as it was
+    // typed — it is about where a write lands, and taking the folder out would only blur that.
+    const named = withoutOwnFolders(command, context);
+    if (SECRET_FILES.test(named)) return `${why}; the command reads a likely secret or credential`;
+    if (PERSISTENCE.test(named)) return `${why}; the command would leave something behind (shell profile, hook, scheduled task, startup entry)`;
+    if (NETWORK_COMMAND.test(named)) {
+      const hosts = hostsIn(named);
       const fresh = hosts.find((host) => !sameSite(host, state.hosts));
       if (fresh) return `${why}; the command talks to ${fresh}, a host this session has not used`;
-      if (hosts.length === 0 && FETCHERS.test(command)) return `${why}; the command opens a network connection to an address that cannot be read from it`;
+      if (hosts.length === 0 && FETCHERS.test(named)) return `${why}; the command opens a network connection to an address that cannot be read from it`;
     }
     for (const match of command.matchAll(REDIRECT_TARGET)) {
       if (NULL_SINK.test(match[1]!)) continue;
