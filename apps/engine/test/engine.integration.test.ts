@@ -1495,15 +1495,18 @@ rl.on('line', (line) => {
   describe('secrets', () => {
     it('lists names only, and never the value', async () => {
       type State = { secrets: Array<{ name: string; updatedAt: string }>; max: number; store: string };
-      const created = await harness.api<State>('POST', '/api/secrets', { name: 'e2e test token', value: 'value-that-must-not-come-back' });
+      // Each workspace has its own secrets; the listing never carries a value, only the value route does (for the user).
+      const created = await harness.api<State>('POST', '/api/secrets', { name: 'e2e test token', value: 'value-that-must-not-come-back', scope: 'ws-a' });
       expect(JSON.stringify(created)).not.toContain('value-that-must-not-come-back');
       expect(created.secrets).toEqual([{ name: 'E2E_TEST_TOKEN', updatedAt: expect.any(String) }]);
       expect(created.store).toContain('secrets.json');
 
-      const listed = await harness.api<State>('GET', '/api/secrets');
+      const listed = await harness.api<State>('GET', '/api/secrets?scope=ws-a');
       expect(listed.secrets.map((secret) => secret.name)).toEqual(['E2E_TEST_TOKEN']);
+      expect((await harness.api<State>('GET', '/api/secrets?scope=ws-b')).secrets).toEqual([]);
+      expect(await harness.api<{ value: string | null }>('GET', '/api/secrets/E2E_TEST_TOKEN/value?scope=ws-a')).toEqual({ value: 'value-that-must-not-come-back' });
 
-      const removed = await harness.api<State>('DELETE', '/api/secrets/E2E_TEST_TOKEN');
+      const removed = await harness.api<State>('DELETE', '/api/secrets/E2E_TEST_TOKEN?scope=ws-a');
       expect(removed.secrets).toEqual([]);
     });
 
