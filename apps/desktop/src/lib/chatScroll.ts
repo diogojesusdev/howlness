@@ -12,12 +12,20 @@ export const BOTTOM_SLACK = 8;
 export const JUMP_SLACK = 24;
 
 /**
- * Whether to offer "jump to latest". Only when the reader has left the follow mode AND the end of the thread is really
- * out of view: a thread that fits the window, or one scrolled to its end, has nothing to jump to, whatever the follow
- * flag says (a click in the thread turns following off without moving it).
+ * Whether to offer "jump to latest": whenever the end of the thread is out of view, whatever the follow flag says.
+ * (A follow flag that is on while the view sits away from the end is a view nothing is scrolling: it needs the
+ * button as much as one the reader scrolled away. `shouldRepin` is what brings a following view back.)
  */
-export function showJumpToLatest(follow: boolean, distanceFromEnd: number, hasContent: boolean): boolean {
-  return hasContent && !follow && distanceFromEnd > JUMP_SLACK;
+export function showJumpToLatest(distanceFromEnd: number, hasContent: boolean): boolean {
+  return hasContent && distanceFromEnd > JUMP_SLACK;
+}
+
+/**
+ * Whether a following view that is not at the end must be scrolled to it now: content grew, a thread was just opened
+ * or its history just loaded. Not while the reader holds a selection in the thread (moving it would drop the selection).
+ */
+export function shouldRepin(follow: boolean, selecting: boolean, distanceFromEnd: number): boolean {
+  return follow && !selecting && distanceFromEnd > 0;
 }
 
 export interface ScrollReading {
