@@ -24,7 +24,7 @@ let busy = $state(false);
 let selected = $state<Set<string>>(new Set());
 let ran = $state<Set<string>>(new Set());
 
-const sessionChange = $derived(store.changeOfSession(store.sessionId));
+const sessionChange = $derived(store.changeOfSession(store.sessionId) ?? undefined);
 const plans = $derived(steps.map((step) => {
   const plan = planStep(step);
   return {
