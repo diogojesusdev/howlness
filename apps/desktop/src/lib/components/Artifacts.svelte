@@ -550,8 +550,8 @@ $effect(() => {
         {/if}
       </div>
       {#if isOpenspec}
-        <button type="button" class="hl-pin-tools" class:on={toolsOpen} title="Code repos, validate, OpenSpec settings and memory" onclick={() => (toolsOpen = !toolsOpen)}>
-          <Icon name="list-checks" size={12} />Code repos · Validate · Settings · Memory
+        <button type="button" class="hl-pin-tools" class:on={toolsOpen} title="Validate, OpenSpec settings and memory" onclick={() => (toolsOpen = !toolsOpen)}>
+          <Icon name="list-checks" size={12} />Validate · Settings · Memory
         </button>
         {#if branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
       {/if}

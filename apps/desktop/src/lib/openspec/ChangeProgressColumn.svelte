@@ -14,7 +14,6 @@ import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
-import WorkspaceRepos from './WorkspaceRepos.svelte';
 import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChangeLog, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
@@ -152,8 +151,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
               <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>+ New change…</strong> on the workspace in the left rail.</p>
             {:else}
               <div class="os-progress-stack">
-                <!-- The store's own setup, above any one change: while a repo is not set up every change targeting it is stuck. -->
-                <WorkspaceRepos {scopeId} compact />
                 {#if detail}
                   <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
                   </div>

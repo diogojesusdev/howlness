@@ -250,7 +250,7 @@ $effect(() => {
 });
 // A tab only OpenSpec folders have falls back to Sessions elsewhere.
 $effect(() => {
-  if (tab === 'retro' && scope && !scope.openspec) store.scopeView = 'sessions';
+  if ((tab === 'retro' || tab === 'repos') && scope && !scope.openspec) store.scopeView = 'sessions';
 });
 // "No workspace" has no capabilities of its own: its sessions follow Configure.
 $effect(() => {
@@ -362,6 +362,11 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       <Icon name="files" size={14} />{scope?.openspec ? 'OpenSpec artifacts' : 'Files'}
     </Tab>
     {#if scope?.openspec}
+      <Tab selected={tab === 'repos'} title="The code repos of this workspace: which repos its changes may work on, and how each is set up" onclick={() => (store.scopeView = 'repos')}>
+        <Icon name="git-fork" size={14} />Code repos
+      </Tab>
+    {/if}
+    {#if scope?.openspec}
       <Tab selected={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
         <Icon name="clock" size={14} />Retro
       </Tab>
@@ -430,6 +435,8 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       </div>
     {:else if tab === 'source'}
       <Lazy load={screens.source} props={{ scopeId: scope?.id ?? '', repos: git, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null, onRefresh: () => loadGit(true), onOpenSession: openSession }} />
+    {:else if tab === 'repos' && scope?.openspec}
+      <div class="hz-repos-page"><Lazy load={screens.repos} props={{ scopeId: scope.id }} /></div>
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
     {:else if tab === 'terminal'}
@@ -464,6 +471,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
+  .hz-repos-page { overflow: auto; padding: 14px 18px; max-width: 980px; min-height: 0; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */
   @media (max-width: 700px) {
