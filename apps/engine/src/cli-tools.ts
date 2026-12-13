@@ -9,7 +9,7 @@
  * sandbox: it covers pipes, chains, subshells, `bash -c`, wrappers like `sudo`/`xargs`/`watch`, here-documents and
  * the verbs a session would realistically run; it cannot see a command built from a variable or fetched from a file.
  */
-import { CLI_TOOL_MODES, type CliToolMode, type CliToolSetting } from '@howlness/protocol';
+import { CLI_TOOL_MODES, isCliToolMode, type CliToolMode, type CliToolSetting } from '@howlness/protocol';
 import { scopeCliMode } from './capability-scope.js';
 
 export type CliAccess = 'read' | 'write' | 'secret';
@@ -57,6 +57,57 @@ export function cliToolMode(settings: Record<string, CliToolSetting> | undefined
   const chosen = settings?.[id]?.mode;
   if (chosen && (CLI_TOOL_MODES as readonly string[]).includes(chosen)) return chosen;
   return cliToolDef(id)?.defaultMode ?? 'read-write';
+}
+
+/** How many identities one tool may allow: more than any machine has, so a forged list cannot grow the prompt. */
+export const MAX_ALLOWED_IDENTITIES = 24;
+
+/** A list of identity names from a request body: trimmed, de-duplicated, capped. Null when it is not such a list. */
+export function cleanIdentityList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const names: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') return null;
+    if (!item.trim()) continue;
+    const name = item.trim().slice(0, 100);
+    if (!names.includes(name)) names.push(name);
+    if (names.length >= MAX_ALLOWED_IDENTITIES) break;
+  }
+  return names;
+}
+
+/**
+ * The identities sessions may use: the stored list filtered to the ones the tool still has, or every one of them when
+ * nothing is stored (so a new machine starts with all of its GitHub accounts ticked). An empty stored list stays
+ * empty: that is the user unticking every account, and it means none may be used.
+ */
+export function resolveAllowedIdentities(stored: unknown, identities: readonly string[]): string[] {
+  if (stored === undefined || stored === null) return [...identities];
+  // A stored list that is not a list at all reads as "never set", so a corrupt setting never locks sessions out.
+  const wanted = cleanIdentityList(stored);
+  if (wanted === null) return [...identities];
+  return wanted.filter((name) => identities.includes(name));
+}
+
+/**
+ * What a `POST /api/cli-tools/:id` body may set, cleaned: the mode, the active identity (`selected`), and the
+ * identities sessions may use (`allowed`). An `allowed` that is not a list of strings is refused rather than
+ * half-applied.
+ */
+export function cliToolPatch(input: unknown): { patch: CliToolSetting } | { error: string } {
+  const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const patch: CliToolSetting = {};
+  if (body.mode !== undefined) {
+    if (!isCliToolMode(body.mode)) return { error: 'mode must be disabled, read-only or read-write.' };
+    patch.mode = body.mode;
+  }
+  if (body.selected !== undefined) patch.selected = typeof body.selected === 'string' && body.selected.trim() ? body.selected.trim() : null;
+  if (body.allowed !== undefined) {
+    const allowed = cleanIdentityList(body.allowed);
+    if (allowed === null) return { error: 'allowed must be a list of account names.' };
+    patch.allowed = allowed;
+  }
+  return { patch };
 }
 
 // ---------- reading a shell command ----------

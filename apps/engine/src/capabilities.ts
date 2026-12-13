@@ -30,8 +30,8 @@ import {
   setScopeCapability,
   setScopeCliMode,
 } from './capability-scope.js';
-import { CLI_TOOLS, cliToolDef, cliToolMode } from './cli-tools.js';
-import { findBinary } from './cli-tools-detect.js';
+import { CLI_TOOLS, cliToolDef, cliToolMode, resolveAllowedIdentities } from './cli-tools.js';
+import { findBinary, lastDetectedTools } from './cli-tools-detect.js';
 import { listMcpServers, trustMcpServer } from './mcp.js';
 import { invalidateSkills, listSkills } from './skills.js';
 
@@ -44,26 +44,52 @@ import { invalidateSkills, listSkills } from './skills.js';
 export interface CapabilitySnapshot {
   /** The workspace these answers are for; absent when there is none, so only Configure applies. */
   scopeId?: string;
-  cli: Array<{ id: string; name: string; mode: string; defaultMode: string; installed: boolean; selected: string | null; identityNoun: string; overridden: boolean }>;
+  cli: Array<{
+    id: string;
+    name: string;
+    mode: string;
+    defaultMode: string;
+    installed: boolean;
+    selected: string | null;
+    identityNoun: string;
+    overridden: boolean;
+    /** The identities the tool has now, when they were detected (empty when nothing has been detected yet). */
+    identities: string[];
+    /** The identities sessions may use: the user's ticks filtered to what exists, or every one when unticked. */
+    allowed: string[];
+  }>;
   skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string }>;
   mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean }>;
   agents: Array<{ id: string; name: string; origin: string; description: string }>;
 }
 
-export function capabilitySnapshot(cwd: string, cliTools: Settings['cliTools'], scopeId?: string | null): CapabilitySnapshot {
+export function capabilitySnapshot(
+  cwd: string,
+  cliTools: Settings['cliTools'],
+  scopeId?: string | null,
+  detected: CliToolStatus[] = lastDetectedTools(),
+): CapabilitySnapshot {
   const scope = scopeId ?? null;
+  const seen = new Map(detected.map((tool) => [tool.id, tool]));
   return {
     ...(scope ? { scopeId: scope } : {}),
-    cli: CLI_TOOLS.map((tool) => ({
-      id: tool.id,
-      name: tool.name,
-      mode: cliToolMode(cliTools, tool.id, scope),
-      defaultMode: tool.defaultMode,
-      installed: findBinary(tool.binary) !== null,
-      selected: cliTools?.[tool.id]?.selected ?? null,
-      identityNoun: tool.identityNoun,
-      overridden: scopeCliMode(scope, tool.id) !== null,
-    })),
+    cli: CLI_TOOLS.map((tool) => {
+      const found = seen.get(tool.id);
+      const identities = found?.identities.map((item) => item.id) ?? [];
+      return {
+        id: tool.id,
+        name: tool.name,
+        mode: cliToolMode(cliTools, tool.id, scope),
+        defaultMode: tool.defaultMode,
+        installed: findBinary(tool.binary) !== null,
+        // What sessions are told to use: the user's pick when it still exists, else what the CLI itself uses now.
+        selected: found?.selected ?? cliTools?.[tool.id]?.selected ?? null,
+        identityNoun: tool.identityNoun,
+        overridden: scopeCliMode(scope, tool.id) !== null,
+        identities,
+        allowed: resolveAllowedIdentities(cliTools?.[tool.id]?.allowed, identities),
+      };
+    }),
     skills: listSkills(cwd, scope).map((skill) => ({
       name: skill.name,
       origin: skill.origin,
@@ -91,11 +117,32 @@ export function capabilitySnapshot(cwd: string, cliTools: Settings['cliTools'], 
 const modeWord = (mode: string): string => (mode === 'disabled' ? 'off' : mode === 'read-write' ? 'read/write' : mode);
 
 /**
+ * The GitHub accounts sessions may use, in words: every account the user left ticked, and which one is active, so the
+ * agent knows it can `gh auth switch` between them. Empty for tools whose identity sessions do not switch themselves
+ * (kubectl contexts, AWS profiles): their wording stays as it was.
+ */
+function accountNote(tool: CapabilitySnapshot['cli'][number], withHint = false): string {
+  if (tool.identityNoun !== 'account' || !tool.installed) return '';
+  if (!tool.identities.length) return '';
+  if (!tool.allowed.length) return 'no account allowed (all unticked)';
+  const plural = tool.allowed.length === 1 ? 'account' : 'accounts';
+  const notes = [
+    tool.selected && tool.allowed.includes(tool.selected) ? `active ${tool.selected}` : '',
+    withHint && tool.allowed.length > 1 ? 'gh auth switch changes it' : '',
+  ].filter(Boolean);
+  return `${plural} ${tool.allowed.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`;
+}
+
+/**
  * The line every session is given at its start: names and states only, so it stays a few dozen tokens however much
  * is installed. It says when it was true: the agent calls `list_capabilities` for the state now.
  */
 export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = true): string {
-  const cli = snapshot.cli.map((tool) => `${tool.id} ${tool.installed ? modeWord(tool.mode) : `${modeWord(tool.mode)}, not installed`}`).join('; ');
+  const cli = snapshot.cli.map((tool) => {
+    const state = `${tool.id} ${tool.installed ? modeWord(tool.mode) : `${modeWord(tool.mode)}, not installed`}`;
+    const accounts = accountNote(tool, true);
+    return accounts ? `${state}, ${accounts}` : state;
+  }).join('; ');
   const off = snapshot.skills.filter((skill) => !skill.enabled).map((skill) => skill.name);
   const on = snapshot.skills.length - off.length;
   const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
@@ -123,7 +170,9 @@ export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): s
     lines.push('CLI tools (mode is enforced on every shell command, whatever the session approval mode):');
     for (const tool of snapshot.cli) {
       const parts = [`${tool.id}: ${modeWord(tool.mode)}${tool.mode === tool.defaultMode ? ' (default)' : ''}${tool.overridden ? here : ''}`, tool.installed ? 'installed' : 'NOT installed'];
-      if (tool.selected) parts.push(`${tool.identityNoun} ${tool.selected}`);
+      const accounts = accountNote(tool);
+      if (accounts) parts.push(accounts);
+      else if (tool.selected) parts.push(`${tool.identityNoun} ${tool.selected}`);
       lines.push(`- ${parts.join(', ')}`);
     }
   }

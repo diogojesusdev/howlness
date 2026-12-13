@@ -3,7 +3,7 @@ import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
-import { REF_GROUPS, isCliToolMode, isRefKind } from '@howlness/protocol';
+import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
@@ -47,7 +47,7 @@ import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
 import { mcpPresets } from './mcp-presets.js';
-import { cliToolDef } from './cli-tools.js';
+import { cliToolDef, cliToolPatch } from './cli-tools.js';
 import { CliInstaller, detectTools } from './cli-tools-detect.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
@@ -370,14 +370,10 @@ async function main(): Promise<void> {
     .get('/api/cli-tools', async () => ({ tools: await detectTools(settings.get().cliTools) }))
     .post('/api/cli-tools/:id', ({ params, body }) => {
       if (!cliToolDef(params.id)) throw new HttpError(404, `There is no CLI tool called ${params.id}.`);
-      const input = jsonBody<{ mode?: unknown; selected?: unknown }>(body);
-      const patch: CliToolSetting = {};
-      if (input.mode !== undefined) {
-        if (!isCliToolMode(input.mode)) throw new HttpError(400, 'mode must be disabled, read-only or read-write.');
-        patch.mode = input.mode;
-      }
-      if (input.selected !== undefined) patch.selected = typeof input.selected === 'string' && input.selected ? input.selected : null;
-      settings.save({ cliTools: { [params.id]: patch } });
+      const input = jsonBody<{ mode?: unknown; selected?: unknown; allowed?: unknown }>(body);
+      const parsed = cliToolPatch(input);
+      if ('error' in parsed) throw new HttpError(400, parsed.error);
+      settings.save({ cliTools: { [params.id]: parsed.patch } });
       return { ok: true };
     })
     .get('/api/cli-tools/:id/install', ({ params }) => cliInstaller.state(params.id))
@@ -954,6 +950,11 @@ async function main(): Promise<void> {
     await models.warmCatalog();
   };
   setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), 1500).unref?.();
+
+  // The capability line a session starts with needs to know which GitHub accounts exist, and it is built while a
+  // turn starts: detect them once here rather than spawning `gh` per session. Sessions started before this finishes
+  // (a second at worst) name the stored accounts only.
+  void detectTools(settings.get().cliTools).catch((error) => console.error('[cli-tools] detection failed', error));
 
   // A Copilot-backed install needs its CLI status before the Settings screen can
   // say whether it is ready; probe after the engine is reachable, never before.

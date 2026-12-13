@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CliToolSetting } from '@howlness/protocol';
-import { cliInvocations, cliToolDenial, cliToolMode } from '../src/cli-tools.js';
+import { cleanIdentityList, cliInvocations, cliToolDenial, cliToolMode, cliToolPatch, resolveAllowedIdentities } from '../src/cli-tools.js';
 
 /** The access of the one tool call in a command. */
 const one = (command: string) => {
@@ -321,5 +321,44 @@ describe('modes', () => {
     expect(cliToolDenial('read', { path: 'kubectl delete' }, readOnly)).toBeNull();
     expect(cliToolDenial('bash', {}, readOnly)).toBeNull();
     expect(cliToolDenial('powershell', { command: 'kubectl delete pod x' }, readOnly)).toContain('read-only');
+  });
+});
+
+describe('which identities sessions may use', () => {
+  const identities = ['octocat', 'work-bot', 'old-user'];
+
+  it('starts with every identity when nothing was stored, so a new machine ticks them all', () => {
+    expect(resolveAllowedIdentities(undefined, identities)).toEqual(identities);
+    expect(resolveAllowedIdentities(null, identities)).toEqual(identities);
+  });
+
+  it('keeps the stored subset, drops one the tool no longer has, and keeps none when the user unticked all', () => {
+    expect(resolveAllowedIdentities(['work-bot'], identities)).toEqual(['work-bot']);
+    expect(resolveAllowedIdentities(['work-bot', 'ghost'], identities)).toEqual(['work-bot']);
+    expect(resolveAllowedIdentities([], identities)).toEqual([]);
+    expect(resolveAllowedIdentities(['ghost'], identities)).toEqual([]);
+  });
+
+  it('reads a posted list as names: trimmed, de-duplicated, and only strings', () => {
+    expect(cleanIdentityList([' work-bot ', 'work-bot', 'octocat', ''])).toEqual(['work-bot', 'octocat']);
+    expect(cleanIdentityList('work-bot')).toBeNull();
+    expect(cleanIdentityList([1, 2])).toBeNull();
+    expect(resolveAllowedIdentities([1], identities)).toEqual(identities);
+    expect(cleanIdentityList(Array.from({ length: 40 }, (_, i) => `user-${i}`))).toHaveLength(24);
+  });
+});
+
+describe('the CLI tools route', () => {
+  it('cleans mode, the active identity and the allowed list into one patch', () => {
+    expect(cliToolPatch({ mode: 'read-only', selected: ' octocat ' })).toEqual({ patch: { mode: 'read-only', selected: 'octocat' } });
+    expect(cliToolPatch({ selected: '' })).toEqual({ patch: { selected: null } });
+    expect(cliToolPatch({ allowed: ['work-bot', 'work-bot', ' octocat'] })).toEqual({ patch: { allowed: ['work-bot', 'octocat'] } });
+    expect(cliToolPatch({ allowed: [] })).toEqual({ patch: { allowed: [] } });
+  });
+
+  it('refuses an allowed list that is not a list of names, and a mode outside the three', () => {
+    expect(cliToolPatch({ allowed: 'octocat' })).toEqual({ error: 'allowed must be a list of account names.' });
+    expect(cliToolPatch({ allowed: [1] })).toEqual({ error: 'allowed must be a list of account names.' });
+    expect(cliToolPatch({ mode: 'sometimes' })).toEqual({ error: 'mode must be disabled, read-only or read-write.' });
   });
 });

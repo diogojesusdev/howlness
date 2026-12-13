@@ -13,7 +13,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Select from '../ui/Select.svelte';
 import { api } from '../api';
-import { installCliTool } from '../cliTools';
+import { everyAccount, installCliTool, toggleAccount } from '../cliTools';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -60,6 +60,18 @@ async function pick(tool: CliToolStatus, selected: string): Promise<void> {
     await api.post(`/api/cli-tools/${tool.id}`, { selected });
   } catch (error) {
     tool.selected = before;
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Ticks or unticks one account, or all of them: the list sessions may use is posted as it now stands. */
+async function allow(tool: CliToolStatus, next: string[]): Promise<void> {
+  const before = tool.allowed;
+  tool.allowed = next;
+  try {
+    await api.post(`/api/cli-tools/${tool.id}`, { allowed: next });
+  } catch (error) {
+    tool.allowed = before;
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
 }
@@ -119,14 +131,38 @@ onMount(() => void load());
         <span class="ws-faint small" data-testid="cli-mode-hint">{modeHint(tool)}</span>
 
         {#if tool.installed && tool.identities.length > 0 && tool.identityNoun}
-          <div class="cli-identity">
-            <span class="ws-faint small">Sessions use this {tool.identityNoun}</span>
-            <Select
-              ariaLabel={`Default ${tool.identityNoun} for ${tool.name}`}
-              options={tool.identities.map((item) => ({ value: item.id, label: item.label, hint: item.detail }))}
-              value={tool.selected ?? ''}
-              onchange={(next) => void pick(tool, next)} />
-          </div>
+          {#if tool.identityNoun === 'account'}
+            {@const ids = tool.identities.map((item) => item.id)}
+            <div class="cli-accounts" role="group" aria-label={`Accounts sessions may use for ${tool.name}`}>
+              <div class="cli-accounts-head">
+                <span class="ws-faint small">Accounts sessions may use{tool.allowed.length === 0 ? ' (none: every account is unticked)' : ''}</span>
+                <div class="cli-accounts-all">
+                  <Button size="sm" title="Tick every account" disabled={tool.allowed.length === ids.length} onclick={() => void allow(tool, everyAccount(ids))}>All</Button>
+                  <Button size="sm" title="Untick every account, so sessions are told none may be used" disabled={tool.allowed.length === 0} onclick={() => void allow(tool, [])}>None</Button>
+                </div>
+              </div>
+              <div class="cli-account-list">
+                {#each tool.identities as account (account.id)}
+                  <label class="cli-account">
+                    <input type="checkbox" class="cli-check" checked={tool.allowed.includes(account.id)}
+                      onchange={() => void allow(tool, toggleAccount(tool.allowed, account.id, ids))} />
+                    <span class="cli-account-name">{account.label}</span>
+                    {#if account.detail}<span class="ws-faint small cli-account-host">{account.detail}</span>{/if}
+                    {#if tool.selected === account.id}<span class="cli-account-active">active</span>{/if}
+                  </label>
+                {/each}
+              </div>
+            </div>
+          {:else}
+            <div class="cli-identity">
+              <span class="ws-faint small">Sessions use this {tool.identityNoun}</span>
+              <Select
+                ariaLabel={`Default ${tool.identityNoun} for ${tool.name}`}
+                options={tool.identities.map((item) => ({ value: item.id, label: item.label, hint: item.detail }))}
+                value={tool.selected ?? ''}
+                onchange={(next) => void pick(tool, next)} />
+            </div>
+          {/if}
         {/if}
 
         {#if tool.installed && tool.path}<span class="cli-path ws-faint">{tool.path}</span>{/if}
@@ -159,6 +195,16 @@ onMount(() => void load());
   .cli-modes { display: flex; gap: 4px; flex-wrap: wrap; }
   .cli-default { opacity: .6; }
   .cli-identity { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cli-accounts { display: grid; gap: 4px; }
+  .cli-accounts-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .cli-accounts-all { display: flex; gap: 4px; }
+  .cli-account-list { display: grid; gap: 2px; }
+  .cli-account { display: flex; gap: 8px; align-items: center; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .cli-account:hover { background: var(--hover, rgba(255, 255, 255, .04)); }
+  .cli-check { margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+  .cli-account-name { font: 12px var(--mono); }
+  .cli-account-host { margin-left: auto; }
+  .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok, #9ece6a); }
   .cli-path { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-install { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .cli-log { margin: 0; padding: 6px 8px; max-height: 150px; overflow: auto; border: 1px solid var(--border); background: var(--panel); font: 11px/1.45 var(--mono); white-space: pre-wrap; }

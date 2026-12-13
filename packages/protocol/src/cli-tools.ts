@@ -13,11 +13,16 @@ export function isCliToolMode(value: unknown): value is CliToolMode {
   return typeof value === 'string' && (CLI_TOOL_MODES as readonly string[]).includes(value);
 }
 
-/** What the user chose for one tool, stored in the settings. Both fields are optional: absent means the default. */
+/** What the user chose for one tool, stored in the settings. Every field is optional: absent means the default. */
 export interface CliToolSetting {
   mode?: CliToolMode;
   /** The kubeconfig context, AWS profile or GitHub account sessions are told to use. Never a secret. */
   selected?: string | null;
+  /**
+   * The identities sessions may use (GitHub accounts today, since a session may `gh auth switch`). Absent means every
+   * identity the tool has; an empty list means the user unticked them all, so sessions may use none.
+   */
+  allowed?: string[];
 }
 
 /** One kubeconfig context, AWS profile or GitHub account the user can pick as the default. */
@@ -53,6 +58,11 @@ export interface CliToolStatus {
   identities: CliToolIdentity[];
   /** The identity sessions are told to use: the user's pick, else what the CLI itself currently uses. */
   selected: string | null;
+  /**
+   * The identities sessions may use, resolved: the stored list filtered to the ones that still exist, or every
+   * identity when nothing was stored. Empty means the user unticked them all, so none may be used.
+   */
+  allowed: string[];
   /** What `selected` names for this tool: "context", "profile", "account". Empty for tools without one. */
   identityNoun: string;
   install: CliToolInstallInfo;

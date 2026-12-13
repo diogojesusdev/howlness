@@ -5,9 +5,10 @@ import { normalizeNextSteps } from '../src/next-steps.js';
 
 const snapshot: CapabilitySnapshot = {
   cli: [
-    { id: 'kubectl', name: 'kubectl', mode: 'read-only', defaultMode: 'read-only', installed: true, selected: 'prod-eu', identityNoun: 'context', overridden: false },
-    { id: 'aws', name: 'AWS CLI', mode: 'disabled', defaultMode: 'read-only', installed: false, selected: null, identityNoun: 'profile', overridden: false },
-    { id: 'git', name: 'Git', mode: 'read-write', defaultMode: 'read-write', installed: true, selected: null, identityNoun: '', overridden: false },
+    { id: 'kubectl', name: 'kubectl', mode: 'read-only', defaultMode: 'read-only', installed: true, selected: 'prod-eu', identityNoun: 'context', overridden: false, identities: ['prod-eu', 'dev'], allowed: ['prod-eu', 'dev'] },
+    { id: 'aws', name: 'AWS CLI', mode: 'disabled', defaultMode: 'read-only', installed: false, selected: null, identityNoun: 'profile', overridden: false, identities: [], allowed: [] },
+    { id: 'gh', name: 'GitHub CLI', mode: 'read-only', defaultMode: 'read-only', installed: true, selected: 'octocat', identityNoun: 'account', overridden: false, identities: ['octocat', 'work-bot'], allowed: ['octocat', 'work-bot'] },
+    { id: 'git', name: 'Git', mode: 'read-write', defaultMode: 'read-write', installed: true, selected: null, identityNoun: '', overridden: false, identities: [], allowed: [] },
   ],
   skills: [
     { name: 'ui-check', origin: 'builtin', enabled: true, optIn: false, overridden: false, description: 'Verify a change.', path: '/x/ui-check/SKILL.md' },
@@ -23,7 +24,7 @@ const snapshot: CapabilitySnapshot = {
 describe('capability summary and detail', () => {
   it('names every CLI tool with its mode, the skills that are off, and the MCP servers, in a few lines', () => {
     const text = capabilitySummary(snapshot);
-    expect(text).toContain('kubectl read-only; aws off, not installed; git read/write');
+    expect(text).toContain('kubectl read-only; aws off, not installed; gh read-only, accounts octocat, work-bot (active octocat; gh auth switch changes it); git read/write');
     expect(text).toContain('Skills: 1 on; off: kubernetes');
     expect(text).toContain('jira on, kubernetes off');
     expect(text).toContain('request_capability');
@@ -34,6 +35,9 @@ describe('capability summary and detail', () => {
   it('lists the detail of one kind or of all, with states and no secrets', () => {
     const cli = capabilityDetail(snapshot, 'cli');
     expect(cli).toContain('kubectl: read-only (default), installed, context prod-eu');
+    expect(cli).toContain('gh: read-only (default), installed, accounts octocat, work-bot (active octocat)');
+    const none = capabilityDetail({ ...snapshot, cli: snapshot.cli.map((tool) => tool.id === 'gh' ? { ...tool, allowed: [] } : tool) }, 'cli');
+    expect(none).toContain('gh: read-only (default), installed, no account allowed (all unticked)');
     expect(cli).toContain('aws: off, NOT installed');
     expect(cli).not.toContain('Skills');
     const all = capabilityDetail(snapshot);

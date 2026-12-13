@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CliToolIdentity, CliToolInstallInfo, CliToolInstallState, CliToolSetting, CliToolStatus } from '@howlness/protocol';
-import { CLI_TOOLS, cliToolMode, type CliToolDef } from './cli-tools.js';
+import { CLI_TOOLS, cliToolMode, resolveAllowedIdentities, type CliToolDef } from './cli-tools.js';
 import { exec } from './exec.js';
 
 // ---------- finding a program ----------
@@ -307,7 +307,7 @@ export async function detectTool(
   };
   const file = findBinary(def.binary);
   if (!file) {
-    return { ...base, installed: false, auth: 'unknown', authSummary: 'not installed', identities: [], selected: null };
+    return { ...base, installed: false, auth: 'unknown', authSummary: 'not installed', identities: [], selected: null, allowed: [] };
   }
   const [version, found] = await Promise.all([versionOf(def, file), authOf(def, file, home)]);
   const picked = settings?.[def.id]?.selected ?? null;
@@ -321,9 +321,23 @@ export async function detectTool(
     authSummary: found.authSummary,
     identities: found.identities,
     selected,
+    allowed: resolveAllowedIdentities(settings?.[def.id]?.allowed, found.identities.map((item) => item.id)),
   };
 }
 
+let detected: CliToolStatus[] = [];
+
+/**
+ * The statuses of the last detection: what a session's capability line uses, because it is built synchronously and
+ * must not spawn `gh` (or wait for a cluster) while a turn starts. Empty until the first detection has finished; the
+ * engine starts one at boot, and the CLI tools page refreshes it.
+ */
+export function lastDetectedTools(): CliToolStatus[] {
+  return detected;
+}
+
 export async function detectTools(settings: Record<string, CliToolSetting> | undefined): Promise<CliToolStatus[]> {
-  return Promise.all(CLI_TOOLS.map((def) => detectTool(def, settings)));
+  const tools = await Promise.all(CLI_TOOLS.map((def) => detectTool(def, settings)));
+  detected = tools;
+  return tools;
 }
