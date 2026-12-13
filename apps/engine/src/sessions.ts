@@ -709,7 +709,8 @@ export class SessionHost {
     if (credits != null) record.credits = credits;
   }
 
-  summary(record: SessionRecord): SessionSummary {
+  /** `subagentsRunning` is passed in when a whole list is built (see `summaries`); one summary counts it itself. */
+  summary(record: SessionRecord, runningSubagents?: number): SessionSummary {
     this.#refreshCredits(record);
     const live = this.#live.get(record.id);
     const meta = live?.meta ?? this.#meta(record);
@@ -718,7 +719,8 @@ export class SessionHost {
     // A question the user is not asked: it went to the session that started this one, which answers it.
     const openQuestion = meta.questions.find((question) => !question.answeredAt && !question.dismissedAt);
     const questionFor = pendingApprovals === 0 ? (openQuestion?.askedOf ?? null) : null;
-    const subagentsRunning = this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
+    const subagentsRunning = runningSubagents
+      ?? this.records().filter((child) => child.parentId === record.id && (this.#live.get(child.id)?.running ?? false)).length;
     const progress = planProgress(meta.plan);
     return {
       id: record.id,
@@ -836,7 +838,15 @@ export class SessionHost {
 
   summaries(scopeId?: string): SessionSummary[] {
     const list = this.records().filter((record) => !scopeId || record.scopeId === scopeId);
-    return list.map((record) => this.summary(record));
+    // The running sub-agents of each parent, counted once for the whole list: `summary()` used to walk every record
+    // for each session, and the list is rebuilt on every state read and every turn boundary.
+    const running = new Map<string, number>();
+    for (const record of this.#records.values()) {
+      const parent = record.parentId;
+      if (!parent || !(this.#live.get(record.id)?.running ?? false)) continue;
+      running.set(parent, (running.get(parent) ?? 0) + 1);
+    }
+    return list.map((record) => this.summary(record, running.get(record.id) ?? 0));
   }
 
   /**

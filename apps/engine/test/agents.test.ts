@@ -54,6 +54,21 @@ describe('agent library', () => {
     expect(found?.name).toBe('Security auditor');
   });
 
+  it('caches the agents of each folder apart from the others', () => {
+    // Worktree sessions live in their own folders, so one shared cache entry was rewritten by the next session in the
+    // list: every state read then rescanned a folder per session.
+    const other = path.join(root, 'other-repo');
+    write(path.join(other, '.github', 'agents', 'only-here.agent.md'), agent('Only here'));
+    const first = listAgents(cwd);
+    const second = listAgents(other);
+    expect(second.some((entry) => entry.id === 'project:only-here')).toBe(true);
+    expect(first.some((entry) => entry.id === 'project:only-here')).toBe(false);
+    // Both folders keep their own cached list: asking for the first again does not rescan and does not hand back the
+    // second folder's agents.
+    expect(listAgents(cwd)).toBe(first);
+    expect(listAgents(other)).toBe(second);
+  });
+
   it('edits a builtin as a user copy and reverts to the embedded version', () => {
     const builtin = readAgent(cwd, 'code-reviewer');
     saveAgent({ cwd, id: 'code-reviewer', content: agent('Code reviewer', 'my reviewer'), target: 'user' });

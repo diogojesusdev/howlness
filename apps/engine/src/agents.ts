@@ -11,10 +11,15 @@ import { forget, isDisabled } from './resource-state.js';
 import { readJson } from './store.js';
 
 const CACHE_TTL_MS = 1200;
-let agentCache: { cwd: string; at: number; agents: Preset[] } | null = null;
+/**
+ * The parsed agents of each folder, by folder. One folder at a time was enough while sessions shared a checkout, but
+ * every worktree session has its own, so a single entry was rewritten (folder scans and Markdown parses) by the next
+ * session in the list: `/api/state` then paid for one scan per session.
+ */
+const agentCaches = new Map<string, { at: number; agents: Preset[] }>();
 
 export function invalidateAgents(): void {
-  agentCache = null;
+  agentCaches.clear();
 }
 
 const TOOL_ALIASES: Record<string, string> = {
@@ -176,7 +181,10 @@ function projectAgentDir(cwd: string): string {
 /** The effective agent inventory: project files are separate, a user file shadows a builtin id. */
 export function listAgents(cwd: string): Preset[] {
   const now = Date.now();
-  if (agentCache && agentCache.cwd === cwd && now - agentCache.at < CACHE_TTL_MS) return agentCache.agents;
+  const cached = agentCaches.get(cwd);
+  if (cached && now - cached.at < CACHE_TTL_MS) return cached.agents;
+  // Folders come and go with worktrees: drop the entries nothing asks for any more instead of growing forever.
+  for (const [key, entry] of agentCaches) if (now - entry.at >= CACHE_TTL_MS) agentCaches.delete(key);
   const builtins = builtinAgents();
   const user = listAgentFiles(userAgentDir())
     .map((file) => {
@@ -217,7 +225,7 @@ export function listAgents(cwd: string): Preset[] {
   for (const preset of result) {
     if (preset.origin && preset.origin !== 'builtin' && isDisabled('agent', preset.origin, preset.id)) preset.disabled = true;
   }
-  agentCache = { cwd, at: now, agents: result };
+  agentCaches.set(cwd, { at: now, agents: result });
   return result;
 }
 

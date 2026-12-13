@@ -179,15 +179,28 @@ const archivedByScope = $derived.by(() => {
   return map;
 });
 
-function statusOf(scopeId: string) {
-  const sessions = (store.app?.sessions ?? []).filter((session) => session.scopeId === scopeId && !session.archivedAt);
-  const states = sessions.map(launchedState);
-  return {
-    waiting: states.filter((state) => state === 'needs').length,
-    running: states.filter((state) => state === 'running').length,
-    agents: sessions.reduce((sum, session) => sum + (session.subagentsRunning ?? 0), 0),
-  };
-}
+/**
+ * What each repo or folder's row shows — sessions waiting, sessions working, sub-agents, lifetime spend — counted once
+ * per change of the session list instead of once per row: the rail re-renders on every session update, and each row used
+ * to walk every session for this.
+ */
+const scopeTotals = $derived.by(() => {
+  const totals = new Map<string, { waiting: number; running: number; agents: number; spend: number }>();
+  for (const session of store.app?.sessions ?? []) {
+    const entry = totals.get(session.scopeId) ?? { waiting: 0, running: 0, agents: 0, spend: 0 };
+    // The spend of a workspace covers every session it ever ran, archived and review sessions included.
+    entry.spend += session.costUsd ?? 0;
+    if (!session.archivedAt) {
+      const state = launchedState(session);
+      if (state === 'needs') entry.waiting += 1;
+      if (state === 'running') entry.running += 1;
+      entry.agents += session.subagentsRunning ?? 0;
+    }
+    totals.set(session.scopeId, entry);
+  }
+  return totals;
+});
+const NO_TOTALS = { waiting: 0, running: 0, agents: 0, spend: 0 };
 
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
@@ -945,8 +958,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   <ul class="hz-scope-list">
     {#each scopes as scope (scope.id)}
-      {@const status = statusOf(scope.id)}
-      {@const spend = store.spend(scope.id)}
+      {@const totals = scopeTotals.get(scope.id) ?? NO_TOTALS}
+      {@const status = totals}
+      {@const spend = totals.spend}
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
       {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
