@@ -14,6 +14,12 @@
  * Page edits hot-reload through Vite. A rebuilt preload reloads the page. A rebuilt
  * main process is NOT applied on its own (it would drop a running session): pass
  * --auto-relaunch to have the window restarted on every shell rebuild.
+ *
+ * A rebuilt engine bundle is NOT applied on its own either, and for the same reason in the stronger form: every
+ * session runs inside the engine process, so restarting it marks each turn in flight as interrupted ("the app
+ * stopped while it was working"). landings rewrite apps/engine/src while agents are working, so the bundle is
+ * rebuilt and the running engine left alone; the next launch, or the tray's Restart harness, starts the new one.
+ * See lib/engine-bundle.mjs.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,7 +27,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { shellBuildOptions } from './lib/electron-build.mjs';
-import { engineBuildOptions } from './lib/engine-build.mjs';
+import { watchEngineBundle } from './lib/engine-bundle.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
 import { keepPageBuilt, pageDirs, pageIsFresh } from './lib/dev-page.mjs';
 
@@ -108,21 +114,17 @@ for (const ctx of contexts) await ctx.watch();
 
 // ---------- the engine, bundled ----------
 // Starting the TypeScript sources through tsx costs ~2s more on every boot than starting one bundle.
-// The bundle is rebuilt on every change, so an engine restart still picks the latest source up.
-const engineBundle = path.join(root, '.dev-cache', 'engine.mjs');
-let useEngineBundle = false;
+// The bundle is rebuilt on every change so that the next launch starts the latest source; a rebuild never restarts
+// the engine, because that would kill every turn in flight (lib/engine-bundle.mjs says why in full).
+let engineBundle = null;
 try {
-  const engineContext = await context(engineBuildOptions(root, engineBundle));
-  const built = await engineContext.rebuild();
-  useEngineBundle = built.errors.length === 0 && fs.existsSync(engineBundle);
-  if (useEngineBundle) {
-    await engineContext.watch();
-    contexts.push(engineContext);
-  }
+  engineBundle = await watchEngineBundle(root);
 } catch (error) {
   const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
-  console.error(`howlness: the engine bundle did not build (${reason}); starting the sources through tsx instead.`);
+  console.error(`howlness: the engine bundle did not build (${reason})`);
 }
+const useEngineBundle = engineBundle !== null;
+if (!useEngineBundle) console.error('howlness: starting the engine from the TypeScript sources through tsx instead.');
 
 // ---------- Electron ----------
 function killTree(child) {
@@ -137,7 +139,7 @@ function startElectron() {
   delete env.ELECTRON_RUN_AS_NODE;
   env.HOWLNESS_LAUNCH_NODE = process.execPath;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
-  if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle;
+  if (useEngineBundle) env.HOWLNESS_DEV_ENGINE = engineBundle.bundle;
   const child = spawn(electronPath, ['.'], { cwd: desktop, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
   electron = child;
   // Once the window has its page, keep the built copy current (never while the window is still starting).
@@ -184,6 +186,7 @@ function shutdown(code = 0) {
   pageKeeper?.stop();
   killTree(electron);
   killTree(vite);
+  engineBundle?.stop();
   for (const ctx of contexts) void ctx.dispose();
   setTimeout(() => process.exit(code), 300);
 }
