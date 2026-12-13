@@ -33,6 +33,11 @@ export function itemSearchText(item: TimelineItem): string {
       return [item.name, item.task, item.text ?? ''].filter(Boolean).join('\n');
     case 'next':
       return item.steps.map((step) => step.label ?? '').join('\n');
+    case 'config':
+      // A setting change is part of what the reader can look up, whether or not its row is expanded.
+      return item.changes
+        .map((change) => `${change.field} ${change.from ? `${change.from} → ` : ''}${change.to} ${change.applied ? 'applied now' : 'next turn'}`)
+        .join('\n');
     default:
       return '';
   }

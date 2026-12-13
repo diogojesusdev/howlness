@@ -1304,14 +1304,28 @@ class Store {
   }
 
   /**
+   * Applies the settings picked during the running turn now: the engine stops the turn, puts
+   * them (and a model waiting for the next prompt) in force, and the work continues where it
+   * stopped. Idle, there is nothing to stop, so it is a plain configure.
+   */
+  async applyPendingConfigNow(): Promise<void> {
+    const id = this.sessionId;
+    if (!id) return;
+    try {
+      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { applyNow: true });
+      this.upsertSession(session);
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      await this.refreshState();
+    }
+  }
+
+  /**
    * Applies the model picked mid-turn for "the next prompt" right now: the same stop, switch and continue the
    * mid-turn dialog's interrupt choice does.
    */
   async applyPendingModelNow(): Promise<void> {
-    const session = this.session(this.sessionId);
-    if (!session?.pendingModel) return;
-    this.modelSwitch = { from: session.model ?? null, to: session.pendingModel };
-    await this.resolveModelSwitch('interrupt');
+    await this.applyPendingConfigNow();
   }
 
   /** Cancels a mid-turn model switch: the model stays the one that was running. */

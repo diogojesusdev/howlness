@@ -18,6 +18,7 @@ import type {
   MessageSender,
   ModelInfo,
   OpenSpecSessionTag,
+  PendingConfigField,
   Preset,
   QueuedMessage,
   Question,
@@ -164,6 +165,12 @@ export interface SessionRecord {
    * turn that is running keeps the model it started with. `#startRun` applies it.
    */
   pendingModel?: string | null;
+  /**
+   * Settings picked while a turn was running: recorded now, and put in force before the
+   * next prompt (or at once by Apply now). `pendingSince` is when the first was picked.
+   */
+  pendingConfig?: ConfigChange[] | null;
+  pendingSince?: string | null;
   thinking: string;
   contextLimit?: number | null;
   contextTier?: ContextTier | null;
@@ -739,6 +746,9 @@ export class SessionHost {
       backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
       ...(record.pendingModel ? { pendingModel: record.pendingModel } : {}),
+      ...(record.pendingConfig?.length
+        ? { pendingConfig: [...new Set(record.pendingConfig.map((change) => change.field as PendingConfigField))], pendingSince: record.pendingSince ?? record.updatedAt }
+        : {}),
       thinking: record.thinking,
       contextLimit: record.contextLimit ?? null,
       contextTier: record.contextTier ?? null,
@@ -2207,6 +2217,8 @@ export class SessionHost {
     // A model deferred from a previous turn takes effect now, before the prompt composes,
     // so the turn it was picked during finished on its own model.
     await this.#applyPendingModel(live);
+    // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
+    await this.#applyPendingConfig(live);
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
     if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
     const context = contextHeader(await this.#repoContext(record));
@@ -2562,6 +2574,53 @@ export class SessionHost {
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+  }
+
+  /**
+   * Puts settings picked during a running turn in force: the context size reaches the open
+   * session, and the thread records each pick as applied now. Mode, skills and approvals are
+   * read when the prompt composes, so they need nothing here.
+   */
+  async #applyPendingConfig(live: LiveSession | undefined): Promise<void> {
+    if (!live) return;
+    const record = live.record;
+    const pending = record.pendingConfig ?? [];
+    if (pending.length === 0) return;
+    if (pending.some((change) => change.field === 'context')) {
+      const failure = await this.#applyContextNow(live);
+      if (failure) {
+        this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The new context size could not be applied: ${failure}` });
+      }
+    }
+    record.pendingConfig = null;
+    record.pendingSince = null;
+    this.#appendConfig(record.id, pending.map((change) => ({ ...change, applied: true })));
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+  }
+
+  /** Pushes the recorded context size onto the open session; the reason when it cannot. */
+  async #applyContextNow(live: LiveSession): Promise<string | null> {
+    const record = live.record;
+    try {
+      if (record.backend === 'copilot') {
+        if (!live.copilot) return 'the Copilot session is not open';
+        await live.copilot.setContextTier(record.contextTier ?? 'default');
+      } else {
+        if (!live.session) return 'the PI session is not open';
+        const model = this.#models.find(record.model);
+        if (!model) return `Model not found: ${record.model ?? 'none'}`;
+        const capped = withContextLimit(model, record.contextLimit);
+        await live.session.setModel(capped as never);
+        live.session.settingsManager.applyOverrides({
+          compaction: { reserveTokens: record.contextLimit == null ? 16_384 : Math.min(16_384, Math.floor(record.contextLimit / 4)) },
+        });
+      }
+    } catch (error) {
+      return messageOf(error);
+    }
+    return null;
   }
 
   async #composePrompt(
@@ -3547,27 +3606,60 @@ export class SessionHost {
        * turn on the model it started with. `now` (the default): apply it immediately.
        */
       modelTiming?: 'now' | 'defer';
+      /**
+       * Apply now: stop the running turn, put the settings picked during it in force, and
+       * send the continue-where-you-stopped prompt so the work resumes with them.
+       */
+      applyNow?: boolean;
     },
   ): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    const before = { model: record.model, thinking: record.thinking, contextLimit: record.contextLimit ?? null, contextTier: record.contextTier ?? null };
+    const wasRunning = this.#live.get(sessionId)?.running === true;
+    if (patch.applyNow) {
+      // Apply now: stop the turn first, so its picks do not wait for the prompt after it;
+      // the work resumes at the end of this call, on the new settings.
+      if (wasRunning) await this.abort(sessionId);
+      const stopped = this.#live.get(sessionId);
+      if (stopped) {
+        await this.#applyPendingModel(stopped);
+        await this.#applyPendingConfig(stopped);
+      }
+    }
+    // Settings picked while a turn runs are recorded now but only in force on the next prompt.
+    const running = this.#live.get(sessionId)?.running === true;
+    const before = {
+      model: record.model,
+      thinking: record.thinking,
+      contextLimit: record.contextLimit ?? null,
+      contextTier: record.contextTier ?? null,
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
+      presetId: record.presetId,
+      skills: [...record.skills],
+      approvals: record.approvals ?? null,
+    };
     const changes: ConfigChange[] = [];
+    // Picks of a running turn: shown in the thread now as waiting, in force on the next prompt.
+    const picked: ConfigChange[] = [];
+    const recordChange = (change: ConfigChange) => (running ? picked : changes).push(change);
     if (patch.contextLimit !== undefined || patch.contextTier !== undefined) {
-      const current = this.#live.get(sessionId);
-      if (current?.running) throw fail('Stop the current turn before changing context size.', 409);
       if (record.backend === 'copilot') {
         if (patch.contextLimit !== undefined) throw fail('Copilot uses context tiers, not token limits.', 400);
         const tier = patch.contextTier;
         if (tier !== 'default' && tier !== 'long_context') throw fail('Unknown context tier.', 400);
-        const live = current ?? await this.#ensureLive(record);
+        const live = this.#live.get(sessionId) ?? await this.#ensureLive(record);
         if (!live.copilot) throw fail('the Copilot session is not open', 409);
-        try {
-          await live.copilot.setContextTier(tier);
-        } catch (error) {
-          throw fail(`Copilot could not select that context size: ${messageOf(error)}`, 400);
+        if (running) {
+          // Recorded now, put on the CLI before the next prompt (or by Apply now).
+          record.contextTier = tier;
+        } else {
+          try {
+            await live.copilot.setContextTier(tier);
+          } catch (error) {
+            throw fail(`Copilot could not select that context size: ${messageOf(error)}`, 400);
+          }
+          Object.assign(record, live.copilot.contextSelection());
         }
-        Object.assign(record, live.copilot.contextSelection());
       } else {
         if (patch.contextTier !== undefined) throw fail('PI uses token limits, not context tiers.', 400);
         const model = this.#models.find(patch.model ?? record.model);
@@ -3578,12 +3670,14 @@ export class SessionHost {
         } catch (error) {
           throw fail(messageOf(error), 400);
         }
-        const live = current ?? await this.#ensureLive(record);
+        const live = this.#live.get(sessionId) ?? await this.#ensureLive(record);
         if (!live.session) throw fail('the PI session is not open', 409);
-        await live.session.setModel(capped as never);
-        live.session.settingsManager.applyOverrides({
-          compaction: { reserveTokens: patch.contextLimit == null ? 16_384 : Math.min(16_384, Math.floor(patch.contextLimit / 4)) },
-        });
+        if (!running) {
+          await live.session.setModel(capped as never);
+          live.session.settingsManager.applyOverrides({
+            compaction: { reserveTokens: patch.contextLimit == null ? 16_384 : Math.min(16_384, Math.floor(patch.contextLimit / 4)) },
+          });
+        }
         record.contextLimit = patch.contextLimit ?? null;
         record.contextWindow = (capped as { contextWindow: number }).contextWindow;
         this.#setContext(record, record.contextTokens ?? 0, record.contextWindow);
@@ -3592,21 +3686,36 @@ export class SessionHost {
     if (patch.mode) {
       const mode = parseSessionMode(patch.mode);
       if (!mode) throw fail(`Unknown mode: ${patch.mode}`, 400);
-      record.mode = mode;
+      if (mode !== before.mode) {
+        record.mode = mode;
+        recordChange({ field: 'mode', from: before.mode, to: mode, applied: !running });
+      }
     }
     if (patch.presetId && patch.presetId !== record.presetId) {
       const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
       if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);
       record.presetId = patch.presetId;
+      recordChange({ field: 'preset', from: before.presetId, to: patch.presetId, applied: !running });
     }
     if (patch.approvals !== undefined) {
       if (patch.approvals && !APPROVAL_MODES.has(patch.approvals)) throw fail(`Unknown approval mode: ${patch.approvals}`);
-      record.approvals = patch.approvals ?? null;
+      if ((patch.approvals ?? null) !== before.approvals) {
+        record.approvals = patch.approvals ?? null;
+        recordChange({ field: 'approvals', from: before.approvals ?? 'settings', to: record.approvals ?? 'settings', applied: !running });
+      }
     }
     if (patch.skills) {
-      const before = new Set(record.skills);
       record.skills = patch.skills;
-      this.#logSkills(record, patch.skills.filter((name) => !before.has(name)), 'picked');
+      this.#logSkills(record, patch.skills.filter((name) => !before.skills.includes(name)), 'picked');
+      const same = patch.skills.length === before.skills.length && patch.skills.every((name) => before.skills.includes(name));
+      if (!same) {
+        recordChange({
+          field: 'skills',
+          from: before.skills.length ? before.skills.join(', ') : null,
+          to: patch.skills.length ? patch.skills.join(', ') : 'automatic',
+          applied: !running,
+        });
+      }
     }
     if (patch.thinking) {
       const thinking = THINKING.has(patch.thinking) ? patch.thinking : record.thinking;
@@ -3662,21 +3771,39 @@ export class SessionHost {
       // Clearing the pick drops a deferred one too, so a pending model cannot outlive it.
       record.pendingModel = null;
     }
-    if (patch.thinking && record.thinking !== before.thinking) changes.push({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
+    if (patch.thinking && record.thinking !== before.thinking) recordChange({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
     if (patch.model && (record.model !== before.model || record.pendingModel)) {
       const deferred = record.pendingModel ?? null;
       const to = deferred ?? record.model;
-      if (to && to !== before.model) changes.push({ field: 'model', from: before.model ?? null, to: to, applied: !deferred });
+      if (to && to !== before.model) recordChange({ field: 'model', from: before.model ?? null, to: to, applied: !deferred });
     }
     if ((record.contextLimit ?? null) !== before.contextLimit || (record.contextTier ?? null) !== before.contextTier) {
       const label = (limit: number | null, tier: string | null) => tier ?? (limit ? `${limit.toLocaleString('en-US')} tokens` : 'model maximum');
-      changes.push({ field: 'context', from: label(before.contextLimit, before.contextTier), to: label(record.contextLimit ?? null, record.contextTier ?? null), applied: true });
+      recordChange({ field: 'context', from: label(before.contextLimit, before.contextTier), to: label(record.contextLimit ?? null, record.contextTier ?? null), applied: !running });
     }
-    this.#appendConfig(sessionId, changes);
+    if (picked.length) {
+      // One item per call, coalescing every field it changed: the thread shows them waiting for the next prompt.
+      record.pendingConfig = [...(record.pendingConfig ?? []), ...picked];
+      record.pendingSince = record.pendingSince ?? nowIso();
+    }
+    this.#appendConfig(sessionId, [...changes, ...picked]);
     if (patch.model || patch.thinking || patch.contextLimit !== undefined || patch.contextTier !== undefined) this.#remember(record);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+    if (patch.applyNow && wasRunning) {
+      // The stop interrupted the work: pick it up where it stopped, on the settings just applied.
+      try {
+        await this.retry(sessionId);
+      } catch (error) {
+        this.#hub.publish({
+          type: 'notice',
+          sessionId,
+          level: 'warn',
+          text: `The turn was stopped and the settings applied, but it could not continue: ${messageOf(error)}`,
+        });
+      }
+    }
     return this.summary(record);
   }
 

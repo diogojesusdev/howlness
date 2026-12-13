@@ -1225,6 +1225,10 @@ export interface SessionSummary {
   model?: string | null;
   /** A model picked mid-turn for the next prompt only; the running turn keeps its own. */
   pendingModel?: string | null;
+  /** Settings picked while a turn was running: they take effect on the next turn (or with Apply now). */
+  pendingConfig?: PendingConfigField[];
+  /** When the first of those picks was made. */
+  pendingSince?: string;
   thinking?: string | null;
   /** PI token cap; null uses the model's full window. */
   contextLimit?: number | null;
@@ -1775,14 +1779,20 @@ export interface ToolImage {
   name: string;
 }
 
+/** A setting of a session that changed: the trace the thread keeps of it. */
+export type ConfigField = 'model' | 'effort' | 'context' | 'mode' | 'preset' | 'skills' | 'approvals';
+
 /** One setting of a session that changed: the trace the thread keeps of it. */
 export interface ConfigChange {
-  field: 'model' | 'effort' | 'context';
+  field: ConfigField;
   from: string | null;
   to: string;
   /** false: the running turn keeps the old value and the new one applies from the next prompt. */
   applied: boolean;
 }
+
+/** A field picked during a running turn: recorded, but only in force from the next prompt. */
+export type PendingConfigField = 'mode' | 'preset' | 'skills' | 'approvals' | 'context';
 
 export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }

@@ -8,7 +8,7 @@ import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
+import type { ConfigChange, Question, SessionSummary, SkillUse, TimelineItem } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
@@ -103,6 +103,12 @@ let copied = $state(false);
 let retrying = $state(false);
 /** Messages from other sessions show folded; the ids the user opened. */
 let openedMsgs = $state<Record<string, boolean>>({});
+/** Setting traces the reader opened to see every change of one call. */
+let configOpen = $state<Set<string>>(new Set());
+const toggleConfig = (id: string) => {
+  configOpen = configOpen.has(id) ? new Set([...configOpen].filter((item) => item !== id)) : new Set([...configOpen, id]);
+  layoutTick += 1;
+};
 const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; layoutTick += 1; };
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** The queued message being edited inline, and the one the engine is acting on. */
@@ -476,6 +482,8 @@ const canRewind = $derived(!!session && session.backend !== 'copilot' && session
 
 /** A setting's value as the thread's trace row says it: a model by its short name. */
 const configLabel = (field: string, value: string) => (field === 'model' ? shortModel(value) : value);
+/** "effort high → max": one setting change as the dim trace row says it. */
+const configText = (change: ConfigChange) => `${change.field} ${change.from ? `${configLabel(change.field, change.from)} → ` : ''}${configLabel(change.field, change.to)}`;
 
 /** What this session was first asked: the header has no second line for it, so it is the title's tooltip. */
 const askedLine = $derived(firstLine(firstPrompt));
@@ -1382,9 +1390,27 @@ const kindLabel = $derived(session && !lead
                 </div>
               </div>
             </div>
-          {:else if item.kind === 'config'}
-            <div class="ws-faint small hl-config-trace" title={new Date(item.at).toLocaleString()}>
-              {#each item.changes as change, index (change.field)}{index > 0 ? ' · ' : '— '}{change.field} {change.from ? `${configLabel(change.field, change.from)} → ` : ''}{configLabel(change.field, change.to)}{change.applied ? '' : ' (from the next prompt)'}{/each} —
+          {:else if item.kind === 'config' && item.changes[0]}
+            {@const first = item.changes[0]}
+            {@const openConfig = configOpen.has(item.id)}
+            {@const waiting = item.changes.some((change) => !change.applied)}
+            <div class="ws-faint small hl-config-trace">
+              <button type="button" class="hl-config-head" aria-expanded={openConfig}
+                title={item.changes.length > 1 ? (openConfig ? 'Hide the other changes of this call' : 'Show every change of this call') : `A setting changed at ${new Date(item.at).toLocaleTimeString()}`}
+                onclick={() => toggleConfig(item.id)}>
+                <span class="hl-config-change">{configText(first)}</span>
+                {#if item.changes.length > 1}
+                  <span class="hl-config-more" title={`${item.changes.length - 1} more change(s) in this call`}>{openConfig ? '−' : `· +${item.changes.length - 1}`}</span>
+                {/if}
+                <span class="hl-config-when" class:pending={waiting}>· {waiting ? 'next turn' : 'applied now'}</span>
+              </button>
+              {#if openConfig && item.changes.length > 1}
+                <div class="hl-config-list">
+                  {#each item.changes.slice(1) as change (change.field)}
+                    <div class="hl-config-change">{configText(change)}</div>
+                  {/each}
+                </div>
+              {/if}
             </div>
           {:else if item.kind === 'compaction'}
             <div class="ws-faint small hl-compaction">— context compacted —</div>
@@ -1724,7 +1750,15 @@ const kindLabel = $derived(session && !lead
   .hl-rewind-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .hl-rewind-bar > span { margin-right: auto; }
   .hl-compaction { text-align: center; padding: 4px; }
-  .hl-config-trace { text-align: center; padding: 4px; }
+  .hl-config-trace { display: flex; flex-direction: column; align-items: center; padding: 3px 4px; }
+  .hl-config-head { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--faint); font: inherit; cursor: pointer; }
+  .hl-config-head:hover { color: var(--muted); background: rgba(240, 228, 212, 0.04); }
+  .hl-config-head:focus-visible { outline: 1px solid var(--primary); }
+  .hl-config-change { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-config-more { color: var(--faint); }
+  .hl-config-when { color: var(--faint); }
+  .hl-config-when.pending { color: var(--warn, #d8a657); }
+  .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
   .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { color: var(--muted); }
