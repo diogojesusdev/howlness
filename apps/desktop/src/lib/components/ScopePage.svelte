@@ -265,18 +265,18 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
   {#snippet openspecSuggestions(session: SessionSummary, sendPrompt: (text: string) => Promise<void>)}<SuggestedPrompts {session} onSend={sendPrompt} />{/snippet}
   <div class="hz-head">
-    <span class="ws-key">
+    <!-- Kind and path live in the icon and its tooltips, so the name row stays one short line. -->
+    <span class="ws-key hz-kind" title={scope?.kind === 'repo' ? 'A repo' : scope?.internal ? 'No workspace' : 'A folder'}>
       <Icon name={scope?.kind === 'repo' ? 'git-branch' : scope?.internal ? 'circle-dashed' : 'folder'} size={13} />
-      {scope?.kind === 'repo' ? 'Repo' : scope?.internal ? 'No workspace' : 'Folder'}
     </span>
-    <h2 class="hz-name">{scope?.internal ? 'No workspace' : scope?.label}</h2>
+    <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}<OpenSpecTag info={scope.openspec} size={12} />{/if}
     {#if scope?.path}
-      <button type="button" class="hz-scope-path" title="Click to copy the full path" aria-label={`Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)}>{pathCopied ? 'Copied' : scope.path}</button>
+      <IconButton icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
     {/if}
     {#if scope?.openspec}
       {#if current}
-        <Chip variant="tag" tone="accent" title={`Change ${current.id}`}>OpenSpec · {current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
+        <Chip variant="tag" tone="accent" title={`OpenSpec change ${current.id}: ${current.label}`}>{current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
       {/if}
       <StoreVersion scopeId={scope.id} compact />
     {/if}
@@ -315,11 +315,11 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
             <Chip tone="err" title="Source control"><Icon name="circle-alert" size={12} />git error</Chip>
           {/if}
         {:else}
-          <Chip title="Current branch"><Icon name="git-branch" size={12} />{item.branch ?? 'detached'}</Chip>
-          {#if item.unpublished}<Chip tone="warn" title="Source control">no remote branch</Chip>{/if}
-          {#if item.behind > 0}<Chip tone="warn" title="Commits to pull"><Icon name="arrow-down" size={12} />{item.behind} behind</Chip>{/if}
-          {#if item.ahead > 0}<Chip tone="info" title="Commits to push"><Icon name="arrow-up" size={12} />{item.ahead} ahead</Chip>{/if}
-          {#if item.changed > 0}<Chip tone="info" title="Uncommitted changes"><Icon name="circle-dot" size={12} />{item.changed} uncommitted</Chip>{/if}
+          <Chip class="hz-branch" title={`Current branch: ${item.branch ?? 'detached'}`}><Icon name="git-branch" size={12} /><span class="hz-branch-text">{item.branch ?? 'detached'}</span></Chip>
+          {#if item.unpublished}<Chip tone="warn" title="This branch is not on the remote yet"><Icon name="upload" size={12} />local</Chip>{/if}
+          {#if item.behind > 0}<Chip tone="warn" title={`${item.behind} commit${item.behind === 1 ? '' : 's'} to pull`}><Icon name="arrow-down" size={12} />{item.behind}</Chip>{/if}
+          {#if item.ahead > 0}<Chip tone="info" title={`${item.ahead} commit${item.ahead === 1 ? '' : 's'} to push`}><Icon name="arrow-up" size={12} />{item.ahead}</Chip>{/if}
+          {#if item.changed > 0}<Chip tone="info" title={`${item.changed} uncommitted change${item.changed === 1 ? '' : 's'}`}><Icon name="circle-dot" size={12} />{item.changed}</Chip>{/if}
           {#if item.pr}
             <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
               <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
@@ -467,8 +467,8 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
   /* The workspace's folder, said once here: a session header used to repeat it under every session. It is the flexible
      part of the header row: it takes the room that is left (at least a stub, at most 72 characters) and is ellipsized
      there, while the name, the chips and the open buttons keep the width they need. */
-  .hz-scope-path { flex: 1 1 40px; min-width: 40px; max-width: 72ch; padding: 0; border: 0; background: transparent; text-align: left; cursor: copy; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11.5px var(--mono); }
-  .hz-scope-path:hover { color: var(--text); }
+  .hz-kind { padding: 3px 5px; }
+  .hz-branch-text { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-main { height: 100%; }
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */

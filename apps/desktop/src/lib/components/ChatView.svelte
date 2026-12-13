@@ -1249,13 +1249,11 @@ const kindLabel = $derived(session && !lead
     {:else if session}
       <div class="hz-id">
         <div class="hl-kind-stack">
+          {#if launcher}
+            <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)} />
+          {/if}
           {#if kindLabel}
             <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
-          {/if}
-          {#if launcher}
-            <Button size="sm" variant="ghost" class="hl-launcher" title={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)}>
-              <Icon name="arrow-left" size={12} /><span class="hl-launcher-name">go to parent</span>
-            </Button>
           {/if}
         </div>
         {#if lead}
@@ -1296,13 +1294,15 @@ const kindLabel = $derived(session && !lead
         </div>
         <div class="hz-head-actions">
           <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
-          <IconButton icon={copied ? 'check' : 'link-2'} label={copied ? 'Link copied' : 'Copy a link to this session'} onclick={copyLink} />
           <span class="ws-head-menu">
             <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
                 <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                   <Icon name="pencil" size={14} />Rename…
+                </MenuItem>
+                <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
+                  <Icon name="link-2" size={14} />Copy link
                 </MenuItem>
                 {#if !lead && session.kind === 'work' && !session.parentId}
                   <MenuItem title="Start a new session that continues this one on another backend or model, from a hand-off summary" onclick={() => { menu = false; handoffOpen = true; }}>
@@ -1780,11 +1780,10 @@ const kindLabel = $derived(session && !lead
   .hl-back-btn:hover { border-color: var(--primary); }
   /* A sub-agent's page says whose worker it is beside its title and goes back there: breadcrumb context, not another
      toolbar button (the toolbar's actions sit at the end of the row). */
-  .hl-kind-stack { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 1px; min-width: 0; }
-  :global(.hl-launcher) { flex: none; max-width: 28ch; overflow: hidden; color: var(--muted); padding: 0 2px; min-height: 0; height: auto; font-size: 10.5px; line-height: 14px; border: 0; justify-content: center; }
+  .hl-kind-stack { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; }
+  :global(.hl-launcher) { flex: none; color: var(--muted); }
   :global(.hl-launcher):hover { color: var(--text); }
   .hl-worker-key { background: var(--info); }
-  .hl-launcher-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
@@ -1804,8 +1803,8 @@ const kindLabel = $derived(session && !lead
   .hl-head-chips > :global(*) { flex: none; }
   /* A chip whose text can be long keeps its icon and hands the end of the text to its tooltip. */
   .hl-chip-text { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The model id is shown whole (the full id is also the tooltip): it never truncates, the branch gives way before it. */
-  :global(.hl-model) .hl-chip-text { max-width: none; overflow: visible; text-overflow: clip; }
+  /* A long model id ends in an ellipsis; the full id is the tooltip. */
+  :global(.hl-model) .hl-chip-text { max-width: 18ch; }
   .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
   /* The row answers to its own width, not the window: side panels make the chat pane narrow on a wide window. Each step
      drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
@@ -1819,7 +1818,7 @@ const kindLabel = $derived(session && !lead
   }
   @container chat-head (max-width: 600px) {
     .hl-head-chips > :global(.hl-cost) { display: none; }
-    .hl-kind-stack { display: none; }
+    .hl-kind-stack > .ws-key { display: none; }
   }
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-model), .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
