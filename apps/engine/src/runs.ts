@@ -6,12 +6,21 @@ import { exec } from './exec.js';
 import { paths } from './paths.js';
 import type { ScopeStore } from './scopes.js';
 import type { SessionHost } from './sessions.js';
-import { readJson } from './store.js';
+import { LocalEnvs, readManifest, RUNBOOK } from './env/localenv.js';
+import {
+  migrateWorkspaceRun,
+  readWorkspaceRunbook,
+  workspaceCheckouts,
+  workspaceEnvDir,
+  workspaceKey,
+  workspaceStatus,
+} from './env/workspace.js';
 
 const REPORT = 'run.json';
 const PROFILE = 'profile.json';
 const MAX_FILE = 64 * 1024;
 const STOP_TIMEOUT_MS = 20_000;
+const MAX_RUNBOOK_IN_PROMPT = 8000;
 
 interface Report {
   pids: number[];
@@ -83,49 +92,79 @@ export async function appAlive(report: Report | null): Promise<boolean> {
   return (await Promise.all(report.ports.map(portOpen))).some(Boolean);
 }
 
-export function runInstruction(dir: string): string {
-  return `This is a temporary session whose only job is to run the project of your working folder and keep it running. `
-    + `Howlness reads two files from "${dir}" (you can read and write there):\n`
-    + '1. profile.json: what you learned about running this project, kept for later runs, which read it first. If it exists, trust it: follow its steps and only investigate what fails, then fix the profile. If it does not, work out how the project runs (README, package scripts, compose files, build files, CI) and set it up. '
-    + 'Write it as JSON: { "summary", "prerequisites": [...], "setupSteps": [commands, safe to repeat], "startCommand", "workingDir", "url", "ports": [...], "envVars": [{ "name", "where": "where to get it" }] (names only, never values), "notes", "verifiedAt" }. Keep it short and exact.\n'
-    + `2. run.json: write it as soon as the app is up and verified (the port answers or the log says it is ready), as JSON: { "pids": [process ids that stay alive while the app runs], "ports": [...], "url": "...", "stopCommand": "...", "startedAt": ISO time }. `
-    + 'The stopCommand must be one deterministic command that stops exactly this app and nothing else, that runs from the project folder in PowerShell on Windows or sh elsewhere and never asks anything. '
-    + 'Do not write run.json when the app could not be started: say why in your reply.\n'
-    + `Start the app detached, so it keeps running after your turn and this session end (Windows: Start-Process -WindowStyle Hidden; elsewhere: setsid or nohup), with its output in "${path.join(dir, 'app.log')}". Do not wait for it in the foreground. `
-    + 'Finish with a short reply: how it runs and where to open it.\n'
-    + 'Secrets: the project may need them (API keys, tokens, passwords). You may look for them where a developer would, but only use them safely: pass them as environment variables or git-ignored local files, never print them, never write their values into profile.json or run.json, and never commit, stage or push a secret. '
-    + 'When a secret is missing and cannot be found, ask the user.';
+/**
+ * What a workspace run is: `env.json` (services, how to start and stop them,
+ * ports and URLs) and `RUNBOOK.md`, both in the workspace environment folder.
+ * The app starts and stops the services itself; the agent only writes the two
+ * files, and only when there is no env.json yet or the user asks for a fresh
+ * look. An older workspace's `profile.json` and `run.json` are migrated once.
+ */
+export function runInstruction(dir: string, scope: Pick<Scope, 'path' | 'label'>): string {
+  return `This is a temporary session whose only job is to work out how the project of your working folder runs, and to describe it so the app can start and stop it. `
+    + `Do not leave the app running and do not start it in the background: the app starts and stops the services itself from what you write. `
+    + `Howlness reads two files from "${dir}" (create the folder if needed; you may read and write there):\n`
+    + '1. env.json: the services that run on this machine. Write it as JSON: '
+    + '{ "services": [{ "name": "web", "repo": "owner/name" (when the service is another repo), "port": 3000, "url": "http://localhost:3000", "health": "http://localhost:3000/health" (optional), '
+    + '"start": { "command": "npm start", "cwd": null }, "stop": { "command": "...", "cwd": null } }] }. '
+    + `A command's cwd is absolute or relative to "${dir}", and it must be inside "${dir}", "${scope.path}" or one of the project's worktrees. `
+    + 'The app runs only what env.json says, detached, with one log per service next to it; a stop command must stop exactly that service and nothing else, on Windows in PowerShell and elsewhere in sh, and never ask anything. '
+    + 'Prefer a service-level start/stop pair; a top-level "start": { "command" } is the one command that starts everything. '
+    + 'Leave the URL empty for a service with no browser UI. If you could not work it out, write no env.json and say why in your reply.\n'
+    + `2. RUNBOOK.md: how to set it up and run it, for a person (prerequisites, setup steps that are safe to repeat, where it listens, environment variable names only, notes). The user reads and edits it in the app before pressing Run, and you get it back on a later run, so keep it short and exact.\n`
+    + 'Secrets: the project may need them (API keys, tokens, passwords). You may look for them where a developer would, but only use them safely: pass them as environment variables or git-ignored local files, never print them, never write their values into env.json or RUNBOOK.md, and never commit, stage or push a secret. '
+    + 'When a secret is missing and cannot be found, ask the user.\n'
+    + 'Finish with a short reply: what the services are and what the user should run.';
+}
+
+/** The body of `POST /api/scopes/:id/run`. */
+export interface RunStartInput {
+  /** The exact start commands the user was shown in the run dialog: env.json is refused when it now says something else. */
+  confirm?: string[];
+  /** What the user asked a rediscovery to look at. */
+  note?: string;
 }
 
 export class RunManager {
   #scopes: ScopeStore;
   #sessions: SessionHost;
+  #envs: LocalEnvs;
 
-  constructor(scopes: ScopeStore, sessions: SessionHost) {
+  constructor(scopes: ScopeStore, sessions: SessionHost, envs: LocalEnvs = new LocalEnvs()) {
     this.#scopes = scopes;
     this.#sessions = sessions;
+    this.#envs = envs;
   }
 
   #tempSessions(scopeId: string) {
     return this.#sessions.records().filter((record) => record.scopeId === scopeId && record.kind === 'temporary' && !record.archivedAt);
   }
 
+  /** The polled state needs the services only: links and their code scan would make every state refresh read the repo. */
+  #status(scope: Scope) {
+    return workspaceStatus(this.#envs, scope, { links: false });
+  }
+
+  /** The run of a workspace, read from its environment: what runs, where, and whether an agent is working it out. */
   async state(scope: Scope): Promise<RunState> {
-    const dir = runDirOf(scope.id);
-    const report = readReport(dir);
-    const alive = await appAlive(report);
+    const status = await this.#status(scope);
+    const services = status.services.filter((service) => !service.remote);
+    const running = services.filter((service) => service.status === 'running' || service.status === 'unhealthy');
+    const starting = services.filter((service) => service.status === 'starting');
     const temps = this.#tempSessions(scope.id);
     const working = temps.some((record) => record.state === 'running' || record.state === 'needs');
     const session = temps[0] ?? null;
-    const state: RunState['state'] = alive ? 'running' : working ? 'starting' : session ? 'exited' : 'stopped';
+    const state: RunState['state'] = running.length ? 'running'
+      : starting.length || working ? 'starting'
+        : !status.manifest && session ? 'exited'
+          : 'stopped';
     return {
       scopeId: scope.id,
       state,
-      url: report?.url ?? null,
-      pids: report?.pids ?? [],
-      ports: report?.ports ?? [],
+      url: running.find((service) => service.url)?.url ?? services.find((service) => service.url)?.url ?? null,
+      pids: [],
+      ports: [...new Set(services.map((service) => service.port).filter((port): port is number => typeof port === 'number'))],
       sessionId: session?.id ?? null,
-      hasProfile: hasProfile(dir),
+      hasProfile: status.manifest,
     };
   }
 
@@ -138,17 +177,68 @@ export class RunManager {
     return states;
   }
 
-  async start(scope: Scope): Promise<RunState> {
+  /** Run: start the services env.json describes; without an env.json, an agent works it out first. */
+  async start(scope: Scope, input: RunStartInput = {}): Promise<RunState> {
+    migrateWorkspaceRun(scope);
+    const existing = await this.state(scope);
+    if (existing.state === 'running') throw Object.assign(new Error('This project is already running.'), { status: 409 });
+    if (existing.state === 'starting') throw Object.assign(new Error('This project is already starting.'), { status: 409 });
+    const status = await this.#status(scope);
+    if (!status.manifest) {
+      if (status.error) throw Object.assign(new Error(status.error), { status: 409 });
+      return this.#discover(scope, null, input.note);
+    }
+    if (status.error) throw Object.assign(new Error(status.error), { status: 409 });
+    const services = status.services.filter((service) => !service.remote);
+    if (!services.length) throw Object.assign(new Error('env.json lists no services: ask the agent to work it out again.'), { status: 409 });
+    const todo = services.filter((service) => service.status !== 'running' && service.status !== 'starting');
+    if (!todo.length) return this.state(scope);
+    const confirmed = new Set(Array.isArray(input.confirm) ? input.confirm.filter((item): item is string => typeof item === 'string') : []);
+    // The operator was shown these exact commands in the run dialog; anything else needs a fresh look.
+    for (const service of todo) {
+      if (!service.startCommand) {
+        throw Object.assign(new Error(`${service.name} has no start command in env.json: ask the agent to work it out again.`), { status: 409 });
+      }
+      if (!confirmed.has(service.startCommand)) {
+        throw Object.assign(new Error('env.json changed since you looked at it: reload the run dialog and review the command before starting.'), { status: 409 });
+      }
+    }
+    for (const service of todo) {
+      try {
+        await this.#envs.act(workspaceKey(scope), workspaceEnvDir(scope.id), workspaceCheckouts(scope), {
+          action: 'start',
+          service: service.name,
+          confirm: service.startCommand ?? undefined,
+        });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw Object.assign(new Error(`${service.name} did not start: ${reason}`), { status: (error as { status?: number }).status ?? 409 });
+      }
+    }
+    return this.state(scope);
+  }
+
+  /**
+   * Rediscover: run the discovery agent again, with the user's current runbook
+   * in its prompt, so a hand-written runbook steers it instead of being lost.
+   */
+  async rediscover(scope: Scope, input: RunStartInput = {}): Promise<RunState> {
     const existing = await this.state(scope);
     if (existing.state === 'running' || existing.state === 'starting') {
-      throw Object.assign(new Error('This project is already running or starting.'), { status: 409 });
+      throw Object.assign(new Error('Stop the project before asking the agent to work it out again.'), { status: 409 });
     }
-    const dir = runDirOf(scope.id);
+    const current = await readWorkspaceRunbook(scope).catch(() => null);
+    return this.#discover(scope, current?.exists ? current.text : null, input.note);
+  }
+
+  async #discover(scope: Scope, runbook: string | null, note?: string): Promise<RunState> {
+    const dir = workspaceEnvDir(scope.id);
     fs.mkdirSync(dir, { recursive: true });
-    const profile = hasProfile(dir);
-    const prompt = `Run ${scope.label} for me and keep it running. `
-      + (profile ? 'Follow the notes you saved in profile.json last time, fixing only what fails. ' : 'Work out how to set it up and start it. ')
-      + `\n\n${runInstruction(dir)}`;
+    const seen = runbook ? runbook.slice(0, MAX_RUNBOOK_IN_PROMPT) : '';
+    const prompt = `Run ${scope.label} for me: work out how this project runs and describe it in ${path.join(dir, 'env.json')} and ${path.join(dir, RUNBOOK)}. `
+      + (seen ? `\n\nThe user's current ${RUNBOOK} (respect it; correct only what is wrong):\n\n${seen}\n` : '')
+      + (note?.trim() ? `\n\nWhat the user wants looked at again: ${note.trim().slice(0, 2000)}\n` : '')
+      + `\n\n${runInstruction(dir, scope)}`;
     await this.#sessions.create({
       scope,
       title: `Run ${scope.label}`,
@@ -159,39 +249,62 @@ export class RunManager {
     return this.state(scope);
   }
 
+  /** Stop: env.json's stop commands (or the listened-on port), then the discovery session. */
   async stop(scope: Scope): Promise<RunState> {
-    const dir = runDirOf(scope.id);
-    const report = readReport(dir);
-    if (report && await appAlive(report)) {
-      if (report.stopCommand) {
-        const [command, args] = process.platform === 'win32'
-          ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', report.stopCommand]]
-          : ['sh', ['-c', report.stopCommand]];
-        await exec(command, args, { cwd: scope.path, timeoutMs: STOP_TIMEOUT_MS }).catch(() => undefined);
+    const status = await this.#status(scope);
+    const running = status.services.filter((service) => !service.remote
+      && (service.status === 'running' || service.status === 'unhealthy' || service.status === 'starting'));
+    const failures: string[] = [];
+    for (const service of running) {
+      try {
+        await this.#envs.act(workspaceKey(scope), workspaceEnvDir(scope.id), workspaceCheckouts(scope), {
+          action: 'stop',
+          service: service.name,
+          confirm: service.stopCommand ?? undefined,
+        });
+      } catch (error) {
+        failures.push(`${service.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
-      const settle = async () => {
-        for (let i = 0; i < 10; i += 1) {
-          if (!await appAlive(report)) return true;
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-        return false;
-      };
-      if (!await settle()) {
-        await Promise.all(report.pids.filter(pidAlive).map((pid) => (
-          process.platform === 'win32'
-            ? exec('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => undefined)
-            : (() => { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } return Promise.resolve(); })()
-        )));
-        if (!await settle()) {
-          throw Object.assign(new Error('The app did not stop. Stop it by hand, then try again.'), { status: 409 });
-        }
-      }
-    } else if (report) {
-      fs.rmSync(path.join(dir, REPORT), { force: true });
     }
+    // A workspace that has not been migrated (no env.json) still stops the way the old report says.
+    if (!status.manifest) await this.#legacyStop(scope);
     for (const record of this.#tempSessions(scope.id)) {
       await this.#sessions.remove(record.id);
     }
+    if (failures.length) throw Object.assign(new Error(failures.join(' · ')), { status: 409 });
     return this.state(scope);
+  }
+
+  /** The pre-env model: run.json's stopCommand, then the pids and ports it recorded. */
+  async #legacyStop(scope: Scope): Promise<void> {
+    const dir = runDirOf(scope.id);
+    const report = readReport(dir);
+    if (!report) return;
+    if (!await appAlive(report)) {
+      fs.rmSync(path.join(dir, REPORT), { force: true });
+      return;
+    }
+    if (report.stopCommand) {
+      const [command, args] = process.platform === 'win32'
+        ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', report.stopCommand]]
+        : ['sh', ['-c', report.stopCommand]];
+      await exec(command, args, { cwd: scope.path, timeoutMs: STOP_TIMEOUT_MS }).catch(() => undefined);
+    }
+    const settle = async () => {
+      for (let i = 0; i < 10; i += 1) {
+        if (!await appAlive(report)) return true;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
+      return false;
+    };
+    if (await settle()) return;
+    await Promise.all(report.pids.filter(pidAlive).map((pid) => (
+      process.platform === 'win32'
+        ? exec('taskkill', ['/PID', String(pid), '/T', '/F']).catch(() => undefined)
+        : (() => { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } return Promise.resolve(); })()
+    )));
+    if (!await settle()) {
+      throw Object.assign(new Error('The app did not stop. Stop it by hand, then try again.'), { status: 409 });
+    }
   }
 }
