@@ -1519,7 +1519,8 @@ const kindLabel = $derived(session && !lead
           {:else if item.kind === 'config' && item.reason === 'apply-now' && item.changes[0]}
             {@const first = item.changes[0]}
             {@const openConfig = configOpen.has(item.id)}
-            {@const waiting = item.changes.some((change) => !change.applied)}
+            <!-- Only a deliberate Apply now writes a config item, and it puts every pick in force first: a trace in the
+                 thread always means "applied now", never "waits for the next turn". -->
             <div class="ws-faint small hl-config-trace">
               <button type="button" class="hl-config-head" aria-expanded={openConfig}
                 title={item.changes.length > 1 ? (openConfig ? 'Hide the other changes of this call' : 'Show every change of this call') : `A setting changed at ${new Date(item.at).toLocaleTimeString()}`}
@@ -1528,7 +1529,7 @@ const kindLabel = $derived(session && !lead
                 {#if item.changes.length > 1}
                   <span class="hl-config-more" title={`${item.changes.length - 1} more change(s) in this call`}>{openConfig ? '−' : `· +${item.changes.length - 1}`}</span>
                 {/if}
-                <span class="hl-config-when" class:pending={waiting}>· {waiting ? 'next turn' : 'applied now'}</span>
+                <span class="hl-config-when">· applied now</span>
               </button>
               {#if openConfig && item.changes.length > 1}
                 <div class="hl-config-list">
@@ -1893,7 +1894,6 @@ const kindLabel = $derived(session && !lead
   .hl-config-change { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-config-more { color: var(--faint); }
   .hl-config-when { color: var(--faint); }
-  .hl-config-when.pending { color: var(--warn, #d8a657); }
   .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
   .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }

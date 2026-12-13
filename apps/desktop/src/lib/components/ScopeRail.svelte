@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { RepoSuggestion, RepoSuggestions, Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { findOrchestrator, launchedSessions, launchedState, leadBlockWorkerIds, leadRole, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -110,6 +110,8 @@ function readNoWorkspaceOpen(): boolean {
 }
 
 function toggleNoWorkspace() {
+  // Folding the section takes its rows (and the only way out of a selection) with it.
+  if (noWorkspaceOpen && selectingFor === internalScope?.id) stopSelecting();
   noWorkspaceOpen = !noWorkspaceOpen;
   try {
     localStorage.setItem(NO_WORKSPACE_KEY, noWorkspaceOpen ? '1' : '0');
@@ -1180,6 +1182,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupKey = `${scope.id}\n${group.key}`}
                   {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
+                  <!-- The change master's own card draws its block (what it launched, and its sub-agents), so the group's
+                       list leaves those rows out: a worker or a launch is listed once, inside its spawner's subtree. -->
+                  {@const groupLead = Lead ? findChangeMaster(store.app?.sessions ?? [], scope.id, group.key) : null}
+                  {@const inGroupBlock = new Set(groupLead ? leadBlockRows(groupLead, store.app?.sessions ?? []).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
                   {@const groupDone = groupArchived(group)}
                   {@const doneKey = `${groupKey}\narchived`}
@@ -1206,7 +1212,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         {/if}
                         <!-- A sub-agent is a worker of a session, so it is a nested row even here, never a card of its own.
                              The ones the orchestrator card draws in its own block are left out: they are listed once, there. -->
-                        {#each nestLaunched(group.sessions.filter((session) => !inLeadBlock.has(session.id))) as row (row.session.id)}
+                        {#each nestLaunched(group.sessions.filter((session) => !inLeadBlock.has(session.id) && !inGroupBlock.has(session.id))) as row (row.session.id)}
                           {#if describe && !row.worker}
                             {@render sessionCard(scope.id, row.session, describe(row.session))}
                           {:else}
@@ -1374,6 +1380,21 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <li class="ws-faint small hz-group-empty">No session. Start one with <strong>+ New Session</strong>.</li>
             {/if}
           </ul>
+          <!-- The section's rows select like a workspace's, so it needs the same bar: selecting here without Delete
+               would strand the user in checkbox mode with no way out but Escape. -->
+          {#if selectingFor === id}
+            <div class="hz-bulk" role="group" aria-label="Delete sessions with no workspace">
+              <span class="hz-bulk-count">{selected.length} selected</span>
+              <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, noWorkspace.live)}>
+                {selected.length === noWorkspace.live.length && noWorkspace.live.length > 0 ? 'None' : 'All'}
+              </button>
+              <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === id}
+                onclick={() => void deleteSelected(internalScope, noWorkspace.live)}>
+                {#if bulkBusy === id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
+              </button>
+              <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
+            </div>
+          {/if}
         {/if}
       </li>
     {/if}

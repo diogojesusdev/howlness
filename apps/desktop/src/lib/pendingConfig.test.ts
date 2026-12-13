@@ -46,7 +46,7 @@ describe('the mark on a picker', () => {
     expect(isPendingConfig(undefined, 'context')).toBe(false);
   });
 
-  it('marks effort and the deferred model like any other setting', () => {
+  it('marks a field by name, the deferred model included (effort only for records from an older build)', () => {
     expect(isPendingConfig(['effort'], 'effort')).toBe(true);
     expect(isPendingConfig(['model'], 'model')).toBe(true);
     expect(isPendingConfig(['effort'], 'model')).toBe(false);

@@ -69,9 +69,7 @@ async function open() {
 }
 
 /** A launched row: in selecting mode it toggles its tick, otherwise it opens the session. */
-const activate = (item: SessionSummary, event?: Event) => {
-  // The row's ⋯ menu and its checkbox are their own controls: a click on them is not a click on the row.
-  if ((event?.target as HTMLElement | null)?.closest('.ws-head-menu, .ws-launched-pick')) return;
+const activate = (item: SessionSummary) => {
   if (selecting) onToggleSelected?.(item.id);
   else void store.openSession(item.scopeId, item.id);
 };
@@ -103,39 +101,43 @@ const activate = (item: SessionSummary, event?: Event) => {
       {@const itemRole = leadRole(item)}
       {@const state = launchedState(item)}
       {@const checked = selecting && selectedIds.includes(item.id)}
+      <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
+           button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
+           opens the session and Enter/Space work from the keyboard. -->
       <div class="ws-launched-row" class:worker={row.worker} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
-        style={`--ws-depth: ${row.depth}`}
-        title={row.worker
-          ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
-          : [item.title, cardLine(item, everySession).text].join('\n')}
-        role="button" tabindex="0"
-        aria-pressed={selecting ? checked : undefined}
-        aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
-        onclick={(event) => activate(item, event)}
-        onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); activate(item); } }}>
+        style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
           <span class="ws-launched-check" class:on={checked} aria-hidden="true">{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
         {:else if onPick}
           <button type="button" class="ws-launched-pick" aria-label={`Select ${item.title || 'Untitled session'}`} title="Select this session"
-            draggable="false" onclick={(event) => { event.stopPropagation(); onPick(item.id); }}><span class="ws-launched-check"></span></button>
+            draggable="false" onclick={() => onPick(item.id)}><span class="ws-launched-check"></span></button>
         {/if}
-        <span class="hz-sess-mark">
-          {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
-          <StateMark state={stateMark(item)} seed={item.id} />
-        </span>
-        {#if row.worker}
-          <span class="ws-launched-title">{workerTitle(item.title)}</span>
-          {#if item.presetName}<span class="ws-launched-worker" title={`A sub-agent · agent ${item.presetName}`}>{item.presetName}</span>{/if}
-        {:else}
-          {#if itemRole}
-            <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
-          {:else if stage}
-            <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+        <button type="button" class="ws-launched-open"
+          title={row.worker
+            ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
+            : [item.title, cardLine(item, everySession).text].join('\n')}
+          aria-label={row.worker ? `Open the sub-agent ${workerTitle(item.title)}` : `Open ${item.title || 'Untitled session'}`}
+          aria-pressed={selecting ? checked : undefined}
+          aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
+          onclick={() => activate(item)}>
+          <span class="hz-sess-mark">
+            {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
+            <StateMark state={stateMark(item)} seed={item.id} />
+          </span>
+          {#if row.worker}
+            <span class="ws-launched-title">{workerTitle(item.title)}</span>
+            {#if item.presetName}<span class="ws-launched-worker" title={`A sub-agent · agent ${item.presetName}`}>{item.presetName}</span>{/if}
+          {:else}
+            {#if itemRole}
+              <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
+            {:else if stage}
+              <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+            {/if}
+            <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
           {/if}
-          <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
-        {/if}
-        <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
+          <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
+        </button>
         {#if rowMenu}{@render rowMenu(item)}{/if}
       </div>
     {/each}
@@ -148,6 +150,9 @@ const activate = (item: SessionSummary, event?: Event) => {
   .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
   .ws-launched-row :global(.hz-sess-more) { width: 20px; }
   .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more) { opacity: 1; }
+  /* The row's one control: its body, transparent so the row still reads as a single line with its tick and menu beside it. */
+  .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }

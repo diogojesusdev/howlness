@@ -506,7 +506,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
    keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it. */
 .ws-launched-row .ws-launched-pick { position: absolute; left: calc(5px + var(--ws-depth, 0) * 12px); top: 3px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
 .ws-launched-row:hover > .ws-launched-pick, .ws-launched-row > .ws-launched-pick:focus-visible { opacity: 1; }
-.ws-launched-row:has(> .ws-launched-pick):hover > .hz-sess-mark { visibility: hidden; }
+.ws-launched-row:has(> .ws-launched-pick):hover .hz-sess-mark { visibility: hidden; }
 .ws-launched-row .ws-launched-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: #201c19; }
 .ws-launched-row .ws-launched-pick > .ws-launched-check { margin-top: 0; }
 .ws-launched-row .ws-launched-check.on { background: var(--primary); border-color: var(--primary); }

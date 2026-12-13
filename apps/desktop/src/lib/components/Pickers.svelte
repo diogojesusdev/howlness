@@ -36,7 +36,11 @@ const running = $derived(store.session(store.sessionId)?.state === 'running');
 /** One pill applies every waiting pick, and it exists only while it has something to apply. */
 const canApplyNow = $derived(applyCount > 0 && running);
 
-/** Whether this picker's value, picked during the running turn, is not in force yet. */
+/**
+ * Whether this picker's value, picked during the running turn, is not in force yet. Effort cannot be
+ * one of them any more (PI takes it on the running turn's next request), so its mark only lights up
+ * on a session recorded by an older build; see `pendingConfig.ts`.
+ */
 function waits(field: ConfigField): boolean {
   return isPendingConfig(waiting, field);
 }

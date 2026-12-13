@@ -5,9 +5,11 @@ import type { ConfigField } from '@howlness/protocol';
  * prompt, or at once from the pill. Kept out of the components so the picker row and its
  * marks share one wording.
  *
- * Typed by `ConfigField`, not by the narrower `PendingConfigField`: every setting can wait, and
- * the engine records the field it actually changed (effort included), so the helpers must know
- * every one of them or a drifted picker would carry no mark at all.
+ * Typed by `ConfigField`, not by the narrower `PendingConfigField`, because the engine records the
+ * field it actually changed and the helper must name it. What can wait: mode, skills, approvals, a
+ * preset, the context size, and a model deferred to the next prompt. Effort does not: PI takes the
+ * new level on the running turn's next request, so the engine records it applied and it never lands
+ * here — the mark on the effort picker can only fire for a record written by an older build.
  */
 
 /** The fields that wait, each once, in the order they were picked. */
