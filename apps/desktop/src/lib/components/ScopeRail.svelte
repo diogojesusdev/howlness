@@ -19,6 +19,8 @@ import CollapseToggle from '../ui/CollapseToggle.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
+import PlanStaleMark from './PlanStaleMark.svelte';
+import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
@@ -824,6 +826,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <span class="hz-sess-line">
             {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hz-sess-name">{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
+            {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if session.openspec}
               <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec.change}${session.openspec.stage ? `, stage ${session.openspec.stage}` : ''}`}>{session.openspec.stage ?? 'change'}</span>
@@ -879,12 +882,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
-          {#if tag || info.cost || (session.subagentsRunning ?? 0) > 0 || (session.queued ?? 0) > 0}
+          {#if tag || info.cost || (session.subagentsRunning ?? 0) > 0 || (session.queued ?? 0) > 0 || (!archived && showsPlanStale(session))}
             <div class="ws-card-meta">
               {#if tag}
                 <span class={`ws-stage-tag ${tag.className ?? ''}`} title={`OpenSpec stage: ${tag.text}`}>{#if tag.icon}<span class="hz-tag-ico" aria-hidden="true">{tag.icon}</span>{/if}{tag.text}</span>
               {/if}
               {#if info.cost}<span class="ws-credits" title="What this session has cost so far">{info.cost}</span>{/if}
+              {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
               {#if (session.subagentsRunning ?? 0) > 0}
                 <span class="ws-sa-badge" title={`${session.subagentsRunning} sub-agent${session.subagentsRunning === 1 ? '' : 's'} working`}><span aria-hidden="true">⑂</span> {session.subagentsRunning}</span>
               {/if}

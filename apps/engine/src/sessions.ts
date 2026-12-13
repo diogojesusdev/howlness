@@ -122,7 +122,7 @@ import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, typ
 import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
-import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, staleTodoNote, PlanWatch } from './plan.js';
+import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -233,6 +233,8 @@ export interface SessionRecord {
   approvals?: ApprovalMode | null;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
+  /** The plan the header draws is not current (see SessionSummary.planStale); unset means it is. */
+  planStale?: boolean;
   depth: number;
   temporary?: boolean;
   createdAt: string;
@@ -345,6 +347,13 @@ interface LiveSession {
   /** The turn that is running: its clock, and what stops listening to the engine's event-loop lag. */
   turn?: TurnClock | null;
   turnLagOff?: (() => void) | null;
+  /** What the running turn did besides the plan tools, read once when it ends (see #nudgeStalePlan). */
+  turnWork?: TurnWork | null;
+  /**
+   * The app already asked for a plan rewrite during this prompt's turn: once per prompt, so a session that ignores the
+   * nudge is not nudged again for the same work. Cleared when the next prompt (not an app one) starts.
+   */
+  planNudged?: boolean;
   /** Set just before a turn starts: when the request began, who wrote the prompt, how long it queued. */
   turnStart?: { at: number; from?: string; queuedMs?: number } | null;
   /** The settings the running turn's requests run with, snapshotted as each one is put in force. */
@@ -362,6 +371,20 @@ const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
 /** A long session can read a skill many times; the panel only needs recent history. */
 const MAX_SKILL_USES = 200;
+
+/** What one turn did, for the turn-end decisions (the stale-plan nudge): delegation, and whether it touched the plan. */
+interface TurnWork {
+  started: number;
+  messaged: number;
+  /** A set_goal or todo_write call in this turn: the plan it shows is the plan it wrote. */
+  planned: boolean;
+}
+
+/**
+ * Whether a preset can keep a visible plan: it has set_goal and todo_write, or it leaves the tool set to the app. A
+ * session that cannot write a plan is never asked to (see #nudgeStalePlan), on either backend.
+ */
+const canPlanWith = (preset: Preset): boolean => !preset.tools?.length || preset.tools.includes('set_goal') || preset.tools.includes('todo_write');
 
 /** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
@@ -927,6 +950,7 @@ export class SessionHost {
       goalStatus: meta.plan.goal?.status ?? null,
       todosDone: progress.done,
       todosTotal: progress.total,
+      ...(record.planStale ? { planStale: true } : {}),
     };
   }
 
@@ -1395,7 +1419,7 @@ export class SessionHost {
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
     // Guidance that names a tool is only given when the preset has the tool.
     const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
-    const planAllowed = !preset.tools?.length || preset.tools.includes('set_goal') || preset.tools.includes('todo_write');
+    const planAllowed = canPlanWith(preset);
     const nextStepsAllowed = !preset.tools?.length || preset.tools.includes('suggest_next_steps');
     // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
     const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
@@ -1583,6 +1607,7 @@ export class SessionHost {
       steering: [],
       holdQueue: false,
       starting: false,
+      canPlan: canPlanWith(preset),
     };
     liveRef.current = live;
     if (previousId && session.id !== previousId) {
@@ -2028,6 +2053,7 @@ export class SessionHost {
       this.#publishSummary(record);
     }
     this.#planWatch(sessionId).goalSet(previous, goal);
+    this.#planWritten(sessionId);
     this.#publishPlan(record, meta.plan);
     const stale = staleTodoNote(previous, goal, meta.plan.todos);
     return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
@@ -2080,6 +2106,7 @@ export class SessionHost {
     meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
     this.#saveMeta(record, meta);
     this.#planWatch(sessionId).todosWritten();
+    this.#planWritten(sessionId);
     this.#publishPlan(record, meta.plan);
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
@@ -2554,17 +2581,22 @@ export class SessionHost {
       prepMs: start ? now - start.at : 0,
     });
     live.turn = clock;
+    live.turnWork = { started: 0, messaged: 0, planned: false };
+    // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
+    if (start?.from !== 'app') live.planNudged = false;
     live.turnLagOff = loopLag.watch((lag) => clock.lag(lag));
   }
 
-  #endTurn(live: LiveSession, end: TurnRecord['end'], error?: string): void {
+  #endTurn(live: LiveSession, end: TurnRecord['end'], error?: string): TurnRecord | null {
     const clock = live.turn;
     live.turnLagOff?.();
     live.turnLagOff = null;
     live.turn = null;
-    if (!clock) return;
-    live.meta.turns = pushTurn(live.meta.turns, clock.end(end, error));
+    if (!clock) return null;
+    const turn = clock.end(end, error);
+    live.meta.turns = pushTurn(live.meta.turns, turn);
     this.#saveMeta(live.record, live.meta);
+    return turn;
   }
 
   #settle(live: LiveSession, aborted: boolean): void {
@@ -2573,7 +2605,7 @@ export class SessionHost {
     live.running = false;
     const runId = live.runId ?? '';
     live.runId = null;
-    this.#endTurn(live, aborted ? 'aborted' : 'done');
+    const turn = this.#endTurn(live, aborted ? 'aborted' : 'done');
     // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
     if (live.questions.size || live.approvals.size) {
       live.questions.clear();
@@ -2602,29 +2634,72 @@ export class SessionHost {
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) {
-      this.#nudgeStalePlan(live);
+      this.#nudgeStalePlan(live, turn);
       setTimeout(() => void this.#drainQueue(live), 0).unref?.();
     }
   }
 
   /**
-   * A turn that changed the goal and left the old todo steps open gets one follow-up that asks the agent to rewrite
-   * the list. The set_goal result says so already; this is the backstop for a model that read it and went on, which
-   * left the session header drawing the old steps as the new goal's plan.
+   * The two ways the plan a session shows the user goes out of date, both caught when a turn ends:
+   * - it changed the goal and left the old steps open (PlanWatch: one per changed goal);
+   * - it did work a plan should describe while showing no plan, or one whose goal is marked done or blocked, and never
+   *   touched the plan in that turn. Silence is invisible to PlanWatch, and an orchestrator that marked its goal done and
+   *   then took four more requests left the header drawing a finished plan for hours.
+   * Either way it is one follow-up through the queue, at most once per prompt, never for a preset without the plan tools
+   * and never after a stopped turn.
    */
-  #nudgeStalePlan(live: LiveSession): void {
+  #nudgeStalePlan(live: LiveSession, turn: TurnRecord | null): void {
+    const work = live.turnWork ?? { started: 0, messaged: 0, planned: false };
+    live.turnWork = null;
     if (live.canPlan === false) return;
-    const nudge = this.#planWatch(live.record.id).nudge(live.meta.plan);
+    const changed = this.#planWatch(live.record.id).nudge(live.meta.plan);
+    const stale = live.planNudged
+      ? null
+      : stalePlanNudge(live.meta.plan, { toolCalls: turn?.toolCalls ?? 0, started: work.started, messaged: work.messaged, planned: work.planned });
+    const nudge = changed ?? stale;
     if (!nudge) return;
+    if (stale) {
+      live.planNudged = true;
+      this.#setPlanStale(live.record, true);
+    }
     setTimeout(() => {
       this.message(live.record.id, nudge, [], { from: 'app' }).catch(() => undefined);
     }, 0).unref?.();
+  }
+
+  /**
+   * The plan the header draws is not current, or is current again: the summary's `planStale`, which the rail and the
+   * session header show as a mark. Set with the nudge that asks for a rewrite, cleared by the plan tools.
+   */
+  #setPlanStale(record: SessionRecord, stale: boolean): void {
+    if ((record.planStale === true) === stale) return;
+    record.planStale = stale || undefined;
+    this.#save();
+    this.#publishSummary(record);
   }
 
   #planWatch(sessionId: string): PlanWatch {
     let watch = this.#planWatches.get(sessionId);
     if (!watch) this.#planWatches.set(sessionId, (watch = new PlanWatch()));
     return watch;
+  }
+
+  /** A set_goal or todo_write: the plan is current again, and this turn does touch the plan. */
+  #planWritten(sessionId: string): void {
+    this.#markWork(sessionId, 'planned');
+    const record = this.#records.get(sessionId);
+    if (!record?.planStale) return;
+    record.planStale = undefined;
+    this.#save();
+  }
+
+  /** Records what the running turn did, for the stale-plan decision when it ends. */
+  #markWork(sessionId: string, kind: 'started' | 'messaged' | 'planned'): void {
+    const work = this.#live.get(sessionId)?.turnWork;
+    if (!work) return;
+    if (kind === 'planned') work.planned = true;
+    else if (kind === 'started') work.started += 1;
+    else work.messaged += 1;
   }
 
   /**
@@ -4546,6 +4621,8 @@ export class SessionHost {
       this.#save();
       this.#publishSummary(target);
       this.#refreshContacts();
+      // Handing work to another session is the clearest sign this turn did work a plan should describe.
+      this.#markWork(record.id, 'messaged');
       return delivery;
     };
     return {
@@ -4648,6 +4725,7 @@ export class SessionHost {
           // Orchestrators hear every turn of what they launched; others ask for the first one.
           if (notifyMe && record.kind !== 'orchestrator') this.#reports.asked(created.record.id, record.id);
           if (notifyMe) this.#watchFailures(record, created.record.id);
+          this.#markWork(record.id, 'started');
           return created.record.id;
         },
         messageSession: ({ sessionId, text, notifyMe, immediate }) => sendTo(sessionId, text, notifyMe === true, immediate === true),

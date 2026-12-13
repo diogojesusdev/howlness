@@ -48,6 +48,8 @@ import PlanPanel from './PlanPanel.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
+import PlanStaleMark from './PlanStaleMark.svelte';
+import { showsPlanStale } from '../planStale';
 import SubagentCard from './SubagentCard.svelte';
 import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
@@ -1277,6 +1279,7 @@ const kindLabel = $derived(session && !lead
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         {#if session.state === 'interrupted' && session.stoppedBy !== 'apply-now'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
+        {#if showsPlanStale(session)}<PlanStaleMark size={13} />{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
           {#if continuedFrom}

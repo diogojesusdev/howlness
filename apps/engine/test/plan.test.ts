@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, PlanWatch, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, staleTodoNote, SHORT_TITLE_MAX } from '../src/plan.js';
+import { MAX_TODOS, PLAN_STALE_TOOL_CALLS, PlanWatch, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -216,5 +216,39 @@ describe('PlanWatch: a goal changed under a todo list nobody rewrote', () => {
     expect(watch.nudge(planOf('B', 'pending'))).not.toBeNull();
     watch.goalSet(goalOf('B'), goalOf('C'));
     expect(watch.nudge(planOf('C', 'pending'))).not.toBeNull();
+  });
+});
+
+describe('the stale-plan nudge: work done while the visible plan is empty or finished', () => {
+  const work = (overrides: Partial<PlanWork> = {}): PlanWork => ({ toolCalls: 0, started: 0, messaged: 0, ...overrides });
+  const soon = { createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', doneWhen: null, note: null };
+  const planWith = (status: SessionGoal['status'], todos = 0) => ({
+    goal: goal({ status, ...soon }),
+    todos: Array.from({ length: todos }, (unused, index): TodoItem => ({ id: `td${index}`, content: `step ${index}`, status: 'completed' })),
+  });
+
+  it('nudges when a turn delegated while showing no plan at all', () => {
+    const nudge = stalePlanNudge(emptyPlan(), work({ started: 1, toolCalls: 1 }));
+    expect(nudge).toMatch(/started 1 session/);
+    expect(nudge).toMatch(/you show the user no plan/);
+    expect(nudge).toMatch(/set_goal.*todo_write/);
+  });
+
+  it('nudges when a long turn ran with the goal marked done or blocked', () => {
+    expect(stalePlanNudge(planWith('done', 2), work({ toolCalls: PLAN_STALE_TOOL_CALLS }))).toMatch(/still marked done/);
+    expect(stalePlanNudge(planWith('blocked'), work({ toolCalls: 5 }))).toMatch(/still marked blocked/);
+  });
+
+  it('says what the turn did', () => {
+    const nudge = stalePlanNudge(planWith('done'), work({ started: 2, messaged: 1, toolCalls: 4 }));
+    expect(nudge).toMatch(/started 2 sessions, messaged 1 other session, ran 4 tools/);
+  });
+
+  it('stays quiet for a turn that wrote the plan, an active goal, a short turn and a one-tool question', () => {
+    expect(stalePlanNudge(planWith('done'), work({ toolCalls: 6, planned: true }))).toBeNull();
+    expect(stalePlanNudge(planWith('active', 1), work({ toolCalls: 9 }))).toBeNull();
+    expect(stalePlanNudge(emptyPlan(), work({ toolCalls: PLAN_STALE_TOOL_CALLS - 1 }))).toBeNull();
+    expect(stalePlanNudge(emptyPlan(), work({ toolCalls: 1 }))).toBeNull();
+    expect(stalePlanNudge(emptyPlan(), work())).toBeNull();
   });
 });

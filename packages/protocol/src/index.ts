@@ -1321,6 +1321,12 @@ export interface SessionSummary {
   /** Todo progress, for the "2/5" badge. */
   todosDone?: number;
   todosTotal?: number;
+  /**
+   * Set while the plan this session shows the user is out of date: a turn did work a plan should describe (it
+   * delegated, or ran several tools) while the plan was empty or its goal was marked done or blocked, and the engine
+   * asked the agent to rewrite it. Cleared by the next set_goal or todo_write. Only the session's own turns set it.
+   */
+  planStale?: boolean;
   /** Set on sessions started for an OpenSpec change (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
   /** When the last turn ended (done, stopped or failed); `updatedAt` also moves on a rename or an archive. */

@@ -1203,8 +1203,9 @@ describe('engine and chat flows (mock provider)', () => {
     expect(received?.sender).toMatchObject({ sessionId: asker.id, title: 'Asker' });
     expect(received?.text).toBe('Summarise the folder please');
 
-    // notify_me: the helper's turn end reaches the asker as an app report about the helper.
-    const report = await waitForItem(harness, asker.id, (item) => item.kind === 'user' && item.from === 'app');
+    // notify_me: the helper's turn end reaches the asker as an app report about the helper (the asker's own
+    // plan nudge, if any, is an app message too and carries no sender).
+    const report = await waitForItem(harness, asker.id, (item) => item.kind === 'user' && item.from === 'app' && !!item.sender);
     expect(report.sender).toMatchObject({ sessionId: helper.id, title: 'Helper' });
     expect(report.text).toMatch(/^howlness: The session "Helper"/);
   }, 150_000);
@@ -1227,7 +1228,7 @@ describe('engine and chat flows (mock provider)', () => {
 
     const tool = await waitForItem(harness, child.id, (item) => item.kind === 'tool' && item.name === 'ask_user' && item.resultText !== undefined);
     expect(tool.resultText).toContain(`The session "Launcher" (\`${parent.id}\`), which started this session, answered: Use the focused approach`);
-    const asked = (await chat(parent.id)).items.find((item) => item.kind === 'user' && item.from === 'app');
+    const asked = (await chat(parent.id)).items.find((item) => item.kind === 'user' && item.from === 'app' && item.sender?.sessionId === child.id);
     expect(asked?.sender).toMatchObject({ sessionId: child.id });
     expect(asked?.text).toContain('asks you to decide');
     const answeredTool = await waitForItem(harness, parent.id, (item) => item.kind === 'tool' && item.name === 'answer_question' && item.resultText !== undefined);

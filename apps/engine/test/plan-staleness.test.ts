@@ -1,0 +1,283 @@
+import fs from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Scope } from '@howlness/protocol';
+import { tempDir } from './helpers/tmp.js';
+
+/**
+ * The stale-plan backstop at the end of a turn: a turn that did work a plan should describe (it delegated, or ran several
+ * tools) while the plan it shows the user was empty, or finished, gets one follow-up asking for set_goal and todo_write —
+ * once per prompt, never for a preset without the plan tools, never after a stopped turn. The summary's `planStale`
+ * carries the same verdict to the rail and the session header, and a plan call clears it.
+ *
+ * The fake Copilot session lets a test script what happens inside a turn: tool events, host tools called over MCP, and
+ * a stop that arrives mid-turn.
+ */
+let dataDir = '';
+let previous: string | undefined;
+
+beforeAll(() => {
+  dataDir = tempDir('plan-staleness-');
+  previous = process.env.HOWLNESS_DATA_DIR;
+  process.env.HOWLNESS_DATA_DIR = dataDir;
+});
+
+afterAll(() => {
+  if (previous === undefined) delete process.env.HOWLNESS_DATA_DIR;
+  else process.env.HOWLNESS_DATA_DIR = previous;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+interface Rig {
+  host: InstanceType<typeof import('../src/sessions.js').SessionHost>;
+  scope: Scope;
+  /** Every prompt the fake CLI received, in order. */
+  prompts: string[];
+  /** What runs inside the next turn, before it settles. */
+  during: (run: () => Promise<void>) => void;
+  /** Emits one finished tool call in the turn that is running. */
+  toolCall: (name?: string) => void;
+  /** Holds the next turn open until `cancel` arrives, then answers as a cancelled turn. */
+  holdNextTurn: () => void;
+  created: () => Promise<{ record: { id: string } }>;
+}
+
+async function rig(presetId = 'default'): Promise<Rig> {
+  const { SessionHost } = await import('../src/sessions.js');
+  const { EventHub } = await import('../src/ws.js');
+  const scope: Scope = { id: `scope_stale_${Math.random().toString(36).slice(2, 8)}`, kind: 'folder', label: 'stale', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
+  const prompts: string[] = [];
+  let emit: (event: unknown) => void = () => undefined;
+  let during: (() => Promise<void>) | null = null;
+  let hold = false;
+  let release: (() => void) | null = null;
+  let cancelled = false;
+  const fakeSession = {
+    id: 'copilot-session-stale',
+    currentModelId: () => 'fake-model',
+    catalog: () => ({ models: [] }),
+    contextSelection: () => ({ contextTier: null, contextOptions: [] }),
+    prompt: async (text: string) => {
+      prompts.push(text);
+      const run = during;
+      during = null;
+      if (run) await run();
+      if (hold) {
+        hold = false;
+        await new Promise<void>((resolve) => { release = resolve; });
+      }
+      return { stopReason: cancelled ? 'cancelled' : 'end_turn' };
+    },
+    cancel: () => {
+      cancelled = true;
+      release?.();
+      release = null;
+    },
+    whenIdle: async () => undefined,
+    close: () => undefined,
+    dispose: () => undefined,
+  };
+  const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
+  const host = new SessionHost({
+    hub: new EventHub(),
+    timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
+    scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
+    settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
+    models: { cached: () => [] } as never,
+    copilot: {
+      ready: async () => true,
+      cachedStatus: () => null,
+      cachedModels: () => [model],
+      findModel: () => model,
+      defaultModelReference: () => 'copilot/fake-model',
+      reopenSession: async (options: { onEvent: (event: unknown) => void }) => {
+        emit = options.onEvent;
+        return fakeSession;
+      },
+      closeSession: async () => undefined,
+      deleteSession: async () => undefined,
+    } as never,
+    attachments: { textOf: async () => null } as never,
+    secrets: { names: () => [] } as never,
+  });
+  const created = async (): Promise<{ record: { id: string } }> => host.create({
+    scope,
+    title: 'stale',
+    prompt: 'Start.',
+    cwd: dataDir,
+    backend: 'copilot',
+    presetId,
+    wait: true,
+  });
+  return {
+    host,
+    scope,
+    prompts,
+    created,
+    during: (run) => { during = run; },
+    toolCall: (name = 'read') => {
+      const callId = `c${Math.random().toString(36).slice(2, 8)}`;
+      emit({ type: 'tool.start', callId, name, title: name, args: {} });
+      emit({ type: 'tool.end', callId, name, ok: true, result: { content: [{ type: 'text', text: 'ok' }] } });
+    },
+    holdNextTurn: () => { hold = true; cancelled = false; },
+  };
+}
+
+/** Polls, so a loaded machine never decides a test. */
+async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+const stateOf = (r: Rig, id: string): string => r.host.summary(r.host.records().find((record) => record.id === id)!).state;
+
+/** Waits for the turn (and a nudge's own turn) to be over, then a moment for any follow-up to show up. */
+async function quiet(r: Rig, id: string): Promise<void> {
+  await waitFor(() => stateOf(r, id) !== 'running');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+}
+
+const nudges = (prompts: string[]): string[] => prompts.filter((text) => text.includes('set_goal') && text.includes('todo_write'));
+
+const planState = async (host: Rig['host'], id: string): Promise<{ goalStatus: string | null; planStale?: boolean }> => {
+  const summary = host.summary(host.records().find((record) => record.id === id)!);
+  return { goalStatus: summary.goalStatus ?? null, planStale: summary.planStale };
+};
+
+describe('the stale-plan nudge', () => {
+  it('asks once for a plan after a turn that delegated with none', async () => {
+    const r = await rig();
+    const first = await r.created();
+    const second = await r.created();
+    r.during(async () => {
+      await r.host.copilotMcpTools(first.record.id).call('message_session', { session_id: second.record.id, text: 'more work' });
+    });
+    await r.host.message(first.record.id, 'Take this on.');
+    await waitFor(() => nudges(r.prompts).length > 0);
+
+    const asked = nudges(r.prompts);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/messaged 1 other session/);
+    expect(asked[0]).toMatch(/you show the user no plan/);
+    // The flag the rail and the session header draw is set with it.
+    expect((await planState(r.host, first.record.id)).planStale).toBe(true);
+    // The nudge runs as a turn of its own, and that turn cannot nudge again.
+    await quiet(r, first.record.id);
+    expect(nudges(r.prompts)).toHaveLength(1);
+  }, 30_000);
+
+  it('asks after a long turn while the goal is marked done', async () => {
+    const r = await rig();
+    const session = await r.created();
+    r.host.setGoal(session.record.id, { objective: 'The last round', status: 'done' });
+    r.during(async () => {
+      r.toolCall();
+      r.toolCall('grep');
+      r.toolCall('bash');
+    });
+    await r.host.message(session.record.id, 'Another round please.');
+    await waitFor(() => nudges(r.prompts).length > 0);
+
+    const asked = nudges(r.prompts);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/still marked done/);
+    expect(asked[0]).toMatch(/ran 3 tools/);
+  }, 30_000);
+
+  it('stays quiet for a turn that wrote the plan, an active goal and a short turn', async () => {
+    const planned = await rig();
+    const wrote = await planned.created();
+    planned.host.setGoal(wrote.record.id, { objective: 'Done already', status: 'done' });
+    planned.during(async () => {
+      planned.toolCall();
+      planned.toolCall();
+      planned.toolCall();
+      await planned.host.copilotMcpTools(wrote.record.id).call('todo_write', { todos: [{ content: 'keep going', status: 'in_progress' }] });
+    });
+    await planned.host.message(wrote.record.id, 'Next step.');
+    await quiet(planned, wrote.record.id);
+    expect(nudges(planned.prompts)).toHaveLength(0);
+    // Writing the plan clears the mark too.
+    expect((await planState(planned.host, wrote.record.id)).planStale).toBeUndefined();
+
+    const active = await rig();
+    const ongoing = await active.created();
+    active.host.setGoal(ongoing.record.id, { objective: 'Still going', status: 'active' });
+    active.during(async () => {
+      active.toolCall();
+      active.toolCall();
+      active.toolCall();
+    });
+    await active.host.message(ongoing.record.id, 'Carry on.');
+    await quiet(active, ongoing.record.id);
+    expect(nudges(active.prompts)).toHaveLength(0);
+
+    const short = await rig();
+    const quick = await short.created();
+    short.host.setGoal(quick.record.id, { objective: 'Finished', status: 'done' });
+    short.during(async () => {
+      short.toolCall();
+      short.toolCall();
+    });
+    await short.host.message(quick.record.id, 'A quick question.');
+    await quiet(short, quick.record.id);
+    expect(nudges(short.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('stays quiet for a preset without the plan tools', async () => {
+    const r = await rig('explorer');
+    const session = await r.created();
+    r.during(async () => {
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Look around.');
+    await quiet(r, session.record.id);
+    expect(nudges(r.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('stays quiet after a stopped turn', async () => {
+    const r = await rig();
+    const session = await r.created();
+    r.during(async () => {
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+    });
+    r.holdNextTurn();
+    const started = r.host.message(session.record.id, 'Work on it.');
+    await waitFor(() => r.host.summary(r.host.records().find((record) => record.id === session.record.id)!).state === 'running');
+    await r.host.abort(session.record.id);
+    await started.catch(() => undefined);
+    await quiet(r, session.record.id);
+    expect(nudges(r.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('asks once per prompt, and again for the next one', async () => {
+    const r = await rig();
+    const session = await r.created();
+    const longTurn = () => {
+      r.during(async () => {
+        r.toolCall();
+        r.toolCall();
+        r.toolCall();
+      });
+      return r.host.message(session.record.id, 'Keep going.');
+    };
+    await longTurn();
+    await waitFor(() => nudges(r.prompts).length > 0);
+    await quiet(r, session.record.id);
+    expect(nudges(r.prompts)).toHaveLength(1);
+
+    // The next prompt is a new request: it gets its own nudge, and still only one.
+    await longTurn();
+    await waitFor(() => nudges(r.prompts).length > 1);
+    await quiet(r, session.record.id);
+    expect(nudges(r.prompts)).toHaveLength(2);
+  }, 30_000);
+});

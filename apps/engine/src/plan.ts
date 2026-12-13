@@ -165,6 +165,58 @@ export class PlanWatch {
 
 export const SHORT_TITLE_MAX = 40;
 
+/**
+ * Tool calls in one turn that mean the turn did work a plan should describe. Three, not one: a question answered with a
+ * read or a grep and nothing else is not a plan-worthy turn, and a nudge after those would be noise.
+ */
+export const PLAN_STALE_TOOL_CALLS = 3;
+
+/** What a turn did besides the plan tools, for the stale-plan note. */
+export interface PlanWork {
+  /** Total tool calls the turn made, the delegation calls among them. */
+  toolCalls: number;
+  /** Sessions this turn started (`start_session`). */
+  started: number;
+  /** Messages it sent to other sessions (`message_session` and the change master / orchestrator hand-offs). */
+  messaged: number;
+  /** The turn called set_goal or todo_write: the plan it shows is the plan it just wrote. */
+  planned?: boolean;
+}
+
+/** Whether a turn did work a visible plan should describe: it delegated, or it ran several tools. */
+export function planWorthWork(work: PlanWork): boolean {
+  return work.started > 0 || work.messaged > 0 || work.toolCalls >= PLAN_STALE_TOOL_CALLS;
+}
+
+/** Whether the plan the session shows the user is out of date: there is none, or its goal is marked finished. */
+export function planNotCurrent(plan: SessionPlan): boolean {
+  return !plan.goal || plan.goal.status === 'done' || plan.goal.status === 'blocked';
+}
+
+const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function didWhat(work: PlanWork): string {
+  const parts: string[] = [];
+  if (work.started) parts.push(`started ${count(work.started, 'session')}`);
+  if (work.messaged) parts.push(`messaged ${count(work.messaged, 'other session')}`);
+  if (work.toolCalls) parts.push(`ran ${count(work.toolCalls, 'tool')}`);
+  return parts.join(', ');
+}
+
+/**
+ * What the agent is told after a turn that did work while the plan it shows the user was empty or finished. An
+ * orchestrator that marked its goal done and then took four more requests left the header drawing a finished plan for
+ * hours; this is the backstop for the silence, where `PlanWatch` only catches a goal changed under an open list.
+ */
+export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null {
+  if (work.planned || !planNotCurrent(plan) || !planWorthWork(work)) return null;
+  const did = didWhat(work) || `ran ${count(work.toolCalls, 'tool')}`;
+  const shown = plan.goal
+    ? `the goal you show the user is still marked ${plan.goal.status}`
+    : 'you show the user no plan';
+  return `This turn you ${did}, but ${shown}. The plan in the session header is what the user reads: call set_goal with what you are working towards now, then todo_write with the steps (the first in progress), and answer in one short line.`;
+}
+
 const FILLER = /^(?:please|kindly|let'?s|we need to|i want to|i need to|make sure(?: that)?|ensure(?: that)?|the|a|an)\s+/i;
 
 /**
