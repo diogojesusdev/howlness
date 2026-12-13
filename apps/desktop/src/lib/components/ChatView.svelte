@@ -1795,7 +1795,7 @@ const kindLabel = $derived(session && !lead
   .hl-composer-wrap { display: grid; gap: 2px; }
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
      answer form is tall, so it never takes the whole window. */
-  .hl-ask-pinned { max-height: min(46vh, 520px); overflow-y: auto; }
+  .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   .hl-density { margin-left: auto; text-transform: none; }
   .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }

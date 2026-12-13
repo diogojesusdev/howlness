@@ -59,6 +59,9 @@ const answeredCount = $derived(questions.filter((item) => {
 }).length);
 
 let dragOver = $state(false);
+let card = $state<HTMLElement | undefined>();
+/** The config pickers are folded away while a question is open: they are one click off, not a second card of controls. */
+let settingsOpen = $state(false);
 let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 
@@ -93,6 +96,19 @@ function stored(name: string) {
   draft.text = draft.text.split(secret.value).join(`$${name}`);
   notSecret = secret.value;
 }
+
+// A question that appears (or the next one of a batch) comes into view and takes the keyboard: the first option when it
+// has some, else the answer box.
+$effect(() => {
+  void current.id;
+  if (!card || settled) return;
+  const root = card;
+  const frame = requestAnimationFrame(() => {
+    root.scrollIntoView({ block: 'nearest' });
+    root.querySelector<HTMLElement>('.hl-ask-choice, textarea')?.focus({ preventScroll: true });
+  });
+  return () => cancelAnimationFrame(frame);
+});
 
 async function addFiles(list: FileList | File[] | null): Promise<void> {
   if (!list || settled || busy) return;
@@ -172,7 +188,7 @@ async function dismiss() {
 }
 </script>
 
-<div class="hl-ask" class:drag={dragOver}
+<div class="hl-ask" class:drag={dragOver} bind:this={card}
   role="group" aria-label={single ? 'Question from the agent' : `Questions from the agent (${step + 1} of ${total})`}
   ondragover={(event) => {
     if (settled) return;
@@ -240,6 +256,8 @@ async function dismiss() {
       <div class="hl-ask-context">The turn was stopped before an answer.</div>
     {/if}
   {:else}
+    <!-- Only the explanation scrolls: the question, its options and the buttons stay in view. -->
+    <div class="hl-ask-scroll">
     {#if single && current.askedOf}
       <div class="hl-ask-context">It asked <strong>{current.askedOf.title}</strong>, which can answer it; you can answer it here too.</div>
     {/if}
@@ -249,6 +267,7 @@ async function dismiss() {
     {#if content.body}
       <div class="hl-ask-context"><Markdown text={content.body} /></div>
     {/if}
+    </div>
     <div class="hl-ask-q"><Markdown text={content.ask} /></div>
 
     {#if current.choices.length > 0}
@@ -274,10 +293,10 @@ async function dismiss() {
     {/if}
     {#if draft.uploadNote}<div class="hl-ask-note">{draft.uploadNote}</div>{/if}
 
-    <div class="hl-ask-pickers"><Pickers compact answer /></div>
+    {#if settingsOpen}<div class="hl-ask-pickers"><Pickers compact answer /></div>{/if}
 
     <div class="hl-ask-row">
-      <Textarea disabled={busy !== null} placeholder={current.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text}
+      <Textarea rows={2} disabled={busy !== null} placeholder={current.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text}
         onkeydown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey) return;
           event.preventDefault();
@@ -288,6 +307,7 @@ async function dismiss() {
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <IconButton icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
+      <IconButton icon="sliders" label={settingsOpen ? 'Hide the agent settings' : 'Agent settings: model, effort, mode…'} pressed={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)} />
     </div>
     {#if leak}
       {#key leak.value}
