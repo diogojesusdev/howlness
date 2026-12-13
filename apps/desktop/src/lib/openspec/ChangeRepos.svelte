@@ -1,17 +1,18 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
-import type { ChangeRepos, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeRepos, RepoTarget, StageAction, TargetRepo, WorkspaceRepos } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
+import RepoPicker from '../components/RepoPicker.svelte';
 import { api } from '../api';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import PrLine from './PrLine.svelte';
-import { addTargetScope, fetchRepos, onOpenSpecChanged, prepareRepos } from './openspec.svelte';
+import { fetchRepos, fetchWorkspaceRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
 
@@ -21,11 +22,17 @@ import './parity-env.css';
  * for the change) and its pull request, a line saying where that checkout
  * stands (on the branch, no worktree yet, not a howlness repo or folder), its
  * environment services (local and feature, `EnvLines`) and, only when there
- * is something to do, one line about its pull request (`PrLine`). Prepare
- * creates the missing worktrees and "Add" adds a repo howlness does not know.
- * One repo of its own: this folder. The env-wide buttons and the services of
- * no repo (`EnvBar`) sit above the repos, in their own Env section, and the
- * `top` snippet (the Checks) is drawn above that: checks, env, code.
+ * is something to do, one line about its pull request (`PrLine`).
+ *
+ * The rows are the repos the change was given: the user picks them here (a
+ * folder or a repo, from the workspace list or any other), or a stage session
+ * records them with the `openspec_repos` tool. Nothing is parsed out of the
+ * change's files. Once the proposal exists a change with no repos says so,
+ * because its code stages cannot start. Prepare creates the missing worktrees
+ * and "Add" puts back a howlness repo or folder that was removed. One repo of
+ * its own (a plain OpenSpec root): this folder. The env-wide buttons and the
+ * services of no repo (`EnvBar`) sit above the repos, in their own Env section,
+ * and the `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
 let { scopeId, change, featureEnv = null, top }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet } = $props();
 
@@ -35,6 +42,10 @@ const POLL_MS = 15_000;
 let repos = $state<ChangeRepos | null>(null);
 let error = $state<string | null>(null);
 let busy = $state<string | null>(null);
+/** The store's workspace repos, for the "use the workspace's repos" button (loaded on demand). */
+let workspace = $state<WorkspaceRepos | null>(null);
+let adding = $state(false);
+let inheritNote = $state<string | null>(null);
 let shown: string | null = null;
 
 async function load(name: string): Promise<void> {
@@ -83,7 +94,7 @@ const STORE = '\u0000store';
 const storeTarget = $derived.by((): TargetRepo | null => {
   if (!repos || repos.repos.some((target) => target.self) || !repos.store.repo) return null;
   return {
-    name: STORE, self: false, source: 'store', scopeId: null, scopeLabel: null, host: repos.store.host, repo: repos.store.repo, dir: null,
+    name: STORE, self: false, source: 'change', scopeId: null, scopeLabel: null, host: repos.store.host, repo: repos.store.repo, dir: null,
     worktree: null, state: 'ready', current: repos.store.current, changed: 0, note: null, suggest: null, pr: repos.store.pr,
   };
 });
@@ -117,15 +128,65 @@ async function prepare() {
 
 async function add(target: TargetRepo) {
   if (!target.suggest || busy) return;
-  busy = target.name;
+  // Adding it again is what re-adds the howlness folder or repo: the save below puts its scope back (a repo then clones).
+  await save(selection(), target.name);
+}
+
+/** The targets this change works in now, as the panel can send them back. */
+function selection(): RepoTarget[] {
+  return (repos?.repos ?? []).flatMap((row) => (row.target ? [row.target] : []));
+}
+
+const targetKey = (target: RepoTarget) => (target.kind === 'repo'
+  ? `repo:${target.host.toLowerCase()}/${target.repo.toLowerCase()}`
+  : `folder:${target.path.toLowerCase()}`);
+
+/** Replaces the change's repos (the engine adds any howlness repo or folder that is not there yet). */
+async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
+  if (busy) return;
+  busy = busyKey;
   try {
-    await addTargetScope(target.suggest);
-    await load(change);
+    const result = await saveChangeRepos(scopeId, change, next);
+    if (change === shown) repos = result;
+    adding = false;
+    inheritNote = null;
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   } finally {
     busy = null;
   }
+}
+
+/** Drops one target from the change (the workspace list and the repo itself stay as they are). */
+async function remove(row: TargetRepo): Promise<void> {
+  if (!row.target) return;
+  const key = targetKey(row.target);
+  await save(selection().filter((item) => targetKey(item) !== key), `remove:${row.name}`);
+}
+
+/** Adds one target when the picker asks for it (a folder or a repo the workspace list may not have). */
+async function addTarget(target: RepoTarget): Promise<void> {
+  if (selection().some((item) => targetKey(item) === targetKey(target))) {
+    adding = false;
+    return;
+  }
+  await save([...selection(), target], 'add');
+}
+
+/** The store's workspace repos this change does not use yet: one click adds them all. */
+const missingFromWorkspace = $derived(workspace?.repos.filter((row) => !selection().some((item) => targetKey(item) === targetKey(row.target))) ?? []);
+
+async function inherit(): Promise<void> {
+  if (busy) return;
+  if (!workspace) {
+    try { workspace = await fetchWorkspaceRepos(scopeId); } catch (failure) { store.toast('error', failure instanceof Error ? failure.message : String(failure)); return; }
+  }
+  const extra = (workspace?.repos ?? []).filter((row) => !selection().some((item) => targetKey(item) === targetKey(row.target))).map((row) => row.target);
+  if (!extra.length) {
+    inheritNote = 'Every repo of the workspace is already picked.';
+    return;
+  }
+  await save([...selection(), ...extra], 'inherit');
 }
 
 function status(target: TargetRepo, branch: string): { text: string; cls: string } {
@@ -146,7 +207,7 @@ function tooltip(target: TargetRepo, branch: string): string {
   if (target.dir && !target.self) lines.push(`Checkout for this change: ${target.dir}`);
   else if (target.worktree && target.state === 'missing') lines.push(`Prepare creates ${target.worktree} on ${branch}`);
   if (target.note) lines.push(target.note);
-  lines.push(`Named in ${target.source === 'store' ? 'no file: the store itself' : target.source === 'repos' ? 'REPOS.md' : target.source === 'routing' ? 'ROUTING.md' : `${target.source}.md`}`);
+  lines.push(target.self ? 'This folder is its own code repo: no pick needed' : 'Picked for this change (the Code row, or the openspec_repos tool)');
   return lines.join('\n');
 }
 
@@ -160,7 +221,7 @@ const nameOf = (target: TargetRepo) => {
 
 async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   try {
-    await api.post(`/api/scopes/${scopeId}/openspec/changes/${encodeURIComponent(change)}/repos/open`, { name: target.name, target: where });
+    await api.post(`/api/scopes/${scopeId}/openspec/changes/${encodeURIComponent(change)}/repos/open`, { scopeId: target.scopeId, name: target.name, target: where });
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   }
@@ -191,6 +252,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   <div class="ws-row-label os-code-label">Code</div>
 {#if repos}
   <section class="os-repos" aria-label="Repos">
+    {#if repos.warning}
+      <div class="os-repo-warning" role="status">
+        <Icon name="triangle-alert" size={12} />
+        <span>{repos.warning}</span>
+      </div>
+    {:else if !repos.repos.some((target) => !target.self) && !repos.hasProposal}
+      <p class="ws-faint small">No code repo picked yet: Propose records the ones this change touches.</p>
+    {/if}
     {#if repos.missing > 0}
     <div class="ws-env-head">
         <button type="button" class="ws-action-bubble ws-tool-bubble" disabled={!!busy} onclick={() => void prepare()}
@@ -199,7 +268,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </button>
     </div>
     {/if}
-    {#each repos.repos as target (target.name)}
+    {#each repos.repos as target (target.target ? targetKey(target.target) : target.name)}
       {@const mark = status(target, repos.branch)}
       <div class="os-repo" data-state={target.state}>
         <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
@@ -207,10 +276,13 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <span class="ws-env-repo-actions">
             <IconButton icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
             <IconButton icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
+            {#if !target.self && !repos?.single}
+              <IconButton icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+            {/if}
           </span>
         </div>
         <div class="os-repo-line" title={tooltip(target, repos.branch)}>
-          <span class={`os-repo-state ${mark.cls}`}>{repos.decided || !target.self ? mark.text : 'until the proposal names the repos'}</span>
+          <span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>
           {#if target.state === 'no-scope' && target.suggest}
             <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
               {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
@@ -233,6 +305,23 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </div>
       {/if}
     {/if}
+    {#if !repos.single}
+      {#if adding}
+        <RepoPicker
+          submitLabel="Pick for this change"
+          folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
+          onCancel={() => (adding = false)}
+          onAdd={addTarget} />
+      {:else}
+        <div class="os-repo-actions">
+          <Button size="sm" disabled={!!busy} onclick={() => (adding = true)}><Icon name="plus" size={12} />Add a repo or folder</Button>
+          <Button size="sm" disabled={!!busy} title="Pick every repo the workspace is set up with that this change does not use yet" onclick={() => void inherit()}>
+            {#if busy === 'inherit'}<Spinner size={11} />{:else}<Icon name="layers" size={12} />{/if}Use workspace repos{#if missingFromWorkspace.length}<span class="os-repo-count">{missingFromWorkspace.length}</span>{/if}
+          </Button>
+        </div>
+      {/if}
+      {#if inheritNote}<p class="ws-faint small">{inheritNote}</p>{/if}
+    {/if}
   </section>
 {:else if error}
   <div class="os-banner err small" role="alert">Repos: {error}</div>
@@ -245,6 +334,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 <style>
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+  .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
+  .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .os-repo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .os-repo-count { margin-left: 4px; padding: 0 4px; font-size: 10px; border-radius: 999px; background: rgba(214, 196, 172, 0.15); color: var(--muted); }
   .os-repos .ws-env-head { min-width: 0; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
   .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }

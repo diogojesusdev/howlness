@@ -74,12 +74,17 @@ export function registerOpenSpec(
   const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
   const log = new OpenSpecLog();
   const versions = new OpenSpecVersionService(cli);
-  // A change's code repos and its worktrees there (Phase 4.1), through the core's own scope machinery.
+  // A store's code repos (the explicit workspace setup) and each change's picks, through the core's own scope machinery.
   const repos = new TargetRepos({
     scopes: () => deps.scopes.list(),
+    scope: (id) => deps.scopes.get(id),
+    addScope: (target) => (target.kind === 'repo'
+      ? deps.scopes.add({ kind: 'repo', host: target.host, repo: target.repo })
+      : deps.scopes.add({ kind: 'folder', path: target.path })),
     worktreePath: (scope, slug) => deps.scopes.worktreePath(scope, slug),
     ensureCwd: (scope) => deps.scopes.ensureCwd(scope),
     prFor: deps.prFor,
+    settings: state,
   });
   const removedCosts = new RemovedCosts();
   const runner = new StageRunner({
@@ -177,6 +182,7 @@ export function registerOpenSpec(
         changeLog,
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
+        repos,
         log: {
           log,
           questions: () => deps.sessions.chat(record.id).questions,
@@ -261,6 +267,7 @@ export function registerOpenSpec(
     cli,
     runner,
     state,
+    repos,
     settings: deps.settings,
     onWrite: (scopeId) => detector.invalidate(scopeId),
     notify: publish,

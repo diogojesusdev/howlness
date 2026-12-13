@@ -183,6 +183,8 @@ export interface OpenSpecBridge {
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
   runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
+  /** Reads, or replaces, the code repos a change works in (`openspec_repos`); the text is the tool result. */
+  repos?(input: { change?: string; action?: 'list' | 'set' | 'add' | 'remove'; repos?: string[] }): Promise<string>;
   /** Creates a new change (and its change master); the text is the tool result, a refusal included. */
   newChange?(input: { description: string; jiraKey?: string; id?: string }): Promise<string>;
   /**
@@ -752,6 +754,43 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       },
     );
+    if (openspec.repos) {
+      const repos = openspec.repos.bind(openspec);
+      const own2 = openspec.change ? ` (default: ${openspec.change})` : '';
+      tools.push({
+        name: 'openspec_repos',
+        label: 'OpenSpec code repos',
+        description:
+          'The code repos an OpenSpec change works in, which decide where its code stages run. Every change picks its own: the store\'s '
+          + 'workspace list is the user\'s (read it here, do not change it), and a change can also name a folder or a repo that list does not have. '
+          + "`action: 'list'` shows both. `'set'` replaces the change's repos, `'add'` adds, `'remove'` drops; a folder is a full path, a repo is "
+          + 'host/owner/name (or owner/name on the store\'s host). The repos a change works in belong to the change, not to a plan file: after '
+          + 'Propose (and when Apply finds a new one) record them here so the Code row, the worktrees and the code checks agree.',
+        promptSnippet: 'openspec_repos: the code repos a change works in (list, or set/add/remove them).',
+        promptGuidelines: [
+          'After Propose, record the repos the change touches with action "set" (the whole list), taken from the workspace list. Never leave it empty when the change needs code.',
+          'Ask the user before you add a repo or folder the workspace list does not have. If the user names one, pass it to action "add".',
+          'Proposal.md keeps its "Affected repos" section for the change to read on its own: keep it in step with this list.',
+        ],
+        parameters: schema({
+          action: { type: 'string', enum: ['list', 'set', 'add', 'remove'], description: '"list" (default) reads them; the others change the change\'s repos.' },
+          repos: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'The repos: a full folder path, host/owner/name, or owner/name on the store\'s host. "set" replaces the list, "add"/"remove" work on it.',
+          },
+          change: { type: 'string', description: `The change id${own2}.` },
+        }),
+        async execute(_callId: string, params: any) {
+          const action = typeof params.action === 'string' ? params.action : undefined;
+          return text(await repos({
+            change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
+            action: action === 'set' || action === 'add' || action === 'remove' || action === 'list' ? action : undefined,
+            repos: Array.isArray(params.repos) ? params.repos.map((item: unknown) => String(item)) : undefined,
+          }));
+        },
+      });
+    }
     if (openspec.newChange) {
       const newChange = openspec.newChange.bind(openspec);
       tools.push({

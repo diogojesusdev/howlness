@@ -14,6 +14,7 @@ import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { normalizeStageDefaults, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
 import type { OpenSpecState } from './state.js';
+import type { TargetRepos } from './repos.js';
 import type { OpenSpecVersionService } from './versions.js';
 
 export interface RouteDeps {
@@ -22,6 +23,8 @@ export interface RouteDeps {
   cli: OpenSpecCli;
   runner: StageRunner;
   state: OpenSpecState;
+  /** The store's repo setup: the per-change picks of changes that are gone are dropped here. */
+  repos: TargetRepos;
   settings: SettingsStore;
   /** A file under openspec/ was written through the API. */
   onWrite: (scopeId: string, change: string | null) => void;
@@ -99,6 +102,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const [lists, specs, cli] = await Promise.all([listChanges(root, schema), listSpecs(root), cliInfo(deps.cli)]);
       const info = deps.detector.info(scope)!;
       deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
+      deps.repos.prune(scope, new Set([...lists.changes.map((change) => change.name), ...lists.archived.map((change) => change.name)]));
       return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, ...lists, specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {

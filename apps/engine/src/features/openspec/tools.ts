@@ -1,10 +1,12 @@
-import type { ChangeLog, ChangeReport, Question, Scope, SessionSummary } from '@howlness/protocol';
+import path from 'node:path';
+import type { ChangeLog, ChangeRepos, ChangeReport, Question, RepoTarget, Scope, SessionSummary, TargetRepo, WorkspaceRepos } from '@howlness/protocol';
 import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
 import { reportText } from './report.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
+import { parseRemote, originOf, repoTargetKey, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
 import { visibleStages, type StageDef } from './stages.js';
@@ -78,6 +80,8 @@ export function openspecBridge(deps: {
   changeLog?: (scope: Scope, root: string, change: string) => Promise<ChangeLog>;
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
+  /** The store's repo setup and the change's picks (`openspec_repos`). */
+  repos?: Pick<TargetRepos, 'workspace' | 'selected' | 'updateChange' | 'resolve'>;
   /** Where the change's code repos stand (pull requests, CI, comments, unpushed work), for the digest. */
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
   /** The change log: `record_decision` and `record_correction` write it. */
@@ -208,6 +212,56 @@ export function openspecBridge(deps: {
       }
       : {}),
 
+    ...(deps.repos
+      ? {
+        async repos(input) {
+          try {
+            const toolRepos = deps.repos!;
+            const { scope, root } = where();
+            const wanted = (input.change ?? deps.change ?? '').trim();
+            if (!wanted) return 'Say which change: pass `change` (openspec_status with change "*" lists them).';
+            const entry = findChange(root, wanted);
+            if (!entry) return `No change named "${wanted}".`;
+            const ref: ChangeRef = { name: entry.name, dir: path.join(root, ...entry.rel.split('/')) };
+            const workspace = toolRepos.workspace(scope);
+            const action = input.action && input.action !== 'list' ? input.action : 'list';
+            if (action === 'list') {
+              return [changeReposText(entry.name, await toolRepos.resolve(scope, root, ref, { prs: false })), workspaceReposText(workspace)].join('\n\n');
+            }
+            if (workspace.single) return 'Not changed: this folder is its own code repo, so a change has nothing else to pick.';
+            if (entry.archived) return `Not changed: ${entry.name} is archived.`;
+            const typed = Array.isArray(input.repos) ? input.repos.map((item) => String(item).trim()).filter(Boolean) : [];
+            const host = parseRemote(originOf(root))?.host ?? null;
+            const parsed = typed.map((item) => repoTargetOf(item, host));
+            const unknown = typed.filter((_, index) => !parsed[index]);
+            if (unknown.length) {
+              return `Not changed: ${unknown.join(', ')} is neither a full folder path nor host/owner/name. Nothing was saved; call openspec_repos again without it.`;
+            }
+            const targets = parsed.filter((item): item is RepoTarget => !!item);
+            const before = toolRepos.selected(scope, entry.name);
+            const next = action === 'set'
+              ? targets
+              : action === 'add'
+                ? [...before, ...targets]
+                : before.filter((item) => !targets.some((target) => repoTargetKey(target) === repoTargetKey(item)));
+            const result = await toolRepos.updateChange(scope, root, ref, next);
+            const lines = [changeReposText(entry.name, result)];
+            const workspaceIds = new Set(workspace.repos.map((item) => item.scopeId));
+            const outside = result.repos.filter((row) => !row.self && !workspaceIds.has(row.scopeId ?? ''));
+            if (outside.length) {
+              lines.push(`${outside.map((row) => row.name).join(', ')} is not in the workspace's repo list: it is picked for this change (add it to the workspace yourself only when the user asks), `
+                + 'and the user sets the workspace list up in the OpenSpec panel.');
+            }
+            const broken = result.repos.filter((row) => row.state === 'no-scope');
+            if (broken.length) lines.push(`${broken.map((row) => row.name).join(', ')} could not be added as a folder or repo: ask the user to add it.`);
+            return lines.join('\n\n');
+          } catch (error) {
+            return `Not changed: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        },
+      }
+      : {}),
+
     ...(deps.log ? logTools(deps.log, { where, change: deps.change, sessionId: deps.sessionId, unknownChange }) : {}),
   };
 }
@@ -268,6 +322,40 @@ function logTools(
       }
     },
   };
+}
+
+/** One line per repo of a change, as the agent reads them (`openspec_repos`). */
+function changeReposText(change: string, repos: ChangeRepos): string {
+  if (!repos.repos.length) return `Change ${change} has no code repos picked yet, so its code stages cannot start.`;
+  const lines = repos.repos.map((row: TargetRepo) => `- ${row.repo ?? row.name}: ${row.state === 'ready'
+    ? `ready in ${row.dir} (branch ${repos.branch}${row.changed ? `, ${row.changed} uncommitted` : ''})`
+    : row.state === 'missing'
+      ? `the change has no worktree there yet (Prepare makes it on ${repos.branch})`
+      : row.note ?? row.state}`);
+  return `Change ${change} works in:\n${lines.join('\n')}`;
+}
+
+/** The store's setup, which the agent may read but only the user changes. */
+function workspaceReposText(workspace: WorkspaceRepos): string {
+  if (workspace.single) return 'This folder is its own code repo, so the workspace has nothing else to set up.';
+  if (!workspace.repos.length) {
+    return 'The workspace has no code repos set up yet: the user picks them in the OpenSpec panel. Until they do, a change can still be given its own repos.';
+  }
+  const lines = workspace.repos.map((row) => `- ${row.name} (${row.target.kind === 'repo' ? `${row.host}/${row.repo}` : row.path})${row.state === 'ready' ? '' : `: ${row.note ?? row.state}`}`);
+  return `The workspace's code repos (the user's list, not yours to change):\n${lines.join('\n')}`;
+}
+
+/** What the agent typed as a target: a full folder path, a URL, `host/owner/name`, or `owner/name` on the store's host. */
+export function repoTargetOf(text: string, defaultHost: string | null): RepoTarget | null {
+  const value = String(text).trim().replace(/^git clone\s+/i, '').replace(/\.git$/, '').trim();
+  if (!value) return null;
+  if (/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value)) return { kind: 'folder', path: value };
+  const remote = value.includes('://') || value.includes('@') ? parseRemote(value) : null;
+  if (remote) return { kind: 'repo', host: remote.host, repo: remote.repo };
+  const parts = value.replace(/^\/+/, '').split('/').filter(Boolean);
+  if (parts.length >= 3) return { kind: 'repo', host: parts[0]!.toLowerCase(), repo: `${parts[1]}/${parts[2]}` };
+  if (parts.length === 2) return defaultHost ? { kind: 'repo', host: defaultHost, repo: parts.join('/') } : null;
+  return null;
 }
 
 /**

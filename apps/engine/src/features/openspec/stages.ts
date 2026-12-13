@@ -73,7 +73,8 @@ export const STAGES: StageDef[] = [
     task: 'Read what {change} is about and the specs and code it touches. If openspec/changes/{change} does not exist yet, create it (`openspec new change {change}`). '
       + 'Before writing anything, ask me every open question, and every place where the request and the code disagree: one at a time with ask_user, with choices, until all are answered. Record my answers in the change.\n'
       + 'Then write the artifacts of {change} in the order its schema asks for, up to the design (when the schema has a review, the tasks come after it).\n'
-      + 'In proposal.md add an "Affected repos" section: one `owner/name` per bullet, for each code repo that needs changes.',
+      + 'Finally record the code repos this change touches with the `openspec_repos` tool (`action: "set"`): the ones it needs out of the workspace\'s list, '
+      + 'and any folder or repo the workspace does not have yet (ask me first). Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own.',
     context: 'Its proposal, design and delta specs are in openspec/changes/{change}.',
   },
   {
@@ -484,7 +485,14 @@ export function resolveStageSkill<T extends SkillLike>(stage: StageDef, skills: 
 
 export type StageVars = Record<string, string>;
 
-export const DEFAULT_TARGET_REPOS = 'the repos listed under "Affected repos" in proposal.md (this folder when it lists none)';
+export const DEFAULT_TARGET_REPOS = 'the repos picked for this change (its Code row; ask me when one is missing)';
+
+/**
+ * Whether a stage works in the change's code repos: it says so in its prompt
+ * (`{target repos}`). Those are the stages a change needs a repo picked for;
+ * Propose, Review and Open PR handle the store's own files instead.
+ */
+export const stageNeedsRepos = (stage: { task?: string; context?: string }): boolean => /\{target repos\}/.test(`${stage.task ?? ''} ${stage.context ?? ''}`);
 
 /** What the template fields stand for. */
 export function stageVariables(input: {

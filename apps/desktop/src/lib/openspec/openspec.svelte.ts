@@ -18,11 +18,14 @@ import type {
   OpenSpecVersions,
   QuickArchiveResult,
   PrepareReposResult,
+  ReposMdSuggestions,
+  RepoTarget,
   SessionSummary,
   SpecDetail,
   StagePreview,
   StageStartInput,
   ValidationReport,
+  WorkspaceRepos,
 } from '@howlness/protocol';
 import { api } from '../api';
 import { findChangeMaster, waitingFor } from '../orchestration';
@@ -248,6 +251,26 @@ export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringif
 /** The change's code repos, its branch, their worktrees and pull requests (Phase 4.1). */
 export async function fetchRepos(scopeId: string, change: string): Promise<ChangeRepos> {
   return api.cachedGet<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, 10_000);
+}
+
+/** The store's code-repo setup (the workspace step): what is configured, and what is not usable yet. */
+export async function fetchWorkspaceRepos(scopeId: string): Promise<WorkspaceRepos> {
+  return api.cachedGet<WorkspaceRepos>(`${base(scopeId)}/repos`, 5_000);
+}
+
+/** Replaces the store's repo list; a target that is not a howlness repo or folder yet is added as one. */
+export async function saveWorkspaceRepos(scopeId: string, repos: RepoTarget[]): Promise<WorkspaceRepos> {
+  return api.put<WorkspaceRepos>(`${base(scopeId)}/repos`, { repos });
+}
+
+/** What REPOS.md lists, for the one-time prefill button (nothing is saved by this call). */
+export async function fetchReposMdSuggestions(scopeId: string): Promise<ReposMdSuggestions> {
+  return api.post<ReposMdSuggestions>(`${base(scopeId)}/repos/from-repos-md`, {});
+}
+
+/** Replaces the repos one change works in (an empty list forgets the choice). */
+export async function saveChangeRepos(scopeId: string, change: string, repos: RepoTarget[]): Promise<ChangeRepos> {
+  return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, { repos });
 }
 
 /** Creates the change's missing worktrees on its branch. */

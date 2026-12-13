@@ -39,6 +39,7 @@ import {
   stageByName,
   stageDefaults,
   stageFollowUp,
+  stageNeedsRepos,
   stageRuns,
   stageSkillCandidates,
   stageVariables,
@@ -83,7 +84,7 @@ export interface RunnerDeps {
    * The change's code repos and branch (Phase 4.1). Without it the prompts name
    * the folder's own branch and the code checks read the scope's folder only.
    */
-  repos?: Pick<TargetRepos, 'resolve' | 'prepare' | 'storeRemote'>;
+  repos?: Pick<TargetRepos, 'resolve' | 'prepare' | 'storeRemote' | 'needsRepos'>;
   /** What the deleted sessions of a change cost, so its total does not drop when they are deleted. */
   removedCosts?: Pick<RemovedCosts, 'items'>;
 }
@@ -95,7 +96,6 @@ const PREPARES_REPOS = new Set(['Apply']);
 export const changeRef = (root: string, files: ChangeFiles): ChangeRef => ({
   name: files.name,
   dir: path.join(root, ...files.path.split('/')),
-  capabilities: [...new Set(files.deltas.map((delta) => delta.capability))],
 });
 
 /** A `CodeChange` with its time in ms, for the staleness rule. */
@@ -176,6 +176,12 @@ export class StageRunner {
     if (gate) {
       view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
     }
+    // The code stages of a store change wait for the repos it touches to be picked (the Code row says which).
+    const needs = this.#needsRepos(scope, files.name);
+    if (needs) {
+      const code = new Set(this.#deps.state.stages(scope.id).filter((item) => stageNeedsRepos(item)).map((item) => item.name));
+      view.actions = view.actions.map((action) => (action.enabled && code.has(action.name) ? { ...action, enabled: false, waitText: needs } : action));
+    }
     return {
       ...files,
       ...view,
@@ -190,6 +196,12 @@ export class StageRunner {
   async #openPrGate(scope: Scope, root: string): Promise<string | null> {
     if (!this.#deps.repos) return null;
     return openPrGate(await this.#deps.repos.storeRemote(scope, root));
+  }
+
+  /** Why the change's code stages cannot start (no repos picked), or null. */
+  #needsRepos(scope: Scope, change: string | null): string | null {
+    if (!this.#deps.repos || !change) return null;
+    return this.#deps.repos.needsRepos(scope, change);
   }
 
   /** The change's repos, without pull requests (they are not needed to start or check anything). */
@@ -214,8 +226,11 @@ export class StageRunner {
   }
 
   /** Why the stage cannot start now (409 text), or null. `coordinated`: an agent asked, so `coordinationGate` applies. */
-  refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[], coordinated = false): string | null {
+  refusal(stage: StageDef, change: StageChange, sessions: SessionSummary[], coordinated = false, scope: Scope | null = null): string | null {
     if (change.allDone) return 'The change is archived.';
+    // A store change works in the repos it was given: without one, no code stage has anywhere to go.
+    const needs = scope && stageNeedsRepos(stage) ? this.#needsRepos(scope, change.name ?? null) : null;
+    if (needs) return `${stage.name} cannot start yet: ${needs}`;
     const runs = stageRuns(sessions.filter((session) => !session.archivedAt).map((session) => ({
       sessionId: session.id,
       stage: session.openspec?.stage ?? null,
@@ -262,7 +277,7 @@ export class StageRunner {
     const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
     const settings = this.#deps.settings.get();
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
-    let refusal = this.refusal(stage, change, sessions);
+    let refusal = this.refusal(stage, change, sessions, false, scope);
     if (!refusal && stage.name === OPEN_PR) {
       const gate = await this.#openPrGate(scope, root);
       if (gate) refusal = `${OPEN_PR} cannot start yet: ${gate}.`;
@@ -303,7 +318,7 @@ export class StageRunner {
   ): Promise<SessionSummary> {
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
-    const refusal = this.refusal(stage, change, sessions, input.coordinated === true);
+    const refusal = this.refusal(stage, change, sessions, input.coordinated === true, scope);
     if (refusal) throw fail(refusal, 409);
     const gate = stage.name === OPEN_PR ? await this.#openPrGate(scope, root) : null;
     if (gate) throw fail(`${OPEN_PR} cannot start yet: ${gate}.`, 409);

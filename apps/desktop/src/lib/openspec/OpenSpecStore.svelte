@@ -8,9 +8,10 @@ import MemorySection from './MemorySection.svelte';
 import OpenSpecSettings from './OpenSpecSettings.svelte';
 import SpecBrowser from './SpecBrowser.svelte';
 import ValidationPanel from './ValidationPanel.svelte';
+import WorkspaceRepos from './WorkspaceRepos.svelte';
 import { openspec } from './openspec.svelte';
 
-export type StoreSection = 'specs' | 'validate' | 'settings' | 'memory';
+export type StoreSection = 'specs' | 'repos' | 'validate' | 'settings' | 'memory';
 
 /**
  * The "OpenSpec artifacts" page tab: what belongs to the whole openspec/ folder rather than one
@@ -37,6 +38,7 @@ const info = $derived(overview?.info ?? null);
 
 const SECTIONS: Array<{ id: StoreSection; label: string }> = [
   { id: 'specs', label: 'Specs' },
+  { id: 'repos', label: 'Code repos' },
   { id: 'validate', label: 'Validate' },
   { id: 'settings', label: 'Settings' },
   { id: 'memory', label: 'Memory' },
@@ -86,6 +88,8 @@ async function openSpec(id: string) {
         {/each}
       </nav>
     {/if}
+  {:else if section === 'repos'}
+    <WorkspaceRepos {scopeId} />
   {:else if section === 'validate'}
     <div class="os-store-actions">
       <Button disabled={openspec.validating} onclick={() => void openspec.validate(null)}>

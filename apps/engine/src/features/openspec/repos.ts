@@ -1,23 +1,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChangeRepos, PrepareReposResult, PullRequest, Scope, TargetRepo } from '@howlness/protocol';
+import type {
+  ChangeRepos, PrepareReposResult, PullRequest, RepoTarget, ReposMdSuggestions, Scope, TargetRepo, WorkspaceRepo, WorkspaceRepos,
+} from '@howlness/protocol';
 import { exec } from '../../exec.js';
 import { detectDefaultBranch, remoteRepo } from '../../git.js';
+import { scopeIdOf } from '../../scopes.js';
 
 /**
- * The code repos a change targets (Phase 4.1), ported from MAI Workstation's
- * `pbiSetup.js` / `pbiRepos.js` and made folder-centric:
+ * The code repos of an OpenSpec store, set up explicitly (Phase 4.1, redone
+ * deterministically on 14 December 2026).
  *
- * - **Which repos:** the "Affected repos" section of proposal.md (then
- *   design.md and clarify.md), else clarify.md's `Affected repos:` line, else
- *   ROUTING.md for the change's capabilities, else the one repo of REPOS.md.
- *   Nothing named (no proposal yet, or a single-repo project) means the store
- *   itself: openspec/ lives in the code repo and there is nothing to set up.
- * - **Which branch:** the one clarify.md records, else `feat/<change>`.
- * - **Where:** each name maps to a howlness scope (repo or folder) by REPOS.md's
- *   local path, the scope's GitHub repo or its folder name. A change gets its
- *   own worktree of that repo on the branch, `<dataDir>/worktrees/<scope>/openspec-<change>`,
- *   unless a checkout of the repo is already on the branch (then that one is used).
+ * - **The store's repos** (`OpenSpecScopeSettings.repos`, kept in
+ *   `<dataDir>/openspec/<scopeId>.json`): the setup step of the workspace, a
+ *   local folder or a remote repo (cloned on first use). Every entry is a
+ *   howlness scope: its id follows from the target, so a repo removed and added
+ *   again is the same one. `WorkspaceRepos` says which entries are usable.
+ * - **A change's repos** (`changeRepos[change]`): the ones it touches, picked in
+ *   the change's Code row or by a stage session through the `openspec_repos`
+ *   tool. Empty means nothing is picked yet: code stages are refused until it is
+ *   not, and the change says so once its proposal exists.
+ * - **A plain OpenSpec root** (no `.openspec-store/store.yaml`) is its own code
+ *   repo: one target, no setup, no worktree.
+ *
+ * Nothing here reads proposal.md, ROUTING.md or REPOS.md to decide: the same
+ * store gives the same answer every time. REPOS.md is only read when the user
+ * asks for the prefill button (`reposMdSuggestions`), never behind their back.
+ *
+ * - **Which branch:** clarify.md's `Branch:`, else `feat/<change>`.
+ * - **Where:** the change gets its own worktree of each repo on the branch,
+ *   `<dataDir>/worktrees/<scopeId>/openspec-<change>`, unless a checkout of the
+ *   repo already has the branch (then that one is used).
  *
  * Nothing here pushes, commits, stashes or switches the branch of a checkout.
  */
@@ -27,13 +40,96 @@ const GIT_TIMEOUT_MS = 30_000;
 const WORKTREE_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 60_000;
 const STORE_TTL_MS = 30_000;
-const MAX_TARGETS = 12;
+const MAX_REPOS = 30;
+const MAX_CHANGES = 200;
+const CHANGE_NAME = /^[\w.-]{1,120}$/;
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const samePath = (a: string, b: string) => {
   const norm = (dir: string) => path.resolve(dir).replace(/[\\/]+$/, '');
   return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 };
+
+// ---------- repo targets ----------
+
+const HOST = /^[\w.-]+(?::\d+)?$/;
+const OWNER_NAME = /^[\w.-]+\/[\w.-]+$/;
+
+/** One stored target, or null when it is not one (`kind` plus a folder path, or a host and `owner/name`). */
+export function repoTarget(value: unknown): RepoTarget | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const text = (item: unknown) => (typeof item === 'string' ? item.trim() : '');
+  if (raw.kind === 'folder') {
+    const dir = text(raw.path);
+    return dir ? { kind: 'folder', path: dir } : null;
+  }
+  if (raw.kind === 'repo') {
+    const host = text(raw.host).toLowerCase();
+    const repo = text(raw.repo).replace(/\.git$/, '').replace(/^\/+/, '');
+    if (!HOST.test(host) || !OWNER_NAME.test(repo)) return null;
+    return { kind: 'repo', host, repo };
+  }
+  return null;
+}
+
+/** The identity of a target: the same folder or repo always gives the same key. */
+export function repoTargetKey(target: RepoTarget): string {
+  if (target.kind === 'folder') {
+    const dir = path.resolve(target.path);
+    return `folder:${process.platform === 'win32' ? dir.toLowerCase() : dir}`;
+  }
+  return `repo:${target.host.toLowerCase()}/${target.repo.toLowerCase()}`;
+}
+
+/** A list of repo targets, in order, without duplicates or anything unusable (a hand-edited file included). */
+export function sanitizeRepoTargets(value: unknown): RepoTarget[] {
+  const out: RepoTarget[] = [];
+  const seen = new Set<string>();
+  if (!Array.isArray(value)) return out;
+  for (const item of value) {
+    const target = repoTarget(item);
+    if (!target) continue;
+    const key = repoTargetKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(target);
+    if (out.length >= MAX_REPOS) break;
+  }
+  return out;
+}
+
+/** The per-change selections, keeping only well-named changes and dropping the empty ones. */
+export function sanitizeChangeRepos(value: unknown): Record<string, RepoTarget[]> {
+  const out: Record<string, RepoTarget[]> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [change, list] of Object.entries(value as Record<string, unknown>)) {
+    if (!CHANGE_NAME.test(change)) continue;
+    const repos = sanitizeRepoTargets(list);
+    if (!repos.length) continue;
+    out[change] = repos;
+    if (Object.keys(out).length >= MAX_CHANGES) break;
+  }
+  return out;
+}
+
+/** What to call a target without asking the scope store: `owner/name`, or the folder's own name. */
+export function repoTargetName(target: RepoTarget): string {
+  return target.kind === 'repo' ? target.repo : path.basename(path.resolve(target.path)) || target.path;
+}
+
+/** The howlness scope id a target stands for (derived from it, whether or not that scope exists). */
+export function scopeIdOfTarget(target: RepoTarget): string {
+  return target.kind === 'folder'
+    ? scopeIdOf({ kind: 'folder', path: target.path })
+    : scopeIdOf({ kind: 'repo', host: target.host, repo: target.repo });
+}
+
+/** The scope a target is, or null when it is not added to howlness (any more). */
+export function scopeOfTarget(target: RepoTarget, scopes: Scope[]): Scope | null {
+  const id = scopeIdOfTarget(target);
+  return scopes.find((scope) => scope.id === id) ?? null;
+}
 
 // ---------- branch ----------
 
@@ -62,56 +158,7 @@ export function readBranch(clarify: string | null | undefined, change: string): 
   return found ? { branch: found, source: 'clarify' } : { branch: defaultBranchOf(change), source: 'default' };
 }
 
-// ---------- which repos ----------
-
-/** Words that stand where a repo name would, but are not one ("- single repo", "- none"). */
-const NOISE = new Set(['none', 'n/a', 'na', 'tbd', 'this', 'same', 'single', 'store', 'repo', 'repos', 'repository', 'the', 'all']);
-const keep = (token: string | undefined | null): token is string => !!token && !NOISE.has(token.toLowerCase()) && /[a-z0-9]/i.test(token);
-
-/** The leading repo name of a bullet or list item: `host/owner/name`, `owner/name` or a bare name, or a GitHub URL. */
-function leadToken(text: string): string | null {
-  // A bold label such as "**Primary**:" or "**Also touches:**" is not a repo; the name follows it.
-  const rest = text.replace(/^\s*(?:\*\*|__)[^*_`]{1,40}?:?(?:\*\*|__)\s*:?\s*/, '');
-  const url = /https?:\/\/([^/\s)]+)\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=[\s)\]/#`*,;:]|$)/.exec(rest);
-  if (url) return `${url[1]}/${url[2]}/${url[3]}`;
-  // Paths and branches later in the line (features/package, origin/develop) are not repos.
-  const lead = /^[`*_\s[]*([\w.-]+(?:\/[\w.-]+){0,2})[`*_\]]*(?=\s|:|,|$|[-–—(])/.exec(rest);
-  return lead ? lead[1]! : null;
-}
-
-const pushUnique = (list: string[], token: string | null) => {
-  if (keep(token) && !list.some((item) => item.toLowerCase() === token.toLowerCase())) list.push(token);
-};
-
-/**
- * The repos named in an "Affected repos" / "Affected Repositories" section, in
- * order and without duplicates (MAI's `parseAffectedRepos`).
- */
-export function parseAffectedRepos(markdown: string | null | undefined): string[] {
-  const tokens: string[] = [];
-  let level = 0;
-  for (const line of String(markdown ?? '').split(/\r?\n/)) {
-    const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
-    if (heading) {
-      if (level && heading[1]!.length <= level) level = 0;
-      if (!level && /^(affected|impacted|touched|target)\s+(code\s+)?(repos|repositories)\b/i.test(heading[2]!)) level = heading[1]!.length;
-      continue;
-    }
-    if (!level) continue;
-    const bullet = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (bullet) pushUnique(tokens, leadToken(bullet[1]!));
-  }
-  return tokens;
-}
-
-/** clarify.md's one-line form: `- Affected repos: api, web (two repos)`. */
-export function parseAffectedLine(markdown: string | null | undefined): string[] {
-  const match = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:affected|target)\s+(?:code\s+)?(?:repos|repositories)(?:\*\*|__)?\s*[:：](.*)$/im.exec(String(markdown ?? ''));
-  if (!match) return [];
-  const tokens: string[] = [];
-  for (const part of match[1]!.replace(/\([^)]*\)/g, ' ').split(/[,;]|\band\b/)) pushUnique(tokens, leadToken(part.trim()));
-  return tokens;
-}
+// ---------- REPOS.md (a one-time prefill, never a decision) ----------
 
 /** One repo of REPOS.md: its name, local path (as written) and remote, when given. */
 export interface RepoEntry {
@@ -121,6 +168,16 @@ export interface RepoEntry {
 }
 
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim().replace(/^`|`$/g, '').replace(/^\*\*|\*\*$/g, '').trim());
+const keepName = (token: string | undefined | null): token is string => !!token && /[a-z0-9]/i.test(token) && !/^(none|n\/a|na|tbd|this|same|single|store|repo|repos|repository|the|all)$/i.test(token);
+
+/** The leading repo name of a bullet or list item: `host/owner/name`, `owner/name` or a bare name, or a GitHub URL. */
+function leadToken(text: string): string | null {
+  const rest = text.replace(/^\s*(?:\*\*|__)[^*_`]{1,40}?:?(?:\*\*|__)\s*:?\s*/, '');
+  const url = /https?:\/\/([^/\s)]+)\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?=[\s)\]/#`*,;:]|$)/.exec(rest);
+  if (url) return `${url[1]}/${url[2]}/${url[3]}`;
+  const lead = /^[`*_\s[]*([\w.-]+(?:\/[\w.-]+){0,2})[`*_\]]*(?=\s|:|,|$|[-–—(])/.exec(rest);
+  return lead ? lead[1]! : null;
+}
 
 /**
  * REPOS.md (and REPOS.local.md): a table with a name column and optional
@@ -129,7 +186,7 @@ const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, ''
 export function parseReposMd(markdown: string | null | undefined): RepoEntry[] {
   const entries: RepoEntry[] = [];
   const add = (entry: RepoEntry) => {
-    if (!keep(entry.name) || entries.some((item) => item.name.toLowerCase() === entry.name.toLowerCase())) return;
+    if (!keepName(entry.name) || entries.some((item) => item.name.toLowerCase() === entry.name.toLowerCase())) return;
     entries.push(entry);
   };
   const lines = String(markdown ?? '').split(/\r?\n/);
@@ -158,25 +215,24 @@ export function parseReposMd(markdown: string | null | undefined): RepoEntry[] {
   return entries;
 }
 
-/**
- * The repos ROUTING.md routes the change's capabilities to: every line (table
- * row or bullet) that names one of the capabilities, and the known repo names
- * it mentions, primary first as written.
- */
-export function routingRepos(markdown: string | null | undefined, capabilities: string[], names: string[]): string[] {
-  if (!capabilities.length || !names.length) return [];
-  const tokens: string[] = [];
-  const words = (text: string) => new Set(text.toLowerCase().split(/[^\w./-]+/).filter(Boolean));
-  for (const line of String(markdown ?? '').split(/\r?\n/)) {
-    const seen = words(line);
-    if (!capabilities.some((capability) => seen.has(capability.toLowerCase()))) continue;
-    const positions = names
-      .map((name) => ({ name, at: line.toLowerCase().search(new RegExp(`(^|[^\\w.-])${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w.-])`)) }))
-      .filter((item) => item.at >= 0)
-      .sort((a, b) => a.at - b.at);
-    for (const item of positions) pushUnique(tokens, item.name);
+const readText = (file: string): string => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
   }
-  return tokens;
+};
+
+/** REPOS.local.md's paths override REPOS.md's (the schema's convention for a machine's own checkouts). */
+export function readRepoEntries(root: string): RepoEntry[] {
+  const shared = parseReposMd(readText(path.join(root, 'REPOS.md')));
+  const local = parseReposMd(readText(path.join(root, 'REPOS.local.md')));
+  const merged = shared.map((entry) => {
+    const own = local.find((item) => item.name.toLowerCase() === entry.name.toLowerCase());
+    return own ? { ...entry, path: own.path ?? entry.path, remote: own.remote ?? entry.remote } : entry;
+  });
+  for (const entry of local) if (!merged.some((item) => item.name.toLowerCase() === entry.name.toLowerCase())) merged.push(entry);
+  return merged;
 }
 
 /** `https://host/owner/name(.git)`, `git@host:owner/name(.git)` or `ssh://git@host[:port]/owner/name(.git)`. */
@@ -209,43 +265,43 @@ export function originOf(dir: string): string | null {
   return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] ?? null;
 }
 
-// ---------- mapping names to scopes ----------
-
-/** A scope as the matcher sees it: where it lives and which GitHub repo it is. */
-export interface KnownRepo {
-  scope: Scope;
-  host: string | null;
-  repo: string | null;
-}
-
-export function knownRepoOf(scope: Scope): KnownRepo {
-  if (scope.kind === 'repo') return { scope, host: scope.host ?? null, repo: scope.repo ?? null };
-  const remote = parseRemote(originOf(scope.path));
-  return { scope, host: remote?.host ?? null, repo: remote?.repo ?? null };
-}
-
 /**
- * The scopes a name stands for: the folder REPOS.md gives for it first, then
- * the GitHub repo (`host/owner/name`, `owner/name`, or the name part), then a
- * folder's name or label. Several hits mean "not sure": the caller leaves it
- * unmapped rather than guess (MAI's `resolveRepos`).
+ * What REPOS.md offers the setup: its local paths as folder targets, its remotes
+ * as repo targets. A name with neither is listed as `unresolved`; nothing is saved.
  */
-export function matchScopes(token: string, known: KnownRepo[], localPath: string | null = null): KnownRepo[] {
-  if (localPath) {
-    const byPath = known.filter((item) => samePath(item.scope.path, localPath));
-    if (byPath.length) return byPath;
+export function reposMdSuggestions(root: string): ReposMdSuggestions {
+  const entries = readRepoEntries(root);
+  const repos: RepoTarget[] = [];
+  const unresolved: string[] = [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const target: RepoTarget | null = entry.path
+      ? { kind: 'folder', path: path.resolve(root, entry.path) }
+      : (() => {
+        const remote = parseRemote(entry.remote);
+        return remote ? { kind: 'repo', host: remote.host, repo: remote.repo } : null;
+      })();
+    if (!target) {
+      unresolved.push(entry.name);
+      continue;
+    }
+    // A path this machine does not have cannot become a workspace: name it instead of failing the whole prefill.
+    if (target.kind === 'folder' && !fs.existsSync(target.path)) {
+      missing.push(entry.name);
+      continue;
+    }
+    const key = repoTargetKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    repos.push(target);
   }
-  const parts = token.toLowerCase().split('/');
-  const name = parts[parts.length - 1]!;
-  const hits = known.filter((item) => {
-    const full = item.host && item.repo ? `${item.host}/${item.repo}`.toLowerCase() : null;
-    const repo = item.repo?.toLowerCase() ?? null;
-    if (parts.length >= 3) return full === parts.join('/');
-    if (parts.length === 2) return repo === parts.join('/');
-    if (repo && repo.split('/')[1] === name) return true;
-    return item.scope.kind === 'folder' && (path.basename(item.scope.path).toLowerCase() === name || item.scope.label.toLowerCase() === name);
-  });
-  return [...new Map(hits.map((item) => [item.scope.id, item])).values()];
+  const note = !fs.existsSync(path.join(root, 'REPOS.md'))
+    ? 'This store has no REPOS.md to read.'
+    : entries.length
+      ? null
+      : 'REPOS.md names no repo: it needs a table with a name column (and a path or remote), or bullets "- name: ../path".';
+  return { repos, unresolved, missing, note };
 }
 
 // ---------- git ----------
@@ -328,127 +384,79 @@ export function ensureBranchWorktree(repoDir: string, worktree: string, branch: 
   });
 }
 
-// ---------- the change's repos ----------
+// ---------- the store's setup ----------
 
-/** What the repo resolution reads of a change. */
-export interface ChangeRef {
-  name: string;
-  /** Absolute path of the change folder. */
-  dir: string;
-  /** Capabilities of its delta specs (for ROUTING.md). */
-  capabilities: string[];
-}
-
-/** A target before git was asked about it. */
-export interface PlannedTarget {
-  name: string;
-  self: boolean;
-  source: TargetRepo['source'];
-  known: KnownRepo | null;
-  /** REPOS.md's local path, resolved against the store. */
-  localPath: string | null;
-  remote: { host: string; repo: string } | null;
-  note: string | null;
-}
-
-const readText = (file: string): string => {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
-
-/** REPOS.local.md's paths override REPOS.md's (the schema's convention for a machine's own checkouts). */
-export function readRepoEntries(root: string): RepoEntry[] {
-  const shared = parseReposMd(readText(path.join(root, 'REPOS.md')));
-  const local = parseReposMd(readText(path.join(root, 'REPOS.local.md')));
-  const merged = shared.map((entry) => {
-    const own = local.find((item) => item.name.toLowerCase() === entry.name.toLowerCase());
-    return own ? { ...entry, path: own.path ?? entry.path, remote: own.remote ?? entry.remote } : entry;
-  });
-  for (const entry of local) if (!merged.some((item) => item.name.toLowerCase() === entry.name.toLowerCase())) merged.push(entry);
-  return merged;
-}
-
-/** The names a change gives for its repos, and where they came from. Empty: nothing names them. */
-export function targetNames(root: string, change: ChangeRef, entries: RepoEntry[]): { tokens: string[]; source: TargetRepo['source'] } {
-  const doc = (name: string) => readText(path.join(change.dir, name));
-  for (const file of ['proposal.md', 'design.md']) {
-    const tokens = parseAffectedRepos(doc(file));
-    if (tokens.length) return { tokens, source: 'proposal' };
-  }
-  const clarify = doc('clarify.md');
-  const fromClarify = parseAffectedRepos(clarify);
-  if (fromClarify.length) return { tokens: fromClarify, source: 'clarify' };
-  const line = parseAffectedLine(clarify);
-  if (line.length) return { tokens: line, source: 'clarify' };
-  const routed = routingRepos(readText(path.join(root, 'ROUTING.md')), change.capabilities, entries.map((entry) => entry.name));
-  if (routed.length) return { tokens: routed, source: 'routing' };
-  if (entries.length === 1) return { tokens: [entries[0]!.name], source: 'repos' };
-  return { tokens: [], source: 'store' };
-}
-
-/**
- * Maps the change's repo names to scopes, without asking git: a name that is
- * the store itself (or no name at all) is the store; REPOS.md gives local
- * paths and remotes; ambiguous names stay unmapped with a note.
- */
-export function planTargets(store: Scope, root: string, change: ChangeRef, scopes: Scope[]): { targets: PlannedTarget[]; decided: boolean } {
-  const entries = readRepoEntries(root);
-  const { tokens, source } = targetNames(root, change, entries);
-  const storeKnown = knownRepoOf(store);
-  const self = (note: string | null = null): PlannedTarget => ({
-    name: store.label || path.basename(root), self: true, source: 'store', known: storeKnown, localPath: root, remote: null, note,
-  });
-  if (!tokens.length) {
-    const decided = fs.existsSync(path.join(change.dir, 'proposal.md'));
-    return { targets: [self()], decided };
-  }
-  const known = scopes.filter((scope) => scope.id !== store.id).map(knownRepoOf);
-  const targets: PlannedTarget[] = [];
-  for (const token of tokens.slice(0, MAX_TARGETS)) {
-    const parts = token.split('/');
-    const entry = entries.find((item) => item.name.toLowerCase() === token.toLowerCase())
-      ?? entries.find((item) => item.name.toLowerCase() === parts[parts.length - 1]!.toLowerCase());
-    const localPath = entry?.path ? path.resolve(root, entry.path) : null;
-    const remote = parseRemote(entry?.remote) ?? (parts.length === 3 ? { host: parts[0]!.toLowerCase(), repo: `${parts[1]}/${parts[2]}` } : null);
-    const name = entry?.name ?? token;
-    // The store names itself (the single-repo case written out).
-    const isStore = (localPath && samePath(localPath, root)) || matchScopes(token, [storeKnown]).length > 0;
-    if (isStore) {
-      if (!targets.some((target) => target.self)) targets.push({ ...self(), source });
-      continue;
-    }
-    const hits = matchScopes(token, known, localPath);
-    const unique = hits.length === 1 ? hits[0]! : null;
-    if (unique && targets.some((target) => target.known?.scope.id === unique.scope.id)) continue;
-    targets.push({
-      name,
-      self: false,
-      source,
-      known: unique,
-      localPath,
-      remote,
-      note: hits.length > 1 ? `"${token}" matches ${hits.map((hit) => hit.scope.label).join(', ')}: name it as owner/name in the proposal` : null,
-    });
-  }
-  return { targets: targets.length ? targets : [self()], decided: true };
+/** The per-scope OpenSpec settings as the repo setup uses them (see `OpenSpecState`). */
+export interface RepoSettings {
+  repos(scopeId: string): RepoTarget[];
+  changeRepos(scopeId: string, change: string): RepoTarget[];
+  setRepos(scopeId: string, repos: unknown): { repos: RepoTarget[] };
+  setChangeRepos(scopeId: string, change: string, repos: unknown): unknown;
+  pruneChangeRepos(scopeId: string, known: Set<string>): void;
 }
 
 /** What TargetRepos needs from the core. */
 export interface TargetRepoDeps {
-  /** Every scope (decorated or not; only id, kind, path, host, repo and label are read). */
+  /** Every scope (decorated or not; only id, kind, path, host, repo, label and clone are read). */
   scopes: () => Scope[];
+  /** The scope with this id, decorated (its clone state included), or null. */
+  scope: (id: string) => Scope | null;
+  /** Adds a repo or folder scope (idempotent; a repo scope is cloned the first time it is used). */
+  addScope: (target: RepoTarget) => Scope;
   /** Where a scope's worktrees live (`ScopeStore.worktreePath`). */
   worktreePath: (scope: Scope, slug: string) => string;
   /** The checkout of a scope, cloned on first use (`ScopeStore.ensureCwd`). */
   ensureCwd: (scope: Scope) => Promise<string>;
   /** The pull request of a branch (`GitHubHosts.prFor`); none in tests without gh. */
   prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
+  /** The store's saved setup (the per-scope OpenSpec settings). */
+  settings: RepoSettings;
 }
 
 export const worktreeSlug = (change: string) => `openspec-${change.replace(/[^\w.-]+/g, '-')}`;
+
+/** One configured repo of the store, with whether it can be used now. */
+export function workspaceRepo(target: RepoTarget, scopes: Scope[]): WorkspaceRepo {
+  const scope = scopeOfTarget(target, scopes);
+  const base = {
+    target,
+    scopeId: scopeIdOfTarget(target),
+    name: scope?.label || repoTargetName(target),
+    path: scope?.path ?? (target.kind === 'folder' ? path.resolve(target.path) : null),
+    host: scope?.host ?? (target.kind === 'repo' ? target.host : null),
+    repo: scope?.repo ?? (target.kind === 'repo' ? target.repo : null),
+    cloning: scope?.kind === 'repo' && scope.clone?.state === 'cloning',
+  };
+  if (!scope) {
+    return {
+      ...base,
+      state: 'missing',
+      note: target.kind === 'folder'
+        ? `${path.resolve(target.path)} is not a howlness folder (any more): add it again`
+        : `${target.host}/${target.repo} is not a howlness repo (any more): add it again, it is cloned then`,
+    };
+  }
+  if (scope.kind === 'repo') {
+    if (scope.clone?.state === 'failed') return { ...base, state: 'error', note: scope.clone.error || 'the clone failed' };
+    if (scope.clone?.state !== 'ready') {
+      return { ...base, state: 'missing', note: `cloning ${scope.host}/${scope.repo} into ${scope.path}` };
+    }
+    return { ...base, state: 'ready', note: null };
+  }
+  if (!fs.existsSync(scope.path)) return { ...base, state: 'error', note: `${scope.path} does not exist` };
+  return { ...base, state: 'ready', note: null };
+}
+
+/** The store's setup as the panel shows it; a plain OpenSpec root has nothing to set up. */
+export function workspaceReposOf(scope: Scope, scopes: Scope[], stored: RepoTarget[]): WorkspaceRepos {
+  if (!scope.openspec?.storeId) return { single: true, repos: [], unset: 0 };
+  const repos = stored.map((target) => workspaceRepo(target, scopes));
+  return { single: false, repos, unset: repos.filter((item) => item.state !== 'ready').length };
+}
+
+/** What the change needs and has not: the reason a code stage is refused, or the panel's warning. */
+export const NO_REPOS_PICKED = 'No code repo is picked for this change: choose the repos it touches in its Code row '
+  + '(or let the agent record them with the openspec_repos tool).';
 
 const prSafe = async (deps: TargetRepoDeps, host: string | null, repo: string | null, branch: string): Promise<PullRequest | null> => {
   if (!deps.prFor || !host || !repo) return null;
@@ -457,14 +465,14 @@ const prSafe = async (deps: TargetRepoDeps, host: string | null, repo: string | 
 
 /** The `{target repos}` text of the stage prompts. */
 export function describeTargets(repos: ChangeRepos, root: string): string | null {
-  if (!repos.decided) return null;
+  if (!repos.repos.length) return null;
   const parts = repos.repos.map((target) => {
     if (target.self) return `this folder (${root}${target.current ? `, on ${target.current}` : ''})`;
     const label = target.repo ?? target.name;
     switch (target.state) {
       case 'ready': return `${label} in its worktree for this change, ${target.dir} (branch ${repos.branch})`;
       case 'missing': return `${label} (no worktree for this change yet: Apply creates it, or Prepare in the OpenSpec panel; do not work in ${target.scopeLabel ? `${target.scopeLabel}'s` : 'its'} own checkout)`;
-      case 'no-scope': return `${label} (not set up in howlness${target.suggest?.kind === 'folder' ? `; REPOS.md says ${target.suggest.path}` : ''}: check with me before you use any checkout of it)`;
+      case 'no-scope': return `${label} (not set up in howlness any more: ask the user to add it again in the Code row before you work there)`;
       default: return `${label} (${target.note ?? 'not usable'})`;
     }
   });
@@ -481,10 +489,29 @@ export function openPrGate(store: { git: boolean; repo: string | null }): string
   return null;
 }
 
+/** What the repo resolution reads of a change. */
+export interface ChangeRef {
+  name: string;
+  /** Absolute path of the change folder. */
+  dir: string;
+}
+
+/** A target as the panel shows it, before git was asked about it. */
+interface PlannedTarget {
+  target: RepoTarget;
+  name: string;
+  self: boolean;
+  source: TargetRepo['source'];
+  scope: Scope | null;
+  note: string | null;
+  suggest: RepoTarget | null;
+}
+
 /**
- * The repos of a change for the panel, the prompts and the code checks, and
- * the Prepare action. Git and gh are asked on every call (cheap reads; PRs are
- * cached by the host); the store's own remote is cached for a moment.
+ * The repos of a change for the panel, the prompts and the code checks, the
+ * workspace setup, and the Prepare action. Git and gh are asked on every call
+ * (cheap reads; PRs are cached by the host); the store's own remote is cached
+ * for a moment.
  */
 export class TargetRepos {
   #deps: TargetRepoDeps;
@@ -521,22 +548,86 @@ export class TargetRepos {
     return prSafe(this.#deps, remote.host, remote.repo, branch);
   }
 
-  async #target(planned: PlannedTarget, branch: string, change: string, root: string, prs: boolean): Promise<TargetRepo> {
+  // ---------- the workspace setup ----------
+
+  /** The store's configured repos, as the setup card shows them. */
+  workspace(scope: Scope): WorkspaceRepos {
+    return workspaceReposOf(scope, this.#deps.scopes(), this.#deps.settings.repos(scope.id));
+  }
+
+  /**
+   * Replaces the store's repo list. A target that is not a scope yet is added as
+   * one (a remote repo is cloned on first use); removing one leaves the scope
+   * itself alone, so it stays a workspace of its own.
+   */
+  updateWorkspace(scope: Scope, repos: unknown): WorkspaceRepos {
+    const wanted = sanitizeRepoTargets(repos);
+    // A target that is not a workspace yet becomes one (a repo is cloned on first use); a folder that is gone is
+    // refused here, before the list is saved, so the list never holds a target the engine just failed to add.
+    for (const target of wanted) if (!scopeOfTarget(target, this.#deps.scopes())) this.#deps.addScope(target);
+    this.#deps.settings.setRepos(scope.id, wanted);
+    return this.workspace(scope);
+  }
+
+  /** What REPOS.md offers the setup (nothing is saved: the user picks). */
+  prefill(root: string): ReposMdSuggestions {
+    return reposMdSuggestions(root);
+  }
+
+  // ---------- a change's repos ----------
+
+  /** The repos a change targets right now (empty for a store until someone picks them). */
+  selected(scope: Scope, change: string): RepoTarget[] {
+    return this.#deps.settings.changeRepos(scope.id, change);
+  }
+
+  /** Why a store's change cannot work yet, or null: nothing picked, or the store itself only. */
+  needsRepos(scope: Scope, change: string): string | null {
+    if (!scope.openspec?.storeId) return null;
+    return this.selected(scope, change).length ? null : NO_REPOS_PICKED;
+  }
+
+  /** Replaces a change's repos (an empty list forgets the choice), then answers with the change's state. */
+  async updateChange(scope: Scope, root: string, change: ChangeRef, repos: unknown): Promise<ChangeRepos> {
+    const wanted = sanitizeRepoTargets(repos);
+    for (const target of wanted) if (!scopeOfTarget(target, this.#deps.scopes())) this.#deps.addScope(target);
+    this.#deps.settings.setChangeRepos(scope.id, change.name, wanted);
+    return this.resolve(scope, root, change);
+  }
+
+  /** Forgets the selections of changes that are no longer in the store. */
+  prune(scope: Scope, known: Set<string>): void {
+    this.#deps.settings.pruneChangeRepos(scope.id, known);
+  }
+
+  #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
+    const self = target.kind === 'folder' && samePath(target.path, root);
+    const known = self ? scope : scopeOfTarget(target, this.#deps.scopes());
+    return { target, name: known?.label || repoTargetName(target), self, source: 'change', scope: known, note: null, suggest: known ? null : target };
+  }
+
+  #selfPlan(scope: Scope, root: string): PlannedTarget {
+    return { target: { kind: 'folder', path: root }, name: scope.label || path.basename(root), self: true, source: 'self', scope, note: null, suggest: null };
+  }
+
+  async #row(planned: PlannedTarget, branch: string, change: string, root: string, prs: boolean): Promise<TargetRepo> {
+    const scope = planned.scope;
     const base: TargetRepo = {
       name: planned.name,
+      target: planned.target,
       self: planned.self,
       source: planned.source,
-      scopeId: planned.known?.scope.id ?? null,
-      scopeLabel: planned.known?.scope.label ?? null,
-      host: planned.known?.host ?? planned.remote?.host ?? null,
-      repo: planned.known?.repo ?? planned.remote?.repo ?? null,
+      scopeId: scope?.id ?? null,
+      scopeLabel: scope?.label ?? null,
+      host: scope?.host ?? (planned.target.kind === 'repo' ? planned.target.host : null),
+      repo: scope?.repo ?? (planned.target.kind === 'repo' ? planned.target.repo : null),
       dir: null,
       worktree: null,
       state: 'ready',
       current: null,
       changed: 0,
       note: planned.note,
-      suggest: null,
+      suggest: planned.suggest,
       pr: null,
     };
     if (planned.self) {
@@ -546,13 +637,12 @@ export class TargetRepos {
       base.changed = state.changed;
       if (!state.git) base.note = 'not a git repo';
       else if (state.current !== branch) base.note = `on ${state.current ?? 'a detached HEAD'}: sessions switch to ${branch} before they commit`;
-    } else if (!planned.known) {
+    } else if (!scope) {
       base.state = 'no-scope';
-      if (planned.localPath && fs.existsSync(planned.localPath)) base.suggest = { kind: 'folder', path: planned.localPath };
-      else if (planned.remote) base.suggest = { kind: 'repo', host: planned.remote.host, repo: planned.remote.repo };
-      if (!base.note) base.note = planned.localPath ? `${planned.localPath} is not a howlness repo or folder yet` : 'no howlness repo or folder has this name';
+      base.note = planned.target.kind === 'folder'
+        ? `${path.resolve(planned.target.path)} is not a howlness folder (any more): add it again`
+        : `${planned.target.host}/${planned.target.repo} is not a howlness repo (any more): add it again`;
     } else {
-      const scope = planned.known.scope;
       base.worktree = this.#deps.worktreePath(scope, worktreeSlug(change));
       const own = await checkoutState(scope.path);
       if (own.git && own.current === branch) {
@@ -586,20 +676,27 @@ export class TargetRepos {
   /** The repos of a change, their branch state and pull requests. */
   async resolve(scope: Scope, root: string, change: ChangeRef, options: { prs?: boolean } = {}): Promise<ChangeRepos> {
     const prs = options.prs !== false;
+    const single = !scope.openspec?.storeId;
+    const picked = single ? [] : this.selected(scope, change.name);
     const { branch, source } = this.branchOf(change);
-    const { targets, decided } = planTargets(scope, root, change, this.#deps.scopes());
+    const planned = single
+      ? [this.#selfPlan(scope, root)]
+      : picked.map((target) => this.#plan(target, scope, root));
     const [repos, remote, storeState] = await Promise.all([
-      Promise.all(targets.map((target) => this.#target(target, branch, change.name, root, prs))),
+      Promise.all(planned.map((target) => this.#row(target, branch, change.name, root, prs))),
       this.storeRemote(scope, root),
       checkoutState(root),
     ]);
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
+    const hasProposal = fs.existsSync(path.join(change.dir, 'proposal.md'));
     return {
       change: change.name,
       branch,
       branchSource: source,
-      decided,
+      single,
+      hasProposal,
+      warning: !single && !picked.length && hasProposal ? NO_REPOS_PICKED : null,
       store: { current: storeState.current, host: remote.host, repo: remote.repo, pr: storePr },
       repos,
       missing: repos.filter((target) => target.state === 'missing').length,
@@ -609,14 +706,20 @@ export class TargetRepos {
   /** Creates the missing worktrees on the change's branch (cloning a repo scope on first use). */
   async prepare(scope: Scope, root: string, change: ChangeRef): Promise<PrepareReposResult> {
     const { branch } = this.branchOf(change);
-    const { targets } = planTargets(scope, root, change, this.#deps.scopes());
+    const single = !scope.openspec?.storeId;
+    const planned = single ? [this.#selfPlan(scope, root)] : this.selected(scope, change.name).map((target) => this.#plan(target, scope, root));
     const results: PrepareReposResult['results'] = [];
-    for (const target of targets) {
-      if (target.self || !target.known) {
-        results.push({ name: target.name, action: 'skipped', dir: target.self ? root : null, note: target.self ? 'the store itself' : 'not a howlness repo or folder' });
+    for (const target of planned) {
+      if (target.self || !target.scope) {
+        results.push({
+          name: target.name,
+          action: 'skipped',
+          dir: target.self ? root : null,
+          note: target.self ? 'the store itself' : 'not set up in howlness (add it again in the Code row)',
+        });
         continue;
       }
-      const known = target.known.scope;
+      const known = target.scope;
       try {
         const repoDir = known.kind === 'repo' ? await this.#deps.ensureCwd(known) : known.path;
         const done = await ensureBranchWorktree(repoDir, this.#deps.worktreePath(known, worktreeSlug(change.name)), branch);
@@ -625,6 +728,6 @@ export class TargetRepos {
         results.push({ name: target.name, action: 'failed', dir: null, note: error instanceof Error ? error.message : String(error) });
       }
     }
-    return { repos: await this.resolve(scope, root, change), results };
+    return { repos: await this.resolve(scope, root, change, { prs: false }), results };
   }
 }

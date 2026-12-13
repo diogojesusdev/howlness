@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
+import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, ReposMdSuggestions, Scope, WorkspaceRepos } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { changeDetail, listChanges } from './changes.js';
@@ -14,9 +14,10 @@ const BASE = '/api/scopes/:id/openspec';
 const MAX_LISTED_PRS = 30;
 
 /**
- * The target-repo routes (Phase 4.1/4.2): a change's repos with their branch
- * state and pull requests, Prepare (create the missing worktrees), and the
- * pull request of each active change for the change list.
+ * The target-repo routes (Phase 4.1/4.2): the store's code repos (the workspace
+ * setup step), each change's picked repos with their branch state and pull
+ * requests, Prepare (create the missing worktrees), and the pull request of each
+ * active change for the change list.
  */
 export function registerRepoRoutes(server: ApiServer, deps: {
   scopes: ScopeStore;
@@ -32,11 +33,45 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     return { scope, root };
   };
 
+  /** A plain OpenSpec root is its own code repo: it has no list to set up. */
+  const requireStore = (scope: Scope) => {
+    if (!scope.openspec?.storeId) throw new HttpError(409, 'This folder is its own code repo (it is not an OpenSpec store): there is nothing to set up.');
+  };
+
   server
+    // ---------- the store's setup ----------
+    .get(`${BASE}/repos`, ({ params }): WorkspaceRepos => {
+      const { scope } = rootOf(params.id!);
+      return deps.repos.workspace(scope);
+    })
+    .put(`${BASE}/repos`, ({ params, body }): WorkspaceRepos => {
+      const { scope } = rootOf(params.id!);
+      requireStore(scope);
+      const input = jsonBody<{ repos?: unknown }>(body);
+      const result = deps.repos.updateWorkspace(scope, input.repos ?? []);
+      deps.notify(scope.id, null);
+      return result;
+    })
+    // The prefill button: what REPOS.md lists, for the user to confirm (nothing is saved here).
+    .post(`${BASE}/repos/from-repos-md`, ({ params }): ReposMdSuggestions => {
+      const { root } = rootOf(params.id!);
+      return deps.repos.prefill(root);
+    })
+    // ---------- a change's repos ----------
     .get(`${BASE}/changes/:change/repos`, async ({ params }): Promise<ChangeRepos> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       return deps.repos.resolve(scope, root, changeRef(root, files));
+    })
+    .put(`${BASE}/changes/:change/repos`, async ({ params, body }): Promise<ChangeRepos> => {
+      const { scope, root } = rootOf(params.id!);
+      requireStore(scope);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const input = jsonBody<{ repos?: unknown }>(body);
+      const result = await deps.repos.updateChange(scope, root, changeRef(root, files), input.repos ?? []);
+      deps.notify(scope.id, files.name);
+      return result;
     })
     .post(`${BASE}/changes/:change/repos/prepare`, async ({ params }): Promise<PrepareReposResult> => {
       const { scope, root } = rootOf(params.id!);
@@ -50,10 +85,12 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     // returned for this change can be opened, never a path from the request.
     .post(`${BASE}/changes/:change/repos/open`, async ({ params, body }) => {
       const { scope, root } = rootOf(params.id!);
-      const input = jsonBody<{ name?: string; target?: 'folder' | 'vscode' }>(body);
+      const input = jsonBody<{ name?: string; scopeId?: string; target?: 'folder' | 'vscode' }>(body);
       const files = await changeDetail(root, readSchema(root), params.change);
       const resolved = await deps.repos.resolve(scope, root, changeRef(root, files));
-      const target = resolved.repos.find((item) => item.name === input.name);
+      // The scope id is unique; a name is the fallback for callers that only kept the label.
+      const target = (input.scopeId ? resolved.repos.find((item) => item.scopeId === input.scopeId) : null)
+        ?? resolved.repos.find((item) => item.name === input.name);
       if (!target) throw new HttpError(404, 'No such repo in this change.');
       const dir = target.self ? root : target.dir;
       if (!dir) throw new HttpError(409, `${target.name} has no checkout for this change yet: Prepare creates it.`);
@@ -67,7 +104,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       if (!remote.repo) return result;
       const { changes } = await listChanges(root, readSchema(root));
       await Promise.all(changes.slice(0, MAX_LISTED_PRS).map(async (change) => {
-        const ref = { name: change.name, dir: path.join(root, ...change.path.split('/')), capabilities: [] };
+        const ref = { name: change.name, dir: path.join(root, ...change.path.split('/')) };
         const { branch } = deps.repos.branchOf(ref);
         result.changes[change.id] = { branch, pr: await deps.repos.prOf(remote, branch) };
       }));

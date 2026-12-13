@@ -62,7 +62,7 @@ describe('code-review documents', () => {
 describe('the pull requests of a change', () => {
   const pr = (number: number) => ({ number, title: 'x', url: `https://h.example/pr/${number}`, draft: false, state: 'OPEN' });
   const target = (patch: Partial<TargetRepo>): TargetRepo => ({
-    name: 'widgets', self: false, source: 'proposal', scopeId: 's2', scopeLabel: 'widgets', host: 'h.example', repo: 'acme/widgets',
+    name: 'widgets', self: false, source: 'change', scopeId: 's2', scopeLabel: 'widgets', host: 'h.example', repo: 'acme/widgets',
     dir: '/wt/widgets', worktree: '/wt/widgets', state: 'ready', current: 'feat/x', changed: 0, note: null, suggest: null, pr: null, ...patch,
   });
   const repos = (patch: Partial<ChangeRepos>): ChangeRepos => ({

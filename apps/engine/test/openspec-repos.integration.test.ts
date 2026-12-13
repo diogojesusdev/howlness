@@ -3,16 +3,17 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, ReposMdSuggestions, Scope, SessionSummary, WorkspaceRepos } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
- * Target repos on a booted engine (OpenSpec Phase 4.1-4.3): a store whose
- * change names a code repo that is a howlness folder; the repos route maps it,
- * Prepare makes the change's worktree on the branch clarify.md records, Apply
- * hears where it is, and the PR chips come from a fake gh.
+ * Code repos on a booted engine (OpenSpec Phase 4.1-4.3, made explicit on 14
+ * December 2026): the store's workspace repo list is set up through the route,
+ * each change picks from it, Prepare makes the change's worktree on the branch
+ * clarify.md records, Apply hears where it is, and the PR chips come from a
+ * fake gh. Nothing is read out of proposal.md to decide any of it.
  */
 let harness: Harness;
 let store = '';
@@ -71,11 +72,33 @@ describe('OpenSpec target repos (engine)', () => {
     else process.env.HOWLNESS_GH_STUB = ghStub;
   });
 
-  it('maps the change\'s repo to the folder scope, with the branch from clarify.md and the store\'s pull request', async () => {
-    const repos = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
-    expect(repos).toMatchObject({ change: 'harden-auth', branch: 'feat/harden-auth', branchSource: 'clarify', decided: true, missing: 1 });
-    expect(repos.store).toMatchObject({ host: 'h.example', repo: 'acme/specs', current: 'main', pr: { number: 5, state: 'OPEN' } });
-    expect(repos.repos).toEqual([expect.objectContaining({ name: 'fixture-app', scopeId: appScope.id, state: 'missing', dir: null, self: false })]);
+  it('sets up the store\'s repos, and refuses the code stages of a change that has none', async () => {
+    const empty = await harness.api<WorkspaceRepos>('GET', `${base()}/repos`);
+    expect(empty).toEqual({ single: false, repos: [], unset: 0 });
+    // Nothing picked for the change yet: the proposal exists, so the Code row warns and Apply is closed.
+    const before = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
+    expect(before).toMatchObject({ change: 'harden-auth', branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0 });
+    expect(before.repos).toEqual([]);
+    expect(before.warning).toMatch(/No code repo is picked/);
+    const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
+    expect(detail.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false, waitText: before.warning });
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/stages/Apply`, {})).rejects.toThrow(/Apply cannot start yet/);
+
+    // The setup step: the store's list takes a local folder, and it is a howlness folder from then on.
+    const list = await harness.api<WorkspaceRepos>('PUT', `${base()}/repos`, { repos: [{ kind: 'folder', path: app }] });
+    expect(list.repos).toEqual([expect.objectContaining({ name: path.basename(app), state: 'ready', path: app, scopeId: appScope.id })]);
+    expect(list.unset).toBe(0);
+    const prefill = await harness.api<ReposMdSuggestions>('POST', `${base()}/repos/from-repos-md`, {});
+    expect(prefill.repos).toEqual([{ kind: 'folder', path: path.resolve(app) }]);
+    expect(prefill.missing).toEqual([]);
+    expect(prefill.note).toBeNull();
+  });
+
+  it('takes the change\'s picks, with the branch from clarify.md and the store\'s pull request', async () => {
+    const picked = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: app }] });
+    expect(picked).toMatchObject({ branch: 'feat/harden-auth', branchSource: 'clarify', missing: 1, warning: null });
+    expect(picked.store).toMatchObject({ host: 'h.example', repo: 'acme/specs', current: 'main', pr: { number: 5, state: 'OPEN' } });
+    expect(picked.repos).toEqual([expect.objectContaining({ name: path.basename(app), scopeId: appScope.id, state: 'missing', dir: null, self: false })]);
     const prs = await harness.api<OpenSpecPrs>('GET', `${base()}/prs`);
     expect(prs).toMatchObject({ host: 'h.example', repo: 'acme/specs' });
     expect(prs.changes['harden-auth']).toMatchObject({ branch: 'feat/harden-auth', pr: { number: 5 } });
@@ -85,7 +108,7 @@ describe('OpenSpec target repos (engine)', () => {
   it('prepares the worktree on the branch, once', async () => {
     const first = await harness.api<PrepareReposResult>('POST', `${base()}/changes/harden-auth/repos/prepare`, {});
     const dir = first.repos.repos[0]!.dir!;
-    expect(first.results[0]).toMatchObject({ name: 'fixture-app', action: 'created', dir });
+    expect(first.results[0]).toMatchObject({ action: 'created', dir });
     expect(path.resolve(dir).startsWith(path.resolve(harness.dataDir))).toBe(true);
     expect(git(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('feat/harden-auth');
     expect(git(app, ['symbolic-ref', '--short', 'HEAD'])).toBe('main');
@@ -97,9 +120,10 @@ describe('OpenSpec target repos (engine)', () => {
   it('starts Apply with the worktree path in its prompt, and offers Open PR', async () => {
     const repos = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
     const dir = repos.repos[0]!.dir!;
+    const label = repos.repos[0]!.name;
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Apply`, {});
     const message = await waitForItem(harness, session.id, (item) => item.kind === 'user');
-    expect(message.text).toContain(`The code is in fixture-app in its worktree for this change, ${dir} (branch feat/harden-auth)`);
+    expect(message.text).toContain(`The code is in ${label} in its worktree for this change, ${dir} (branch feat/harden-auth)`);
     expect(message.text).toContain('The change\'s branch is feat/harden-auth; this folder is on main.');
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
     expect(detail.actions.find((action) => action.name === 'Open PR')).toMatchObject({ enabled: true, kind: 'extra' });

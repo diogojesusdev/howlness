@@ -3,7 +3,7 @@ import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest,
 import { groupEnv, prAttention, prEntryOf, repoOfService, shortEnvName, shortRepoNames } from './repoGroups';
 
 const target = (name: string, repo: string | null, self = false): TargetRepo => ({
-  name, self, source: 'proposal', scopeId: null, scopeLabel: null, host: 'github.com', repo, dir: null, worktree: null,
+  name, self, source: 'change', scopeId: null, scopeLabel: null, host: 'github.com', repo, dir: null, worktree: null,
   state: 'ready', current: null, changed: 0, note: null, suggest: null, pr: null,
 });
 const service = (name: string, repo: string | null = null, remote = false): LocalEnvService => ({

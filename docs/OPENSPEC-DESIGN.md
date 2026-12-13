@@ -319,7 +319,8 @@ effort, long context for Propose, Review and Code review". It becomes `openspec.
   every task ticked; Next only sends Apply back to "Verify the change" when the schema has `verify`.
 - Built-in stages: Propose, Review, Apply, Update change, Code review, Code quality, Sync, Archive; Open PR is
   defined with `hidden: true` (not listed, refused by the engine) until Phase 4. `{target repos}` falls back to
-  "the repos listed under 'Affected repos' in proposal.md (this folder when it lists none)" until Phase 4.1.
+  "the repos picked for this change (its Code row; ask me when one is missing)" since the repo setup became
+  explicit (4.11).
 - Defaults: `strong = { model: null, thinking: 'high' }`, `normal = { model: null, thinking: 'medium' }`; a null
   model means "the session default". A tier model the current backend does not know falls back to that backend's
   default (the existing `create()` behaviour), so OpenRouter and Copilot ids can both be set without breaking the other.
@@ -458,7 +459,7 @@ default templates, the template variables and the skills that can run a stage. Q
 > MAI's **Change progress** column (`ChangeProgressColumn.svelte`), always visible between the session rail and the
 > chat, with no sub-tabs. Later the same day it was renamed **OpenSpec progress** and moved to the right of the chat. Top to bottom, as MAI's: change picker and title with cost, the step rail (each step with
 > its cost and a 💬 bubble of its answered questions that opens `QuestionLog` in place of the chat), Next, the
-> **Code** row (repos with VS Code/folder buttons and Prepare, local and feature env, code reviews, PR comments),
+> **Code** row (repos with VS Code/folder buttons, Prepare and add/remove of the change's picks, local and feature env, code reviews, PR comments),
 > the **Checks** row (tick-to-run bubbles with ○/✓/↻ badges, Tick outdated, Start N sessions, parallel or one by
 > one), a folded **Files** row of chips, and the Tasks bar (opens tasks.md). What belongs to the whole store moved
 > to page tabs: **OpenSpec artifacts** (specs, validation, settings, memory) and **Retro** (the change's questions,
@@ -668,24 +669,37 @@ templates; the custom-stage editor's "Open file" in WebView2.
 
 ### 4.11 Target repos, Open PR and staleness per repo (as built, Phase 4.1-4.3)
 
-**Which repos** (`features/openspec/repos.ts`, ported from MAI's `pbiSetup.js`/`pbiRepos.js`): the first that names
-any, in order: the "Affected repos/Repositories" section of `proposal.md` (then `design.md`, then `clarify.md`),
-`clarify.md`'s one-line `Affected repos: a, b`, `ROUTING.md` lines that mention one of the change's delta
-capabilities (the known REPOS.md names on those lines, in the order written), the only repo of `REPOS.md`.
-`REPOS.local.md` overrides `REPOS.md` paths (the tdd-workflow schema's convention). Placeholders (`single repo`,
-`none`, `n/a`) are not names. **Nothing named means the store itself is the target** (openspec/ lives in the code
-repo): no worktree, no set-up, sessions work in the scope folder exactly as before. A name that resolves to the
-store (its folder, remote or name) also means the store. A change with no `proposal.md` yet is "not decided": the
-prompts keep the old "repos listed under Affected repos" wording.
+**Which repos — the explicit setup (redone 14 December 2026, user-directed).** The MAI port guessed the repos from
+the planning files (`proposal.md`'s "Affected repos" section, `ROUTING.md`, `REPOS.md`), and the same store could
+give a different answer on a different day. That is gone: the repos are set up, stored, and read back.
+
+- **The store's list** (`OpenSpecScopeSettings.repos`, in `<dataDir>/openspec/<scopeId>.json`): the repos its
+  changes may target. The user maintains it in the workspace setup — the **Code repos** section of the OpenSpec
+  artifacts tab, and the warning copy above the change in the progress column (`WorkspaceRepos.svelte`). Each
+  entry is a local folder or a remote repo (cloned on first use), added and removed with the same picker as the
+  rail's Add (`components/RepoPicker.svelte`). While an entry is not usable (its folder is gone, the repo is not a
+  howlness workspace any more, the clone failed) the warning stays, because a change that targets it is stuck.
+  Every entry is a howlness scope and its scope id is **derived from the target** (`scopeIdOfTarget`), so a repo
+  removed and added again is the same workspace and nothing is matched by name.
+- **A change's repos** (`OpenSpecScopeSettings.changeRepos[change]`): the subset it touches, picked in the
+  change's Code row or recorded by a stage session with the **`openspec_repos`** tool (`list`, `set`, `add`,
+  `remove`; a folder path or `host/owner/name`; a target the workspace list does not have is picked for the change
+  and becomes a workspace, which the prompt tells the agent to ask about first). **Nothing picked means nowhere**:
+  the code stages are refused (`stageNeedsRepos`: the stage's prompt uses `{target repos}` — Apply, Update change,
+  Code review, Code quality, SonarQube, Local env), and once `proposal.md` exists the change says so on its own
+  row (`ChangeRepos.warning`). Propose, Review and Open PR work on the store's files instead and are not gated,
+  because Propose is where the repos are discovered. A change may pick more repos later (Apply often does).
+- **A plain OpenSpec root** (no `.openspec-store/store.yaml`) is its own code repo: one target (`self`), no setup,
+  no worktree, sessions work in the scope folder exactly as before.
+- **`REPOS.md` is read once, when asked.** The **Use REPOS.md** button (`POST …/openspec/repos/from-repos-md`)
+  offers what it lists — local paths as folder targets, remotes as repo targets, and the names with neither named
+  back as unresolved — and the user confirms by adding them. `REPOS.local.md` still overrides the paths (the
+  tdd-workflow schema's convention). Nothing parses these files behind the user's back any more.
+- **Proposal.md keeps its "Affected repos" section** as a human note the Propose prompt keeps in step with the
+  tool, so the change reads on its own; it decides nothing.
 
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
 (MAI's `validBranchName`), else `feat/<change>`.
-
-**Mapping to scopes** (`matchScopes`): REPOS.md's local path equals a scope path; else the GitHub repo
-(`host/owner/name`, `owner/name`, or the name part; repo scopes from `scope.repo`, folder scopes from `origin` in
-`.git/config`, read from disk); else a folder scope's folder name or label. Several hits are not a match (the
-row says to write `owner/name`). An unmapped repo shows "not in howlness" with **Add** when REPOS.md gives an
-existing folder (added as a folder scope) or a remote is known (added as a repo scope, cloned on first use).
 
 **Worktrees:** `<dataDir>/worktrees/<scopeId>/openspec-<change>` (the core's `ScopeStore.worktreePath`), on the
 change's branch: the local branch, else a tracking branch of `origin/<branch>`, else a new branch from the default
@@ -719,10 +733,17 @@ has a checkout for the change (named `owner/name`), plus the store folder while 
 repo is checked out yet. `CheckRun.sources` already carried the names; the strip now says
 "out of date · `<repo>` changed · `<time>`" when there are several places, and the tooltip names them.
 
-**API:** `GET …/changes/:change/repos` → `ChangeRepos` (`branch`, `branchSource`, `decided`, `store { current, host,
-repo, pr }`, `repos: TargetRepo[]` with `state` `ready | missing | no-scope | error`, `dir`, `worktree`, `current`,
-`changed`, `suggest`, `pr`; `missing`); `POST …/changes/:change/repos/prepare` → `PrepareReposResult`;
-`GET …/openspec/prs` → `OpenSpecPrs`. Routes live in `repo-routes.ts`.
+**API:** `GET …/openspec/repos` → `WorkspaceRepos` (`single`, `repos: WorkspaceRepo[]` with `target`, `scopeId`,
+`state` `ready | missing | error`, `cloning`, `note`; `unset`); `PUT …/openspec/repos` (`{ repos: RepoTarget[] }`)
+saves the list and adds any workspace it needs → `WorkspaceRepos`; `POST …/openspec/repos/from-repos-md` →
+`ReposMdSuggestions` (nothing is saved). `GET …/changes/:change/repos` → `ChangeRepos` (`branch`, `branchSource`,
+`single`, `hasProposal`, `warning`, `store { current, host, repo, pr }`, `repos: TargetRepo[]` with `target`,
+`state` `ready | missing | no-scope | error`, `dir`, `worktree`, `current`, `changed`, `suggest`, `pr`; `missing`);
+`PUT …/changes/:change/repos` (`{ repos: RepoTarget[] }`) saves the picks → `ChangeRepos`;
+`POST …/changes/:change/repos/prepare` → `PrepareReposResult`; `GET …/openspec/prs` → `OpenSpecPrs`. Routes live in
+`repo-routes.ts`. Both saves validate first (a folder that is gone, or a target that is not a folder or
+`host/owner/name`, is refused before anything is written), and a change's picks for a change that is gone are
+pruned when the change list is read.
 
 **Hooks for later work (5.2 Local env):** `TargetRepos.resolve(scope, root, changeRef(root, files))` gives every
 target repo's folder for the change (`dir`, on the change's branch) and its GitHub repo; `TargetRepos.prepare`
@@ -1060,7 +1081,7 @@ and the feature now only contributes it.
 | Orchestrator + run_stage | 3 | Mostly existing infrastructure |
 | Open PR stage | 4 | Needs a builtin PR-description skill |
 | Code checks staleness (`actionRunState`) | 4 | |
-| Target repos / worktrees per change | 4 | From `REPOS.md` / proposal "Affected repos" |
+| Target repos / worktrees per change | 4 | Explicit per-store setup and per-change picks since 14 December 2026 (4.11) |
 | Human summary | 4 | Figma part dropped |
 | Questions & decisions log, corrections/retro | 4 | Needs `ask_user` history per stage |
 | Cost per step | 4 | `costUsd` instead of credits |

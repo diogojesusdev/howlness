@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CustomStage, OpenSpecScopeSettings, ShippedStageInfo } from '@howlness/protocol';
+import type { CustomStage, OpenSpecScopeSettings, RepoTarget, ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
+import { sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
 import { STAGES, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
@@ -13,13 +14,21 @@ import { SUMMARY_STAGE } from './summary.js';
  * skill chosen per stage ('' = plain session), edited stage prompt templates
  * and the changes the user chose to "Apply anyway". Never inside the scope
  * folder: these are the user's preferences, not the store's content.
+ *
+ * Since the repo setup became explicit, it also holds the store's code repos
+ * (`repos`) and which of them each change targets (`changeRepos`): the only
+ * source of truth for what a change works in.
  */
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_TEMPLATE = 20_000;
+const CHANGE_NAME = /^[\w.-]{1,120}$/;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
-export const emptyScopeSettings = (): OpenSpecScopeSettings => ({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [] });
+export const emptyScopeSettings = (): OpenSpecScopeSettings => ({
+  skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [], repos: [], changeRepos: {},
+});
+
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
   if (!value || typeof value !== 'object') return out;
@@ -49,6 +58,8 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     checkOrder: [...new Set(order)].slice(0, 50),
     checkSequential: raw.checkSequential === true,
     customStages,
+    repos: sanitizeRepoTargets(raw.repos),
+    changeRepos: sanitizeChangeRepos(raw.changeRepos),
     // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
     ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
   };
@@ -148,6 +159,44 @@ export class OpenSpecState {
     if (on) set.add(change);
     else set.delete(change);
     return this.#save(scopeId, { ...current, reviewOverrides: [...set] });
+  }
+
+  // ---------- code repos (the store's setup step, and each change's picks) ----------
+
+  /** The code repos the store's changes may target (the workspace setup); empty for a plain OpenSpec root. */
+  repos(scopeId: string): RepoTarget[] {
+    return this.get(scopeId).repos;
+  }
+
+  /** Replaces the workspace's repo list (checked: a folder path or a host and `owner/name`, no duplicates). */
+  setRepos(scopeId: string, repos: unknown): OpenSpecScopeSettings {
+    return this.#save(scopeId, { ...this.get(scopeId), repos: sanitizeRepoTargets(repos) });
+  }
+
+  /** The repos a change targets; empty when nobody picked any yet. */
+  changeRepos(scopeId: string, change: string): RepoTarget[] {
+    return this.get(scopeId).changeRepos[change] ?? [];
+  }
+
+  /** Replaces one change's repos (an empty list forgets the change again). */
+  setChangeRepos(scopeId: string, change: string, repos: unknown): OpenSpecScopeSettings {
+    if (!CHANGE_NAME.test(change)) throw fail(`Invalid change name: ${change}`);
+    const current = this.get(scopeId);
+    const next = sanitizeRepoTargets(repos);
+    const changeRepos = { ...current.changeRepos };
+    if (next.length) changeRepos[change] = next;
+    else delete changeRepos[change];
+    return this.#save(scopeId, { ...current, changeRepos });
+  }
+
+  /** Forgets the picks of changes that are no longer in the store (archived changes keep theirs). */
+  pruneChangeRepos(scopeId: string, known: Set<string>): void {
+    const current = this.get(scopeId);
+    const stale = Object.keys(current.changeRepos).filter((change) => !known.has(change));
+    if (!stale.length) return;
+    const changeRepos = { ...current.changeRepos };
+    for (const change of stale) delete changeRepos[change];
+    this.#save(scopeId, { ...current, changeRepos });
   }
 
   /** Applies a settings patch from the UI (only the fields it names). */

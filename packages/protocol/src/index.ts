@@ -393,6 +393,13 @@ export interface OpenSpecScopeSettings {
   customStages: CustomStage[];
   /** Shipped stages turned on (true) or off (false) here; a missing name keeps its default. */
   shippedStages?: Record<string, boolean>;
+  /**
+   * The code repos this store's changes may target, in the order the user set them up (the workspace setup step).
+   * A plain OpenSpec root inside a code repo keeps this empty: the folder is its own target.
+   */
+  repos: RepoTarget[];
+  /** The repos each change targets, by change id; a change the user has not picked for keeps the key absent. */
+  changeRepos: Record<string, RepoTarget[]>;
 }
 
 /**
@@ -425,6 +432,13 @@ export interface CodeChange {
   error: string | null;
 }
 
+/**
+ * One code repo an OpenSpec store's changes work in: a local folder (a checkout this machine has) or a remote repo
+ * (cloned into the app's own folder on first use). Both are howlness scopes: the id follows from the target, so a
+ * target the user removed from the workspace can be added again without losing which repo it was.
+ */
+export type RepoTarget = { kind: 'folder'; path: string } | { kind: 'repo'; host: string; repo: string };
+
 /** How a target repo of a change stands (features/openspec, Phase 4.1). */
 export type TargetRepoState =
   /** `dir` is on the change's branch (a worktree, the repo's own folder, or the store itself). */
@@ -438,12 +452,14 @@ export type TargetRepoState =
 
 /** One code repo a change targets, mapped to a howlness scope and its worktree for the change. */
 export interface TargetRepo {
-  /** The name the change uses (proposal, clarify.md, ROUTING.md or REPOS.md), or the store's folder name. */
+  /** What to call it: `owner/name`, the folder's name, or the store's own label. */
   name: string;
+  /** The target this row is (a folder or a remote repo), so the panel can add or remove it from the change's picks. */
+  target?: RepoTarget;
   /** The store itself is the target: openspec/ lives in the code repo (no worktree, zero set-up). */
   self: boolean;
-  /** Where the name came from. */
-  source: 'proposal' | 'clarify' | 'routing' | 'repos' | 'store';
+  /** Where the selection came from: the change's own picks, or the plain root's own folder. */
+  source: 'change' | 'self';
   scopeId: string | null;
   scopeLabel: string | null;
   host: string | null;
@@ -471,8 +487,12 @@ export interface ChangeRepos {
   /** The branch recorded in clarify.md, else `feat/<change>`. */
   branch: string;
   branchSource: 'clarify' | 'default';
-  /** False while nothing names the repos yet (no proposal): the store is only assumed. */
-  decided: boolean;
+  /** A plain OpenSpec root inside a code repo: the folder is the only target, so there is nothing to set up. */
+  single: boolean;
+  /** The change has a proposal: after Propose its repos should be picked (see `warning`). */
+  hasProposal: boolean;
+  /** Why the change has nowhere to work yet (no repos picked, or none of them usable), or null when it is ready. */
+  warning: string | null;
   store: {
     /** The branch the store folder is on now. */
     current: string | null;
@@ -484,6 +504,52 @@ export interface ChangeRepos {
   repos: TargetRepo[];
   /** Repos whose worktree Prepare would create. */
   missing: number;
+}
+
+/** One code repo configured for a store (the workspace setup step). */
+export interface WorkspaceRepo {
+  target: RepoTarget;
+  /** The howlness scope the target maps to (derived from it, whether or not that scope exists). */
+  scopeId: string;
+  /** What to show: the scope's label, else `owner/name` or the folder's name. */
+  name: string;
+  /**
+   * `ready`: the scope exists (and a repo scope's clone has landed); `missing`: no such scope any more, or its clone is
+   * not there; `error`: it exists but cannot be used (see `note`).
+   */
+  state: 'ready' | 'missing' | 'error';
+  /** A clone of the repo is running now. */
+  cloning: boolean;
+  path: string | null;
+  host: string | null;
+  /** `owner/name` on `host`. */
+  repo: string | null;
+  note: string | null;
+}
+
+/** GET/PUT …/openspec/repos: the store's workspace repo setup. */
+export interface WorkspaceRepos {
+  /** A plain OpenSpec root inside a code repo: it is its own target, so the setup has nothing to ask. */
+  single: boolean;
+  repos: WorkspaceRepo[];
+  /** Repos that cannot be used yet (`state !== 'ready'`). */
+  unset: number;
+}
+
+/** POST …/openspec/repos/from-repos-md: what REPOS.md proposes for the setup (nothing is saved). */
+export interface ReposMdSuggestions {
+  repos: RepoTarget[];
+  /** Names REPOS.md lists without a local path or a remote: they need the user's choice. */
+  unresolved: string[];
+  /** Names whose local path is not on this machine (any more): nothing to add for them. */
+  missing: string[];
+  /** Why the list may be empty or short (no REPOS.md, an unreadable one). */
+  note: string | null;
+}
+
+/** A change's repos take the same shape as the workspace's (the panel and the route share it). */
+export interface ChangeReposPayload {
+  repos: RepoTarget[];
 }
 
 /** POST …/repos/prepare: what was created, and the repos after it. */
