@@ -101,11 +101,13 @@ export interface PublishArtifactInput {
   sourceFile?: string | null;
   /** The version the writer read; needed to change what someone else wrote last. */
   etag?: unknown;
+  /** Open the artifact in the right-side panel right away (default true for AI-published HTML canvases). */
+  open?: boolean;
 }
 
 export interface ArtifactStoreOptions {
-  /** Told after every change, to push the list to the UI. */
-  onChange?: (scopeId: string, list: RepoArtifactList) => void;
+  /** Told after every change, to push the list (and an optional artifact id to open in the side panel) to the UI. */
+  onChange?: (scopeId: string, list: RepoArtifactList, openArtifactId?: string | null) => void;
   /** Whether a session still exists (for the orphan mark). */
   sessionExists?: (sessionId: string) => boolean;
 }
@@ -185,10 +187,10 @@ export class RepoArtifactStore {
     return index;
   }
 
-  #save(scopeId: string, index: IndexFile): void {
+  #save(scopeId: string, index: IndexFile, openArtifactId: string | null = null): void {
     this.#cache.set(scopeId, index);
     writeJson(path.join(this.#dir(scopeId), 'index.json'), index);
-    this.#options.onChange?.(scopeId, this.list(scopeId));
+    this.#options.onChange?.(scopeId, this.list(scopeId), openArtifactId);
   }
 
   #file(scopeId: string, artifact: Pick<StoredArtifact, 'id' | 'filename'>): string {
@@ -292,7 +294,8 @@ export class RepoArtifactStore {
         etag: etagOf(bytes),
       };
       this.#writeBytes(scopeId, next, bytes, existing.filename !== filename ? existing.filename : null);
-      this.#save(scopeId, { ...index, artifacts: index.artifacts.map((item) => (item.id === existing!.id ? next : item)) });
+      const shouldOpen = typeof input.open === 'boolean' ? input.open : (actor.by === 'ai' && next.kind === 'html');
+      this.#save(scopeId, { ...index, artifacts: index.artifacts.map((item) => (item.id === existing!.id ? next : item)) }, shouldOpen ? next.id : null);
       return { artifact: this.#view(scopeId, next), created: false };
     }
 
@@ -317,8 +320,16 @@ export class RepoArtifactStore {
       etag: etagOf(bytes),
     };
     this.#writeBytes(scopeId, artifact, bytes, null);
-    this.#save(scopeId, { ...index, artifacts: [...index.artifacts, artifact] });
+    const shouldOpen = typeof input.open === 'boolean' ? input.open : (actor.by === 'ai' && artifact.kind === 'html');
+    this.#save(scopeId, { ...index, artifacts: [...index.artifacts, artifact] }, shouldOpen ? artifact.id : null);
     return { artifact: this.#view(scopeId, artifact), created: true };
+  }
+
+  /** Triggers opening an existing artifact in the session's right-side panel. */
+  openInPanel(scopeId: string, id: string): RepoArtifact {
+    const artifact = this.get(scopeId, id);
+    this.#options.onChange?.(scopeId, this.list(scopeId), artifact.id);
+    return artifact;
   }
 
   #writeBytes(scopeId: string, artifact: StoredArtifact, bytes: Buffer, oldName: string | null): void {

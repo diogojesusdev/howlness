@@ -49,13 +49,18 @@ export const PLAN_GUIDANCE = 'Give every session a goal, on your first turn: cal
   + 'and keep explanations out of them.';
 
 export const ARTIFACT_GUIDANCE = [
-  'Artifacts: this repo/folder has an Artifacts tab where the user opens, reads, edits, quotes and deletes what sessions publish '
-  + 'with the publish_artifact tool. It is the place for deliverables the user looks at rather than code: visual concepts and design '
-  + 'options (images, SVG), mockups and interactive HTML prototypes (one self-contained .html file; scripts run in a sandbox), '
-  + 'reports, plans, specs, analyses and reviews. Always prefer it for those over writing a file into the repo or a scratch '
+  'Artifacts & Live HTML Canvases: this repo/folder has an Artifacts tab and a right-side session panel where the user opens, reads, edits, quotes and deletes what sessions publish '
+  + 'with the publish_artifact tool. It is the place for deliverables the user looks at or interacts with rather than repo source: interactive HTML canvases (one self-contained .html file; '
+  + 'opens automatically in the right-side panel with window.howlness injected for two-way session & workspace communication), visual concepts and design '
+  + 'options (images, SVG), mockups, reports, plans, specs, analyses and reviews. Always prefer it for those over writing a file into the repo or a scratch '
   + 'folder and linking to it: the user cannot open such links, and they must never land in the repo. Real source changes, '
   + 'tests, docs and config the project keeps stay ordinary files in the repo.',
-  'How: put text in content, or write the file outside the repo first (an image, an HTML page) and pass its path. Give it a short '
+  'Live HTML canvases: any .html artifact has window.howlness pre-loaded to talk both ways with sessions and the workspace — send or queue prompts '
+  + '(howlness.sendPrompt(text, { mode: "queue" | "now" | "steer", sessionId? }) or <button data-howl-prompt="...">), send structured UI state (howlness.sendState(data, prompt)), '
+  + 'read session chat history & plans (await howlness.getSession(id?), await howlness.getHistory(id?)), inspect or drive workspace sessions '
+  + '(howlness.listSessions(), howlness.startSession({ prompt, title }), howlness.openSession(id), howlness.stopSession(id?)), update artifacts (howlness.saveArtifact(html)), '
+  + 'and stream live events (howlness.on("*", fn) or howlness.ws()). Use an HTML canvas whenever a control panel, live dashboard, interactive explorer, form or custom tool UI helps the user.',
+  'How: put text in content (set filename: "name.html" for a canvas, open: true to open the right-side panel), or write the file outside the repo first and pass its path. Give it a short '
   + 'title and a one-line summary. The tool answers with an id; link it in your reply as [title](howlness:artifact/<id>) and keep '
   + 'the reply short instead of pasting the artifact again. Do not publish short answers, command output or fragments: one good '
   + 'artifact beats several. When the work moves, update the same artifact (publish again with its id and etag) instead of adding a copy.',

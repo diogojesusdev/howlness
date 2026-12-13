@@ -6,6 +6,8 @@ import { canEdit, isConflict, sameText } from '../editing';
 import { artifactQuote, artifactSelectionQuote } from '../fileQuote';
 import { fmtTime } from '../format';
 import type { IconName } from '../icons';
+import { buildCanvasContext, handleCanvasMessage, isCanvasRequest, isScopeEvent, type CanvasStoreDeps } from '../canvasBridge';
+import { progressView } from '../openspec/progress.svelte';
 import { store } from '../store.svelte';
 import CodeEditor from './CodeEditor.svelte';
 import Icon from './Icon.svelte';
@@ -40,6 +42,8 @@ let copied = $state(false);
 let source = $state(false);
 let selection = $state('');
 let body = $state<HTMLElement | null>(null);
+let frameEl = $state<HTMLIFrameElement | null>(null);
+let frameReloadNonce = $state(0);
 
 let editing = $state(false);
 let draft = $state('');
@@ -52,10 +56,17 @@ const dirty = $derived(editing && draft !== baseline);
 /** Someone else saved a new version while the editor was open. */
 const external = $derived(editing && artifact.etag !== baseEtag && !!detail && !sameText(detail.content, baseline));
 const isText = $derived(artifact.kind === 'markdown' || artifact.kind === 'text' || artifact.kind === 'html');
-const previewSrc = $derived(detail?.previewUrl ? `${api.base}${detail.previewUrl}` : '');
+const previewSrc = $derived.by(() => {
+  if (!detail?.previewUrl) return '';
+  const params: string[] = [];
+  if (artifact.kind === 'html') params.push('canvas=1');
+  if (frameReloadNonce) params.push(`v=${frameReloadNonce}`);
+  const sep = detail.previewUrl.includes('?') ? '&' : '?';
+  return `${api.base}${detail.previewUrl}${params.length ? `${sep}${params.join('&')}` : ''}`;
+});
 
 const KIND_ICON: Record<RepoArtifact['kind'], IconName> = { markdown: 'file-text', text: 'file-code', html: 'globe', image: 'image', file: 'file' };
-const KIND_LABEL: Record<RepoArtifact['kind'], string> = { markdown: 'Markdown', text: 'Text', html: 'HTML page', image: 'Image', file: 'File' };
+const KIND_LABEL: Record<RepoArtifact['kind'], string> = { markdown: 'Markdown', text: 'Text', html: 'HTML canvas', image: 'Image', file: 'File' };
 
 function editorLine(item: RepoArtifact): string {
   const who = item.lastEditor.by === 'user' ? 'you' : item.lastEditor.sessionTitle ? `AI in “${item.lastEditor.sessionTitle}”` : 'AI';
@@ -110,6 +121,60 @@ $effect(() => {
   };
   document.addEventListener('selectionchange', update);
   return () => document.removeEventListener('selectionchange', update);
+});
+
+// Dual-channel bridge between an HTML canvas iframe and Howlness (RPC + live WebSocket event stream).
+$effect(() => {
+  const frame = frameEl;
+  const scope = scopeId;
+  const currentArtifact = artifact;
+  if (!frame || currentArtifact.kind !== 'html') return;
+
+  const canvasHost: CanvasStoreDeps = Object.assign(store, {
+    chooseChange: (sId: string, change: string) => progressView.choose(sId, change),
+  });
+
+  const onMessage = (event: MessageEvent) => {
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    if (!isCanvasRequest(event.data)) return;
+    void handleCanvasMessage(canvasHost, scope, currentArtifact, event.data).then((response) => {
+      try {
+        frame.contentWindow?.postMessage(response, '*');
+      } catch {
+        // Frame unloaded before response settled.
+      }
+    });
+  };
+  window.addEventListener('message', onMessage);
+
+  const unsubscribeEvents = store.onEvent((event) => {
+    const win = frame.contentWindow;
+    if (!win) return;
+    const sessionIds = new Set((store.app?.sessions ?? []).filter((s) => s.scopeId === scope).map((s) => s.id));
+    if (!isScopeEvent(event, scope, sessionIds)) return;
+    try {
+      win.postMessage({ __howlness: 'host', type: 'event', event }, '*');
+    } catch {
+      // Frame unloaded.
+    }
+  });
+
+  return () => {
+    window.removeEventListener('message', onMessage);
+    unsubscribeEvents();
+  };
+});
+
+// Keep the canvas iframe's reactive context in sync when the active session or workspace state changes.
+$effect(() => {
+  const frame = frameEl;
+  if (!frame?.contentWindow || artifact.kind !== 'html') return;
+  const context = buildCanvasContext(store, scopeId, artifact);
+  try {
+    frame.contentWindow.postMessage({ __howlness: 'host', type: 'context', context }, '*');
+  } catch {
+    // Frame not ready yet.
+  }
 });
 
 function stopEditing(): void {
@@ -240,7 +305,10 @@ function openInTab(): void {
         </Button>
       {:else}
         {#if artifact.kind === 'html' && detail && !detail.binary}
-          <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Show the page' : 'Show the HTML source'} pressed={source} onclick={() => (source = !source)} class={` ${source ? 'active' : ''}`} />
+          {#if !source}
+            <IconButton icon="rotate-cw" label="Reload this HTML canvas" onclick={() => (frameReloadNonce += 1)} />
+          {/if}
+          <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Show the canvas' : 'Show the HTML source'} pressed={source} onclick={() => (source = !source)} class={` ${source ? 'active' : ''}`} />
         {/if}
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
           <IconButton icon="pencil" label="Edit the text" onclick={startEditing} />
@@ -286,7 +354,7 @@ function openInTab(): void {
       {:else if artifact.kind === 'image' && previewSrc}
         <img class="av-img" src={previewSrc} alt={artifact.title} />
       {:else if artifact.kind === 'html' && !source && previewSrc}
-        <iframe class="av-frame" title={artifact.title} src={previewSrc}
+        <iframe bind:this={frameEl} class="av-frame" title={artifact.title} src={previewSrc}
           sandbox="allow-scripts allow-popups allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
       {:else if detail.binary}
         <div class="av-note">

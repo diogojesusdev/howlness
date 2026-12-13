@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { previewHeaders, RepoArtifactStore } from '../src/repo-artifacts.js';
+import { injectCanvasSdk } from '../src/canvas-sdk.js';
 import { artifactMcpTools, combineMcpTools, handleMcp, ownMcpToolName } from '../src/mcp-artifacts.js';
 import type { ArtifactToolHost } from '../src/artifact-tools.js';
 
@@ -91,6 +92,24 @@ describe('RepoArtifactStore', () => {
     const store = new RepoArtifactStore();
     expect(store.checkSessionToken('s1', store.sessionToken('s1'))).toBe(true);
     expect(store.checkSessionToken('s2', store.sessionToken('s1'))).toBe(false);
+  });
+
+  it('auto-requests opening AI-published HTML canvases in the side panel and supports openInPanel', () => {
+    const opened: Array<string | null | undefined> = [];
+    const store = new RepoArtifactStore({ onChange: (_scopeId, _list, openId) => opened.push(openId) });
+    const md = store.publish('s', { title: 'Notes', content: '# hi' }, ai('s1'));
+    expect(opened.at(-1)).toBeNull();
+
+    const html = store.publish('s', { title: 'Dashboard', filename: 'dash.html', content: '<html><head></head><body>hi</body></html>' }, ai('s1'));
+    expect(opened.at(-1)).toBe(html.artifact.id);
+
+    store.openInPanel('s', md.artifact.id);
+    expect(opened.at(-1)).toBe(md.artifact.id);
+
+    const injected = injectCanvasSdk(Buffer.from('<html><head><title>T</title></head><body>ok</body></html>'), html.artifact).toString('utf8');
+    expect(injected).toContain('data-howlness-canvas="1"');
+    expect(injected).toContain('window.howlness');
+    expect(injected.indexOf('data-howlness-canvas="1"')).toBeLessThan(injected.indexOf('<title>T</title>'));
   });
 });
 

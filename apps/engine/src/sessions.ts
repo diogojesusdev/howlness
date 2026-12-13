@@ -2283,11 +2283,23 @@ export class SessionHost {
    */
   publishArtifact(
     sessionId: string,
-    input: { id?: string; title?: string; summary?: string; content?: string; filename?: string; path?: string; etag?: string },
+    input: { id?: string; title?: string; summary?: string; content?: string; filename?: string; path?: string; etag?: string; open?: boolean },
   ): { text: string; artifact?: RepoArtifact } {
     const { record } = this.#metaOf(sessionId);
     this.migrateArtifacts(record.scopeId);
     const hasPath = typeof input.path === 'string' && input.path.trim().length > 0;
+    const hasContent = typeof input.content === 'string';
+    if (!hasPath && !hasContent && typeof input.id === 'string' && input.id.trim() && input.open === true) {
+      try {
+        const artifact = this.#artifacts.openInPanel(record.scopeId, input.id.trim().replace(/^howlness:artifact\//, ''));
+        return {
+          text: `Opened "${artifact.title}" (id ${artifact.id}) in the right-side panel.`,
+          artifact,
+        };
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error) };
+      }
+    }
     let sourceFile: string | null = null;
     if (hasPath) {
       sourceFile = this.#artifactSource(record, String(input.path).trim());
@@ -2298,7 +2310,7 @@ export class SessionHost {
     try {
       const { artifact, created } = this.#artifacts.publish(
         record.scopeId,
-        { id: input.id, title: input.title, summary: input.summary, filename: input.filename, etag: input.etag, ...(hasPath ? { sourceFile } : { content: input.content }) },
+        { id: input.id, title: input.title, summary: input.summary, filename: input.filename, etag: input.etag, open: input.open, ...(hasPath ? { sourceFile } : { content: input.content }) },
         { by: 'ai', sessionId: record.id, sessionTitle: record.title },
       );
       const total = this.#artifacts.list(record.scopeId).artifacts.length;

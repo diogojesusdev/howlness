@@ -5,7 +5,7 @@
 
 /** What a session can do with its repo's artifact collection; every answer is the text the agent sees. */
 export interface ArtifactToolHost {
-  publish(input: { id?: string; title?: string; summary?: string; content?: string; filename?: string; path?: string; etag?: string }): { text: string };
+  publish(input: { id?: string; title?: string; summary?: string; content?: string; filename?: string; path?: string; etag?: string; open?: boolean }): { text: string };
   list(): string;
   read(input: { id: string; offset: number; maxChars: number }): string;
 }
@@ -30,23 +30,28 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
     name: 'publish_artifact',
     label: 'Publish an artifact',
     description:
-      'Put something you made in the Artifacts tab of this repo/folder, where the user can open, quote, edit and delete it: '
-      + 'a visual concept or mockup (PNG, SVG), an interactive HTML prototype (a self-contained page, scripts allowed), a design, '
-      + 'a report, a plan, a spec. Artifacts are kept by howlness outside the repo and shared by every session of it, so never '
+      'Put something you made in the Artifacts tab and right-side panel of this repo/folder, where the user can open, quote, edit and delete it: '
+      + 'an interactive HTML canvas (filename ending in .html, opened in the right-side bar with the pre-injected window.howlness SDK for '
+      + 'two-way session & workspace interaction: howlness.sendPrompt(text, { mode }), howlness.sendState(data, prompt), howlness.getSession(), '
+      + 'howlness.getHistory(), howlness.listSessions(), howlness.startSession({ prompt, title }), howlness.openSession(id), howlness.on(type, fn), '
+      + 'howlness.ws(), and <button data-howl-prompt="...">), a visual concept or mockup (PNG, SVG), a design, a report, a plan, a spec. '
+      + 'Artifacts are kept by howlness outside the repo and shared by every session of it, so never '
       + 'write such deliverables into the repo. Give a short title and either the text (content; the file name sets the kind: '
       + '.md markdown by default, .html, .svg, .txt) or the path of a file you wrote (copied in; an image or a page you rendered, '
-      + 'relative to the working folder or absolute). Publishing again with the same id updates it; if the user or another '
+      + 'relative to the working folder or absolute). Publishing again with the same id updates it; passing id + open: true with no content/path '
+      + 'opens that existing artifact in the right-side panel. If the user or another '
       + 'session changed it since you last wrote it, pass the etag you read with read_artifacts, after taking their change into '
       + 'account. Link it in your reply as [title](howlness:artifact/<id>). Not for code changes, short answers or logs.',
-    promptSnippet: 'publish_artifact: put a mockup, HTML prototype, image, report or plan in the repo\'s Artifacts tab (not in the repo).',
+    promptSnippet: 'publish_artifact: put an interactive HTML canvas (with window.howlness bridge), mockup, image, report or plan in the right-side panel / Artifacts tab (not in the repo).',
     properties: {
       title: { type: 'string', description: 'Short title shown in the tab, e.g. "Icon concepts".' },
       summary: { type: 'string', description: 'One line on what it is (optional).' },
       content: { type: 'string', description: 'The full text (markdown, HTML, SVG...). Give this or path, not both.' },
       filename: { type: 'string', description: 'The file name to keep it under, e.g. "prototype.html" (optional; sets the kind).' },
       path: { type: 'string', description: 'Instead of content: a file you wrote to copy in (an image, a page).' },
-      id: { type: 'string', description: 'The id a previous publish returned, to update that artifact.' },
+      id: { type: 'string', description: 'The id a previous publish returned, to update or open that artifact.' },
       etag: { type: 'string', description: 'When updating something the user or another session changed: the etag you read.' },
+      open: { type: 'boolean', description: 'Open it in the right-side panel right away (default true for .html canvases; also works with just id + open: true).' },
     },
     required: [],
     run: (host, params) => host.publish({
@@ -57,6 +62,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       filename: str(params.filename),
       path: str(params.path),
       etag: str(params.etag),
+      open: typeof params.open === 'boolean' ? params.open : undefined,
     }).text,
   },
   {

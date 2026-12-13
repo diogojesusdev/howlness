@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
-import { EventHub } from './ws.js';
+import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
 import { SettingsStore, keyHint, openRouterKey } from './config.js';
@@ -26,6 +26,7 @@ import { TerminalManager } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
+import { buildCanvasSdkScript, injectCanvasSdk } from './canvas-sdk.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
 import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
@@ -104,7 +105,13 @@ async function main(): Promise<void> {
   let sessionsRef: SessionHost | null = null;
   let engineUrl: string | null = null;
   const artifacts = new RepoArtifactStore({
-    onChange: (scopeId, list) => hub.publish({ type: 'artifacts', sessionId: '', scopeId, ...list }),
+    onChange: (scopeId, list, openArtifactId) => hub.publish({
+      type: 'artifacts',
+      sessionId: '',
+      scopeId,
+      ...list,
+      ...(openArtifactId ? { openArtifactId } : {}),
+    } as EventInput),
     sessionExists: (sessionId) => sessionsRef?.hasSession(sessionId) ?? true,
   });
   scopes.use({ removed: (id) => artifacts.removeScope(id) });
@@ -724,12 +731,27 @@ async function main(): Promise<void> {
     })
 
     // A read-only, signed URL of one artifact version, for an <img> or the sandboxed iframe of an HTML artifact.
-    // HTML and SVG answer with a CSP sandbox, so they run in an opaque origin that cannot call this engine.
-    .open('GET', '/preview/artifacts/:scopeId/:artifactId/:signature/:name', ({ params, res }) => {
+    // HTML and SVG answer with a CSP sandbox, so they run in an opaque origin that cannot call this engine directly;
+    // HTML pages get the window.howlness postMessage bridge script injected unless ?raw=1 is requested.
+    .open('GET', '/preview/artifacts/:scopeId/:artifactId/:signature/:name', ({ params, url, res }) => {
       const found = artifacts.preview(params.scopeId!, params.artifactId!, params.signature!);
       if (!found) throw new HttpError(404, 'This preview link is no longer valid.');
-      res.writeHead(200, { ...previewHeaders(found.artifact, false), 'content-length': found.data.length });
-      res.end(found.data);
+      const body = found.artifact.kind === 'html' && url.searchParams.get('canvas') === '1'
+        ? injectCanvasSdk(found.data, found.artifact)
+        : found.data;
+      res.writeHead(200, { ...previewHeaders(found.artifact, false), 'content-length': body.length });
+      res.end(body);
+      return undefined;
+    })
+    .open('GET', '/howlness-canvas.js', ({ res }) => {
+      const script = Buffer.from(buildCanvasSdkScript(), 'utf8');
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'access-control-allow-origin': '*',
+        'cache-control': 'no-store',
+        'content-length': script.length,
+      });
+      res.end(script);
       return undefined;
     })
     // Copilot CLI sessions reach the artifact tools here (MCP, Streamable HTTP), each with its own token.

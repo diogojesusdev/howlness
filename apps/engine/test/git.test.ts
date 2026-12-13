@@ -154,7 +154,7 @@ describe('push guard', () => {
   let root = '';
   let origin = '';
   let clone = '';
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'safe.bareRepository=all', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
   const commit = (file: string, text: string) => {
     fs.writeFileSync(path.join(clone, file), text);
     git(clone, 'add', '-A');

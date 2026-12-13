@@ -20,15 +20,23 @@ import IconButton from '../ui/IconButton.svelte';
 const KIND: Record<RepoArtifact['kind'], { icon: IconName; label: string }> = {
   markdown: { icon: 'file-text', label: 'Markdown' },
   text: { icon: 'file-code', label: 'Text' },
-  html: { icon: 'globe', label: 'HTML page' },
+  html: { icon: 'globe', label: 'HTML canvas' },
   image: { icon: 'image', label: 'Image' },
   file: { icon: 'file', label: 'File' },
 };
 /** The artifact read last, so the index can say where you were after going back. */
 let lastReadId = $state<string | null>(null);
+/** An artifact from another session in the workspace explicitly opened in this panel. */
+let pinnedId = $state<string | null>(null);
 const sessionId = $derived(store.sessionId);
 const scopeId = $derived(store.activeSession?.scopeId ?? store.scopeId ?? '');
-const list = $derived(store.artifactsScope === scopeId ? store.sessionArtifacts : []);
+const list = $derived.by(() => {
+  if (store.artifactsScope !== scopeId) return [];
+  const own = store.sessionArtifacts;
+  if (!pinnedId || own.some((item) => item.id === pinnedId)) return own;
+  const extra = store.repoArtifacts.find((item) => item.id === pinnedId);
+  return extra ? [extra, ...own] : own;
+});
 
 // The panel always starts collapsed: whether it is open is not a preference, it is what this moment asks for (the
 // edge tab, or a link in the chat), and remembering it meant every later start began with a panel the user had closed.
@@ -60,11 +68,14 @@ $effect(() => {
   selectedId = null;
 });
 
-// A link in this session's chat asked for one of its artifacts.
+// A link or publish_artifact call asked to open an artifact in the right-side panel.
 $effect(() => {
   const wanted = store.pendingArtifact;
-  if (!wanted?.panel || !list.some((item) => item.id === wanted.id)) return;
+  if (!wanted?.panel) return;
+  const exists = list.some((item) => item.id === wanted.id) || store.repoArtifacts.some((item) => item.id === wanted.id);
+  if (!exists) return;
   store.pendingArtifact = null;
+  pinnedId = wanted.id;
   selectedId = wanted.id;
   lastReadId = wanted.id;
   if (!open) setOpen(true);

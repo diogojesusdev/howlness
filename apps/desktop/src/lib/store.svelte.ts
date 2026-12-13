@@ -792,9 +792,17 @@ class Store {
         return;
       }
       case 'artifacts': {
-        if (event.scopeId === this.artifactsScope) {
+        if (event.scopeId === this.artifactsScope || event.scopeId === this.scopeId) {
+          this.artifactsScope = event.scopeId;
           this.repoArtifacts = event.artifacts;
           this.deletedArtifacts = event.deleted;
+        }
+        const openId = (event as { openArtifactId?: string | null }).openArtifactId;
+        if (openId && event.scopeId === this.scopeId && this.scopeView === 'sessions') {
+          const target = event.artifacts.find((item) => item.id === openId);
+          if (target && (!this.sessionId || target.sessionId === this.sessionId || target.lastEditor?.sessionId === this.sessionId)) {
+            this.pendingArtifact = { id: openId, panel: true };
+          }
         }
         return;
       }
@@ -1727,7 +1735,7 @@ class Store {
       this.toast('warn', 'That artifact is not in this repo’s collection. It may belong to another repo or folder.');
       return;
     }
-    const panel = this.scopeView === 'sessions' && !!this.sessionId && artifact.sessionId === this.sessionId;
+    const panel = this.scopeView === 'sessions' && !!this.sessionId;
     this.pendingArtifact = { id, panel };
     if (!panel) this.scopeView = 'repoArtifacts';
   }
