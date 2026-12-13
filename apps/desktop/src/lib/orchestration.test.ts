@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, waitingFor } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -191,6 +191,32 @@ describe('nestLaunched: sub-agents (workers)', () => {
   it('nests the workers of a worker under it', () => {
     expect(shape(nestLaunched([session('p'), session('c', { parentId: 'p' }), session('g', { parentId: 'c' })])))
       .toEqual(['p', 'c>w', 'g>w']);
+  });
+});
+
+describe('subagentsOf (the header\'s sub-agents group)', () => {
+  it('lists the sessions it spawned, in creation order, and nothing else', () => {
+    const list = [
+      session('late', { parentId: 'parent', createdAt: at(9) }),
+      session('parent'),
+      session('early', { parentId: 'parent', createdAt: at(3) }),
+      session('launched', { launchedBy: 'parent', createdAt: at(2) }),
+      session('other', { parentId: 'elsewhere' }),
+    ];
+    expect(subagentsOf('parent', list).map((item) => item.id)).toEqual(['early', 'late']);
+  });
+
+  it('leaves out an archived sub-agent, and never lists the session as its own child', () => {
+    const list = [
+      session('gone', { parentId: 'parent', archivedAt: at(20) }),
+      session('here', { parentId: 'parent' }),
+      session('parent', { parentId: 'parent' }),
+    ];
+    expect(subagentsOf('parent', list).map((item) => item.id)).toEqual(['here']);
+  });
+
+  it('has nothing for a session that spawned none', () => {
+    expect(subagentsOf('parent', [session('parent'), session('a')])).toEqual([]);
   });
 });
 

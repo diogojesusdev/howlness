@@ -21,7 +21,7 @@ import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
-import { leadRole, parentOf, recoveryLabel, workerTitle } from '../orchestration';
+import { launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -36,6 +36,7 @@ import Composer from './Composer.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
+import SessionSubagents from './SessionSubagents.svelte';
 import Markdown from './Markdown.svelte';
 import MessageDetails from './MessageDetails.svelte';
 import MessageFrom from './MessageFrom.svelte';
@@ -1030,6 +1031,11 @@ function showCleared() {
 
 /** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
+/** What the header's strip would hold: the sessions this one launched (a lead only) and the sub-agents it spawned. */
+const headSessions = $derived(session ? {
+  launched: session.kind === 'orchestrator' ? launchedSessions(session, store.app?.sessions ?? []).length : 0,
+  subagents: subagentsOf(session.id, store.app?.sessions ?? []).length,
+} : null);
 const forgetNote = $derived(lead
   ? `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${lead} opens from the current state of ${lead === 'change master' ? `the change${session?.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${lead} stays.`
   : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
@@ -1341,7 +1347,14 @@ const kindLabel = $derived(session && !lead
         </div>
       </div>
       {#if head}{@render head(session)}{/if}
-      {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
+      <!-- The header's two groups of sessions, one strip: what a lead launched (for a lead), and the sub-agents this
+           session spawned (for every kind of session, a lead included). A session with neither adds no row. -->
+      {#if headSessions && (headSessions.launched > 0 || headSessions.subagents > 0)}
+        <div class="hl-head-sessions">
+          {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
+          <SessionSubagents {session} />
+        </div>
+      {/if}
       <PlanPanel />
     {:else}
       <div class="hz-id"><h2>No session selected</h2></div>

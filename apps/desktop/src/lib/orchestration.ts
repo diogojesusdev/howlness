@@ -179,10 +179,15 @@ export interface LeadBlockRow {
   worker: boolean;
 }
 
-/** The sub-agents of `id` that are not archived, in the order they were created. */
-const workersOf = (id: string, sessions: SessionSummary[]): SessionSummary[] => sessions
-  .filter((session) => session.parentId === id && session.id !== id && !session.archivedAt)
-  .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+/**
+ * The sub-agents of `id` that are not archived, in the order they were created: the sessions it spawned with `task`.
+ * The rail nests them under the session, and its chat header lists them in the sub-agents group.
+ */
+export function subagentsOf(id: string, sessions: SessionSummary[]): SessionSummary[] {
+  return sessions
+    .filter((session) => session.parentId === id && session.id !== id && !session.archivedAt)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
 
 /**
  * The rows under a lead's card, in the order the rail draws them: **its own sub-agents first** (they run inside it,
@@ -193,7 +198,7 @@ const workersOf = (id: string, sessions: SessionSummary[]): SessionSummary[] => 
 export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {
   const rows: LeadBlockRow[] = [];
   const addWorkers = (parentId: string, depth: number) => {
-    for (const worker of workersOf(parentId, sessions)) {
+    for (const worker of subagentsOf(parentId, sessions)) {
       rows.push({ session: worker, depth, worker: true });
       addWorkers(worker.id, depth + 1);
     }

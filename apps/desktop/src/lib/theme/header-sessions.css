@@ -1,0 +1,39 @@
+/* The session header's groups of sessions: what a lead launched, and the sub-agents a session spawned. Both groups use
+   this one language (see `components/HeaderGroup.svelte`), so they read as one strip: a quiet toggle with the name and
+   the live count, and the same compact row under it. */
+
+.hl-group { display: grid; gap: 3px; align-content: start; min-width: 0; }
+.hl-group-toggle {
+  display: inline-flex; align-items: center; gap: 5px; justify-self: start;
+  border: 0; padding: 1px 0; background: none; color: var(--muted);
+  font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; cursor: pointer;
+}
+.hl-group-toggle:hover, .hl-group-toggle:focus-visible { color: var(--text); }
+.hl-group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hl-group-list {
+  list-style: none; margin: 0; padding: 0 0 0 14px;
+  display: grid; gap: 1px; max-height: 320px; overflow-y: auto;
+}
+
+/* One session of a group: state, (emoji,) name, what it is doing, how long ago. */
+.hl-sess-row {
+  display: grid; grid-template-columns: auto auto minmax(60px, max-content) minmax(0, 1fr) auto;
+  align-items: center; gap: 6px; width: 100%; padding: 2px 6px;
+  border: 1px solid transparent; background: none; color: inherit; font: inherit; font-size: 12px;
+  text-align: left; cursor: pointer;
+}
+.hl-sess-row:hover { border-color: var(--border-strong); background: rgba(240, 228, 212, 0.03); }
+.hl-sess-row.needs { border-color: rgba(217, 164, 65, 0.4); }
+.hl-sess-emoji { font-size: 12px; }
+.hl-sess-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 220px; }
+.hl-sess-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-sess-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.hl-sess-sub.amber { color: var(--warn); }
+.hl-sess-sub.green { color: #a4c04a; }
+.hl-sess-sub.red { color: var(--error); }
+.hl-sess-time { color: var(--faint); font-size: 11px; white-space: nowrap; }
+
+/* The strip both groups sit in, at the right end of the header row area. */
+.hl-head-sessions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px 16px; min-width: 0; }
+.hl-head-sessions > * { flex: 0 1 auto; min-width: 0; }
+.hl-head-sessions:empty { display: none; }
