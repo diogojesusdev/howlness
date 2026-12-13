@@ -131,6 +131,7 @@ import { cliToolDenial } from './cli-tools.js';
 import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
+import { mergePending } from './config-drift.js';
 import type { CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
@@ -3907,6 +3908,8 @@ export class SessionHost {
     }
     live.record.state = 'running';
     live.record.updatedAt = at;
+    // Settings picked in the question card are put in force once, with the answer; the thread keeps the trace.
+    await this.#applyPendingConfig(live, 'apply-now');
     this.#save();
     this.#publishSummary(live.record);
     pending.resolve(reply);
@@ -4236,8 +4239,9 @@ export class SessionHost {
         ? copilotModel.contextWindow
         : (piModel as { contextWindow?: number }).contextWindow;
       if (patch.modelTiming === 'defer') {
-        // The running turn keeps the model it started with; `#startRun` applies this.
-        record.pendingModel = reference;
+        // The running turn keeps the model it started with; `#startRun` applies this. Picking the model that is
+        // already in force again leaves nothing to wait for.
+        record.pendingModel = reference === record.model ? null : reference;
       } else {
         record.pendingModel = null;
         const live = this.#live.get(sessionId) ?? (await this.#ensureLive(record));
@@ -4280,8 +4284,10 @@ export class SessionHost {
     // pending; mode, skills, approvals, preset and a deferred model wait for the next prompt.
     const picked = running ? changes.filter((change) => !change.applied) : [];
     if (picked.length) {
-      record.pendingConfig = [...(record.pendingConfig ?? []), ...picked];
-      record.pendingSince = record.pendingSince ?? nowIso();
+      // One entry per field, and a pick that goes back to the value in force clears it: the marker follows the value.
+      const merged = mergePending(record.pendingConfig ?? [], picked);
+      record.pendingConfig = merged.length ? merged : null;
+      record.pendingSince = merged.length ? record.pendingSince ?? nowIso() : null;
     }
     // The thread keeps one trace: the deliberate Apply now that stopped the turn to put these picks in force. Every
     // other change is already said by the pickers, their marks and the pill, and says nothing about the work — and an

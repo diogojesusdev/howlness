@@ -34,7 +34,7 @@ const applyTitle = $derived(pendingApplyTitle(waiting));
 const applyAria = $derived(pendingApplyAria(waiting));
 const running = $derived(store.session(store.sessionId)?.state === 'running');
 /** One pill applies every waiting pick, and it exists only while it has something to apply. */
-const canApplyNow = $derived(applyCount > 0 && running);
+const canApplyNow = $derived(!answer && applyCount > 0 && running);
 
 /**
  * Whether this picker's value, picked during the running turn, is not in force yet. Effort cannot be
@@ -42,6 +42,8 @@ const canApplyNow = $derived(applyCount > 0 && running);
  * on a session recorded by an older build; see `pendingConfig.ts`.
  */
 function waits(field: ConfigField): boolean {
+  // In a question card the turn is held for the answer: nothing drifts, the picks apply with the answer.
+  if (answer) return false;
   return isPendingConfig(waiting, field);
 }
 
