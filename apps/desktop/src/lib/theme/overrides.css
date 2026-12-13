@@ -215,8 +215,9 @@ body { overflow: hidden; }
 .ws-btn-tiny.hl-apply-pending:hover:not(:disabled) { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, #201c19); }
 .ws-btn-tiny.hl-apply-pending .hl-ico { opacity: 1; }
 .hl-apply-pending-count { font-variant-numeric: tabular-nums; }
-/* In the composer the pickers sit in the action row: they take the free space and wrap, leaving Send on the right. */
-.hl-composer-pickers { flex: 1000 1 0; min-width: 0; display: flex; }
+/* In the composer the pickers sit in the action row: one item taking its natural width and wrapping inside itself
+   only in a very narrow composer, while the buttons beside it wrap onto their own line first (see Composer.svelte). */
+.hl-composer-pickers { flex: 0 1 auto; min-width: 0; display: flex; }
 .hl-composer-pickers > .hl-pickers { flex: 1 1 auto; min-width: 0; }
 .hl-picker-pop {
   position: fixed; left: 0; bottom: 0; z-index: 1000; /* placed by fitPicker, which also moves it to the body */
