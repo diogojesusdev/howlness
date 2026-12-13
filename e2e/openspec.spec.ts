@@ -37,7 +37,10 @@ async function openScope(page: Page, name: string): Promise<void> {
   if (await showSessions.isVisible()) await showSessions.click();
 }
 
-const filesTab = (page: Page) => page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Files' });
+const views = (page: Page) => page.getByRole('navigation', { name: 'Scope views' });
+/** A plain folder's Files tab; an OpenSpec folder calls the same tab OpenSpec artifacts. */
+const filesTab = (page: Page) => views(page).getByRole('button', { name: 'Files' });
+const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'OpenSpec artifacts' });
 /** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('complementary', { name: 'OpenSpec' });
 
@@ -50,7 +53,7 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
-  // Both folders have Files; only the store has a change column and a badge in the rail.
+  // Both folders have the file view; only the store has a change column and a badge in the rail.
   await openScope(page, plainName);
   await expect(page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' })).toBeVisible();
   await expect(openspecPanel(page)).toHaveCount(0);
@@ -59,7 +62,7 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await openScope(page, 'openspec-fixture-store');
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
-  await expect(filesTab(page)).toBeVisible();
+  await expect(openspecTab(page)).toBeVisible();
 
   await expect(changeRow(page)).toBeVisible({ timeout: 30_000 });
   await pickChange(page, 'harden-auth');
@@ -87,7 +90,7 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(changeRow(page).locator('.hz-change-opt.archived', { hasText: 'add-profile-photo' })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: '📂 Files' }).click();
-  await expect(filesTab(page)).toHaveClass(/active/);
+  await expect(openspecTab(page)).toHaveClass(/active/);
   await page.getByRole('textbox', { name: 'Filter files by name or path' }).fill('auth/spec.md');
   await page.locator('.hl-tree-row', { has: page.locator('[title="openspec/specs/auth/spec.md"]') }).click();
   const document = page.locator('.hl-split-main');

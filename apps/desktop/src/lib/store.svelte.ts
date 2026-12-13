@@ -72,7 +72,7 @@ import { sharedInstance } from './sharedInstance';
 import { nextAppState, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 
-/** `artifacts` is the Files tab; `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
+/** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */

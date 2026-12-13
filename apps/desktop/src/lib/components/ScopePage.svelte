@@ -358,8 +358,8 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     <Tab selected={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
     </Tab>
-    <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'Files: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
-      <Icon name="files" size={14} />Files
+    <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'OpenSpec artifacts: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+      <Icon name="files" size={14} />{scope?.openspec ? 'OpenSpec artifacts' : 'Files'}
     </Tab>
     {#if scope?.openspec}
       <Tab selected={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>

@@ -140,10 +140,11 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.length).toBeGreaterThanOrEqual(3);
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
-  // The store: the same views plus Retro; the change itself lives in the Sessions tab's column.
+  // The store: the same views plus Retro; the change itself lives in the Sessions tab's column. Its Files tab is
+  // called OpenSpec artifacts.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
-  expect(store).toContain('Files');
+  expect(store).toContain('OpenSpec artifacts');
   expect(store).toContain('Retro');
 
   // The OpenSpec progress column: every change (archived ones too) and every file of each.
@@ -184,7 +185,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await views(page).getByRole('button', { name: 'Retro' }).click();
     await sane(page, `Retro · ${change}`);
   }
-  await views(page).getByRole('button', { name: 'Files' }).click();
+  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   await page.getByRole('button', { name: 'Validate · Settings · Memory' }).click();
   const page$ = page.locator('.os-store');
   const sectionsNav = page$.getByRole('group', { name: 'Store sections' });
@@ -201,7 +202,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');
-  await views(page).getByRole('button', { name: 'Files' }).click();
+  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   await page.getByRole('button', { name: 'Validate · Settings · Memory' }).click();
   await sectionsNav.getByRole('button', { name: 'Memory' }).click();
   await expect(page$.getByRole('region', { name: 'Memory' })).toBeVisible({ timeout: 30_000 });
@@ -221,7 +222,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   const panel = page.getByRole('complementary', { name: 'OpenSpec' });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
-  for (const name of ['Files', 'Retro']) {
+  for (const name of ['OpenSpec artifacts', 'Retro']) {
     await views(page).getByRole('button', { name }).click();
     await sane(page, `small · ${name}`);
   }
