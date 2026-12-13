@@ -62,7 +62,15 @@ import FindBar from './FindBar.svelte';
 import { findMatches, stepIndex } from '../sessionFind';
 import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../findDom';
 
-let { draft = false, head }: { draft?: boolean; head?: Snippet<[SessionSummary]> } = $props();
+let {
+  draft = false,
+  head,
+  beforeComposer,
+}: {
+  draft?: boolean;
+  head?: Snippet<[SessionSummary]>;
+  beforeComposer?: Snippet<[SessionSummary, (text: string) => Promise<void>]>;
+} = $props();
 
 let scroller = $state<HTMLDivElement | undefined>();
 let chatRoot = $state<HTMLDivElement | undefined>();
@@ -1713,6 +1721,9 @@ const kindLabel = $derived(session && !lead
     <!-- A waiting question takes the composer's place: it is the one thing to reply to, so the prompt box that would
          only tell the reader to answer elsewhere is not drawn. -->
     {#if !pendingAsk}
+      {#if !draft && session && beforeComposer}
+        {@render beforeComposer(session, (text) => send(text, []))}
+      {/if}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}

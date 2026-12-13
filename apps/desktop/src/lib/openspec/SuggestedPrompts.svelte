@@ -1,0 +1,164 @@
+<script lang="ts">
+import type { ChecksReport, OpenSpecOverview, SessionSummary } from '@howlness/protocol';
+import Button from '../ui/Button.svelte';
+import { store } from '../store.svelte';
+import { leadRole } from '../orchestration';
+import { ChangeWatch, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
+import { changeMasterSuggestions, orchestratorSuggestions, type SuggestedPrompt } from './suggestedPrompts';
+
+/**
+ * Deterministic suggested prompts (up to 3) shown above the composer on OpenSpec
+ * Change Master and Orchestrator sessions. Clicking a suggestion sends it straight
+ * into the session.
+ */
+let {
+  session,
+  onSend,
+}: {
+  session: SessionSummary;
+  onSend: (text: string) => Promise<void>;
+} = $props();
+
+const role = $derived(leadRole(session));
+const scopeId = $derived(session.scopeId);
+const change = $derived(role === 'change master' ? (session.openspec?.change ?? null) : null);
+
+const watch = new ChangeWatch();
+let checks = $state<ChecksReport | null>(null);
+let overview = $state<OpenSpecOverview | null>(null);
+let sending = $state<string | null>(null);
+
+$effect(() => {
+  void session.id;
+  sending = null;
+});
+
+$effect(() => {
+  if (role !== 'change master' || !change) return;
+  const s = scopeId;
+  const c = change;
+  const stopWatch = watch.attach(s, c);
+  let cancelled = false;
+  checks = null;
+  const loadChecks = () => {
+    void fetchChecks(s, c).then((data) => {
+      if (!cancelled) checks = data;
+    }).catch(() => {});
+  };
+  loadChecks();
+  const stopEvents = onOpenSpecChanged(s, (changed) => {
+    if (!changed || changed === c) loadChecks();
+  });
+  return () => {
+    cancelled = true;
+    stopWatch();
+    stopEvents();
+  };
+});
+
+$effect(() => {
+  if (role !== 'orchestrator') return;
+  const s = scopeId;
+  let cancelled = false;
+  overview = null;
+  const load = () => {
+    void fetchOverview(s).then((data) => {
+      if (!cancelled) overview = data;
+    }).catch(() => {});
+  };
+  load();
+  const stopEvents = onOpenSpecChanged(s, () => load());
+  return () => {
+    cancelled = true;
+    stopEvents();
+  };
+});
+
+const items = $derived.by<SuggestedPrompt[]>(() => {
+  const allSessions = store.app?.sessions ?? [];
+  if (role === 'change master' && change) {
+    if (!watch.detail && !watch.error) return [];
+    const changeSessions = allSessions.filter((item) => item.scopeId === scopeId && item.openspec?.change === change);
+    return changeMasterSuggestions({
+      detail: watch.detail,
+      checks,
+      sessions: changeSessions,
+      selfId: session.id,
+    });
+  }
+  if (role === 'orchestrator') {
+    if (!overview) return [];
+    const scopeSessions = allSessions.filter((item) => item.scopeId === scopeId);
+    return orchestratorSuggestions({
+      changes: overview.changes,
+      archivedCount: overview.archived.length,
+      sessions: scopeSessions,
+      selfId: session.id,
+    });
+  }
+  return [];
+});
+
+async function pick(item: SuggestedPrompt) {
+  if (sending !== null) return;
+  sending = item.prompt;
+  try {
+    await onSend(item.prompt);
+  } catch {
+    // ChatView's send already toasts the failure.
+  } finally {
+    if (sending === item.prompt) sending = null;
+  }
+}
+</script>
+
+{#if items.length > 0}
+  <div class="os-suggest" class:master={role === 'change master'} class:orch={role === 'orchestrator'}
+    role="group" aria-label="Suggested prompts">
+    <span class="os-suggest-label">Suggested</span>
+    {#each items as item (item.label)}
+      <Button size="sm" icon={item.icon} class="os-suggest-btn"
+        title={item.prompt}
+        busy={sending === item.prompt}
+        disabled={sending !== null}
+        onclick={() => void pick(item)}>
+        {item.label}
+      </Button>
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .os-suggest {
+    --lead: var(--lead-orchestrator);
+    --lead-text: var(--lead-orchestrator-text);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 0 4px;
+  }
+  .os-suggest.master {
+    --lead: var(--lead-master);
+    --lead-text: var(--lead-master-text);
+  }
+  .os-suggest-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--lead-text);
+    opacity: 0.85;
+    margin-right: 2px;
+  }
+  .os-suggest :global(.os-suggest-btn) {
+    border-color: color-mix(in srgb, var(--lead) 38%, var(--border));
+    background: color-mix(in srgb, var(--lead) 8%, var(--bg-soft));
+    color: var(--text);
+  }
+  .os-suggest :global(.os-suggest-btn:hover:not(:disabled)) {
+    border-color: var(--lead);
+    background: color-mix(in srgb, var(--lead) 18%, var(--bg-soft));
+    color: var(--lead-text);
+  }
+</style>

@@ -1,0 +1,308 @@
+import { describe, expect, it } from 'vitest';
+import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary, StageAction } from '@howlness/protocol';
+import { changeMasterSuggestions, MAX_SUGGESTIONS, orchestratorSuggestions } from './suggestedPrompts';
+
+function makeAction(overrides: Partial<StageAction> & { name: string }): StageAction {
+  return {
+    step: 'Apply',
+    kind: 'run',
+    icon: '▶',
+    enabled: false,
+    waitText: null,
+    running: null,
+    lastRun: null,
+    followUp: null,
+    ...overrides,
+  };
+}
+
+function makeDetail(overrides: Partial<ChangeDetail> = {}): ChangeDetail {
+  return {
+    id: 'desk-201',
+    name: 'DESK-201',
+    title: 'Add export button',
+    archived: false,
+    archivedOn: null,
+    path: 'openspec/changes/desk-201',
+    step: 'Apply',
+    stepIndex: 1,
+    label: 'Ready to apply',
+    tasks: { done: 0, total: 12 },
+    review: { verdict: 'APPROVE', changesApplied: 'n/a', passed: true },
+    modifiedAt: '2026-01-01T00:00:00Z',
+    reviewGate: null,
+    reviewOverride: false,
+    taskList: null,
+    documents: [],
+    deltas: [],
+    artifacts: [
+      { id: 'proposal', generates: 'proposal.md', present: true, paths: ['proposal.md'] },
+      { id: 'design', generates: 'design.md', present: true, paths: ['design.md'] },
+      { id: 'tasks', generates: 'tasks.md', present: true, paths: ['tasks.md'], done: 0, total: 12 },
+    ],
+    actions: [
+      makeAction({ name: 'Propose', step: 'Propose', enabled: true }),
+      makeAction({ name: 'Review', step: 'Propose', enabled: true }),
+      makeAction({ name: 'Apply', step: 'Apply', enabled: true }),
+      makeAction({ name: 'Archive', step: 'Archive', enabled: false }),
+    ],
+    next: { name: 'Apply', text: 'Apply', enabled: true, waitText: null },
+    activity: [],
+    sessions: [],
+    ...overrides,
+  };
+}
+
+function makeSession(overrides: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    id: 'sess-1',
+    scopeId: 'scope-1',
+    title: 'Apply · DESK-201',
+    kind: 'work',
+    state: 'idle',
+    cwd: '/tmp/work',
+    model: 'mock',
+    thinking: 'off',
+    costUsd: 0,
+    tokens: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeChangeSummary(overrides: Partial<ChangeSummary> = {}): ChangeSummary {
+  return {
+    id: 'desk-201',
+    name: 'DESK-201',
+    title: 'Add export button',
+    archived: false,
+    archivedOn: null,
+    path: 'openspec/changes/desk-201',
+    step: 'Apply',
+    stepIndex: 1,
+    label: 'Ready to apply',
+    tasks: { done: 0, total: 12 },
+    review: { verdict: 'APPROVE', changesApplied: 'n/a', passed: true },
+    modifiedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeChecks(kinds: Array<{ name: string; kind: 'never' | 'stale' | 'fresh'; enabled?: boolean; running?: boolean }>): ChecksReport {
+  return {
+    change: 'desk-201',
+    order: kinds.map((item) => item.name),
+    sequential: false,
+    code: [],
+    queued: [],
+    checks: kinds.map((item) => ({
+      name: item.name,
+      icon: '🔍',
+      enabled: item.enabled ?? true,
+      waitText: null,
+      running: item.running ? { sessionId: 'run-1', title: item.name, state: 'running' as const } : null,
+      run: item.kind === 'never'
+        ? { kind: 'never' as const }
+        : item.kind === 'fresh'
+          ? { kind: 'fresh' as const, at: '2026-01-01T00:00:00Z', sessionId: 'run-0' }
+          : { kind: 'stale' as const, at: '2026-01-01T00:00:00Z', sessionId: 'run-0', changedAt: '2026-01-01T01:00:00Z', sources: ['code'] },
+      sessions: [],
+    })),
+  };
+}
+
+describe('changeMasterSuggestions', () => {
+  it('proposes Start Apply, status check, and Open PR / target repos when ready to apply (0/12)', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        actions: [
+          makeAction({ name: 'Apply', step: 'Apply', enabled: true }),
+          makeAction({ name: 'Open PR', step: 'Propose', enabled: true }),
+        ],
+      }),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Start Apply', 'Where do we stand?', 'Open specs PR']);
+  });
+
+  it('proposes fixing review findings when review gate blocks Apply with REVISE', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false },
+        reviewGate: 'review.md verdict is REVISE',
+      }),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Fix review findings', 'Where do we stand?', 'Re-run Review']);
+  });
+
+  it('proposes applying review changes when review gate blocks with APPROVE_WITH_CHANGES', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        review: { verdict: 'APPROVE_WITH_CHANGES', changesApplied: 'no', passed: false },
+        reviewGate: 'review.md changes are not applied yet',
+      }),
+      sessions: [],
+    });
+    expect(out[0]?.label).toBe('Apply review changes');
+    expect(out).toHaveLength(MAX_SUGGESTIONS);
+  });
+
+  it('proposes Propose and Review actions in the Propose phase', () => {
+    const startPropose = changeMasterSuggestions({
+      detail: makeDetail({
+        step: 'Propose',
+        stepIndex: 0,
+        label: 'Started',
+        tasks: null,
+        review: null,
+        artifacts: [{ id: 'proposal', generates: 'proposal.md', present: false, paths: [] }],
+        next: { name: 'Propose', text: 'Propose', enabled: true, waitText: null },
+      }),
+      sessions: [],
+    });
+    expect(startPropose[0]?.label).toBe('Start Propose');
+
+    const readyForReview = changeMasterSuggestions({
+      detail: makeDetail({
+        step: 'Propose',
+        stepIndex: 0,
+        label: 'Design',
+        tasks: null,
+        review: null,
+        next: { name: 'Review', text: 'Review', enabled: true, waitText: null },
+      }),
+      sessions: [],
+    });
+    expect(readyForReview[0]?.label).toBe('Start Review');
+  });
+
+  it('proposes continuing Apply with remaining count and running stale checks mid-Apply', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Applying',
+        tasks: { done: 7, total: 12 },
+      }),
+      checks: makeChecks([{ name: 'Code review', kind: 'stale' }, { name: 'Code quality', kind: 'fresh' }]),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Continue Apply (5 left)', 'Where do we stand?', 'Run Code review']);
+  });
+
+  it('proposes verification and checks once all tasks are ticked', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Ready to verify',
+        tasks: { done: 12, total: 12 },
+        next: { name: 'Apply', text: 'Verify', enabled: true, waitText: null },
+      }),
+      checks: makeChecks([{ name: 'Code review', kind: 'never' }, { name: 'Code quality', kind: 'never' }]),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Verify the change', 'Where do we stand?', 'Run code checks']);
+  });
+
+  it('proposes Archive when ready to archive, prioritising outdated checks first', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Ready to archive',
+        tasks: { done: 12, total: 12 },
+        actions: [
+          makeAction({ name: 'Archive', step: 'Archive', enabled: true }),
+          makeAction({ name: 'Local env', step: 'Apply', enabled: true }),
+        ],
+        next: { name: 'Archive', text: 'Archive', enabled: true, waitText: null },
+      }),
+      checks: makeChecks([{ name: 'Code review', kind: 'fresh' }]),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Archive change', 'Where do we stand?', 'Start Local env']);
+  });
+
+  it('surfaces failed and user-waiting sessions ahead of routine steps while capping at 3', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail(),
+      sessions: [
+        makeSession({ id: 'self', kind: 'orchestrator', state: 'error', openspec: { change: 'desk-201', stage: null } }),
+        makeSession({ id: 's-fail', state: 'error', openspec: { change: 'desk-201', stage: 'Apply' } }),
+        makeSession({ id: 's-wait', state: 'needs', openspec: { change: 'desk-201', stage: 'Review' } }),
+        makeSession({ id: 's-parent-wait', state: 'needs', questionFor: { sessionId: 'self', title: 'Change master' } }),
+        makeSession({ id: 's-archived', state: 'error', archivedAt: '2026-01-02T00:00:00Z' }),
+      ],
+      selfId: 'self',
+    });
+    expect(out).toHaveLength(MAX_SUGGESTIONS);
+    expect(out.map((item) => item.label)).toEqual(['Check failed Apply', 'What needs my input?', 'Start Apply']);
+  });
+
+  it('handles archived changes and null detail gracefully', () => {
+    const archived = changeMasterSuggestions({
+      detail: makeDetail({ archived: true, step: 'Archive', stepIndex: 2, label: 'Archived' }),
+      sessions: [makeSession({ id: 'done-1', state: 'idle', lastTurnEndedAt: '2026-01-01T01:00:00Z' })],
+    });
+    expect(archived.map((item) => item.label)).toEqual(['Summarize this change', 'Check main specs', 'Archive finished sessions']);
+
+    const fallback = changeMasterSuggestions({ detail: null, sessions: [] });
+    expect(fallback).toHaveLength(MAX_SUGGESTIONS);
+    expect(fallback[0]?.label).toBe('Where do we stand?');
+  });
+});
+
+describe('orchestratorSuggestions', () => {
+  it('guides starting a new change when no active changes exist', () => {
+    const empty = orchestratorSuggestions({ changes: [], archivedCount: 0, sessions: [] });
+    expect(empty.map((item) => item.label)).toEqual(['Start a new change', 'Summarize workspace specs', 'Check workspace repos']);
+
+    const withHistory = orchestratorSuggestions({ changes: [], archivedCount: 2, sessions: [] });
+    expect(withHistory[2]?.label).toBe('Review recent changes');
+  });
+
+  it('names the single active change and proposes advancing it', () => {
+    const out = orchestratorSuggestions({
+      changes: [makeChangeSummary({ name: 'DESK-201', label: 'Ready to apply' })],
+      archivedCount: 0,
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Where does DESK-201 stand?', 'Start Apply on DESK-201', 'Start a new change']);
+  });
+
+  it('prioritizes failed and waiting sessions, then workspace status, capped at 3', () => {
+    const out = orchestratorSuggestions({
+      changes: [
+        makeChangeSummary({ id: 'a', name: 'A-1', review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }),
+        makeChangeSummary({ id: 'b', name: 'B-2', label: 'Ready to archive' }),
+      ],
+      archivedCount: 0,
+      sessions: [
+        makeSession({ id: 'orch', kind: 'orchestrator', state: 'running' }),
+        makeSession({ id: 's-err', state: 'interrupted' }),
+        makeSession({ id: 's-ask', state: 'needs' }),
+      ],
+      selfId: 'orch',
+    });
+    expect(out.map((item) => item.label)).toEqual(['Check failed session', 'What needs my input?', 'Workspace status']);
+  });
+
+  it('proposes unblocking reviews or archiving finished changes across multiple changes', () => {
+    const reviewBlocked = orchestratorSuggestions({
+      changes: [
+        makeChangeSummary({ id: 'a', name: 'A-1', review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }),
+        makeChangeSummary({ id: 'b', name: 'B-2', label: 'Applying' }),
+      ],
+      archivedCount: 0,
+      sessions: [],
+    });
+    expect(reviewBlocked.map((item) => item.label)).toEqual(['Workspace status', 'Unblock A-1 review', 'Start a new change']);
+
+    const readyArchive = orchestratorSuggestions({
+      changes: [
+        makeChangeSummary({ id: 'a', name: 'A-1', label: 'Ready to archive' }),
+        makeChangeSummary({ id: 'b', name: 'B-2', label: 'Applying' }),
+      ],
+      archivedCount: 0,
+      sessions: [],
+    });
+    expect(readyArchive.map((item) => item.label)).toEqual(['Workspace status', 'Archive A-1', 'Start a new change']);
+  });
+});

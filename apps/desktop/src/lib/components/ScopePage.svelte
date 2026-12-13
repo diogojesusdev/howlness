@@ -18,6 +18,7 @@ import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
+import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
@@ -262,6 +263,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
 
 <div class="hz-main">
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
+  {#snippet openspecSuggestions(session: SessionSummary, sendPrompt: (text: string) => Promise<void>)}<SuggestedPrompts {session} onSend={sendPrompt} />{/snippet}
   <div class="hz-head">
     <span class="ws-key">
       <Icon name={scope?.kind === 'repo' ? 'git-branch' : scope?.internal ? 'circle-dashed' : 'folder'} size={13} />
@@ -403,7 +405,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
         {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
-          {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}
+          {#if scope?.openspec}<ChatView head={openspecHead} beforeComposer={openspecSuggestions} />{:else}<ChatView />{/if}
         {:else}
           <div class="ws-chat ws-chat-empty">
             <div class="hl-empty" style="height:auto">
