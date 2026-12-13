@@ -656,10 +656,10 @@ export const STALL_MS = 60_000;
 /**
  * read_session's diagnostics: what went wrong or slow in a session, worked out from its transcript, so an agent asked
  * "why did that session stall" or "what failed there" reads one short report instead of paging through the thread.
- * Failures with the first line of why, the slowest calls, the long quiet gaps, the errors the thread shows, settings
+ * Failures with the first line of why, the turns (queue wait, time to first output, tool time, provider retries, engine stalls), the slowest calls, the long quiet gaps, the errors the thread shows, settings
  * that changed mid-way, and the file the whole transcript lives in for anything this does not say.
  */
-export function diagnosticsText(items: TimelineItem[], context: { file?: string; state?: string; now?: number } = {}): string {
+export function diagnosticsText(items: TimelineItem[], context: { file?: string; state?: string; now?: number; turns?: string } = {}): string {
   if (items.length === 0) return `The transcript is empty.${context.file ? ` File: ${context.file}` : ''}`;
   const at = (item: TimelineItem) => Date.parse(item.at);
   const index = new Map(items.map((item, position) => [item, position]));
@@ -715,6 +715,7 @@ export function diagnosticsText(items: TimelineItem[], context: { file?: string;
     lines.push('', 'Settings changed along the way:');
     for (const change of changes.slice(-8)) lines.push(`- [${index.get(change)}] ${change.at}: ${transcriptLine(change)}`);
   }
+  if (context.turns) lines.push('', context.turns);
   return lines.filter((line, position, all) => line !== '' || (position > 0 && all[position - 1] !== '')).join('\n').trim();
 }
 

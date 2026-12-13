@@ -131,6 +131,38 @@ export function staleTodoNote(previous: SessionGoal | null, goal: SessionGoal | 
   return `The goal changed while ${open} todo step${open === 1 ? ' is' : 's are'} still open, and the todo list is shown in the session header as this goal's plan: call todo_write now to rewrite it for the new goal.`;
 }
 
+/**
+ * Catches a goal that changed under a todo list nobody rewrote. The set_goal result already tells the agent to call
+ * todo_write, but a model can read that and move on, and the header then shows the old steps as the new goal's plan
+ * until someone notices. This remembers which plan call came last, so the host can say it once when the turn ends.
+ */
+export class PlanWatch {
+  #seq = 0;
+  #goalAt = 0;
+  #todosAt = 0;
+  #nudgedAt = 0;
+
+  /** A goal call: only a different objective than before counts as a change (a first goal, a status or a note do not). */
+  goalSet(previous: SessionGoal | null, goal: SessionGoal | null): void {
+    if (previous && goal && previous.objective !== goal.objective) this.#goalAt = ++this.#seq;
+    if (!goal) this.#goalAt = 0;
+  }
+
+  todosWritten(): void {
+    this.#todosAt = ++this.#seq;
+  }
+
+  /** What to tell the agent after a turn that changed the goal and left the old steps open; once per change. */
+  nudge(plan: SessionPlan): string | null {
+    if (!plan.goal || this.#goalAt === 0 || this.#goalAt <= this.#todosAt || this.#goalAt === this.#nudgedAt) return null;
+    const open = plan.todos.filter((item) => item.status !== 'completed').length;
+    if (open === 0) return null;
+    this.#nudgedAt = this.#goalAt;
+    return `The goal changed this turn, but the todo list shown in the session header still has ${open} open step${open === 1 ? '' : 's'} from the old goal. `
+      + 'Call todo_write now to rewrite the list for the new goal (finished steps marked completed). Do nothing else this turn and answer in one short line.';
+  }
+}
+
 export const SHORT_TITLE_MAX = 40;
 
 const FILLER = /^(?:please|kindly|let'?s|we need to|i want to|i need to|make sure(?: that)?|ensure(?: that)?|the|a|an)\s+/i;

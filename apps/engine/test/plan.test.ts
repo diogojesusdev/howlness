@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, staleTodoNote, SHORT_TITLE_MAX } from '../src/plan.js';
+import { MAX_TODOS, PlanWatch, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, staleTodoNote, SHORT_TITLE_MAX } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -164,5 +164,57 @@ describe('a session name from the goal', () => {
     expect(name.startsWith('Session name follows')).toBe(true);
     expect(name.endsWith('…')).toBe(true);
     expect(name).not.toMatch(/\s…$/);
+  });
+});
+
+describe('PlanWatch: a goal changed under a todo list nobody rewrote', () => {
+  const goalOf = (objective: string) => setGoal(null, { objective });
+  const planOf = (objective: string, ...states: Array<'pending' | 'in_progress' | 'completed'>) => ({
+    goal: goalOf(objective),
+    todos: states.map((status, index) => ({ id: `td${index}`, content: `step ${index}`, status })),
+  });
+
+  it('asks for a rewrite, once, when the turn ended with the goal changed and old steps open', () => {
+    const watch = new PlanWatch();
+    watch.todosWritten();
+    watch.goalSet(goalOf('Old'), goalOf('New'));
+    expect(watch.nudge(planOf('New', 'completed', 'pending'))).toMatch(/1 open step from the old goal.*todo_write/);
+    expect(watch.nudge(planOf('New', 'completed', 'pending'))).toBeNull();
+  });
+
+  it('is satisfied by a todo_write after the change, in the same turn or a later one', () => {
+    const watch = new PlanWatch();
+    watch.goalSet(goalOf('Old'), goalOf('New'));
+    watch.todosWritten();
+    expect(watch.nudge(planOf('New', 'in_progress', 'pending'))).toBeNull();
+  });
+
+  it('stays quiet for a first goal, a status change, a cleared goal and a list with nothing open', () => {
+    const first = new PlanWatch();
+    first.todosWritten();
+    first.goalSet(null, goalOf('First'));
+    expect(first.nudge(planOf('First', 'pending'))).toBeNull();
+
+    const status = new PlanWatch();
+    status.goalSet(goalOf('Same'), goalOf('Same'));
+    expect(status.nudge(planOf('Same', 'pending'))).toBeNull();
+
+    const cleared = new PlanWatch();
+    cleared.goalSet(goalOf('Old'), goalOf('New'));
+    cleared.goalSet(goalOf('New'), null);
+    expect(cleared.nudge({ goal: null, todos: planOf('x', 'pending').todos })).toBeNull();
+
+    const done = new PlanWatch();
+    done.goalSet(goalOf('Old'), goalOf('New'));
+    expect(done.nudge(planOf('New', 'completed', 'completed'))).toBeNull();
+    expect(done.nudge(planOf('New'))).toBeNull();
+  });
+
+  it('asks again for a second change of goal', () => {
+    const watch = new PlanWatch();
+    watch.goalSet(goalOf('A'), goalOf('B'));
+    expect(watch.nudge(planOf('B', 'pending'))).not.toBeNull();
+    watch.goalSet(goalOf('B'), goalOf('C'));
+    expect(watch.nudge(planOf('C', 'pending'))).not.toBeNull();
   });
 });

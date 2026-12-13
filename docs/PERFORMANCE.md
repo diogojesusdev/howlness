@@ -108,6 +108,48 @@ updated on write.
 - **Decorative animations**: spinners, pulses and sheens kept animating while the window sat in the tray. A
   `visibilitychange` class (`hl-window-hidden`) pauses `animation-play-state` for the whole document.
 
+## More than four live sessions (measured 2026-12-13)
+
+**Question: do many sessions slow each other, or is it only the UI?** Both, in different amounts.
+
+- **The engine is one thread, so sessions do slow each other.** `scripts/perf-sessions.mjs --sessions 8` (mock model, so
+  every turn is CPU-bound): one session alone ran 159 turns/min; each of eight ran 59 turns/min (2.7x slower), the
+  median tool call went from 3 ms to 66 ms and `/api/state` while busy took p50 2.1 ms, p95 70 ms. With a real model
+  most of a turn is waiting on the network, and the engine's own cost is about 20-25 ms of CPU per model call, so the
+  engine only saturates when several sessions run tool loops back to back. The new "Engine event loop" line in
+  `read_session` diagnostics shows it when it does.
+- **The UI cost is mostly animation, not scripting.** Typing latency did not move with eight streaming sessions
+  (p50 4.6 ms idle, 4-6 ms with eight). Page JavaScript was about 250 ms per 10 s. What grew was the main thread's
+  style/layout work: 2.5-2.7 s of task time per 10 s with eight running sessions against 0.2 s idle, 800-930 ms of it
+  style recalculation, all from the looping pulses on the running marks of the rail.
+
+**Ranking** (what the engine profile and the UI runs say is worth doing, most effective first; "done" means in this
+change):
+
+| # | Candidate | Measured effect | State |
+|---|---|---|---|
+| 1 | Stop the rail's looping pulses beyond four running sessions (`PULSE_LIMIT`, `data-pulse="limited"`) | UI main-thread task time 2.6 s to 1.95 s per 10 s, style recalculation 930 to 377 ms (8 sessions) | done |
+| 2 | Batch timeline writes: one `appendFileSync` per session per 80 ms instead of one per item | about 4% of engine busy time | done |
+| 3 | Pin `PI_PACKAGE_DIR` once so PI stops walking directories with `existsSync` for every system prompt | about 7% of engine busy time | done |
+| 4 | Fewer or smaller tool declarations per session (PI round-trips every tool schema through JSON each loop iteration) | 11% of engine busy time, the largest left | not done: changes what the agent can see |
+| 5 | Coalesce `text.delta` frames in the `EventHub` | 6.6% of busy time in WebSocket writes | not done, as before |
+| 6 | PI's own context `structuredClone` per call (about 7%, grows with context) and its synchronous session appends (5%) | upstream | not done |
+| 7 | Coalesce `meta` writes | 1.4% | not done |
+
+Together items 2 and 3 took the eight-session case from 59.2 to 69.5 turns/min per session (+17%), the median
+tool call from 66 to 44 ms and the engine's event-loop cycle from 101 to 80 ms; the solo case went from 159.3 to
+174.8 turns/min. The machine was shared with other sessions' test runs, so treat the absolute numbers as +-10%.
+
+**Caveats.** Headless Chrome ticks `requestAnimationFrame` at about 140 fps and composites in software, so the UI
+numbers overstate what Electron with a GPU pays; the ranking, not the absolute figures, is the finding.
+`will-change` and slower animation durations did not help. The pulse limit changes only the rail's running marks;
+the active session's own spinner and every other indicator keep animating.
+
+**Tools added** (all in `scripts/`): `perf-sessions.mjs --save-profile` keeps the engine's `.cpuprofile`;
+`perf-callers.mjs <profile> <function>` prints the call paths into a hot function; `perf-ui.mjs --no-animations` and
+`--css '<rules>'` switch animations off or inject a rule to measure what it costs, and it now lists the animations
+that are running.
+
 ## What this did not verify
 
 - **Browser rendering was not measured.** Headless Chromium needs named pipes, which the agent sandbox blocks,
@@ -130,8 +172,8 @@ updated on write.
 
 - Import PI's needed core modules instead of its barrel (or ask upstream for a lean SDK entry). That would cut
   the remaining 1–2 s + load-dependent stall, at the cost of depending on `dist/core/*` internals.
-- Coalesce `text.delta` frames in the `EventHub` (16 ms). Measurements do not show WS/JSON cost as a problem, so
-  this is only worth it if event rates grow.
+- Coalesce `text.delta` frames in the `EventHub` (16 ms). At eight busy sessions WebSocket writes are 6.6% of engine
+  busy time, so this is the next engine item after the tool-declaration size.
 - Highlight only known languages while streaming (`highlightAuto` tries many grammars), on top of the throttle.
 - Move `GitHubHosts`' `gh` discovery off the boot path; it spawns a process while the engine starts.
 - Virtualise very long threads; up to ~600 items the current list renders acceptably.
@@ -150,6 +192,10 @@ node scripts/perf-smoke.mjs --reuse         # second launch uses the model cache
 # the two hot loops
 node scripts/perf-markdown.mjs              # streaming render cost
 node scripts/perf-timeline.mjs 600          # tool result in a long thread
+
+# many sessions: engine (needs the mock model) and UI (needs apps/desktop/dist and an engine on 8787)
+node scripts/perf-sessions.mjs --sessions 8 --save-profile
+node scripts/perf-ui.mjs --sessions 8 [--no-animations | --css '.ws-status.running{animation:none}']
 ```
 
 The boot probe compiles the engine with `tsc` into `.tmp-perf/dist` and measures the compiled JS, which is what

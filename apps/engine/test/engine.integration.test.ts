@@ -659,6 +659,15 @@ describe('engine and chat flows (mock provider)', () => {
     });
     expect(redefined.goal?.status).toBe('active');
     expect(redefined.todos).toHaveLength(3);
+
+    // The goal changed but the old steps are still on screen: once the turn ends the engine asks the agent, once,
+    // to rewrite the todo list instead of leaving a stale header.
+    const nudged = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes('todo_write'));
+    expect(nudged.text).toContain('goal changed');
+    await waitForAssistant(session.id);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const nudges = (await chat(session.id)).items.filter((item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes('todo_write'));
+    expect(nudges).toHaveLength(1);
   }, 60_000);
 
   it('lets a session rename itself when its name no longer fits the work', async () => {
@@ -811,6 +820,38 @@ describe('engine and chat flows (mock provider)', () => {
     expect(steered.text).toContain('also mention the tests');
     await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
   }, 60_000);
+
+  it('lets another session diagnose a slow or failing one from read_session alone: turns, queue wait, tool time, errors', async () => {
+    const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+    // A turn whose one tool call has to wait for another session that is slow.
+    const slowpoke = await createSession('[slow] take your time', { title: 'Slowpoke' });
+    const worker = await createSession(`${call('wait_for_session', { session_id: slowpoke.id, until: 'idle', timeout_seconds: 60 })} Report back.`, { title: 'Slow worker' });
+    await waitForItem(harness, worker.id, (item) => item.kind === 'tool' && item.name === 'wait_for_session' && item.resultText !== undefined, 60_000);
+    await waitForAssistant(worker.id);
+
+    // A turn that runs a while, with a message queued behind it, then a turn the provider refuses.
+    await harness.api('POST', `/api/sessions/${worker.id}/message`, { text: '[slow] keep going for a bit' });
+    await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.id === worker.id && item.state === 'running') ?? null;
+    });
+    await harness.api('POST', `/api/sessions/${worker.id}/message`, { text: '[fail] this one is refused' });
+    await waitForItem(harness, worker.id, (item) => item.kind === 'error', 60_000);
+
+    const reader = await createSession(call('read_session', { session_id: worker.id, part: 'diagnostics' }), { title: 'Reader' });
+    const read = await waitForItem(harness, reader.id, (item) => item.kind === 'tool' && item.name === 'read_session' && item.resultText !== undefined, 60_000);
+    const text = read.resultText ?? '';
+    expect(text).toMatch(/Turns \(last 3/);
+    // The tool turn: one call, its running time counted.
+    expect(text).toMatch(/#1 [^\n]*1 tool call \(\S+ running/);
+    // The queued message waited behind the slow turn before it ran.
+    expect(text).toMatch(/#3 [^\n]*queued [\d.]+(ms|s)/);
+    // The refused turn ended as an error and says why.
+    expect(text).toMatch(/#3 [^\n]*ended error/);
+    expect(text).toContain('error: ');
+    expect(text).toMatch(/Engine event loop, last minute/);
+    expect(text).toContain('first output');
+  }, 120_000);
 
   it('stops a running session from another session, and refuses the ones it may not stop', async () => {
     type Summary = { id: string; title: string; state: string; hasQuestions?: boolean };

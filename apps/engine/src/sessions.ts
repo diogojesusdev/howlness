@@ -110,7 +110,8 @@ import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from '.
 import { copilotHome } from './copilot/resources.js';
 import type { ArtifactToolHost } from './artifact-tools.js';
 import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, type McpToolHost } from './mcp-artifacts.js';
-import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, staleTodoNote } from './plan.js';
+import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
+import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, staleTodoNote, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -241,6 +242,8 @@ interface SessionMeta {
   plan: SessionPlan;
   /** What the agent published to the session's Artifacts tab. */
   artifacts: SessionArtifact[];
+  /** What the last turns cost and where the time went (read_session diagnostics). */
+  turns: TurnRecord[];
 }
 
 /** One question of an ask_user call waiting for the user, and the call it belongs to. */
@@ -294,6 +297,15 @@ interface LiveSession {
   cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
+  /** False when the preset leaves out set_goal and todo_write, so there is no plan to keep in step. */
+  canPlan?: boolean;
+  /** How long the message that starts the next turn waited in the queue (set by the drain, read by the turn). */
+  queuedMs?: number;
+  /** The turn that is running: its clock, and what stops listening to the engine's event-loop lag. */
+  turn?: TurnClock | null;
+  turnLagOff?: (() => void) | null;
+  /** Set just before a turn starts: when the request began, who wrote the prompt, how long it queued. */
+  turnStart?: { at: number; from?: string; queuedMs?: number } | null;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -459,6 +471,8 @@ export class SessionHost {
   #recovering = new Map<string, string>();
   /** Lead sessions being created, so two callers never make two of the same lead. */
   #leads = new LeadLocks();
+  /** Which plan call came last, per session: see PlanWatch. */
+  #planWatches = new Map<string, PlanWatch>();
   /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
   #spawning = new Map<string, number>();
   /**
@@ -627,6 +641,7 @@ export class SessionHost {
       if (!Array.isArray(cached.queue)) cached.queue = [];
       if (!cached.plan) cached.plan = emptyPlan();
       if (!Array.isArray(cached.artifacts)) cached.artifacts = [];
+      if (!Array.isArray(cached.turns)) cached.turns = [];
       return cached;
     }
     const stored = readJson<Partial<SessionMeta>>(this.#metaFile(record.id), {});
@@ -637,6 +652,7 @@ export class SessionHost {
       queue: Array.isArray(stored.queue) ? stored.queue : [],
       plan: sanitizePlan(stored.plan),
       artifacts: sanitizeArtifacts(stored.artifacts),
+      turns: sanitizeTurns(stored.turns),
     };
     this.#metas.set(record.id, meta);
     this.#migrateLegacyArtifacts(record, meta);
@@ -1124,7 +1140,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [] });
 
     let live: LiveSession;
     try {
@@ -1239,7 +1255,7 @@ export class SessionHost {
     if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [] });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [] });
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -1393,6 +1409,7 @@ export class SessionHost {
       steering: [],
       holdQueue: false,
       starting: false,
+      canPlan: planAllowed,
     };
     liveRef.current = live;
 
@@ -1863,6 +1880,7 @@ export class SessionHost {
     this.#saveMeta(live.record, live.meta);
     this.#publishQueue(live);
     this.#publishSummary(live.record);
+    live.queuedMs = Math.max(0, Date.now() - Date.parse(next.createdAt));
     try {
       const started = await this.#startRun(live, next.text, next.attachments ?? [], next.from ?? undefined, next.quotes, undefined, next.sender ?? undefined, false, next.clientId);
       started.settled.catch((error) => this.#failRun(live, error));
@@ -1895,6 +1913,7 @@ export class SessionHost {
       this.#save();
       this.#publishSummary(record);
     }
+    this.#planWatch(sessionId).goalSet(previous, goal);
     this.#publishPlan(record, meta.plan);
     const stale = staleTodoNote(previous, goal, meta.plan.todos);
     return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
@@ -1946,6 +1965,7 @@ export class SessionHost {
     const { record, meta } = this.#metaOf(sessionId);
     meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
     this.#saveMeta(record, meta);
+    this.#planWatch(sessionId).todosWritten();
     this.#publishPlan(record, meta.plan);
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
@@ -2256,6 +2276,8 @@ export class SessionHost {
     clientId?: string,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
+    live.turnStart = { at: Date.now(), from, queuedMs: live.queuedMs };
+    live.queuedMs = undefined;
     // PI can still be finishing the last turn (its settle hooks, an automatic compaction) when the engine
     // already counts it as over: prompting then fails with "Agent is already processing". Wait for it.
     if (live.session) await live.session.waitForIdle().catch(() => undefined);
@@ -2344,6 +2366,7 @@ export class SessionHost {
     live.thinkingText = '';
     live.providerError = null;
     live.transientAttempts = 0;
+    this.#beginTurn(live);
     record.state = 'running';
     record.updatedAt = nowIso();
     this.#save();
@@ -2389,12 +2412,40 @@ export class SessionHost {
     }
   }
 
+  /** Starts the clock of a turn: its queue wait and start-up are known by now, the rest accrues from events. */
+  #beginTurn(live: LiveSession): void {
+    const start = live.turnStart;
+    live.turnStart = null;
+    live.turnLagOff?.();
+    const previous = live.meta.turns[live.meta.turns.length - 1];
+    const now = Date.now();
+    const clock = new TurnClock({
+      n: (previous?.n ?? 0) + 1,
+      from: start?.from,
+      queuedMs: start?.queuedMs,
+      prepMs: start ? now - start.at : 0,
+    });
+    live.turn = clock;
+    live.turnLagOff = loopLag.watch((lag) => clock.lag(lag));
+  }
+
+  #endTurn(live: LiveSession, end: TurnRecord['end'], error?: string): void {
+    const clock = live.turn;
+    live.turnLagOff?.();
+    live.turnLagOff = null;
+    live.turn = null;
+    if (!clock) return;
+    live.meta.turns = pushTurn(live.meta.turns, clock.end(end, error));
+    this.#saveMeta(live.record, live.meta);
+  }
+
   #settle(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
     this.#clearTransient(live);
     live.running = false;
     const runId = live.runId ?? '';
     live.runId = null;
+    this.#endTurn(live, aborted ? 'aborted' : 'done');
     // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
     if (live.questions.size || live.approvals.size) {
       live.questions.clear();
@@ -2418,7 +2469,30 @@ export class SessionHost {
     live.settleReject = null;
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
-    if (!aborted) setTimeout(() => void this.#drainQueue(live), 0).unref?.();
+    if (!aborted) {
+      this.#nudgeStalePlan(live);
+      setTimeout(() => void this.#drainQueue(live), 0).unref?.();
+    }
+  }
+
+  /**
+   * A turn that changed the goal and left the old todo steps open gets one follow-up that asks the agent to rewrite
+   * the list. The set_goal result says so already; this is the backstop for a model that read it and went on, which
+   * left the session header drawing the old steps as the new goal's plan.
+   */
+  #nudgeStalePlan(live: LiveSession): void {
+    if (live.canPlan === false) return;
+    const nudge = this.#planWatch(live.record.id).nudge(live.meta.plan);
+    if (!nudge) return;
+    setTimeout(() => {
+      this.message(live.record.id, nudge, [], { from: 'app' }).catch(() => undefined);
+    }, 0).unref?.();
+  }
+
+  #planWatch(sessionId: string): PlanWatch {
+    let watch = this.#planWatches.get(sessionId);
+    if (!watch) this.#planWatches.set(sessionId, (watch = new PlanWatch()));
+    return watch;
   }
 
   /**
@@ -2432,6 +2506,7 @@ export class SessionHost {
     if (!live.session || live.record.backend === 'copilot' || !isTransientError(reason) || attempt > max) return false;
     live.transientAttempts = attempt;
     const wait = backoffMs(attempt);
+    live.turn?.retry(`engine retry ${attempt}/${max} in ${Math.round(wait / 1000)}s: ${reason}`);
     const sessionId = live.record.id;
     this.#hub.publish({
       type: 'notice',
@@ -2464,6 +2539,7 @@ export class SessionHost {
     const runId = live.runId ?? '';
     live.running = false;
     live.runId = null;
+    this.#endTurn(live, 'error', message);
     live.questions.clear();
     live.approvals.clear();
     this.#settleWaiting(live.record, live.meta, nowIso());
@@ -2793,6 +2869,7 @@ export class SessionHost {
     const sessionId = record.id;
     switch (event.type) {
       case 'message_update': {
+        live.turn?.activity();
         const update = event.assistantMessageEvent as unknown as { type: string; delta?: string };
         if (update.type === 'text_delta' && typeof update.delta === 'string') {
           this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: update.delta });
@@ -2804,6 +2881,7 @@ export class SessionHost {
       case 'message_end': {
         const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
         if (message.role === 'assistant') {
+          live.turn?.modelCall();
           // Reasoning is how the agent got there, not what it says: it becomes its own quiet item (the chat folds it
           // into the "Worked" group) instead of leading the reply at body size.
           const thinking = thinkingOfContent(message.content);
@@ -2824,6 +2902,7 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_start': {
+        live.turn?.toolStart();
         // A read of a skill file is the moment a skill is actually used: PI lists
         // skills in the prompt and leaves it to the agent to open the one it needs.
         const read = skillRead(record.cwd, event.toolName, event.args);
@@ -2858,6 +2937,7 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_end': {
+        live.turn?.toolEnd(!event.isError);
         const result = event.result as { content?: unknown } | undefined;
         const resultText = textOfContent(result?.content) || (event.isError ? 'failed' : '');
         const images = this.#captureImages(result?.content);
@@ -2916,6 +2996,7 @@ export class SessionHost {
         return;
       }
       case 'auto_retry_start': {
+        live.turn?.retry(`PI retry ${event.attempt}/${event.maxAttempts}: ${event.errorMessage ?? 'provider error'}`);
         this.#hub.publish({ type: 'notice', sessionId, level: 'warn', text: `Retrying after an error (attempt ${event.attempt}/${event.maxAttempts})` });
         return;
       }
@@ -2966,6 +3047,7 @@ export class SessionHost {
         return;
       }
       case 'text': {
+        live.turn?.activity();
         this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: event.text });
         return;
       }
@@ -2976,6 +3058,7 @@ export class SessionHost {
         return;
       }
       case 'assistant.end': {
+        live.turn?.modelCall();
         this.#appendThinking(live, live.thinkingText);
         live.thinkingText = '';
         live.lastText = event.text;
@@ -2992,6 +3075,7 @@ export class SessionHost {
         return;
       }
       case 'tool.start': {
+        live.turn?.toolStart();
         const item: TimelineItem = {
           kind: 'tool',
           id: `t_${event.callId}`,
@@ -3018,6 +3102,7 @@ export class SessionHost {
         return;
       }
       case 'tool.end': {
+        live.turn?.toolEnd(event.ok);
         const images = this.#storeImages(event.images ?? []);
         this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
           item.kind === 'tool'
@@ -3929,6 +4014,7 @@ export class SessionHost {
     this.#meta(record);
     this.#records.delete(sessionId);
     this.#metas.delete(sessionId);
+    this.#planWatches.delete(sessionId);
     this.#save();
     this.#flush();
     void this.#ui?.closeSession(sessionId);
@@ -4446,6 +4532,7 @@ export class SessionHost {
           file: this.#timeline.file(sessionId),
           state: this.#coordinated(sessionId)?.running ? 'running' : record.state,
           now: Date.now(),
+          turns: turnsText(meta.turns, this.#live.get(sessionId)?.turn?.snapshot() ?? null, loopLag.summary()),
         });
       case 'artifacts':
         return this.#artifactList(sessionId);
