@@ -55,7 +55,7 @@ describe('secret store', () => {
     store.set('acme api key', 'super-secret-value');
     const asJson = JSON.stringify(store.state());
     expect(asJson).not.toContain('super-secret-value');
-    expect(store.list()).toEqual([{ name: 'ACME_API_KEY', updatedAt: expect.any(String) }]);
+    expect(store.list()).toEqual([{ name: 'ACME_API_KEY', updatedAt: expect.any(String), shared: true }]);
     expect(store.names()).toEqual(['ACME_API_KEY']);
   });
 
@@ -83,7 +83,7 @@ describe('secret store', () => {
     store.set('ACME_API_KEY', 'super-secret-value');
     const file = path.join(dir, 'secrets.json');
     expect(fs.existsSync(file)).toBe(true);
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).ACME_API_KEY.value).toBe('super-secret-value');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).global.ACME_API_KEY.value).toBe('super-secret-value');
   });
 });
 
@@ -168,5 +168,26 @@ describe('outbound paths mask stored values', () => {
     expect(timeline.list('s-1')[0]).toMatchObject({ text: 'it printed ***ACME_API_KEY***' });
     expect(fs.readFileSync(timeline.file('s-1'), 'utf8')).not.toContain('super-secret-value');
     timeline.remove('s-1');
+  });
+});
+
+describe('secrets per workspace', () => {
+  it('keeps each workspace its own names, shows the user the value, and reads the older flat file as shared', () => {
+    fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ OLD_TOKEN: { value: 'old-value-1', updatedAt: '2026-01-01T00:00:00.000Z' } }));
+    const fresh = new SecretStore(path.join(dir, 'secrets.json'));
+    fresh.set('ACME_API_KEY', 'acme-for-a', 'scope-a');
+    expect(fresh.names('scope-a')).toEqual(['ACME_API_KEY', 'OLD_TOKEN']);
+    expect(fresh.names('scope-b')).toEqual(['OLD_TOKEN']);
+    expect(fresh.list('scope-b')[0]).toMatchObject({ name: 'OLD_TOKEN', shared: true });
+    expect(fresh.value('scope-a', 'acme_api_key')).toBe('acme-for-a');
+    expect(fresh.value('scope-b', 'ACME_API_KEY')).toBeNull();
+    // Editing a shared name updates it where it is, so every workspace keeps seeing one value.
+    fresh.set('OLD_TOKEN', 'old-value-2', 'scope-b');
+    expect(fresh.value('scope-a', 'OLD_TOKEN')).toBe('old-value-2');
+    expect(fresh.env()).toMatchObject({ ACME_API_KEY: 'acme-for-a', OLD_TOKEN: 'old-value-2' });
+    expect(fresh.redact('key acme-for-a')).toBe('key ***ACME_API_KEY***');
+    expect(fresh.delete('ACME_API_KEY', 'scope-b')).toBe(false);
+    expect(fresh.delete('ACME_API_KEY', 'scope-a')).toBe(true);
+    expect(fresh.names('scope-a')).toEqual(['OLD_TOKEN']);
   });
 });

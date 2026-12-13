@@ -755,8 +755,11 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-secrets-title { font-weight: 600; font-size: 13px; }
 .ws-secrets-pop p { margin: 0; }
 .ws-secrets-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.ws-secrets-list li { display: flex; align-items: center; gap: 8px; }
-.ws-secrets-list li code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-secrets-list li { display: flex; align-items: center; gap: 4px; }
+.ws-secrets-list li code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-secrets-list .ws-secret-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 11.5px var(--mono); }
+.ws-secrets-list .ws-secret-value.shown { color: var(--text); user-select: text; }
+.ws-secrets-list li.editing code { color: var(--accent); }
 .ws-secrets-fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
 .ws-secrets-fields input, .ws-secret-warn input { min-width: 0; padding: 4px 6px; border: 1px solid var(--border-strong); background: #1b1714; color: var(--text); font: inherit; font-size: 12px; }
 .ws-secret-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; border: 1px solid rgba(201, 150, 46, 0.5); background: rgba(201, 150, 46, 0.08); font-size: 12px; }

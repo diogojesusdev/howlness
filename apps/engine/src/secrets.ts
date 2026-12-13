@@ -34,9 +34,20 @@ export function normalizeSecretName(raw: unknown): string {
   return name;
 }
 
+/** The file: secrets of every workspace (by scope id), plus the older ones saved before secrets were per workspace. */
+interface SecretFile {
+  version: 2;
+  /** Saved before secrets belonged to a workspace: they still apply in every workspace. */
+  global: Record<string, StoredSecret>;
+  scopes: Record<string, Record<string, StoredSecret>>;
+}
+
+/** A name with where it lives: the workspace's own, or an older one every workspace shares. */
+export type ScopedSecretInfo = SecretInfo & { shared?: boolean };
+
 export class SecretStore {
   #file: string;
-  #cache: Record<string, StoredSecret> | null = null;
+  #cache: SecretFile | null = null;
   #redactors: Array<[string, string]> | null = null;
   /** What the environment held before a stored secret took the name over. */
   #previous = new Map<string, string | undefined>();
@@ -50,18 +61,23 @@ export class SecretStore {
     return this.#file;
   }
 
-  #read(): Record<string, StoredSecret> {
+  #read(): SecretFile {
     if (this.#cache) return this.#cache;
+    let data: unknown = null;
     try {
-      const data = JSON.parse(fs.readFileSync(this.#file, 'utf8')) as unknown;
-      this.#cache = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, StoredSecret>) : {};
+      data = JSON.parse(fs.readFileSync(this.#file, 'utf8')) as unknown;
     } catch {
-      this.#cache = {};
+      data = null;
     }
+    const record = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+    // The first file held one flat list: those stay shared by every workspace.
+    this.#cache = record.version === 2
+      ? { version: 2, global: (record.global ?? {}) as Record<string, StoredSecret>, scopes: (record.scopes ?? {}) as SecretFile['scopes'] }
+      : { version: 2, global: record as Record<string, StoredSecret>, scopes: {} };
     return this.#cache;
   }
 
-  #write(data: Record<string, StoredSecret>): void {
+  #write(data: SecretFile): void {
     fs.mkdirSync(path.dirname(this.#file), { recursive: true });
     fs.writeFileSync(this.#file, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
     try {
@@ -74,10 +90,26 @@ export class SecretStore {
     if (this.#applied) this.#syncEnv();
   }
 
+  /** The secrets a workspace sees: the shared older ones, then its own (which win on a shared name). */
+  #visible(scopeId: string | null): Record<string, StoredSecret & { shared?: boolean }> {
+    const data = this.#read();
+    const shared = Object.fromEntries(Object.entries(data.global).map(([name, secret]) => [name, { ...secret, shared: true }]));
+    return { ...shared, ...(scopeId ? data.scopes[scopeId] ?? {} : {}) };
+  }
+
+  /** Every stored value, oldest first, so the newest of a name two workspaces share is the one left. */
+  #all(): Array<[string, StoredSecret]> {
+    const data = this.#read();
+    return [...Object.entries(data.global), ...Object.values(data.scopes).flatMap((list) => Object.entries(list))]
+      .sort((a, b) => a[1].updatedAt.localeCompare(b[1].updatedAt));
+  }
+
   /**
    * Put every stored value in the engine's environment, so a session's shell
    * commands can use `$NAME`. A name that already had a value keeps its restore
    * point, so deleting the secret puts the original back instead of losing it.
+   * The environment is the engine's own (the Copilot CLI serves every session from
+   * one process), so it holds every workspace's values; a session is told only its own names.
    */
   applyEnv(): void {
     this.#applied = true;
@@ -85,10 +117,10 @@ export class SecretStore {
   }
 
   #syncEnv(): void {
-    const data = this.#read();
-    for (const [name, secret] of Object.entries(data)) {
+    const data = this.env();
+    for (const [name, value] of Object.entries(data)) {
       if (!this.#previous.has(name)) this.#previous.set(name, process.env[name]);
-      process.env[name] = secret.value;
+      process.env[name] = value;
     }
     for (const [name, before] of [...this.#previous]) {
       if (name in data) continue;
@@ -98,46 +130,66 @@ export class SecretStore {
     }
   }
 
-  /** Names and when each was saved; never the values. */
-  list(): SecretInfo[] {
-    return Object.entries(this.#read())
-      .map(([name, secret]) => ({ name, updatedAt: secret.updatedAt }))
+  /** Names a workspace sees and when each was saved; never the values. */
+  list(scopeId: string | null = null): ScopedSecretInfo[] {
+    return Object.entries(this.#visible(scopeId))
+      .map(([name, secret]) => ({ name, updatedAt: secret.updatedAt, ...(secret.shared ? { shared: true } : {}) }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  names(): string[] {
-    return this.list().map((secret) => secret.name);
+  names(scopeId: string | null = null): string[] {
+    return this.list(scopeId).map((secret) => secret.name);
   }
 
-  set(rawName: unknown, value: unknown): SecretInfo {
+  /** One value, for the user's own eyes in the app (the agent only ever gets the name). */
+  value(scopeId: string | null, rawName: unknown): string | null {
+    const name = String(rawName ?? '').trim().toUpperCase();
+    return this.#visible(scopeId)[name]?.value ?? null;
+  }
+
+  /** Saves a workspace's secret; a shared older one of the same name is updated where it is. */
+  set(rawName: unknown, value: unknown, scopeId: string | null = null): SecretInfo {
     const name = normalizeSecretName(rawName);
     const text = String(value ?? '').replace(/\r?\n$/, '');
     if (!text.trim()) throw fail('The value is empty');
     if (text.length > MAX_VALUE) throw fail(`The value is too long (more than ${MAX_VALUE} characters)`);
     const data = this.#read();
-    if (!data[name] && Object.keys(data).length >= MAX_SECRETS) throw fail(`At most ${MAX_SECRETS} secrets can be stored: delete one first`);
     const updatedAt = new Date().toISOString();
-    this.#write({ ...data, [name]: { value: text, updatedAt } });
+    const inScope = scopeId ? data.scopes[scopeId] ?? {} : null;
+    if (!inScope || (data.global[name] && !inScope[name])) {
+      if (!data.global[name] && Object.keys(data.global).length >= MAX_SECRETS) throw fail(`At most ${MAX_SECRETS} secrets can be stored: delete one first`);
+      this.#write({ ...data, global: { ...data.global, [name]: { value: text, updatedAt } } });
+      return { name, updatedAt };
+    }
+    if (!inScope[name] && Object.keys(inScope).length >= MAX_SECRETS) throw fail(`At most ${MAX_SECRETS} secrets can be stored: delete one first`);
+    this.#write({ ...data, scopes: { ...data.scopes, [scopeId!]: { ...inScope, [name]: { value: text, updatedAt } } } });
     return { name, updatedAt };
   }
 
-  delete(rawName: unknown): boolean {
+  delete(rawName: unknown, scopeId: string | null = null): boolean {
     const name = String(rawName ?? '').trim().toUpperCase();
-    const { [name]: removed, ...rest } = this.#read();
-    if (!removed) return false;
-    this.#write(rest);
+    const data = this.#read();
+    const own = scopeId ? data.scopes[scopeId] : undefined;
+    if (own?.[name]) {
+      const { [name]: _removed, ...rest } = own;
+      this.#write({ ...data, scopes: { ...data.scopes, [scopeId!]: rest } });
+      return true;
+    }
+    if (!data.global[name]) return false;
+    const { [name]: _removed, ...rest } = data.global;
+    this.#write({ ...data, global: rest });
     return true;
   }
 
   /** For the environment of the engine (and so of every shell command). */
   env(): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.#read()).map(([name, secret]) => [name, secret.value]));
+    return Object.fromEntries(this.#all().map(([name, secret]) => [name, secret.value]));
   }
 
   #redactorList(): Array<[string, string]> {
     if (this.#redactors) return this.#redactors;
     const found: Array<[string, string]> = [];
-    for (const [name, secret] of Object.entries(this.#read())) {
+    for (const [name, secret] of this.#all()) {
       if (secret.value.length < MIN_REDACT) continue;
       const mask = `***${name}***`;
       // The value also appears escaped inside JSON text (quotes, backslashes, line breaks)
@@ -159,8 +211,8 @@ export class SecretStore {
     return out;
   }
 
-  state(): SecretsState {
-    return { secrets: this.list(), max: MAX_SECRETS, store: this.#file };
+  state(scopeId: string | null = null): SecretsState {
+    return { secrets: this.list(scopeId), max: MAX_SECRETS, store: this.#file };
   }
 }
 

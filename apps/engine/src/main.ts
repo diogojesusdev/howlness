@@ -150,6 +150,8 @@ async function main(): Promise<void> {
   const hosts = new GitHubHosts(settings);
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
+  // A session's shell commands inherit this environment: they must not get the token that opens the API (secret values among it).
+  delete process.env.HOWLNESS_TOKEN;
   const server = new ApiServer(token, hub, ['http://localhost:1420', 'http://127.0.0.1:1420', 'app://howlness']);
   // The Terminal tab's shells: they live here, so they outlive the tab and a reload of the window.
   const terminals = new TerminalManager();
@@ -415,15 +417,19 @@ async function main(): Promise<void> {
 
     // secrets the user gives their sessions by name: the value goes straight to
     // the engine, never into the chat, and the API only ever lists names
-    .get('/api/secrets', () => secrets.state())
+    // `?scope=<id>` is the workspace: each has its own secrets (older ones saved before that are shared by all).
+    .get('/api/secrets', ({ url }) => secrets.state(url.searchParams.get('scope') || null))
     .post('/api/secrets', ({ body }) => {
-      const input = jsonBody<{ name?: string; value?: string }>(body);
-      secrets.set(input.name, input.value);
-      return secrets.state();
+      const input = jsonBody<{ name?: string; value?: string; scope?: string | null }>(body);
+      secrets.set(input.name, input.value, input.scope || null);
+      return secrets.state(input.scope || null);
     })
-    .delete('/api/secrets/:name', ({ params }) => {
-      secrets.delete(params.name);
-      return secrets.state();
+    // The value, for the user to see and edit in the app; the API needs the app's token, which a session never has.
+    .get('/api/secrets/:name/value', ({ params, url }) => ({ value: secrets.value(url.searchParams.get('scope') || null, params.name) }))
+    .delete('/api/secrets/:name', ({ params, url }) => {
+      const scope = url.searchParams.get('scope') || null;
+      secrets.delete(params.name, scope);
+      return secrets.state(scope);
     })
 
     // scopes

@@ -3077,7 +3077,7 @@ export class SessionHost {
     if (note) parts.push(note);
     // The names are composed per turn, so a secret the user adds mid-session is
     // known to the agent without restarting anything.
-    const secretNames = this.#secrets.names();
+    const secretNames = this.#secrets.names(record.scopeId);
     if (secretNames.length) parts.push(secretsGuidance(secretNames));
     parts.push(await withReferenceTable(text, this.refSources(record.scopeId, record.cwd, record.id), numberedAttachments(attachments)));
     const files = await this.#attachmentsText(attachments);
