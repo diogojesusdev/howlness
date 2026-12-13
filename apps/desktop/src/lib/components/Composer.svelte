@@ -195,26 +195,22 @@ function stored(name: string) {
     <div class="hl-composer-actions">
       {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
       <span class="hl-composer-actions-spacer"></span>
-      <!-- The right stack: what goes with the prompt on top, the buttons that send it below. -->
-      <div class="hl-composer-right">
-        <div class="hl-composer-tools">
-          <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-          <IconButton class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
-          <SecretsButton disabled={sending} />
-        </div>
-        <div class="hl-composer-send">
-          {#if busy && onStop}
-            <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
-              {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
-              {stopping ? 'Stopping…' : 'Stop'}
-            </Button>
-          {/if}
-          <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
-            {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
-            {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
-          </Button>
-        </div>
+      <!-- One band, settings first: what goes with the prompt, then the buttons that send it. -->
+      <div class="hl-composer-tools">
+        <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
+        <IconButton class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+        <SecretsButton disabled={sending} />
       </div>
+      {#if busy && onStop}
+        <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
+          {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
+          {stopping ? 'Stopping…' : 'Stop'}
+        </Button>
+      {/if}
+      <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+        {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
+        {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
+      </Button>
     </div>
   </div>
   {#if leak}
@@ -225,33 +221,36 @@ function stored(name: string) {
 </div>
 
 <style>
-  .ws-composer { padding: 14px 12px 10px; gap: 6px; transition: border-color .15s, box-shadow .15s; }
+  .ws-composer { padding: 8px 8px 6px; gap: 4px; transition: border-color .15s, box-shadow .15s; }
   .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
-  .hl-composer-row { display: grid; gap: 10px; }
-  .hl-composer-actions { display: flex; gap: 6px; align-items: center; }
-  /* A narrow composer: attach, secrets and Send keep the first row and the pickers take a full-width row of their
-     own (wrapping as a few per line), instead of being squeezed into one column that runs off the window. */
+  .hl-composer-row { display: grid; gap: 6px; }
+  /* One band across the prompt: the settings first, then attach, secrets, Stop and Send right-aligned. The buttons
+     sit on the row's last line, so when the pickers wrap inside their own box the pair still reads as one row. */
+  .hl-composer-actions { display: flex; gap: 6px; align-items: flex-end; }
+  /* A narrow composer: the four buttons keep the first row and the pickers take a full-width row of their
+     own (wrapping as a few per line), instead of squeezing attach and Send off the edge. */
   .ws-composer { container-type: inline-size; }
   @container (max-width: 560px) {
     .hl-composer-actions { flex-wrap: wrap; }
     .hl-composer-actions :global(.hl-composer-pickers) { order: 5; flex: 1 1 100%; }
-    .hl-composer-right { order: 6; }
   }
   .hl-composer-actions-spacer { flex: 1; }
+  .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
      normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. */
-  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; width: max-content; min-width: 92px; min-height: 34px; padding-inline: 14px; justify-content: center; }
+  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 92px; min-height: 34px; padding-inline: 14px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 34px;
   }
-  /* Attach and secrets sit above Stop/Send, on the prompt's right, so the picker row starts at the left edge. */
-  .hl-composer-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
-  .hl-composer-tools, .hl-composer-send { display: flex; align-items: center; gap: 6px; }
-  /* The model name and the picked skills are the two long values: they ellipsise instead of widening their picker. */
-  .hl-composer-pickers :global(.hl-picker-model .hl-picker-btn),
-  .hl-composer-pickers :global(.hl-picker-skills .hl-picker-btn) { max-width: 150px; }
-  .hl-composer-actions :global(.ws-secrets-pop) { left: 0; right: auto; }
+  /* The model name is the one long value: it ellipsises instead of widening its picker. */
+  .hl-composer-pickers :global(.hl-picker-model .hl-picker-btn) { max-width: 150px; }
+  /* Effort, mode and skills hold short values (medium, normal, auto) and get a width of their own instead of the
+     shared 100-220px rule, so the row fits one window; a value too long for it ellipsises instead of widening
+     the row (autopilot and minimal fit, a long skills list does not). */
+  .hl-composer-pickers :global(.hl-picker-effort .hl-picker-btn) { width: 84px; min-width: 84px; max-width: 84px; }
+  .hl-composer-pickers :global(.hl-picker-mode .hl-picker-btn) { width: 96px; min-width: 96px; max-width: 96px; }
+  .hl-composer-pickers :global(.hl-picker-skills .hl-picker-btn) { width: 120px; min-width: 120px; max-width: 120px; }
   .ws-composer.drag { border-color: var(--primary); }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {

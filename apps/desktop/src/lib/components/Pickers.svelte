@@ -244,7 +244,7 @@ async function chooseModel(item: ModelInfo) {
     {/if}
   </div>
 
-  <div class="hl-picker">
+  <div class="hl-picker hl-picker-effort">
     <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} class:pending={waits('effort')} title={pickTitle('effort', 'Reasoning effort')} onclick={() => toggle('thinking')}>
       {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
       <span class="hl-picker-label">effort</span><span class="hl-picker-value">{thinking}</span>
@@ -299,7 +299,7 @@ async function chooseModel(item: ModelInfo) {
     {/if}
   </div>
 
-  <div class="hl-picker">
+  <div class="hl-picker hl-picker-mode">
     <button type="button" class="hl-picker-btn" class:on={open === 'mode'} class:pending={waits('mode')} title={pickTitle('mode', 'Mode: how freely the agent works before asking you')} onclick={() => toggle('mode')}>
       {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name="sliders" size={13} />{/if}
       <span class="hl-picker-label">mode</span><span class="hl-picker-value">{mode}</span>
