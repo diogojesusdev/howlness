@@ -9,6 +9,7 @@ import type { RefScope } from '../refInfo.svelte';
 import type { InputDraft } from '../drafts.svelte';
 import type { Snippet } from 'svelte';
 import { quoteLabel } from '../fileQuote';
+import { openQuote } from '../openQuote';
 import { findSecret } from '../secretDetect';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
@@ -168,7 +169,7 @@ function stored(name: string) {
         {@const shown = quoteLabel(quote)}
         <div class="hl-quote" class:is-file={shown.file || shown.artifact}>
           <span class="hl-quote-mark"><Icon name={shown.artifact ? 'artifact' : shown.file ? 'file-code' : 'quote'} size={12} /></span>
-          <span class="hl-quote-text" title={quote}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</span>
+          <button type="button" class="hl-quote-text hl-quote-go" title={`${quote}\n\nClick to go to it`} onclick={() => openQuote(quote)}>{shown.label.length > 160 ? `${shown.label.slice(0, 160)}…` : shown.label}</button>
           <button type="button" class="hl-chip-x" aria-label="Remove quote" title="Remove quote" onclick={() => (draft.quotes = draft.quotes.filter((_, position) => position !== index))}>
             <Icon name="x" size={12} />
           </button>
@@ -244,6 +245,8 @@ function stored(name: string) {
     border: 1px solid var(--border-strong); border-left: 2px solid var(--primary);
     background: #241f1b; padding: 3px 7px; font: 11.5px var(--mono); color: var(--muted);
   }
+  .hl-quote-go { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .hl-quote-go:hover { color: var(--accent); }
   .hl-quote-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 56ch; }
   .hl-quote-mark { color: var(--primary); }
   .hl-quote.is-file { border-left-color: var(--info); }

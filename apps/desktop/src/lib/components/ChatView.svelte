@@ -20,6 +20,7 @@ import { followsSession, rememberFollow } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
+import { openQuote } from '../openQuote';
 import { leadRole, parentOf, recoveryLabel, workerTitle } from '../orchestration';
 import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
@@ -687,8 +688,20 @@ function quoteOrigin(node: Node | null): Pick<Quote, 'author' | 'source'> {
 
 /** A quote chip was clicked: scroll the thread to the message it came from and flash it. */
 function gotoItem(event: Event) {
-  const id = (event as CustomEvent<{ id: string }>).detail?.id;
-  const node = id ? scroller?.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(id)}"]`) : null;
+  const { id, text } = (event as CustomEvent<{ id?: string; text?: string }>).detail ?? {};
+  let node = id ? scroller?.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(id)}"]`) ?? null : null;
+  // A passage quoted without its message id: the last message whose text holds its first words.
+  if (!node && text && scroller) {
+    const probe = text.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const found = [...scroller.querySelectorAll<HTMLElement>('[data-find-id]')].reverse()
+      .find((candidate) => {
+        // The message that carries the quote chip holds the words too: only its prose counts.
+        const copy = candidate.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('.hl-chips').forEach((chips) => chips.remove());
+        return (copy.textContent ?? '').replace(/\s+/g, ' ').includes(probe);
+      });
+    node = found ?? null;
+  }
   if (!scroller || !node) {
     store.toast('info', 'That message is not in this conversation any more.');
     return;
@@ -1397,7 +1410,7 @@ const kindLabel = $derived(session && !lead
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
-                    {#each item.quotes as quote (quote)}<Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip>{/each}
+                    {#each item.quotes as quote (quote)}<button type="button" class="hl-quote-chip" title="Go to what this quotes" onclick={() => openQuote(quote)}><Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip></button>{/each}
                   </div>
                 {/if}
                 {#if item.attachments?.length && !item.from}
@@ -1858,6 +1871,8 @@ const kindLabel = $derived(session && !lead
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
+  .hl-quote-chip { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
     display: inline-flex; align-items: center; gap: 6px;
