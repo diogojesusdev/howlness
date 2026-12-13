@@ -53,10 +53,10 @@ function onWindowClick(event: MouseEvent) {
 
 <div class="hz-change" bind:this={root}>
   <button type="button" class="hz-change-btn" aria-haspopup="listbox" aria-expanded={open} aria-label={`Change of ${scope.label}`}
-    title={current ? `${current.title}\n${changeLine(current)}` : 'Pick the change this folder shows'}
+    title={current ? `${current.title}\n${changeLine(current)}` : 'Link an OpenSpec change: the progress column and the session groups follow it'}
     onclick={() => (open = !open)}>
-    <span class="hz-change-k">Change</span>
-    <span class="hz-change-v" class:faint={!current}>{current ? (current.archived ? current.name : current.id) : active === null ? '…' : 'none yet'}</span>
+    {#if current}<span class="hz-change-k">Change</span>{/if}
+    <span class="hz-change-v" class:faint={!current}>{current ? (current.archived ? current.name : current.id) : active === null ? '…' : 'No change linked'}</span>
     {#if needsTotal > 0}<StateMark state="needs" title="A session waits for you" />{/if}
     <Icon name={open ? 'chevron-up' : 'chevron-down'} size={11} />
   </button>
