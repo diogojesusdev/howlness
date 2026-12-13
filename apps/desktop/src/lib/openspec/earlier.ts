@@ -38,7 +38,7 @@ export function earlierSessions(
 
   const kept = new Set<string>();
   for (const master of masters.values()) {
-    for (const session of launchedSessions(master, inScope)) kept.add(session.id);
+    for (const session of launchedSessions(master, inScope, { sinceRequest: true })) kept.add(session.id);
   }
 
   return candidates

@@ -23,10 +23,34 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     session('sub', { launchedBy: 'orch', parentId: 'fresh', createdAt: at(34) }),
   ];
 
-  it('shows what it waits for plus what finished since the user\'s last request, needs-you first', () => {
-    expect(launchedSessions(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh']);
-    expect(launchedSessions(orchestrator, list, { all: true }).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
+  it('lists every session it started or messaged, needs-you first then running, failed and idle', () => {
+    expect(launchedSessions(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
+    // The OpenSpec panel's narrower view: what still runs or waits, plus what it launched for the last request.
+    expect(launchedSessions(orchestrator, list, { sinceRequest: true }).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh']);
     expect(waitingFor(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy']);
+  });
+
+  it('keeps a finished session after the lead gets a new request, or messages it again', () => {
+    const finished = session('finished', { launchedBy: 'orch', createdAt: at(5), messagedBy: 'orch', messagedAt: at(6), lastTurnEndedAt: at(7), updatedAt: at(7), lastResult: 'Done.' });
+    const afterRequest = session('orch', { kind: 'orchestrator', requestAt: at(50) });
+    expect(launchedSessions(afterRequest, [afterRequest, finished]).map((item) => item.id)).toEqual([finished.id]);
+    const messagedAgain = session('orch', { kind: 'orchestrator', requestAt: at(50) });
+    expect(launchedSessions(messagedAgain, [messagedAgain, finished]).map((item) => item.id)).toEqual([finished.id]);
+    // It is only the last-request view that puts it away.
+    expect(launchedSessions(afterRequest, [afterRequest, finished], { sinceRequest: true })).toEqual([]);
+  });
+
+  it('leaves out archived, temporary and sub-agent sessions, and the ones it did not drive', () => {
+    const other = [
+      orchestrator,
+      session('kept', { launchedBy: 'orch' }),
+      session('archived', { launchedBy: 'orch', archivedAt: at(36) }),
+      session('temp', { messagedBy: 'orch', kind: 'temporary' }),
+      session('sub', { launchedBy: 'orch', parentId: 'kept' }),
+      session('stranger', { launchedBy: 'someone' }),
+    ];
+    expect(launchedSessions(orchestrator, other).map((item) => item.id)).toEqual(['kept']);
+    expect(waitingFor(orchestrator, [...other, session('busy', { messagedBy: 'orch', state: 'running' })]).map((item) => item.id)).toEqual(['busy']);
   });
 
   it('says how each one stands, with the last result once finished', () => {

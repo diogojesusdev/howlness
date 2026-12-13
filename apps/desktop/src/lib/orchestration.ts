@@ -69,26 +69,29 @@ const launchedAt = (session: SessionSummary, orchestratorId: string) => Math.max
 const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, idle: 3 };
 
 /**
- * The sessions to show under an orchestrator: every one it started or
- * messaged that still works or waits for the user, plus the ones of the
- * user's last request (`requestAt`) that already finished; `all` keeps the
- * earlier ones too. Needs-you first, then running, failed, the rest; newest
- * first within each. Archived, temporary and sub-agent sessions are left out;
- * another lead is kept when this one messaged it (the orchestrator handing a change to its change master).
+ * The sessions to show under a lead: every one it started or messaged, including
+ * the ones that already finished and the ones of earlier requests, so the block
+ * does not lose a session the moment it ends or the user asks the lead something
+ * new. Needs-you first, then running, failed, the rest; newest first within each.
+ * Archived, temporary and sub-agent sessions are left out; another lead is kept
+ * when this one messaged it (the orchestrator handing a change to its change master).
+ * `sinceRequest` narrows that to what still works or waits plus what this lead
+ * started or messaged since the user's last request to it (`requestAt`), which is
+ * what the OpenSpec panel folds away as "earlier".
  */
-export function launchedSessions(orchestrator: SessionSummary, sessions: SessionSummary[], options: { all?: boolean } = {}): SessionSummary[] {
+export function launchedSessions(orchestrator: SessionSummary, sessions: SessionSummary[], options: { sinceRequest?: boolean } = {}): SessionSummary[] {
   const since = time(orchestrator.requestAt ?? orchestrator.createdAt);
   return sessions
     .filter((session) => drivenBy(session, orchestrator.id) && !session.archivedAt && !session.parentId
       && session.kind !== 'temporary')
-    .filter((session) => options.all || pending(session) || launchedAt(session, orchestrator.id) >= since)
+    .filter((session) => !options.sinceRequest || pending(session) || launchedAt(session, orchestrator.id) >= since)
     .sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)]
       || time(b.lastTurnEndedAt ?? b.updatedAt) - time(a.lastTurnEndedAt ?? a.updatedAt));
 }
 
 /** The sessions it started or messaged that still work or wait for the user ("Orchestrating… waiting for …"). */
 export function waitingFor(orchestrator: SessionSummary, sessions: SessionSummary[]): SessionSummary[] {
-  return launchedSessions(orchestrator, sessions, { all: true }).filter(pending);
+  return launchedSessions(orchestrator, sessions).filter(pending);
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
