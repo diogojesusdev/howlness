@@ -176,7 +176,7 @@ const DENSITY_HELP: Record<Density, string> = {
 };
 
 /** Automatic notifications folded into "Received N notifications" heads (see notifications.ts). */
-const notified = $derived(groupNotifications(store.timeline, openedMsgs, running));
+const notified = $derived(groupNotifications(store.timeline, running));
 /** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
 const conversation = $derived(withoutInternalTurns(notified.items));
 /** The running turn answers an internal message or a notification: its live reply and steps are not shown either. */
@@ -1441,8 +1441,35 @@ const kindLabel = $derived(session && !lead
                       <button type="button" class="hl-fold-preview" title="Show the whole message" onclick={() => toggleMsg(item.id)}>{preview(item.text)}</button>
                     {/if}
                   </div>
-                  {#if !folded}
-                    <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
+                  {#if !folded && group}
+                    {#each group.turns as turn, index (turn.notice.id)}
+                      {@const thoughts = turn.work.filter((step) => (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim() && !isQuietReply(step.text))}
+                      {@const tools = turn.work.filter((step) => step.kind === 'tool')}
+                      <div class="hl-notice" class:hl-notice-more={index > 0}>
+                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} /></div>
+                        {#if turn.work.length}
+                          <details class="hl-notice-work" ontoggle={() => (layoutTick += 1)}>
+                            <summary>How the agent handled it{tools.length ? ` · ${tools.length} tool call${tools.length === 1 ? '' : 's'}` : ''}{thoughts.length ? '' : ' · no reasoning recorded'}</summary>
+                            {#each turn.work as step (step.id)}
+                              {#if (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim()}
+                                {#if isQuietReply(step.text)}
+                                  <div class="ws-faint small hl-notice-quiet">Replied: nothing to tell you.</div>
+                                {:else}
+                                  <div class="hl-notice-step" class:hl-notice-thought={step.kind === 'thinking'}>
+                                    <span class="hl-notice-label">{step.kind === 'thinking' ? 'Reasoning' : 'Note'}</span>
+                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} />
+                                  </div>
+                                {/if}
+                              {:else if step.kind === 'tool'}
+                                <ToolCard item={step} root={toolRoot} />
+                              {/if}
+                            {/each}
+                          </details>
+                        {/if}
+                      </div>
+                    {/each}
+                  {:else if !folded}
+                    <div class="hl-user-text" class:hl-struck={cancelledId}>{#if item.attachments?.length}<PromptText text={item.text} attachments={item.attachments} />{:else}<Markdown text={item.text} />{/if}</div>
                   {/if}
                 {:else if store.rewindEditing === item.id}
                   <div class="hl-rewind-edit">
@@ -1892,6 +1919,21 @@ const kindLabel = $derived(session && !lead
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
+  /* Messages from other sessions and the app are markdown: the prose lays itself out. */
+  .hl-user-text :global(.hl-prose) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .hl-user-text :global(.hl-prose code), .hl-notice-step :global(.hl-prose code) { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  .hl-notice, .hl-notice-work, .hl-notice-step { min-width: 0; overflow-wrap: anywhere; }
+  .hl-user-text :global(.hl-prose > :first-child), .hl-notice-step :global(.hl-prose > :first-child) { margin-top: 0; }
+  .hl-user-text :global(.hl-prose > :last-child), .hl-notice-step :global(.hl-prose > :last-child) { margin-bottom: 0; }
+  .hl-notice { display: grid; gap: 6px; }
+  .hl-notice-more { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+  .hl-notice-work { border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14); }
+  .hl-notice-work > summary { cursor: pointer; padding: 4px 8px; font: 11px var(--mono); color: var(--muted); }
+  .hl-notice-work[open] > summary { border-bottom: 1px solid var(--border); }
+  .hl-notice-work > :not(summary) { margin: 6px 8px; }
+  .hl-notice-step { display: grid; gap: 2px; }
+  .hl-notice-thought { color: var(--muted); font-style: italic; }
+  .hl-notice-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-style: normal; }
   .hl-fold-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hl-fold-toggle { flex: none; display: inline-flex; padding: 1px; color: inherit; opacity: .75; background: transparent; border: 0; cursor: pointer; }
   .hl-fold-toggle:hover { opacity: 1; }

@@ -16,6 +16,8 @@ export const isNotification = (item: TimelineItem): item is UserItem =>
 export interface NotificationGroup {
   count: number;
   senders: MessageSender[];
+  /** Each notification of the group, with what the agent did about it that the thread does not show on its own. */
+  turns: Array<{ notice: UserItem; work: TimelineItem[] }>;
 }
 
 const isLoud = (item: TimelineItem): boolean =>
@@ -28,10 +30,11 @@ const finalReply = (turn: TimelineItem[]): TimelineItem | undefined => turn.find
  * The thread with automatic notifications folded: a notification and the work it started (reasoning, tools, replies)
  * collapse into one head row, "Received N notifications from <session>", unless the agent had something to tell the
  * user. Consecutive quiet turns share one head. A turn whose closing reply says something, or that holds a question, an
- * approval, next steps or an error, keeps its own head and shows just that. Opening a head (`expanded[head id]`) shows
- * every item as it was. While the last turn still runs (`running`) its words do not count: they may be narration.
+ * approval, next steps or an error, keeps its own head and shows just that. The rest of each turn (reasoning, tools,
+ * narration) is kept in the group's `turns`, which the opened head shows inside itself, so opening it never spills
+ * loose rows into the thread. While the last turn still runs (`running`) its words do not count: they may be narration.
  */
-export function groupNotifications(items: TimelineItem[], expanded: Record<string, boolean>, running = false): { items: TimelineItem[]; groups: Map<string, NotificationGroup> } {
+export function groupNotifications(items: TimelineItem[], running = false): { items: TimelineItem[]; groups: Map<string, NotificationGroup> } {
   const groups = new Map<string, NotificationGroup>();
   if (!items.some(isNotification)) return { items, groups };
 
@@ -55,17 +58,18 @@ export function groupNotifications(items: TimelineItem[], expanded: Record<strin
     const kept = turn.slice(1).filter((item) => LOUD_KINDS.has(item.kind) || (!last && item === closing && isLoud(item)));
     const loud = kept.length > 0;
     const sender = first.sender!;
+    const shown = turn.slice(1).filter((item) => kept.includes(item) || item.kind === 'links');
+    const work = turn.slice(1).filter((item) => !shown.includes(item));
     const group = open && !loud ? groups.get(open.head.id) : undefined;
     if (open && group && open.quiet && !loud) {
       group.count += 1;
+      group.turns.push({ notice: first, work });
       if (!group.senders.some((known) => known.sessionId === sender.sessionId)) group.senders.push(sender);
-      if (expanded[open.head.id]) out.push(...turn);
       continue;
     }
-    groups.set(first.id, { count: 1, senders: [sender] });
+    groups.set(first.id, { count: 1, senders: [sender], turns: [{ notice: first, work }] });
     open = { head: first, quiet: !loud };
-    if (expanded[first.id]) out.push(...turn);
-    else out.push(first, ...(loud ? turn.slice(1).filter((item) => kept.includes(item) || item.kind === 'links') : []));
+    out.push(first, ...shown);
   }
   return { items: out, groups };
 }
