@@ -47,6 +47,7 @@ import { toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
+import { JiraRefs } from './jira-refs.js';
 import { mcpPresets } from './mcp-presets.js';
 import { cliToolDef, cliToolPatch } from './cli-tools.js';
 import { CliInstaller, detectTools } from './cli-tools-detect.js';
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
 
   const hub = new EventHub();
   const settings = new SettingsStore();
+  const jiraRefs = new JiraRefs({ base: () => settings.get().jiraBaseUrl ?? process.env.JIRA_URL, token: () => process.env.JIRA_PERSONAL_TOKEN });
   // Stored secrets go into the engine's environment (so shell commands can use
   // them by name) and are set as the source the outbound paths mask from.
   const secrets = new SecretStore();
@@ -889,6 +891,13 @@ async function main(): Promise<void> {
       // `att=<kind>:<number>:<name>` per attachment the composer holds but has not sent: the page knows them.
       const attachments = parseDraftAttachments(url.searchParams.getAll('att'));
       return { candidates: await sessions.suggestRefs(scope, url.searchParams.get('session') || null, url.searchParams.get('q') ?? '', { groups: groups.length ? groups : undefined, attachments }) };
+    })
+    .get('/api/refs/jira', async ({ url }) => {
+      try {
+        return await jiraRefs.get(url.searchParams.get('key') ?? '');
+      } catch (error) {
+        throw new HttpError(404, error instanceof Error ? error.message : String(error));
+      }
     })
     .post('/api/refs/resolve', async ({ body }) => {
       const input = jsonBody<{ scope?: string; session?: string | null; refs?: PromptRef[] }>(body);

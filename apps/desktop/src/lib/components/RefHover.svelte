@@ -35,7 +35,13 @@
     : null);
   const pr = $derived(prTarget ? refs.pr(prTarget) : undefined);
   const task = $derived(card?.kind === 'task' && card.data.change && card.data.task ? refs.task(card.data.change, card.data.task) : undefined);
-  const jira = $derived(card?.kind === 'jira' ? { key: card.data.key ?? '', title: card.data.refTitle || jiraTitle(card.data.key ?? ''), url: jiraUrl(card.data.key ?? '', { jiraBase: store.app?.settings.jiraBaseUrl ?? null }) } : null);
+  const jiraLookup = $derived(card?.kind === 'jira' ? refs.jira(card.data.key ?? '') : undefined);
+  const jira = $derived(card?.kind === 'jira' ? {
+    key: card.data.key ?? '',
+    title: (jiraLookup?.status === 'ok' ? jiraLookup.data.title : null) || card.data.refTitle || jiraTitle(card.data.key ?? ''),
+    status: jiraLookup?.status === 'ok' ? jiraLookup.data.status ?? null : null,
+    url: jiraUrl(card.data.key ?? '', { jiraBase: store.app?.settings.jiraBaseUrl ?? null }),
+  } : null);
 
   function chipOf(event: Event): HTMLElement | null {
     const node = event.target;
@@ -67,6 +73,7 @@
       if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId), store.sessionId ? `/api/sessions/${encodeURIComponent(store.sessionId)}/linked-file` : null).then((read) => { if (seq === snippetSeq) snippet = read; });
       return;
     }
+    if (kind === 'jira' && card.data.key) void refs.loadJira(card.data.key);
     if (!scopeId) return;
     if (kind === 'pr' && card.data.repo) void refs.loadPr(scopeId, { kind: 'pr', host: card.data.host || null, repo: card.data.repo, number: Number(card.data.number) });
     if (kind === 'task' && card.data.change && card.data.task) void refs.loadTask(scopeId, card.data.change, card.data.task);
@@ -170,8 +177,8 @@
       {/if}
       <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open on GitHub</button>
     {:else if card.kind === 'jira' && jira}
-      <div class="hl-refcard-head"><Icon name="ticket" size={13} /><span class="hl-refcard-id">{jira.key}</span></div>
-      <p class="hl-refcard-text" class:ws-faint={!jira.title}>{jira.title ?? 'The agent gave no title for this issue.'}</p>
+      <div class="hl-refcard-head"><Icon name="ticket" size={13} /><span class="hl-refcard-id">{jira.key}</span>{#if jira.status}<span class="hl-refcard-state">{jira.status}</span>{/if}</div>
+      <p class="hl-refcard-text" class:ws-faint={!jira.title}>{jira.title ?? (!jiraLookup || jiraLookup.status === 'loading' ? 'Loading title…' : jiraLookup.status === 'error' ? `Could not read this issue from Jira: ${jiraLookup.message}` : 'No title for this issue.')}</p>
       {#if jira.url}
         <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open in Jira</button>
       {:else}

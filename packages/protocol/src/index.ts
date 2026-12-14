@@ -1319,6 +1319,15 @@ export interface PrRefInfo {
   review?: 'approved' | 'changes_requested' | 'pending' | null;
 }
 
+/** What the hover card of a Jira chip shows, read from Jira (`GET /api/refs/jira?key=`). */
+export interface JiraRefInfo {
+  key: string;
+  title: string;
+  /** The workflow status name, when Jira gave one. */
+  status?: string;
+  url: string;
+}
+
 /** What the hover card of a task chip shows (`GET /api/scopes/:id/openspec/changes/:change/tasks/:task`). */
 export interface TaskRefInfo {
   change: string;

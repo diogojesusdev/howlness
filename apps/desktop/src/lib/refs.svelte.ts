@@ -1,4 +1,4 @@
-import type { PrRefInfo, TaskRefInfo } from '@howlness/protocol';
+import type { JiraRefInfo, PrRefInfo, TaskRefInfo } from '@howlness/protocol';
 import { api } from './api';
 import type { InternalTarget } from './internalLinks';
 
@@ -15,6 +15,7 @@ type PrTarget = Extract<InternalTarget, { kind: 'pr' }>;
 class RefLookups {
   private prs = $state<Record<string, Lookup<PrRefInfo>>>({});
   private tasks = $state<Record<string, Lookup<TaskRefInfo>>>({});
+  private issues = $state<Record<string, Lookup<JiraRefInfo>>>({});
   private inflight = new Map<string, Promise<unknown>>();
 
   private once<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -43,6 +44,29 @@ class RefLookups {
 
   loadPr(scopeId: string, target: PrTarget): Promise<PrRefInfo | null> {
     return this.once(`pr:${this.prKey(target)}`, () => this.fetchPr(scopeId, target));
+  }
+
+  loadJira(key: string): Promise<JiraRefInfo | null> {
+    return this.once(`jira:${key}`, () => this.fetchJira(key));
+  }
+
+  jira(key: string): Lookup<JiraRefInfo> | undefined {
+    return this.issues[key];
+  }
+
+  private async fetchJira(key: string): Promise<JiraRefInfo | null> {
+    const current = this.issues[key];
+    if (current?.status === 'ok' && Date.now() - current.at < FRESH_MS) return current.data;
+    if (current?.status === 'error' && Date.now() - current.at < FRESH_MS) return null;
+    if (!current) this.issues[key] = { status: 'loading' };
+    try {
+      const data = await api.get<JiraRefInfo>(`/api/refs/jira?key=${encodeURIComponent(key)}`);
+      this.issues[key] = { status: 'ok', data, at: Date.now() };
+      return data;
+    } catch (error) {
+      this.issues[key] = { status: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() };
+      return null;
+    }
   }
 
   loadTask(scopeId: string, change: string, id: string): Promise<TaskRefInfo | null> {
