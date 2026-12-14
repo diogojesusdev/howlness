@@ -251,4 +251,16 @@ describe('the stale-plan nudge: work done while the visible plan is empty or fin
     expect(stalePlanNudge(emptyPlan(), work({ toolCalls: 1 }))).toBeNull();
     expect(stalePlanNudge(emptyPlan(), work())).toBeNull();
   });
+
+  it('asks for a re-evaluation when a turn did work and left todo steps open without touching the list', () => {
+    const open = { goal: goal({ status: 'active', ...soon }), todos: [
+      { id: 'a', content: 'one', status: 'completed' },
+      { id: 'b', content: 'two', status: 'in_progress' },
+      { id: 'c', content: 'three', status: 'pending' },
+    ] satisfies TodoItem[] };
+    expect(stalePlanNudge(open, work({ toolCalls: 1 }))).toMatch(/2 steps are still not completed.*todo_write/s);
+    expect(stalePlanNudge({ goal: null, todos: open.todos.slice(1, 2) }, work({ messaged: 1 }))).toMatch(/1 step is still not completed/);
+    expect(stalePlanNudge(open, work({ toolCalls: 4, planned: true }))).toBeNull();
+    expect(stalePlanNudge(open, work())).toBeNull();
+  });
 });

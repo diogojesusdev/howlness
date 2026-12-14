@@ -2775,7 +2775,9 @@ export class SessionHost {
   }
 
   /**
-   * The two ways the plan a session shows the user goes out of date, both caught when a turn ends:
+   * The ways the plan a session shows the user goes out of date, all caught when a turn ends:
+   * - it did work and left todo steps open without touching the list (the usual "finished, but the header still shows
+   *   pending steps");
    * - it changed the goal and left the old steps open (PlanWatch: one per changed goal);
    * - it did work a plan should describe while showing no plan, or one whose goal is marked done or blocked, and never
    *   touched the plan in that turn. Silence is invisible to PlanWatch, and an orchestrator that marked its goal done and

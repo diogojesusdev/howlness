@@ -209,7 +209,13 @@ function didWhat(work: PlanWork): string {
  * hours; this is the backstop for the silence, where `PlanWatch` only catches a goal changed under an open list.
  */
 export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null {
-  if (work.planned || !planNotCurrent(plan) || !planWorthWork(work)) return null;
+  if (work.planned) return null;
+  const open = plan.todos.filter((item) => item.status !== 'completed').length;
+  if (open > 0 && (work.toolCalls > 0 || work.started > 0 || work.messaged > 0)) {
+    return `You did work this turn without touching the todo list, and ${count(open, 'step')} ${open === 1 ? 'is' : 'are'} still not completed in the session header, which is what the user reads. `
+      + 'Re-evaluate it now: call todo_write with every step at its true status (completed for what is finished, the next one in progress, drop or reword what no longer applies), even if nothing changed. Answer in one short line.';
+  }
+  if (!planNotCurrent(plan) || !planWorthWork(work)) return null;
   const did = didWhat(work) || `ran ${count(work.toolCalls, 'tool')}`;
   const shown = plan.goal
     ? `the goal you show the user is still marked ${plan.goal.status}`
