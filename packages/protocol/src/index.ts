@@ -1229,6 +1229,20 @@ export interface ScopeGitRepo {
   repo?: string | null;
 }
 
+/** A branch a checkout can switch to (GET /api/scopes/:id/git/branches). */
+export interface BranchOption {
+  name: string;
+  /** The checked-out branch. */
+  current: boolean;
+  /** Only on `origin`: switching creates a local branch that tracks it. */
+  remoteOnly: boolean;
+}
+
+/** The answer of POST /api/scopes/:id/git/checkout. A failed switch starts a session to resolve it with the user. */
+export type CheckoutResult =
+  | { ok: true; branch: string }
+  | { ok: false; error: string; session: SessionSummary };
+
 /** One message of a pull request comment thread. */
 export interface PrCommentMessage {
   author: string;

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PrComments, ScopeGitRepo } from '@howlness/protocol';
+import type { BranchOption, CheckoutResult, PrComments, ScopeGitRepo } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 
 /**
@@ -114,6 +114,53 @@ describe('source control (fake gh)', () => {
       commit(plain, 'x.txt', 'x\n');
       const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: plain });
       await expect(harness.api('GET', `/api/scopes/${scope.id}/git/comments?checkout=clone`)).rejects.toThrow(/409.*no GitHub remote/);
+    });
+  });
+
+  describe('switching the branch of a checkout', () => {
+    it('lists local and remote-only branches, switches, and starts a session when git refuses', async () => {
+      const root = path.join(harness.workspace, 'switch');
+      fs.mkdirSync(root, { recursive: true });
+      const origin = path.join(root, 'origin.git');
+      git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+      const seed = path.join(root, 'seed');
+      git(root, 'clone', '-q', origin, seed);
+      git(seed, 'checkout', '-q', '-b', 'main');
+      commit(seed, 'a.ts', 'one\n');
+      git(seed, 'checkout', '-q', '-b', 'feature/remote-only');
+      commit(seed, 'a.ts', 'remote\n');
+      git(seed, 'push', '-q', 'origin', 'main', 'feature/remote-only');
+      const repoDir = path.join(root, 'repo');
+      git(root, 'clone', '-q', origin, repoDir);
+      git(repoDir, 'branch', 'feature/local');
+      git(repoDir, 'checkout', '-q', 'feature/local');
+      commit(repoDir, 'a.ts', 'local\n');
+      git(repoDir, 'checkout', '-q', 'main');
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir });
+
+      const { branches } = await harness.api<{ branches: BranchOption[] }>('GET', `/api/scopes/${scope.id}/git/branches`);
+      expect(branches).toEqual(expect.arrayContaining([
+        { name: 'main', current: true, remoteOnly: false },
+        { name: 'feature/local', current: false, remoteOnly: false },
+        { name: 'feature/remote-only', current: false, remoteOnly: true },
+      ]));
+
+      const moved = await harness.api<CheckoutResult>('POST', `/api/scopes/${scope.id}/git/checkout`, { branch: 'feature/remote-only' });
+      expect(moved).toEqual({ ok: true, branch: 'feature/remote-only' });
+      expect(git(repoDir, 'branch', '--show-current').trim()).toBe('feature/remote-only');
+      await expect(harness.api('POST', `/api/scopes/${scope.id}/git/checkout`, { branch: 'nope' })).rejects.toThrow(/400.*no branch "nope"/i);
+
+      // An uncommitted change that the other branch also changes: git refuses, so a session takes over.
+      fs.writeFileSync(path.join(repoDir, 'a.ts'), 'mine\n');
+      const refused = await harness.api<CheckoutResult>('POST', `/api/scopes/${scope.id}/git/checkout`, { branch: 'feature/local' });
+      if (refused.ok) throw new Error('the switch should have been refused');
+      expect(refused.error).toMatch(/overwritten|local changes/i);
+      expect(git(repoDir, 'branch', '--show-current').trim()).toBe('feature/remote-only');
+      expect(fs.readFileSync(path.join(repoDir, 'a.ts'), 'utf8')).toBe('mine\n');
+      expect(refused.session.title).toBe('Switch to feature/local');
+      const first = await waitForItem(harness, refused.session.id, (item) => item.kind === 'user');
+      expect(first.text).toContain('feature/local');
+      expect(first.text).toContain('Never discard changes');
     });
   });
 

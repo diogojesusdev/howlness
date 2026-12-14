@@ -440,6 +440,53 @@ export async function listBranches(dir: string): Promise<string[]> {
   }
 }
 
+export interface CheckoutBranch {
+  name: string;
+  current: boolean;
+  remoteOnly: boolean;
+}
+
+/** Every branch a checkout can switch to: local ones, then those only on `origin`, newest commit first. */
+export async function checkoutBranches(dir: string): Promise<CheckoutBranch[]> {
+  let out: string;
+  try {
+    out = await git(dir, ['for-each-ref', '--sort=-committerdate', '--format=%(HEAD)|%(refname)', 'refs/heads', 'refs/remotes/origin']);
+  } catch {
+    return [];
+  }
+  const local = new Map<string, boolean>();
+  const remote: string[] = [];
+  for (const line of out.split('\n')) {
+    // `git()` trims its output, which can eat the blank %(HEAD) of the first line.
+    const bar = line.indexOf('|');
+    const head = bar < 0 ? '' : line.slice(0, bar).trim();
+    const ref = line.slice(bar + 1).trim();
+    if (!ref) continue;
+    if (ref.startsWith('refs/heads/')) local.set(ref.slice('refs/heads/'.length), head === '*');
+    else if (ref.startsWith('refs/remotes/origin/') && !ref.endsWith('/HEAD')) remote.push(ref.slice('refs/remotes/origin/'.length));
+  }
+  return [
+    ...[...local].map(([name, current]) => ({ name, current, remoteOnly: false })),
+    ...[...new Set(remote)].filter((name) => !local.has(name)).map((name) => ({ name, current: false, remoteOnly: true })),
+  ];
+}
+
+/** `invalid`: the request itself was wrong (no such branch), not something in the checkout that git objected to. */
+export type SwitchResult = { ok: true } | { ok: false; error: string; invalid?: boolean };
+
+/** Switches a checkout to `branch` (a branch only on `origin` gets a local tracking branch); never forces. */
+export async function switchBranch(dir: string, branch: string): Promise<SwitchResult> {
+  const valid = await exec('git', ['check-ref-format', '--branch', branch], { cwd: dir, timeoutMs: 10_000 });
+  if (valid.code !== 0) return { ok: false, error: `"${branch}" is not a valid branch name.`, invalid: true };
+  const branches = await checkoutBranches(dir);
+  const target = branches.find((item) => item.name === branch);
+  if (!target) return { ok: false, error: `There is no branch "${branch}" in this checkout.`, invalid: true };
+  const args = target.remoteOnly ? ['switch', '--track', `origin/${branch}`] : ['switch', branch];
+  const result = await exec('git', args, { cwd: dir, timeoutMs: 60_000 });
+  if (result.code === 0) return { ok: true };
+  return { ok: false, error: (result.stderr.trim() || result.stdout.trim() || `git exited with ${result.code}`).slice(0, 4000) };
+}
+
 export interface CommitSummary {
   hash: string;
   subject: string;

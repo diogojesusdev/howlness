@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { fileDiff, remoteRepoCached, repoStatus, uncommittedFiles, worktreeRemovalBlock } from './git.js';
+import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import { checkoutBranches, fileDiff, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -234,6 +234,24 @@ export function triagePrompt(input: {
   ].filter((line, index, list) => line !== '' || list[index - 1] !== '').join('\n');
 }
 
+/** What the session started by a failed branch switch is told: diagnose, offer the user options, and change nothing risky unasked. */
+export function checkoutFailurePrompt(input: { cwd: string; branch: string; from: string | null; error: string }): string {
+  return [
+    `The user asked to switch the checkout in \`${input.cwd}\` from ${input.from ? `\`${input.from}\`` : 'its current state'} to the branch \`${input.branch}\`, and git refused:`,
+    '',
+    '```',
+    input.error,
+    '```',
+    '',
+    'Find out why (`git status`, `git branch -vv`, `git worktree list`, `git stash list`) and help the user get onto that branch.',
+    'Work with the user: put the options that fit this situation to them with ask_user, with your recommendation and what each one would do to their work. '
+      + 'Typical options are committing the changes, stashing them (and bringing them back after), carrying them over with `git switch --merge`, '
+      + 'moving the other worktree that holds the branch, picking another branch, or leaving things as they are.',
+    'Never discard changes, force a switch, delete a branch or stash, or push without the user choosing it. '
+      + 'Once they choose, do it, then confirm with `git status` that the checkout is on the branch they wanted (or that they chose to stay).',
+  ].join('\n');
+}
+
 // ---------- routes ----------
 
 function checkoutsOf(deps: SourceControlDeps, scope: Scope): Checkout[] {
@@ -415,6 +433,38 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
         repos.push({ sessionId: checkout.sessionId, path: checkout.path, ...status, pr, closedPr: null, host: checkout.host, repo: checkout.repo });
       }
       return { repos };
+    })
+    .get('/api/scopes/:id/git/branches', async ({ params, url }): Promise<{ branches: BranchOption[] }> => {
+      const scope = scopeOf(deps, params.id);
+      const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));
+      return { branches: await checkoutBranches(checkout.path) };
+    })
+    .post('/api/scopes/:id/git/checkout', async ({ params, body }): Promise<CheckoutResult> => {
+      const scope = scopeOf(deps, params.id);
+      const input = jsonBody<{ checkout?: string | null; branch?: string }>(body);
+      const branch = String(input.branch ?? '').trim();
+      if (!branch) throw new HttpError(400, 'Which branch?');
+      const checkout = await checkoutFor(deps, scope, input.checkout);
+      const target = path.resolve(checkout.path);
+      const busy = deps.sessions.records().find((record) => !record.archivedAt
+        && [record.cwd, record.worktree].some((dir) => dir && path.resolve(dir) === target)
+        && deps.sessions.summary(record).state === 'running');
+      if (busy) throw new HttpError(409, `The session "${busy.title}" is working in this checkout: wait until it is done, then switch.`);
+      const before = await repoStatus(checkout.path, { fresh: true }).catch(() => null);
+      const result = await switchBranch(checkout.path, branch);
+      if (result.ok) {
+        await repoStatus(checkout.path, { fresh: true }).catch(() => null);
+        return { ok: true, branch };
+      }
+      if (result.invalid) throw new HttpError(400, result.error);
+      const created = await deps.sessions.create({
+        scope,
+        cwd: checkout.path,
+        title: `Switch to ${branch}`,
+        prompt: checkoutFailurePrompt({ cwd: checkout.path, branch, from: before?.branch ?? null, error: result.error }),
+        launchedBy: checkout.sessionId,
+      });
+      return { ok: false, error: result.error, session: created.summary };
     })
     .get('/api/scopes/:id/git/files', async ({ params, url }) => {
       const scope = scopeOf(deps, params.id);

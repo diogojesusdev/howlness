@@ -26,6 +26,7 @@ import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
+import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { terminals } from '../terminals.svelte';
@@ -311,6 +312,9 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
           <span class="small hz-clone-err" title={clone.error}>Clone failed: {clone.error}</span>
           <Button size="sm" icon="rotate-cw" busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
         {:else if overview && overview.totals.repos > 0}
+          {#if overview.first && !overview.first.error}
+            <BranchPicker scopeId={scope!.id} branch={overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
+          {/if}
           {#if overview.totals.trees > 0}<Chip title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</Chip>{/if}
           {#if overview.totals.dirty > 0}<Chip tone="info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</Chip>{/if}
           {#if overview.totals.toPush > 0}<Chip tone="info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</Chip>{/if}
@@ -328,7 +332,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
             <Chip tone="err" title="Source control"><Icon name="circle-alert" size={12} />git error</Chip>
           {/if}
         {:else}
-          <Chip class="hz-branch" title={`Current branch: ${item.branch ?? 'detached'}`}><Icon name="git-branch" size={12} /><span class="hz-branch-text">{item.branch ?? 'detached'}</span></Chip>
+          <BranchPicker scopeId={scope!.id} branch={item.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
           {#if item.unpublished}<Chip tone="warn" title="This branch is not on the remote yet"><Icon name="upload" size={12} />local</Chip>{/if}
           {#if item.behind > 0}<Chip tone="warn" title={`${item.behind} commit${item.behind === 1 ? '' : 's'} to pull`}><Icon name="arrow-down" size={12} />{item.behind}</Chip>{/if}
           {#if item.ahead > 0}<Chip tone="info" title={`${item.ahead} commit${item.ahead === 1 ? '' : 's'} to push`}><Icon name="arrow-up" size={12} />{item.ahead}</Chip>{/if}
@@ -494,7 +498,6 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
      there, while the name, the chips and the open buttons keep the width they need. */
   .hz-kind { padding: 3px 5px; }
   /* The branch is shown whole; it is cut only when it alone is wider than the header. */
-  .hz-branch-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.hz-branch) { max-width: 100%; min-width: 0; }
   .hz-main { height: 100%; }
   /* Workspace settings: a subtab row over the active section. */
