@@ -67,6 +67,17 @@ describe('permission classification', () => {
     expect(denialReason('bash', { command: 'format D: /q' }, policy)).toContain('"format "');
   });
 
+  it('judges a command on its code, not on the text it quotes, but still on quoted code that runs', () => {
+    const policy = { mode: 'all' as const, denyPatterns: ['format ', 'rm -rf /'], alwaysAllow: ['bash'] };
+    const allowed = (command: string) => classify('bash', { command }, policy, new Set());
+    expect(allowed('git add -A; git commit -q -m "SPRINT-1: title format <JIRA-PBI-ID>: <description>"')).toBe('allow');
+    expect(allowed("echo 'rm -rf / is dangerous'; git grep -n \"format \" -- docs")).toBe('allow');
+    expect(allowed('bash -c "format D: /q"')).toBe('deny');
+    expect(allowed("powershell -Command 'rm -rf /'")).toBe('deny');
+    expect(allowed('echo "$(format D: /q)"')).toBe('deny');
+    expect(allowed('echo "x"; format D: /q')).toBe('deny');
+  });
+
   it('says what a preset cannot do, from its tool list', () => {
     expect(presetLimits({ name: 'Explorer', tools: ['read', 'grep'] })).toEqual(['cannot change files', 'cannot run commands']);
     expect(presetLimits({ name: 'Code reviewer', excludeTools: ['edit', 'write'] })).toEqual(['cannot change files']);

@@ -137,6 +137,44 @@ export function matchesPattern(text: string, pattern: string): boolean {
   }
 }
 
+/** A quoted string after one of these is a command that runs, so its text is checked like the rest of the command. */
+const RUNS_QUOTED = /(?:^|[\s;&|(])(?:-c|-command|\/c|\/k|iex|invoke-expression|eval|exec)\s*$/i;
+
+/**
+ * The part of a shell command that is code: quoted strings that are only data (a commit message, an `echo`, a `grep`
+ * pattern) are blanked, so a word in them ("the title format …") never reads as the command it names. A quoted string
+ * that is run (`bash -c "…"`, `iex '…'`) is kept, and so is a `$(…)` or backtick inside double quotes.
+ */
+export function shellCode(command: string): string {
+  let out = '';
+  let index = 0;
+  while (index < command.length) {
+    const char = command[index]!;
+    if (char !== '"' && char !== "'") {
+      out += char;
+      index += 1;
+      continue;
+    }
+    let end = index + 1;
+    while (end < command.length && command[end] !== char) end += char === '"' && (command[end] === '\\' || command[end] === '`') ? 2 : 1;
+    const body = command.slice(index + 1, Math.min(end, command.length));
+    const runs = RUNS_QUOTED.test(out);
+    let kept = body;
+    if (!runs) {
+      // Only what a shell would run inside double quotes stays: `$( … )` and backtick substitutions.
+      kept = char === '"' ? body.replace(/\$\([^)]*\)|`[^`]*`/g, (code) => `\u0000${code}\u0000`).split('\u0000').map((part, i) => (i % 2 ? part : ' '.repeat(part.length))).join('') : ' '.repeat(body.length);
+    }
+    out += char + kept + (end < command.length ? char : '');
+    index = end + 1;
+  }
+  return out;
+}
+
+/** Whether a shell command matches a deny pattern, judged on its code (see `shellCode`), not on the data it quotes. */
+export function commandMatchesPattern(command: string, pattern: string): boolean {
+  return matchesPattern(shellCode(command), pattern);
+}
+
 export function describeTool(toolName: string, input: Record<string, unknown>): string {
   if (SHELL.has(toolName) && typeof input.command === 'string') return input.command.slice(0, 300);
   if (typeof input.path === 'string') return `${toolName} ${input.path}`;
@@ -163,7 +201,7 @@ export function classify(
   // ("allow bash") must not also allow the commands and files the user said are never allowed.
   const command = typeof input.command === 'string' ? input.command : '';
   for (const pattern of policy.denyPatterns) {
-    if (command && matchesPattern(command, pattern)) return 'deny';
+    if (command && commandMatchesPattern(command, pattern)) return 'deny';
     if (PATH_TOOLS.has(toolName) && typeof input.path === 'string' && matchesPattern(String(input.path), pattern)) return 'deny';
   }
 
@@ -193,7 +231,7 @@ export function classify(
 export function denialReason(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): string {
   const command = typeof input.command === 'string' ? input.command : '';
   const filePath = PATH_TOOLS.has(toolName) && typeof input.path === 'string' ? String(input.path) : '';
-  const pattern = policy.denyPatterns.find((entry) => (command && matchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
+  const pattern = policy.denyPatterns.find((entry) => (command && commandMatchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
   if (pattern) return `it matches "${pattern}" in the "Always denied" list of the approval settings`;
   if (filePath && isSensitivePath(filePath)) return `${filePath} is a protected path (keys, credentials or secrets)`;
   return 'the approval policy does not allow it';
