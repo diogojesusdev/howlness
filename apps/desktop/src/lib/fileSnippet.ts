@@ -63,19 +63,28 @@ export type Snippet =
 const TTL_MS = 10_000;
 const cache = new Map<string, { at: number; etag: string; content: string }>();
 
-/** Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten seconds. */
-export async function readSnippet(base: string, path: string, from: number | null, to: number | null): Promise<Snippet> {
+const NOT_FOUND = /not found|ENOENT|no such|404/i;
+
+/**
+ * Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten
+ * seconds. A file that is not there is looked for in the code repos of the workspace's change (`codeFileUrl`, the
+ * OpenSpec `code-file` route): a store session cites files of the repos it works on.
+ */
+export async function readSnippet(base: string, path: string, from: number | null, to: number | null, codeFileUrl: string | null = null): Promise<Snippet> {
   const key = `${base}\n${path}`;
   let hit = cache.get(key);
   if (!hit || Date.now() - hit.at > TTL_MS) {
     try {
-      const file = await api.get<{ content: string; binary: boolean; etag?: string }>(`${base}/file?path=${encodeURIComponent(path)}`);
+      const file = await api.get<{ content: string; binary: boolean; etag?: string }>(`${base}/file?path=${encodeURIComponent(path)}`).catch(async (error) => {
+        if (!codeFileUrl || !NOT_FOUND.test(error instanceof Error ? error.message : String(error))) throw error;
+        return api.get<{ content: string; binary: boolean; etag?: string }>(`${codeFileUrl}${codeFileUrl.includes('?') ? '&' : '?'}path=${encodeURIComponent(path)}`);
+      });
       if (file.binary) return { status: 'error', path, message: 'Binary file: it cannot be shown.' };
       hit = { at: Date.now(), etag: file.etag ?? '', content: file.content };
       cache.set(key, hit);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      return { status: 'error', path, message: /not found|ENOENT|no such|404/i.test(message) ? 'File not found.' : message };
+      return { status: 'error', path, message: NOT_FOUND.test(message) ? 'File not found.' : message };
     }
   }
   const all = textLines(hit.content);

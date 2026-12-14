@@ -8,6 +8,8 @@ import type { TargetRepos } from './repos.js';
 import { changeRef } from './runner.js';
 import { readSchema } from './schema.js';
 import { openTarget } from '../../open-target.js';
+import { readTextFile } from '../../files.js';
+import { findInCodeRoots, type CodeRoot } from './code-files.js';
 
 const BASE = '/api/scopes/:id/openspec';
 /** gh is asked once per change for the list: keep a big store from fanning out forever. */
@@ -96,6 +98,25 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       if (!dir) throw new HttpError(409, `${target.name} has no checkout for this change yet: Prepare creates it.`);
       try { await openTarget(dir, input.target === 'vscode' ? 'vscode' : 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
       return { ok: true };
+    })
+    .get(`${BASE}/code-file`, async ({ params, url }) => {
+      const { scope, root } = rootOf(params.id!);
+      const wanted = url.searchParams.get('path') ?? '';
+      const change = url.searchParams.get('change');
+      const roots: CodeRoot[] = [];
+      if (change) {
+        const files = await changeDetail(root, readSchema(root), change).catch(() => null);
+        if (files) {
+          const resolved = await deps.repos.resolve(scope, root, changeRef(root, files), { prs: false });
+          for (const repo of resolved.repos) if (!repo.self && repo.dir) roots.push({ name: repo.name, scopeId: repo.scopeId, dir: repo.dir });
+        }
+      }
+      for (const repo of deps.repos.workspace(scope).repos) {
+        if (repo.path && !roots.some((item) => item.dir === repo.path)) roots.push({ name: repo.name, scopeId: repo.scopeId, dir: repo.path });
+      }
+      const hit = findInCodeRoots(roots, wanted);
+      if (!hit) throw new HttpError(404, `${wanted} was not found in the code repos of this workspace.`);
+      return { ...readTextFile(hit.root, hit.relative), root: hit.root, path: hit.relative, repo: hit.name, scopeId: hit.scopeId };
     })
     .get(`${BASE}/prs`, async ({ params }): Promise<OpenSpecPrs> => {
       const { scope, root } = rootOf(params.id!);

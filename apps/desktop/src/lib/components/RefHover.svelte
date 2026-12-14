@@ -7,6 +7,7 @@
   import { jiraTitle, jiraUrl } from '../chips';
   import { parseInternalHref } from '../internalLinks';
   import { readSnippet, type Snippet } from '../fileSnippet';
+  import { codeFileUrl } from '../codeFiles';
   import FileSnippet from './FileSnippet.svelte';
   import { openInternal } from '../openInternal';
   import { refs } from '../refs.svelte';
@@ -63,7 +64,7 @@
       const target = parseInternalHref(card.data.hl ?? '');
       snippet = null;
       const seq = ++snippetSeq;
-      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to).then((read) => { if (seq === snippetSeq) snippet = read; });
+      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId)).then((read) => { if (seq === snippetSeq) snippet = read; });
       return;
     }
     if (!scopeId) return;

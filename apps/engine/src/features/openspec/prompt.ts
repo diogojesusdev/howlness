@@ -16,6 +16,9 @@ export function openspecGuidance(info: OpenSpecInfo, tag: OpenSpecSessionTag): s
     `Do not rename or move ${folder}: only the Archive stage moves it to openspec/changes/archive/.`,
     'When review.md exists, keep its `VERDICT:` and `CHANGES_APPLIED:` lines true: the app reads them to decide when Apply can start.',
     'Tick a task in tasks.md (`- [x]`) only when it is done and verified; the app shows the checklist to the user.',
+    info.storeId
+      ? 'Code lives in the code repos of this workspace, not in this store. When you cite one of their files (a howlness:file link, a howl-refs "file:" card or a `path:line` reference), write the repo folder first, as in `<repo-folder>/src/app/a.service.ts:91`, or the absolute path of the checkout the change works in: a bare path is looked up in this store and fails. The app finds the file in the change\'s repos, but only a unique name resolves.'
+      : '',
     tag.stage && STOPS_BEFORE_APPLY.has(tag.stage) ? STAGE_STOPS_AT_PROPOSE : '',
     'When the folder has the "Local env" stage (it is one of the stages the OpenSpec panel can start), offer it as a next step (suggest_next_steps) once Apply or Update change wrote code a person can run or see, '
       + 'and always before you suggest committing, pushing or opening a pull request, so the user can try the change locally first. Skip it for changes with nothing to run (docs, specs only).',

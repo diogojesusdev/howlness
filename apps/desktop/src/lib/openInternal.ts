@@ -1,5 +1,6 @@
 import type { RepoArtifact } from '@howlness/protocol';
 import { api } from './api';
+import { codeFileUrl } from './codeFiles';
 import { jiraUrl, prUrl } from './chips';
 import { refs } from './refs.svelte';
 import { openExternal } from './shell';
@@ -77,6 +78,15 @@ async function openFile(target: Extract<InternalTarget, { kind: 'file' }>): Prom
   if (scopeId && sessionId) {
     const inRepo = await api.get(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(target.path)}`).then(() => true, () => false);
     if (!inRepo) {
+      // A store session cites files of the code repos its change works on: open them in that repo's own Files tab.
+      const url = codeFileUrl(scopeId, sessionId);
+      const code = url ? await api.get<{ path: string; scopeId: string | null }>(`${url}${url.includes('?') ? '&' : '?'}path=${encodeURIComponent(target.path)}`).catch(() => null) : null;
+      if (code?.scopeId) {
+        if (store.scopeId !== code.scopeId) await store.selectScope(code.scopeId);
+        store.pendingFile = { path: code.path, from: target.from, to: target.to };
+        store.scopeView = 'artifacts';
+        return;
+      }
       try {
         const { artifact } = await api.post<{ artifact: RepoArtifact }>(`/api/sessions/${sessionId}/artifacts/recover`, { path: target.path });
         await store.loadArtifacts(scopeId, true);

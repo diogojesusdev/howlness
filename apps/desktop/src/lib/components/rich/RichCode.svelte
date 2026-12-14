@@ -2,6 +2,8 @@
 import Button from '../../ui/Button.svelte';
   import { parseFileRange, type RichBlock } from '../../rich';
   import { readSnippet, type Snippet } from '../../fileSnippet';
+  import { codeFileUrl } from '../../codeFiles';
+  import { store } from '../../store.svelte';
   import { openInternal } from '../../openInternal';
   import FileSnippet from '../FileSnippet.svelte';
   import Icon from '../Icon.svelte';
@@ -23,7 +25,7 @@ import Button from '../../ui/Button.svelte';
     if (!fromFile || !range || !sessionId) return;
     const target = range;
     let live = true;
-    void readSnippet(`/api/sessions/${encodeURIComponent(sessionId)}`, target.path, target.from, target.to).then((read) => { if (live) snippet = read; });
+    void readSnippet(`/api/sessions/${encodeURIComponent(sessionId)}`, target.path, target.from, target.to, codeFileUrl(store.session(sessionId)?.scopeId, sessionId)).then((read) => { if (live) snippet = read; });
     return () => { live = false; };
   });
 
