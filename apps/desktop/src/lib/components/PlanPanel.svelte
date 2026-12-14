@@ -2,6 +2,7 @@
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
+import { planWindow } from '../planWindow';
 
 /**
  * The visible plan of the session: the goal it is working towards and the steps.
@@ -16,16 +17,19 @@ const done = $derived(todos.filter((todo) => todo.status === 'completed').length
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
 const status = $derived(goal?.status ?? 'active');
 
-let open = $state(false);
+let open = $state(true);
+let showAll = $state(false);
 let sessionFor = $state<string | null>(null);
+const windowed = $derived(planWindow(todos));
+const shown = $derived(showAll ? { items: todos, before: 0, after: 0 } : windowed);
 
-// Every session opens folded: the bar already shows the objective, its status and how many steps are done, and
-// the conversation gets the space until the plan is asked for.
+// Every session opens with its plan showing the step in progress and its neighbours; the full list is one click away.
 $effect(() => {
   const id = store.sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
-  open = false;
+  open = true;
+  showAll = false;
 });
 </script>
 
@@ -52,7 +56,7 @@ $effect(() => {
         {#if goal?.note}<p class="hl-plan-note">{goal.note}</p>{/if}
         {#if todos.length > 0}
           <ol class="hl-plan-todos">
-            {#each todos as todo (todo.id)}
+            {#each shown.items as todo (todo.id)}
               <li class={`hl-plan-todo ${todo.status}`}>
                 <span class="hl-plan-todo-mark" aria-hidden="true">
                   {#if todo.status === 'completed'}<Icon name="circle-check" size={12} />
@@ -63,6 +67,13 @@ $effect(() => {
               </li>
             {/each}
           </ol>
+          {#if windowed.before + windowed.after > 0}
+            <button type="button" class="hl-plan-more" onclick={() => (showAll = !showAll)}>
+              <Icon name={showAll ? 'chevron-up' : 'chevron-down'} size={12} />
+              {#if showAll}Show fewer steps
+              {:else}Show all {todos.length} steps{windowed.before ? ` · ${windowed.before} earlier` : ''}{windowed.after ? ` · ${windowed.after} later` : ''}{/if}
+            </button>
+          {/if}
         {:else}
           <p class="ws-faint small">No steps written down yet.</p>
         {/if}
@@ -98,6 +109,12 @@ $effect(() => {
   .hl-plan-when span { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-right: 6px; }
   .hl-plan-note { margin: 0; font: 11.5px var(--sans); color: var(--warn); }
   .hl-plan-todos { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  .hl-plan-more {
+    justify-self: start; display: inline-flex; align-items: center; gap: 5px;
+    background: none; border: 1px solid var(--border); padding: 1px 8px; cursor: pointer;
+    font: 10.5px var(--mono); color: var(--muted);
+  }
+  .hl-plan-more:hover { color: var(--text); border-color: var(--border-strong); }
   .hl-plan-todo { display: flex; align-items: flex-start; gap: 7px; font: 12px/1.4 var(--sans); color: var(--muted); }
   .hl-plan-todo-mark { display: inline-flex; padding-top: 1px; flex: none; color: var(--faint); }
   .hl-plan-todo.in_progress { color: var(--text); }
