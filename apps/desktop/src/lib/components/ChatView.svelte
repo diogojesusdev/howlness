@@ -39,6 +39,7 @@ import LaunchedSessions from './LaunchedSessions.svelte';
 import SessionSubagents from './SessionSubagents.svelte';
 import Markdown from './Markdown.svelte';
 import { inInternalTurn, withoutInternalTurns } from '../internalTurns';
+import { groupNotifications, inNotificationTurn, isNotification, isQuietReply } from '../notifications';
 import MessageDetails from './MessageDetails.svelte';
 import MessageFrom from './MessageFrom.svelte';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
@@ -109,7 +110,7 @@ const relayReplyIds = $derived.by(() => {
   const ids = new Set<string>();
   let relayed = false;
   for (const item of store.timeline) {
-    if (item.kind === 'user') relayed = item.from === 'app' || item.from === 'session' || item.from === 'orchestrator';
+    if (item.kind === 'user') relayed = (item.from === 'app' && !isNotification(item)) || item.from === 'session' || item.from === 'orchestrator';
     else if (item.kind === 'assistant' && relayed) ids.add(item.id);
   }
   return ids;
@@ -174,10 +175,12 @@ const DENSITY_HELP: Record<Density, string> = {
   full: 'Verbose is on: every step, reasoning and compactions all show.'
 };
 
+/** Automatic notifications folded into "Received N notifications" heads (see notifications.ts). */
+const notified = $derived(groupNotifications(store.timeline, openedMsgs, running));
 /** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
-const conversation = $derived(withoutInternalTurns(store.timeline));
-/** The running turn answers an internal message: its live reply and steps are not shown either. */
-const internalTurn = $derived(inInternalTurn(store.timeline));
+const conversation = $derived(withoutInternalTurns(notified.items));
+/** The running turn answers an internal message or a notification: its live reply and steps are not shown either. */
+const internalTurn = $derived(inInternalTurn(store.timeline) || inNotificationTurn(store.timeline));
 
 const folded = $derived.by(() => {
   const cutoff = clearedAt;
@@ -1428,12 +1431,13 @@ const kindLabel = $derived(session && !lead
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
                 {#if item.from}
                   {@const folded = !openedMsgs[item.id]}
+                  {@const group = notified.groups.get(item.id)}
                   <div class="hl-fold-head">
-                    <button type="button" class="hl-fold-toggle" aria-expanded={!folded} title={folded ? 'Show the whole message' : 'Fold the message'} onclick={() => toggleMsg(item.id)}>
+                    <button type="button" class="hl-fold-toggle" aria-expanded={!folded} title={group ? (folded ? 'Show the notifications and what the agent did with them' : 'Fold the notifications') : folded ? 'Show the whole message' : 'Fold the message'} onclick={() => toggleMsg(item.id)}>
                       <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
                     </button>
-                    <MessageFrom from={item.from} sender={item.sender} />
-                    {#if folded}
+                    <MessageFrom from={item.from} sender={item.sender} {group} />
+                    {#if folded && (!group || group.count === 1)}
                       <button type="button" class="hl-fold-preview" title="Show the whole message" onclick={() => toggleMsg(item.id)}>{preview(item.text)}</button>
                     {/if}
                   </div>
@@ -1490,7 +1494,9 @@ const kindLabel = $derived(session && !lead
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
             {/snippet}
-            {#if relayReplyIds.has(item.id) && !openedMsgs[item.id]}
+            {#if isQuietReply(item.text)}
+              <div class="ws-faint small hl-quiet-reply">Nothing to tell you.</div>
+            {:else if relayReplyIds.has(item.id) && !openedMsgs[item.id]}
               <div class="hl-fold-head hl-relay-fold">
                 <button type="button" class="hl-fold-toggle" aria-expanded="false" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>
                   <Icon name="chevron-right" size={12} />

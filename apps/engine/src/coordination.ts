@@ -10,6 +10,23 @@ import type { SessionKind, SessionSummary, TimelineItem } from '@howlness/protoc
 
 /** The first word of a message the app sends a coordinator, so it can tell them from the user's. */
 export const APP_MESSAGE_PREFIX = 'howlness:';
+/** What a coordinator answers to a notification that needs nothing from the user; the chat folds that turn away. */
+export const QUIET_REPLY = 'NO_REPLY';
+
+/** True for an app message that only tells a coordinator something happened (a report or a question), not a handoff. */
+export const isAppNotification = (text: string): boolean => text.trimStart().startsWith(APP_MESSAGE_PREFIX);
+
+/** Appended to the prompt of a notification turn, not to the text the chat shows. */
+export function notificationRule(role: LeadRole | null): string {
+  const asked = role === 'change master'
+    ? 'If the orchestrator asked for this work and the notification completes it, reply with a short report: the orchestrator receives your last message. '
+    : '';
+  return `<notification_rule>\nThe message above is an automatic notification. The user did not write it and did not see it as a message. `
+    + 'Reply to the user only if something went wrong, a decision is theirs to make, or the result changes what they asked for. '
+    + asked
+    + `If everything went as expected and nothing is needed from anyone, reply with exactly ${QUIET_REPLY} and nothing else. `
+    + 'Do not call suggest_next_steps unless your reply is for the user and needs a choice from them.\n</notification_rule>';
+}
 /** Sessions started or messaged per user message; the user's next message starts over. */
 export const MAX_COORDINATED_SESSIONS = 3;
 /** Messages one turn may send. */
@@ -325,7 +342,7 @@ export function renameRefusal(by: { id: string; scopeId: string }, target: Coord
 export function lastAssistantText(items: TimelineItem[]): string {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!;
-    if (item.kind === 'assistant' && item.text.trim()) return item.text.trim();
+    if (item.kind === 'assistant' && item.text.trim() && item.text.trim() !== QUIET_REPLY) return item.text.trim();
   }
   return '';
 }

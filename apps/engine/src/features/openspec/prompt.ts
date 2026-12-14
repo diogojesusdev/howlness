@@ -65,7 +65,7 @@ const CHANGE_MASTER_TOOLS = (change: string) => `Everything that changes somethi
 - rename_session: when a session's name no longer fits what you are about to ask it. Call it before message_session or openspec_run_stage.
 - archive_sessions: put finished sessions away (not deleted), only when the user asks. Never one that is running or waits for the user.
 - link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
-Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly, say what is left, and continue only if the user asked you to drive more.`;
+Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Tell the user only when something went wrong or a decision is theirs; if all is fine and nothing is needed, answer exactly NO_REPLY. Continue only if the user asked you to drive more.`;
 
 /** For a Copilot session: its howlness tools come from an MCP server, which the CLI may show with a prefix. */
 const MCP_TOOL_NOTE = 'The tools above are howlness\'s own and come to you from the MCP server "howlness"; the CLI may show them with a prefix (for example howlness-openspec_status). They are always available: call them, and never tell the user you cannot start or message sessions. If one is truly missing from your tool list, say so in one line and tell the user which stage to start from the OpenSpec panel.';
@@ -78,7 +78,7 @@ const ORCHESTRATOR_TOOLS = `Everything that changes something happens in other s
 - rename_session: when a session's name no longer fits what you are about to ask it. Call it before message_session.
 - archive_sessions: put finished sessions away (not deleted), only when the user asks. Never a change master, and never one that is running or waits for the user.
 - link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
-Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly, say what is left, and continue only if the user asked you to drive more. At most 3 sessions started or messaged per user message.`;
+Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly when the orchestrator asked for the work, when something went wrong, or when a decision is the user's; if it is only a confirmation nobody waits for, answer exactly NO_REPLY. Continue only if the user asked you to drive more. At most 3 sessions started or messaged per user message.`;
 
 /**
  * The instruction of a change's change master (a session tagged

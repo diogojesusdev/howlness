@@ -100,11 +100,13 @@ import {
   CoordinationLimits,
   CoordinatorReports,
   diagnosticsText,
+  isAppNotification,
   lastAssistantText,
   LeadLocks,
   LEAD_KEPT,
   leadRole,
   messageRefusal,
+  notificationRule,
   stopRefusal,
   steerRefusal,
   oneLine,
@@ -2521,6 +2523,8 @@ export class SessionHost {
     await this.#applyPendingConfig(live);
     let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
     if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
+    const notification = from === 'app' && !!sender && isAppNotification(text);
+    if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
     const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
       prompt = `${context}\n\n${prompt}`;
@@ -2556,7 +2560,7 @@ export class SessionHost {
       record.copilotGreeted = true;
       live.promptsSinceGuidance = 0;
       this.#save();
-    } else if (record.backend === 'copilot' && live.canSuggest !== false && this.#engineUrl() !== null) {
+    } else if (!notification && record.backend === 'copilot' && live.canSuggest !== false && this.#engineUrl() !== null) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
       if (live.promptsSinceGuidance >= NEXT_STEPS_REMINDER_EVERY) {
         prompt = `<reminder>${NEXT_STEPS_GUIDANCE}</reminder>\n\n${prompt}`;

@@ -9,29 +9,45 @@ import type { MessageOrigin, MessageSender } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 
-let { from, sender }: { from?: MessageOrigin; sender?: MessageSender } = $props();
+let { from, sender, group }: { from?: MessageOrigin; sender?: MessageSender; group?: { count: number; senders: MessageSender[] } } = $props();
 
 const live = $derived(sender ? store.session(sender.sessionId) : null);
 const title = $derived(live?.title ?? sender?.title ?? '');
 const emoji = $derived(live?.emoji ?? sender?.emoji ?? '');
 const prefix = $derived(from === 'app' ? 'howlness · about' : from === 'orchestrator' ? 'from orchestrator' : 'from session');
+/** The notification head names every session it heard from; the sender of a single message is the first one. */
+const heard = $derived((group?.senders ?? (sender ? [sender] : [])).map((entry) => {
+  const known = store.session(entry.sessionId);
+  return { id: entry.sessionId, title: known?.title ?? entry.title, emoji: known?.emoji ?? entry.emoji ?? '', alive: !!known };
+}));
 
-function open(): void {
-  if (!sender) return;
-  if (!live) {
+function openSession(id: string): void {
+  const known = store.session(id);
+  if (!known) {
     store.toast('error', 'That session no longer exists.');
     return;
   }
   store.tab = 'workspace';
-  void store.openSession(live.scopeId, live.id);
+  void store.openSession(known.scopeId, known.id);
 }
 </script>
 
-{#if sender}
+{#if group && sender}
+  <span class="ws-msg-label ws-msg-sender">
+    <Icon name="bot" size={11} />Received {group.count} notification{group.count === 1 ? '' : 's'} from
+    {#each heard as entry, index (entry.id)}
+      {#if index > 0}<span>{index === heard.length - 1 ? ' and ' : ', '}</span>{/if}
+      <button type="button" class="ws-msg-sender-link" title={entry.alive ? `Open “${entry.title}”` : 'That session no longer exists'} onclick={() => openSession(entry.id)} disabled={!entry.alive}>
+        {#if entry.emoji}<span aria-hidden="true">{entry.emoji}</span>{/if}{entry.title}<Icon name="arrow-up-right" size={11} />
+      </button>
+    {/each}
+  </span>
+{:else if sender}
+  {@const who = heard[0]!}
   <span class="ws-msg-label ws-msg-sender">
     <Icon name={from === 'app' ? 'bot' : 'workflow'} size={11} />{prefix}
-    <button type="button" class="ws-msg-sender-link" title={live ? `Open “${title}”` : 'That session no longer exists'} onclick={open} disabled={!live}>
-      {#if emoji}<span aria-hidden="true">{emoji}</span>{/if}{title}<Icon name="arrow-up-right" size={11} />
+    <button type="button" class="ws-msg-sender-link" title={who.alive ? `Open “${who.title}”` : 'That session no longer exists'} onclick={() => openSession(who.id)} disabled={!who.alive}>
+      {#if who.emoji}<span aria-hidden="true">{who.emoji}</span>{/if}{who.title}<Icon name="arrow-up-right" size={11} />
     </button>
   </span>
 {:else if from}

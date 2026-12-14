@@ -4,6 +4,10 @@ import {
   archiveRefusal,
   childReport,
   diagnosticsText,
+  isAppNotification,
+  lastAssistantText,
+  notificationRule,
+  QUIET_REPLY,
   configureRefusal,
   LeadLocks,
   leadRole,
@@ -303,6 +307,23 @@ describe('child-finished reports', () => {
 });
 
 describe('inter-session helpers', () => {
+  it('asks for a silent reply to a report, except for a handoff', () => {
+    const report = childReport({ child: summary(), reason: 'done', last: 'All good.' });
+    expect(isAppNotification(report)).toBe(true);
+    expect(isAppNotification('Continue the work from the old session.')).toBe(false);
+    expect(notificationRule('orchestrator')).toContain(`exactly ${QUIET_REPLY}`);
+    expect(notificationRule('orchestrator')).toContain('suggest_next_steps');
+    expect(notificationRule('change master')).toContain('orchestrator asked for this work');
+    expect(notificationRule(null)).not.toContain('orchestrator asked');
+  });
+
+  it('does not report a silent reply as a session\'s last message', () => {
+    const items = [
+      { kind: 'assistant', id: 'a', at: NOW, text: 'Real result' },
+      { kind: 'assistant', id: 'b', at: NOW, text: QUIET_REPLY },
+    ] as TimelineItem[];
+    expect(lastAssistantText(items)).toBe('Real result');
+  });
   it('takes a session id or the link the app copies', () => {
     expect(sessionIdOf('abc-123')).toBe('abc-123');
     expect(sessionIdOf(' howlness://session/abc-123 ')).toBe('abc-123');
