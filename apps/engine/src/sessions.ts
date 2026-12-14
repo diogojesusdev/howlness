@@ -1482,7 +1482,7 @@ export class SessionHost {
         backend: 'pi',
         presetPrompt: preset.systemPromptAppend,
         emoji: emojiAllowed,
-        rename: renameAllowed,
+        rename: renameAllowed && !leadRole(record),
         ask: askAllowed,
         plan: planAllowed,
         nextSteps: nextStepsAllowed,
@@ -2092,7 +2092,7 @@ export class SessionHost {
     this.#saveMeta(record, meta);
     // The session is named after what it is doing, unless the user chose its name themselves.
     const name = goal ? shortTitle(input.title?.trim() || goal.objective) : '';
-    if (name && !record.titleEdited && record.title !== name) {
+    if (name && !record.titleEdited && !leadRole(record) && record.title !== name) {
       record.title = name;
       record.updatedAt = nowIso();
       this.#save();
@@ -2508,7 +2508,7 @@ export class SessionHost {
         backend: 'copilot',
         presetPrompt: this.preset(record.presetId, record.cwd, record.scopeId).systemPromptAppend,
         artifacts: mcp,
-        rename: mcp,
+        rename: mcp && !leadRole(record),
         emoji: mcp && !leadRole(record),
         notes: mcp,
         plan: mcp,
@@ -3386,7 +3386,7 @@ export class SessionHost {
         return;
       }
       case 'session_info_changed': {
-        if (event.name) {
+        if (event.name && !leadRole(record)) {
           record.title = event.name;
           record.updatedAt = nowIso();
           this.#save();
@@ -4428,6 +4428,7 @@ export class SessionHost {
   async rename(sessionId: string, title: string, options: { byUser?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (leadRole(record)) throw fail('An orchestrator or change master has no name to change: its role is its label.', 409);
     record.title = title.trim().slice(0, 120) || record.title;
     if (options.byUser) record.titleEdited = true;
     record.updatedAt = nowIso();

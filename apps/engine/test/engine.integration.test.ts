@@ -1204,6 +1204,7 @@ describe('engine and chat flows (mock provider)', () => {
     await expect(harness.api('POST', `/api/sessions/${first.session.id}/archive`, { archived: true })).rejects.toThrow(/always kept/);
     await expect(harness.api('DELETE', `/api/sessions/${first.session.id}`)).rejects.toThrow(/always kept/);
     expect(await sessionsOf()).toHaveLength(1);
+    await expect(harness.api('POST', `/api/sessions/${first.session.id}/rename`, { title: 'Mine' })).rejects.toThrow(/no name/);
 
     await harness.api('POST', `/api/sessions/${first.session.id}/forget`, {});
     expect(await sessionsOf()).toEqual([]);

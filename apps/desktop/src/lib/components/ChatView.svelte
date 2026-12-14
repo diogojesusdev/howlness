@@ -1289,11 +1289,14 @@ const kindLabel = $derived(session && !lead
             <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
           </span>
         {/if}
-        {#if renaming}
+        {#if lead}
+          <!-- A lead is known by its role, not by a name: nothing to show and nothing to rename. -->
+        {:else if renaming}
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
-          {#if session.emoji && !lead}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+          {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
+          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
         {/if}
         {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
@@ -1321,12 +1324,14 @@ const kindLabel = $derived(session && !lead
         <div class="hz-head-actions">
           <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
-            <IconButton icon="more" label={lead ? 'Rename or clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
+            <IconButton icon="more" label={lead ? 'Clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
-                <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
-                  <Icon name="pencil" size={14} />Rename…
-                </MenuItem>
+                {#if !lead}
+                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
+                    <Icon name="pencil" size={14} />Rename…
+                  </MenuItem>
+                {/if}
                 <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
                   <Icon name="link-2" size={14} />Copy link
                 </MenuItem>
@@ -1849,6 +1854,7 @@ const kindLabel = $derived(session && !lead
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-model), .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: 13px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.hl-title-edit) { flex: none; }
   .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }

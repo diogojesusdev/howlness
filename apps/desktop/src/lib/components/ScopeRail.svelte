@@ -14,6 +14,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
@@ -334,6 +335,7 @@ async function copySessionId(session: SessionSummary) {
 
 function startSessionRename(session: SessionSummary, shown: string) {
   menu = null;
+  if (leadRole(session)) return;
   renamingSession = session.id;
   renameSessionText = shown;
 }
@@ -629,7 +631,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
           {@render unreadMenuItem(session)}
-          {#if rename !== null}
+          {#if rename !== null && !leadRole(session)}
             <MenuItem onclick={() => startSessionRename(session, rename)}>
               <Icon name="pencil" size={14} />Rename…
             </MenuItem>
@@ -715,7 +717,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-            <span class="hz-sess-name">{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
+            <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
             {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if session.openspec}
@@ -742,6 +744,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-new-tag" title={`New answer, finished ${fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}`}>new</span>
       {:else}
         <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
+      {/if}
+      {#if !archived && !leadRole(session)}
+        <span class="hz-sess-pencil">
+          <IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, session.title || 'Untitled session')} />
+        </span>
       {/if}
       {@render sessionMenu(session, archived ? 'archived' : 'session', archived ? null : session.title || 'Untitled session')}
     {/if}
@@ -816,7 +823,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <span class="hz-swap">
             {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
             <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
-            <div class="ws-card-actions">{@render sessionMenu(session, 'session', shown)}</div>
+            <div class="ws-card-actions">
+              {#if !leadRole(session)}<IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
+              {@render sessionMenu(session, 'session', shown)}
+            </div>
           </span>
         {/if}
       </div>
@@ -1359,6 +1369,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
+  .hz-sess-pencil { flex: none; display: flex; align-self: center; opacity: 0; }
+  .hz-sess:hover .hz-sess-pencil, .hz-sess-pencil:focus-within { opacity: 1; }
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
   /* The ⋯ shows only on hover (or keyboard focus, or while its menu is open); it stays in the tab order and keeps its width. */
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { opacity: 1; color: var(--muted); }
