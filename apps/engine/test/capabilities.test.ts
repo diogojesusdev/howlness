@@ -24,7 +24,7 @@ const snapshot: CapabilitySnapshot = {
 describe('capability summary and detail', () => {
   it('names every CLI tool with its mode, the skills that are off, and the MCP servers, in a few lines', () => {
     const text = capabilitySummary(snapshot);
-    expect(text).toContain('kubectl read-only; aws off, not installed; gh read-only, accounts octocat, work-bot (active octocat; gh auth switch changes it); git read/write');
+    expect(text).toContain('kubectl read-only, contexts prod-eu, dev (default prod-eu; pass --context <name>, never kubectl config use-context); aws off, not installed; gh read-only, accounts octocat, work-bot (active octocat; gh auth switch changes it); git read/write');
     expect(text).toContain('Skills: 1 on; off: kubernetes');
     expect(text).toContain('jira on, kubernetes off');
     expect(text).toContain('request_capability');
@@ -34,7 +34,7 @@ describe('capability summary and detail', () => {
 
   it('lists the detail of one kind or of all, with states and no secrets', () => {
     const cli = capabilityDetail(snapshot, 'cli');
-    expect(cli).toContain('kubectl: read-only (default), installed, context prod-eu');
+    expect(cli).toContain('kubectl: read-only (default), installed, contexts prod-eu, dev (default prod-eu)');
     expect(cli).toContain('gh: read-only (default), installed, accounts octocat, work-bot (active octocat)');
     const none = capabilityDetail({ ...snapshot, cli: snapshot.cli.map((tool) => tool.id === 'gh' ? { ...tool, allowed: [] } : tool) }, 'cli');
     expect(none).toContain('gh: read-only (default), installed, no account allowed (all unticked)');

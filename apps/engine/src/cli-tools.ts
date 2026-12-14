@@ -77,17 +77,22 @@ export function cleanIdentityList(value: unknown): string[] | null {
 }
 
 /**
- * The identities sessions may use: the stored list filtered to the ones the tool still has, or every one of them when
- * nothing is stored (so a new machine starts with all of its GitHub accounts ticked). An empty stored list stays
- * empty: that is the user unticking every account, and it means none may be used.
+ * The identities sessions may use: the stored list filtered to the ones the tool still has. With nothing stored, a
+ * GitHub machine starts with all of its accounts ticked, while a tool given a `fallback` (the default kubeconfig
+ * context or AWS profile) starts with only that one, as before the list existed: a session never reaches another
+ * cluster or account until the user ticks it. An empty stored list stays empty: the user unticked everything.
  */
-export function resolveAllowedIdentities(stored: unknown, identities: readonly string[]): string[] {
-  if (stored === undefined || stored === null) return [...identities];
+export function resolveAllowedIdentities(stored: unknown, identities: readonly string[], fallback?: string | null): string[] {
+  const unset = (): string[] => (fallback === undefined ? [...identities] : fallback && identities.includes(fallback) ? [fallback] : []);
+  if (stored === undefined || stored === null) return unset();
   // A stored list that is not a list at all reads as "never set", so a corrupt setting never locks sessions out.
   const wanted = cleanIdentityList(stored);
-  if (wanted === null) return [...identities];
+  if (wanted === null) return unset();
   return wanted.filter((name) => identities.includes(name));
 }
+
+/** Tools whose identity has a default sessions start on (kubectl contexts, AWS profiles), unlike GitHub accounts. */
+export const usesDefaultIdentity = (noun: string): boolean => noun === 'context' || noun === 'profile';
 
 /**
  * What a `POST /api/cli-tools/:id` body may set, cleaned: the mode, the active identity (`selected`), and the
@@ -104,7 +109,7 @@ export function cliToolPatch(input: unknown): { patch: CliToolSetting } | { erro
   if (body.selected !== undefined) patch.selected = typeof body.selected === 'string' && body.selected.trim() ? body.selected.trim() : null;
   if (body.allowed !== undefined) {
     const allowed = cleanIdentityList(body.allowed);
-    if (allowed === null) return { error: 'allowed must be a list of account names.' };
+    if (allowed === null) return { error: 'allowed must be a list of names.' };
     patch.allowed = allowed;
   }
   return { patch };

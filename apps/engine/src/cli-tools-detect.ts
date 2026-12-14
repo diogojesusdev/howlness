@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CliToolIdentity, CliToolInstallInfo, CliToolInstallState, CliToolSetting, CliToolStatus } from '@howlness/protocol';
-import { CLI_TOOLS, cliToolMode, resolveAllowedIdentities, type CliToolDef } from './cli-tools.js';
+import { CLI_TOOLS, cliToolMode, resolveAllowedIdentities, usesDefaultIdentity, type CliToolDef } from './cli-tools.js';
 import { exec } from './exec.js';
 
 // ---------- finding a program ----------
@@ -188,7 +188,9 @@ async function authOf(def: CliToolDef, file: string, home: string): Promise<Foun
       return {
         auth: accounts.length ? 'ok' : 'none',
         authSummary: accounts.length ? `${accounts.length === 1 ? 'logged in as' : `${accounts.length} accounts, active`} ${active ?? accounts[0]!.user}` : 'not logged in (gh auth login)',
-        identities: accounts.map((item) => ({ id: item.user, label: item.user, detail: item.host })),
+        // The same user can be listed twice (a GH_TOKEN and a keyring login for one host): one row per account.
+        identities: accounts.filter((item, index) => accounts.findIndex((other) => other.user === item.user) === index)
+          .map((item) => ({ id: item.user, label: item.user, detail: item.host })),
         current: active,
       };
     }
@@ -321,7 +323,7 @@ export async function detectTool(
     authSummary: found.authSummary,
     identities: found.identities,
     selected,
-    allowed: resolveAllowedIdentities(settings?.[def.id]?.allowed, found.identities.map((item) => item.id)),
+    allowed: resolveAllowedIdentities(settings?.[def.id]?.allowed, found.identities.map((item) => item.id), usesDefaultIdentity(def.identityNoun) ? selected : undefined),
   };
 }
 

@@ -332,6 +332,13 @@ describe('which identities sessions may use', () => {
     expect(resolveAllowedIdentities(null, identities)).toEqual(identities);
   });
 
+  it('starts a context or profile list with only its default, so no other cluster or account is reached unticked', () => {
+    expect(resolveAllowedIdentities(undefined, identities, 'work-bot')).toEqual(['work-bot']);
+    expect(resolveAllowedIdentities(undefined, identities, null)).toEqual([]);
+    expect(resolveAllowedIdentities('corrupt', identities, 'gone')).toEqual([]);
+    expect(resolveAllowedIdentities(['octocat', 'old-user'], identities, 'work-bot')).toEqual(['octocat', 'old-user']);
+  });
+
   it('keeps the stored subset, drops one the tool no longer has, and keeps none when the user unticked all', () => {
     expect(resolveAllowedIdentities(['work-bot'], identities)).toEqual(['work-bot']);
     expect(resolveAllowedIdentities(['work-bot', 'ghost'], identities)).toEqual(['work-bot']);
@@ -357,8 +364,8 @@ describe('the CLI tools route', () => {
   });
 
   it('refuses an allowed list that is not a list of names, and a mode outside the three', () => {
-    expect(cliToolPatch({ allowed: 'octocat' })).toEqual({ error: 'allowed must be a list of account names.' });
-    expect(cliToolPatch({ allowed: [1] })).toEqual({ error: 'allowed must be a list of account names.' });
+    expect(cliToolPatch({ allowed: 'octocat' })).toEqual({ error: 'allowed must be a list of names.' });
+    expect(cliToolPatch({ allowed: [1] })).toEqual({ error: 'allowed must be a list of names.' });
     expect(cliToolPatch({ mode: 'sometimes' })).toEqual({ error: 'mode must be disabled, read-only or read-write.' });
   });
 });

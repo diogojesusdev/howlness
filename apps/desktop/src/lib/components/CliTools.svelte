@@ -2,7 +2,7 @@
 /**
  * The "CLI tools" tab of Customize: kubectl, aws, gh and git as things sessions can run in their shell, with the
  * mode the user allows for each (off, read-only, read/write), what is installed and signed in on this machine, which
- * context/profile/account sessions are told to use, and a one-click install for a missing tool. The engine enforces
+ * contexts/profiles/accounts sessions may use (and the default context or profile), and a one-click install for a missing tool. The engine enforces
  * the mode on every shell command (`cli-tools.ts`), so this page is the whole control.
  */
 import type { CliToolInstallState, CliToolMode, CliToolStatus } from '@howlness/protocol';
@@ -11,7 +11,6 @@ import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Select from '../ui/Select.svelte';
 import { api } from '../api';
 import { everyAccount, installCliTool, toggleAccount } from '../cliTools';
 import { store } from '../store.svelte';
@@ -62,6 +61,12 @@ async function pick(tool: CliToolStatus, selected: string): Promise<void> {
     tool.selected = before;
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
+}
+
+/** The default context or profile is one sessions may use, so making one the default ticks it as well. */
+async function makeDefault(tool: CliToolStatus, id: string, ids: string[]): Promise<void> {
+  if (!tool.allowed.includes(id)) await allow(tool, toggleAccount(tool.allowed, id, ids));
+  await pick(tool, id);
 }
 
 /** Ticks or unticks one account, or all of them: the list sessions may use is posted as it now stands. */
@@ -131,38 +136,37 @@ onMount(() => void load());
         <span class="ws-faint small" data-testid="cli-mode-hint">{modeHint(tool)}</span>
 
         {#if tool.installed && tool.identities.length > 0 && tool.identityNoun}
-          {#if tool.identityNoun === 'account'}
-            {@const ids = tool.identities.map((item) => item.id)}
-            <div class="cli-accounts" role="group" aria-label={`Accounts sessions may use for ${tool.name}`}>
-              <div class="cli-accounts-head">
-                <span class="ws-faint small">Accounts sessions may use{tool.allowed.length === 0 ? ' (none: every account is unticked)' : ''}</span>
-                <div class="cli-accounts-all">
-                  <Button size="sm" title="Tick every account" disabled={tool.allowed.length === ids.length} onclick={() => void allow(tool, everyAccount(ids))}>All</Button>
-                  <Button size="sm" title="Untick every account, so sessions are told none may be used" disabled={tool.allowed.length === 0} onclick={() => void allow(tool, [])}>None</Button>
-                </div>
-              </div>
-              <div class="cli-account-list">
-                {#each tool.identities as account (account.id)}
-                  <label class="cli-account">
-                    <input type="checkbox" class="cli-check" checked={tool.allowed.includes(account.id)}
-                      onchange={() => void allow(tool, toggleAccount(tool.allowed, account.id, ids))} />
-                    <span class="cli-account-name">{account.label}</span>
-                    {#if account.detail}<span class="ws-faint small cli-account-host">{account.detail}</span>{/if}
-                    {#if tool.selected === account.id}<span class="cli-account-active">active</span>{/if}
-                  </label>
-                {/each}
+          {@const ids = tool.identities.map((item) => item.id)}
+          {@const noun = tool.identityNoun}
+          {@const nouns = `${noun}s`}
+          {@const hasDefault = noun !== 'account'}
+          <div class="cli-accounts" role="group" aria-label={`${nouns[0]!.toUpperCase()}${nouns.slice(1)} sessions may use for ${tool.name}`}>
+            <div class="cli-accounts-head">
+              <span class="ws-faint small">{nouns[0]!.toUpperCase()}{nouns.slice(1)} sessions may use{tool.allowed.length === 0 ? ` (none: every ${noun} is unticked)` : ''}{hasDefault && tool.allowed.length > 1 ? `; they pass --${noun} to use one that is not the default` : ''}</span>
+              <div class="cli-accounts-all">
+                <Button size="sm" title={`Tick every ${noun}`} disabled={tool.allowed.length === ids.length} onclick={() => void allow(tool, everyAccount(ids))}>All</Button>
+                <Button size="sm" title={`Untick every ${noun}, so sessions are told none may be used`} disabled={tool.allowed.length === 0} onclick={() => void allow(tool, [])}>None</Button>
               </div>
             </div>
-          {:else}
-            <div class="cli-identity">
-              <span class="ws-faint small">Sessions use this {tool.identityNoun}</span>
-              <Select
-                ariaLabel={`Default ${tool.identityNoun} for ${tool.name}`}
-                options={tool.identities.map((item) => ({ value: item.id, label: item.label, hint: item.detail }))}
-                value={tool.selected ?? ''}
-                onchange={(next) => void pick(tool, next)} />
+            <div class="cli-account-list">
+              {#each tool.identities as account (account.id)}
+                <label class="cli-account">
+                  <input type="checkbox" class="cli-check" checked={tool.allowed.includes(account.id)}
+                    onchange={() => void allow(tool, toggleAccount(tool.allowed, account.id, ids))} />
+                  <span class="cli-account-name">{account.label}</span>
+                  <span class="cli-account-end">
+                    {#if account.detail}<span class="ws-faint small">{account.detail}</span>{/if}
+                    {#if tool.selected === account.id}
+                      <span class="cli-account-active" title={hasDefault ? `Sessions use this ${noun} when a command names none` : 'The account gh uses now'}>{hasDefault ? 'default' : 'active'}</span>
+                    {:else if hasDefault}
+                      <Button size="sm" class="cli-make-default" title={`Sessions use this ${noun} when a command names none (ticks it too)`}
+                        onclick={(event) => { event.preventDefault(); void makeDefault(tool, account.id, ids); }}>Make default</Button>
+                    {/if}
+                  </span>
+                </label>
+              {/each}
             </div>
-          {/if}
+          </div>
         {/if}
 
         {#if tool.installed && tool.path}<span class="cli-path ws-faint">{tool.path}</span>{/if}
@@ -194,7 +198,6 @@ onMount(() => void load());
   .cli-body { display: grid; gap: 6px; }
   .cli-modes { display: flex; gap: 4px; flex-wrap: wrap; }
   .cli-default { opacity: .6; }
-  .cli-identity { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .cli-accounts { display: grid; gap: 4px; }
   .cli-accounts-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .cli-accounts-all { display: flex; gap: 4px; }
@@ -203,7 +206,9 @@ onMount(() => void load());
   .cli-account:hover { background: var(--hover, rgba(255, 255, 255, .04)); }
   .cli-check { margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
   .cli-account-name { font: 12px var(--mono); }
-  .cli-account-host { margin-left: auto; }
+  .cli-account-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+  .cli-account :global(.cli-make-default) { visibility: hidden; }
+  .cli-account:hover :global(.cli-make-default), .cli-account :global(.cli-make-default:focus-visible) { visibility: visible; }
   .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok, #9ece6a); }
   .cli-path { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-install { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

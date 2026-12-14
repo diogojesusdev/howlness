@@ -30,7 +30,7 @@ import {
   setScopeCapability,
   setScopeCliMode,
 } from './capability-scope.js';
-import { CLI_TOOLS, cliToolDef, cliToolMode, resolveAllowedIdentities } from './cli-tools.js';
+import { CLI_TOOLS, cliToolDef, cliToolMode, resolveAllowedIdentities, usesDefaultIdentity } from './cli-tools.js';
 import { findBinary, lastDetectedTools } from './cli-tools-detect.js';
 import { listMcpServers, trustMcpServer } from './mcp.js';
 import { invalidateSkills, listSkills } from './skills.js';
@@ -76,6 +76,7 @@ export function capabilitySnapshot(
     cli: CLI_TOOLS.map((tool) => {
       const found = seen.get(tool.id);
       const identities = found?.identities.map((item) => item.id) ?? [];
+      const selected = found?.selected ?? cliTools?.[tool.id]?.selected ?? null;
       return {
         id: tool.id,
         name: tool.name,
@@ -83,11 +84,11 @@ export function capabilitySnapshot(
         defaultMode: tool.defaultMode,
         installed: findBinary(tool.binary) !== null,
         // What sessions are told to use: the user's pick when it still exists, else what the CLI itself uses now.
-        selected: found?.selected ?? cliTools?.[tool.id]?.selected ?? null,
+        selected,
         identityNoun: tool.identityNoun,
         overridden: scopeCliMode(scope, tool.id) !== null,
         identities,
-        allowed: resolveAllowedIdentities(cliTools?.[tool.id]?.allowed, identities),
+        allowed: resolveAllowedIdentities(cliTools?.[tool.id]?.allowed, identities, usesDefaultIdentity(tool.identityNoun) ? selected : undefined),
       };
     }),
     skills: listSkills(cwd, scope).map((skill) => ({
@@ -116,19 +117,26 @@ export function capabilitySnapshot(
 
 const modeWord = (mode: string): string => (mode === 'disabled' ? 'off' : mode === 'read-write' ? 'read/write' : mode);
 
+/** How a session moves between the identities it may use, per kind; said only when more than one is allowed. */
+const SWITCH_HINT: Record<string, string> = {
+  account: 'gh auth switch changes it',
+  context: 'pass --context <name>, never kubectl config use-context',
+  profile: 'pass --profile <name>',
+};
+
 /**
- * The GitHub accounts sessions may use, in words: every account the user left ticked, and which one is active, so the
- * agent knows it can `gh auth switch` between them. Empty for tools whose identity sessions do not switch themselves
- * (kubectl contexts, AWS profiles): their wording stays as it was.
+ * The identities sessions may use, in words: every GitHub account, kubeconfig context or AWS profile the user left
+ * ticked, and which one is active (GitHub) or the default (the others), so the agent knows it may use each of them.
  */
 function accountNote(tool: CapabilitySnapshot['cli'][number], withHint = false): string {
-  if (tool.identityNoun !== 'account' || !tool.installed) return '';
+  const noun = tool.identityNoun;
+  if (!SWITCH_HINT[noun] || !tool.installed) return '';
   if (!tool.identities.length) return '';
-  if (!tool.allowed.length) return 'no account allowed (all unticked)';
-  const plural = tool.allowed.length === 1 ? 'account' : 'accounts';
+  if (!tool.allowed.length) return `no ${noun} allowed (all unticked)`;
+  const plural = tool.allowed.length === 1 ? noun : `${noun}s`;
   const notes = [
-    tool.selected && tool.allowed.includes(tool.selected) ? `active ${tool.selected}` : '',
-    withHint && tool.allowed.length > 1 ? 'gh auth switch changes it' : '',
+    tool.selected && tool.allowed.includes(tool.selected) ? `${noun === 'account' ? 'active' : 'default'} ${tool.selected}` : '',
+    withHint && tool.allowed.length > 1 ? SWITCH_HINT[noun] : '',
   ].filter(Boolean);
   return `${plural} ${tool.allowed.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`;
 }
