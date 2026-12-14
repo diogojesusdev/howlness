@@ -408,7 +408,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       name: 'suggest_next_steps',
       label: 'Suggest next steps',
       description:
-        `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply only when the user has a real choice or a decision only they can take, and the steps are genuine alternatives; never to restate a plan you will carry out yourself, for a single obvious step you can just do, or alongside a question in your text. `
+        `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply when your answer ends with a question for the user or points at actions they could take next (each answer or action becomes a button); not for a step you will carry out yourself or when there is nothing for the user to decide. `
         + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
         + describeNextActions()

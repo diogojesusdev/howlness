@@ -6,10 +6,10 @@ export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the 
   + 'carry out that work goes to it instead, with ask: "parent" (it can answer; if it cannot, the user is asked). '
   + 'Never end a turn by saying you are blocked or need clarification.';
 
-export const NEXT_STEPS_GUIDANCE = 'Use suggest_next_steps before your final reply only when the user has a real choice to make or a decision only they can take: '
-  + 'the buttons must be genuine alternatives, and the user gets them instead of having to type the request. '
-  + 'Never use it when your reply already says what you will do next, to restate your own plan, for a single obvious step you can simply do, '
-  + 'or together with a question to the user in your text. Write your full answer as usual: the call does not replace it.';
+export const NEXT_STEPS_GUIDANCE = 'When your reply ends by pointing the user at something they could do next, offer it with suggest_next_steps before your final reply, so they click instead of typing the request: '
+  + 'a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"), or follow-up actions you only mention ("Next: run code review and code quality" becomes one button each). '
+  + 'Do not use it when you will simply carry out the next step yourself, or when there is nothing for the user to decide. '
+  + 'Write your full answer as usual, question included: the call does not replace it.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',

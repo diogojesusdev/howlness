@@ -137,12 +137,11 @@ describe('contextHeader', () => {
 
 describe('next steps guidance', () => {
   it('limits the buttons to real choices and keeps the full answer', () => {
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/real choice/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/genuine alternatives/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/already says what you will do next/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/restate your own plan/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/question to the user/);
-    expect(NEXT_STEPS_GUIDANCE).toMatch(/full answer as usual/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/question you ask them/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/follow-up actions you only mention/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/carry out the next step yourself/);
+    expect(NEXT_STEPS_GUIDANCE).toMatch(/question included/);
+    expect(NEXT_STEPS_GUIDANCE).not.toMatch(/together with a question/);
   });
 
   it('reaches the final prompt of a PI session', () => {

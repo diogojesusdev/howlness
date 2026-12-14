@@ -59,11 +59,14 @@ import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { repoStatus } from './git.js';
-import { contextHeader, harnessBlock, harnessSections, type RepoContext } from './prompts.js';
+import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
+
+/** A Copilot session gets the next-steps guidance again with every this-many-th prompt. */
+const NEXT_STEPS_REMINDER_EVERY = 4;
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
@@ -353,6 +356,8 @@ interface LiveSession {
   canPlan?: boolean;
   /** False when the preset leaves out suggest_next_steps: a leaked block of it is then hidden, never made into buttons. */
   canSuggest?: boolean;
+  /** Copilot prompts since the next-steps guidance last travelled with one: the CLI forgets it in a long chat. */
+  promptsSinceGuidance?: number;
   /**
    * The app already asked the model to call a tool it wrote out as text (see #recoverLeakedCalls): once per prompt, as
    * with the plan nudge, so a model that keeps doing it does not loop.
@@ -2523,7 +2528,14 @@ export class SessionHost {
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
       if (process.env.HOWLNESS_DEBUG) console.error(`[session] harness instructions (copilot)\n${sections.join('\n\n')}`);
       record.copilotGreeted = true;
+      live.promptsSinceGuidance = 0;
       this.#save();
+    } else if (record.backend === 'copilot' && live.canSuggest !== false && this.#engineUrl() !== null) {
+      live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
+      if (live.promptsSinceGuidance >= NEXT_STEPS_REMINDER_EVERY) {
+        prompt = `<reminder>${NEXT_STEPS_GUIDANCE}</reminder>\n\n${prompt}`;
+        live.promptsSinceGuidance = 0;
+      }
     }
     const images = await this.#imagesOf(attachments);
     live.lastPrompt = text;
