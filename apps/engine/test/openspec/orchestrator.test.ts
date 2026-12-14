@@ -318,7 +318,9 @@ describe('the change master', () => {
     expect(text).toMatch(/^You are the change master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
     for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_orchestrator', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
-    expect(text).toContain('Never edit files, commit, push');
+    expect(text).toContain('Avoid editing files yourself');
+    expect(text).toContain('you may make a small edit');
+    expect(text).not.toContain('Never edit files');
     expect(text).not.toContain('jira_get_issue');
     expect(changeMasterInstruction(info, 'harden-auth', { tools: true, jira: true })).toContain('jira_get_issue');
     const copilot = changeMasterInstruction(info, 'harden-auth', { tools: false });
