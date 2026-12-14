@@ -113,9 +113,14 @@ async function loadGit(force = false) {
   }
 }
 
+// Only a different folder empties the list: coming back to the tab keeps what is shown and refreshes it in place.
+$effect(() => {
+  scopeKey;
+  untrack(() => { git = null; });
+});
+
 $effect(() => {
   const id = scopeKey;
-  git = null;
   if (!id || store.tab !== 'workspace') return;
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;

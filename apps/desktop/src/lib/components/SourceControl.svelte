@@ -1,3 +1,7 @@
+<script module lang="ts">
+  const seen = new Map<string, unknown[]>();
+</script>
+
 <script lang="ts">
 import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo } from '@howlness/protocol';
@@ -44,7 +48,8 @@ async function loadChange(name: string, id: string, isCurrent: () => boolean) {
   try {
     const data = await api.cachedGet<{ columns: ChangeColumn[] }>(`/api/scopes/${id}/openspec/changes/${encodeURIComponent(name)}/git`, POLL_MS);
     if (!isCurrent()) return;
-    columns = data.columns;
+    seen.set(`${id}/${name}`, data.columns);
+    if (JSON.stringify(data.columns) !== JSON.stringify(columns)) columns = data.columns;
     error = null;
   } catch (cause) {
     if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
@@ -54,7 +59,8 @@ async function loadChange(name: string, id: string, isCurrent: () => boolean) {
 $effect(() => {
   const name = change;
   const id = scopeId;
-  columns = null;
+  // Re-opening the tab shows the last columns at once and refreshes them in place.
+  columns = name && id ? (seen.get(`${id}/${name}`) as ChangeColumn[] | undefined) ?? null : null;
   error = null;
   if (!name || !id) return;
   let live = true;
