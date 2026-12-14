@@ -1,6 +1,6 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import LeadCard from '../components/LeadCard.svelte';
-import { findChangeMaster, leadRole } from '../orchestration';
+import { findChangeMaster, launchedSessions, leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { groupVisible, pickedChange } from './changePick';
@@ -103,6 +103,11 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   const byChange = new Map<string, SessionSummary[]>();
   const other: SessionSummary[] = [];
   const byId = new Map(everySession.map((session) => [session.id, session]));
+  // A session a change master launched is drawn once, in that master's "Launched by the change master" block: an
+  // untagged one (a Developer session, say) must not show again under "Other".
+  const underMaster = new Set(ofScope
+    .filter((session) => leadRole(session) === 'change master' && !session.archivedAt)
+    .flatMap((master) => launchedSessions(master, everySession).map((session) => session.id)));
   for (const session of sessions) {
     // A lead is a card (the change master's, the orchestrator's), never a row.
     if (leadRole(session)) continue;
@@ -111,7 +116,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     if (owner && leadRole(owner)) continue;
     const change = (owner ?? session).openspec?.change;
     if (!change) {
-      other.push(session);
+      if (!underMaster.has(session.id)) other.push(session);
       continue;
     }
     byChange.set(change, [...(byChange.get(change) ?? []), session]);
