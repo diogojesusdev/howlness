@@ -74,7 +74,7 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 |---|---|---|
 | Streaming text, thinking | ✅ | `agent_message_chunk`, `agent_thought_chunk` |
 | Tool cards (title/args/status/result/diff) | ✅ | `tool_call`, `tool_call_update`; diff blocks become text |
-| Approval cards (once/session/always/deny) | ✅ | `session/request_permission`; our policy classifies first; deny patterns and sensitive paths still apply; decisions map to options |
+| Approval cards (once/session/always/deny) | ✅ | `session/request_permission`; our policy classifies first; deny patterns and sensitive paths still apply; decisions map to options. The CLI ends the whole turn after any refused call ("Operation cancelled by user"), so a turn howlness refused ends as an error naming each refused call and why |
 | Questions (choice cards) | ✅ CLI ≥ 1.0.115 | `elicitation/create` form → our question card; a typed answer outside the choices is sent as typed, since Copilot treats choices as suggestions. On 1.0.92 the model asks in prose and the next message continues. Capability is advertised, so newer CLIs work with no code change |
 | Stop | ✅ | `session/cancel`, cancelled message, edit-and-resend |
 | Queued messages, send-now | ✅ | app-owned queue; send-now cancels the turn and starts the next |

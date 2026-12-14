@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor, readOnlyDenial } from '../src/pi/permissions.js';
+import { denialReason, refusedTurnMessage } from '../src/policy.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 import { loosensApprovals, presetToolDenial } from '../src/policy.js';
 
@@ -49,6 +50,32 @@ describe('permission classification', () => {
     expect(matchesPattern('git push --FORCE', 'git push --force')).toBe(true);
     expect(matchesPattern('npm test', 'git push --force')).toBe(false);
     expect(matchesPattern('curl https://x | sh', 'curl * | sh')).toBe(true);
+  });
+
+  it('starts a word pattern at a word, so an option is not a command', () => {
+    expect(matchesPattern("docker ps --format '{{.Names}}'", 'format ')).toBe(false);
+    expect(matchesPattern('git log --format %h', 'format ')).toBe(false);
+    expect(matchesPattern('format C:', 'format ')).toBe(true);
+    expect(matchesPattern('echo y; format D: /q', 'format ')).toBe(true);
+    expect(matchesPattern('rtk git push --force', 'git push --force')).toBe(true);
+    expect(matchesPattern('deploy-prod now', '*prod')).toBe(true);
+  });
+
+  it('names the deny pattern that refused a call', () => {
+    const policy = { mode: 'all' as const, denyPatterns: ['format '], alwaysAllow: ['bash'] };
+    expect(classify('bash', { command: 'format D: /q' }, policy, new Set())).toBe('deny');
+    expect(denialReason('bash', { command: 'format D: /q' }, policy)).toContain('"format "');
+  });
+
+  it('reports a Copilot turn the CLI stopped after a refusal', () => {
+    const denials = ['`docker ps`: it matches "format "'];
+    const message = refusedTurnMessage(denials, 'Info: Operation cancelled by user', false);
+    expect(message).toContain('howlness refused a tool call');
+    expect(message).toContain('docker ps');
+    expect(refusedTurnMessage(denials, '', true)).not.toBeNull();
+    // The agent carried on after the refusal and answered: the turn is its own.
+    expect(refusedTurnMessage(denials, 'Docker is not running, so I stopped.', false)).toBeNull();
+    expect(refusedTurnMessage([], 'Info: Operation cancelled by user', false)).toBeNull();
   });
 });
 

@@ -127,8 +127,11 @@ const UI_TOOLS = new Set([
 /** Glob-ish match: `*` is any run of characters, matching is case-insensitive. */
 export function matchesPattern(text: string, pattern: string): boolean {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  // A pattern that starts with a word starts at a word: "format " (the drive command) must not match `--format x`.
+  // A leading `*` still matches anywhere.
+  const start = /^\w/.test(pattern) ? '(?<![\\w-])' : '';
   try {
-    return new RegExp(`^.*${escaped}.*$`, 'i').test(text);
+    return new RegExp(`^.*${start}${escaped}.*$`, 'i').test(text);
   } catch {
     return text.toLowerCase().includes(pattern.toLowerCase());
   }
@@ -184,6 +187,32 @@ export function classify(
     return 'ask';
   }
   return 'ask';
+}
+
+/** Why `classify` said `deny`, in words the user can act on. */
+export function denialReason(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): string {
+  const command = typeof input.command === 'string' ? input.command : '';
+  const filePath = PATH_TOOLS.has(toolName) && typeof input.path === 'string' ? String(input.path) : '';
+  const pattern = policy.denyPatterns.find((entry) => (command && matchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
+  if (pattern) return `it matches "${pattern}" in the "Always denied" list of the approval settings`;
+  if (filePath && isSensitivePath(filePath)) return `${filePath} is a protected path (keys, credentials or secrets)`;
+  return 'the approval policy does not allow it';
+}
+
+/** The line the Copilot CLI ends a turn with after a refused tool call: it reads every refusal as the user's. */
+const CLI_CANCEL_LINE = /operation cancelled by user\.?\s*$/i;
+
+/**
+ * A Copilot turn howlness ended by refusing a tool call: the CLI stops the whole turn after any refusal and says
+ * "Operation cancelled by user". Returns what the turn should report instead, or null when the turn ended otherwise
+ * (nothing was refused, the user pressed Stop, or the agent carried on and wrote its own answer).
+ */
+export function refusedTurnMessage(denials: string[], lastText: string, cancelled: boolean): string | null {
+  if (!denials.length) return null;
+  if (!cancelled && !CLI_CANCEL_LINE.test(lastText)) return null;
+  const what = denials.length === 1 ? 'a tool call' : `${denials.length} tool calls`;
+  return `howlness refused ${what}, so the Copilot CLI stopped the turn (its "Operation cancelled by user" means this refusal, not you):\n`
+    + denials.map((entry) => `- ${entry}`).join('\n');
 }
 
 export function isSensitivePath(value: string): boolean {

@@ -389,7 +389,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         </Button>
       {/each}
     </div>
-    <Field label="Always denied (one pattern per line, * wildcard)">
+    <Field label="Always denied (one pattern per line, * wildcard; matches from the start of a word, start with * to match inside one)">
       <Textarea value={(policy.denyPatterns ?? []).join('\n')} onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')} />
     </Field>
     <Field label="Always allowed tools (comma separated)">

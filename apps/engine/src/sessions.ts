@@ -136,7 +136,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, type ReadOnlyScope } from './policy.js';
+import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -385,6 +385,8 @@ interface LiveSession {
   creditsSeen?: number;
   /** Who stops the turn: set by `abort` before it settles, so a deliberate stop is not read as a lost turn. */
   stopBy?: 'user' | 'apply-now';
+  /** Tool calls howlness refused in the running Copilot turn, each with why: the CLI stops a turn after a refusal. */
+  turnDenials?: string[];
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -2656,11 +2658,26 @@ export class SessionHost {
     try {
       const result = await session.prompt(prompt, images);
       if (!live.running) return;
+      const blocked = this.#blockedTurn(live, result.stopReason === 'cancelled');
+      if (blocked) {
+        this.#failRun(live, new Error(blocked));
+        return;
+      }
       this.#settle(live, result.stopReason === 'cancelled');
     } catch (error) {
       if (!live.running) return;
       this.#failRun(live, error);
     }
+  }
+
+  /**
+   * The CLI ended this turn because howlness refused a tool call: the turn failed, with the refusals as its reason,
+   * so the thread and the lead that launched the session hear why instead of "Operation cancelled by user".
+   * A Stop the user pressed is theirs, not a refusal.
+   */
+  #blockedTurn(live: LiveSession, cancelled: boolean): string | null {
+    if (live.stopBy) return null;
+    return refusedTurnMessage(live.turnDenials ?? [], live.lastText, cancelled);
   }
 
   /** Starts the clock of a turn: its queue wait and start-up are known by now, the rest accrues from events. */
@@ -2678,6 +2695,7 @@ export class SessionHost {
     });
     live.turn = clock;
     live.turnWork = { started: 0, messaged: 0, planned: false };
+    live.turnDenials = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
     if (start?.from !== 'app' && start?.from !== 'internal') {
       live.planNudged = false;
@@ -3724,6 +3742,7 @@ export class SessionHost {
       );
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${denial}`);
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
     }
@@ -3739,11 +3758,13 @@ export class SessionHost {
       return 'allow_once';
     }
     if (decision === 'deny') {
+      const reason = denialReason(toolName, args, policy);
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
       this.#hub.publish({
         type: 'notice',
         sessionId: live.record.id,
         level: 'warn',
-        text: `The approval policy blocked this tool (${toolName}).`,
+        text: `The approval policy blocked this tool (${toolName}): ${reason}.`,
       });
       return 'deny';
     }
