@@ -182,10 +182,10 @@ const reviewsByScope = $derived.by(() => {
 const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.internal === true) ?? null);
 
 /** The repos and folders the rail lists, in the user's order: the app's own folder is not one of them. */
-const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal).length);
+const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background).length);
 
 const scopes = $derived.by(() => {
-  const list = (store.app?.scopes ?? []).filter((scope) => !scope.internal);
+  const list = (store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background);
   if (!query.trim()) return list;
   return list.filter((scope) => matches(`${scope.label} ${scope.host ?? ''} ${scope.repo ?? ''} ${scope.path}`)
     || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title))

@@ -154,7 +154,7 @@ export class ScopeStore {
     return path.join(paths.worktrees(), scope.id, slug);
   }
 
-  add(input: { kind: ScopeKind; host?: string; repo?: string; path?: string; label?: string }): Scope {
+  add(input: { kind: ScopeKind; host?: string; repo?: string; path?: string; label?: string; background?: boolean }): Scope {
     if (input.kind === 'repo') {
       const host = String(input.host ?? '').trim().toLowerCase();
       const repo = String(input.repo ?? '').trim().replace(/\.git$/, '');
@@ -162,7 +162,7 @@ export class ScopeStore {
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw fail('repo must look like owner/name');
       const id = scopeIdOf({ kind: 'repo', host, repo });
       const existing = this.#find(id);
-      if (existing) return this.#decorate(existing);
+      if (existing) return this.#decorate(this.#reveal(existing, input.background));
       const scope: Scope = {
         id,
         kind: 'repo',
@@ -171,6 +171,7 @@ export class ScopeStore {
         label: repo.split('/').pop() ?? repo,
         path: this.clonePath(host, repo),
         addedAt: new Date().toISOString(),
+        ...(input.background ? { background: true } : {}),
       };
       this.#push(scope);
       return this.#decorate(scope);
@@ -187,16 +188,25 @@ export class ScopeStore {
     if (!stat.isDirectory()) throw fail(`Not a folder: ${dir}`);
     const id = scopeIdOf({ kind: 'folder', path: dir });
     const existing = this.#find(id);
-    if (existing) return this.#decorate(existing);
+    if (existing) return this.#decorate(this.#reveal(existing, input.background));
     const scope: Scope = {
       id,
       kind: 'folder',
       label: input.label?.trim() || path.basename(dir) || dir,
       path: dir,
       addedAt: new Date().toISOString(),
+      ...(input.background ? { background: true } : {}),
     };
     this.#push(scope);
     return this.#decorate(scope);
+  }
+
+  /** Adding a background scope by hand makes it a normal workspace; the app re-adding it changes nothing. */
+  #reveal(scope: Scope, background?: boolean): Scope {
+    if (background || !scope.background) return scope;
+    delete scope.background;
+    this.#save();
+    return scope;
   }
 
   #push(scope: Scope): void {

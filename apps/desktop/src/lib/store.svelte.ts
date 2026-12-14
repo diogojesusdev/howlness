@@ -305,7 +305,7 @@ class Store {
   async openRememberedScope(): Promise<void> {
     const lastScope = localStorage.getItem('howlness.scope');
     const scope = this.app?.scopes.find((s) => s.id === lastScope)
-      ?? this.app?.scopes.find((s) => !s.internal)
+      ?? this.app?.scopes.find((s) => !s.internal && !s.background)
       ?? null;
     if (scope) await this.selectScope(scope.id);
     else this.loading = false;
@@ -1941,7 +1941,7 @@ class Store {
     await api.del(`/api/scopes/${id}`);
     await this.refreshState();
     if (this.scopeId === id) {
-      const next = this.app?.scopes.find((scope) => !scope.internal) ?? null;
+      const next = this.app?.scopes.find((scope) => !scope.internal && !scope.background) ?? null;
       if (next) await this.selectScope(next.id);
       else {
         this.scopeId = null;

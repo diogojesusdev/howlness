@@ -552,6 +552,7 @@ export class TargetRepos {
 
   /** The store's configured repos, as the setup card shows them. */
   workspace(scope: Scope): WorkspaceRepos {
+    this.#adopt(this.#deps.settings.repos(scope.id));
     return workspaceReposOf(scope, this.#deps.scopes(), this.#deps.settings.repos(scope.id));
   }
 
@@ -602,6 +603,14 @@ export class TargetRepos {
   /** Forgets the selections of changes that are no longer in the store. */
   prune(scope: Scope, known: Set<string>): void {
     this.#deps.settings.pruneChangeRepos(scope.id, known);
+  }
+
+  /** A listed repo or folder the app does not know yet becomes a background scope (not a workspace); one that cannot be added stays unset. */
+  #adopt(targets: RepoTarget[]): void {
+    for (const target of targets) {
+      if (scopeOfTarget(target, this.#deps.scopes())) continue;
+      try { this.#deps.addScope(target); } catch { /* the row keeps saying why it is not usable */ }
+    }
   }
 
   #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
@@ -682,6 +691,7 @@ export class TargetRepos {
     const prs = options.prs !== false;
     const single = !scope.openspec?.storeId;
     const picked = single ? [] : this.selected(scope, change.name);
+    this.#adopt(picked);
     const { branch, source } = this.branchOf(change);
     const planned = single
       ? [this.#selfPlan(scope, root)]
@@ -711,6 +721,7 @@ export class TargetRepos {
   async prepare(scope: Scope, root: string, change: ChangeRef): Promise<PrepareReposResult> {
     const { branch } = this.branchOf(change);
     const single = !scope.openspec?.storeId;
+    if (!single) this.#adopt(this.selected(scope, change.name));
     const planned = single ? [this.#selfPlan(scope, root)] : this.selected(scope, change.name).map((target) => this.#plan(target, scope, root));
     const results: PrepareReposResult['results'] = [];
     for (const target of planned) {

@@ -35,6 +35,16 @@ describe('the app\'s own folder', () => {
     expect(store.list().find((scope) => scope.id === folder.id)!.internal).toBeUndefined();
   });
 
+  it('keeps a code repo the app added in the background until the user adds it by hand', async () => {
+    const { ScopeStore } = await import('../src/scopes.js');
+    const store = new ScopeStore();
+    const added = store.add({ kind: 'folder', path: dataDir, background: true });
+    expect(added.background).toBe(true);
+    expect(store.add({ kind: 'folder', path: dataDir, background: true }).background).toBe(true);
+    expect(store.add({ kind: 'folder', path: dataDir }).background).toBeUndefined();
+    expect(new ScopeStore().list().find((scope) => scope.id === added.id)!.background).toBeUndefined();
+  });
+
   it('is recognised by its path, so a scopes.json with a "Scratch" workspace needs no migration', async () => {
     const { paths } = await import('../src/paths.js');
     const { scopeIdOf, ScopeStore } = await import('../src/scopes.js');

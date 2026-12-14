@@ -79,6 +79,8 @@ export interface Scope {
    * or picks, and it has no orchestrator. Derived from the folder's path, never stored.
    */
   internal?: boolean;
+  /** Added by the app so an OpenSpec change can use a code repo: not listed as a workspace. Adding it by hand clears this. */
+  background?: boolean;
 }
 
 /** The app's clone of a repo scope: being fetched (or waiting its turn), failed with a readable error, or on disk. */

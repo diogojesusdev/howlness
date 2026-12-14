@@ -79,8 +79,8 @@ export function registerOpenSpec(
     scopes: () => deps.scopes.list(),
     scope: (id) => deps.scopes.get(id),
     addScope: (target) => (target.kind === 'repo'
-      ? deps.scopes.add({ kind: 'repo', host: target.host, repo: target.repo })
-      : deps.scopes.add({ kind: 'folder', path: target.path })),
+      ? deps.scopes.add({ kind: 'repo', host: target.host, repo: target.repo, background: true })
+      : deps.scopes.add({ kind: 'folder', path: target.path, background: true })),
     worktreePath: (scope, slug) => deps.scopes.worktreePath(scope, slug),
     ensureCwd: (scope) => deps.scopes.ensureCwd(scope),
     prFor: deps.prFor,
