@@ -111,7 +111,8 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     if (files.archived) throw new HttpError(409, 'The change is archived.');
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
-    const start = (step: RemoteEnvStep | null) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false } : {})
+    // `userDefaults`: a cluster Link/Unlink session runs on the Settings defaults, not the Feature env stage's saved model, effort or context.
+    const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
           throw new HttpError(409, `The ${FEATURE_ENV_STAGE} stage is off for this folder: turn it on in the OpenSpec settings first.`);
@@ -127,7 +128,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       if (!link || named(link.from) !== named(input.from) || named(link.to) !== named(input.to)) throw new HttpError(409, 'That link changed: reload the environment');
       if (link.type !== 'configmap') throw new HttpError(409, 'Only a cluster setting is changed by a session: file links have their own Link and Unlink buttons.');
       if (input.kind === 'unlink' && !link.unlinkValue) throw new HttpError(409, 'This link has no value to go back to.');
-      return start(clusterLinkStep(context, link, input.kind));
+      return start(clusterLinkStep(context, link, input.kind), true);
     }
     if (input.kind === 'refresh') {
       const links = manifest.links.filter((link) => link.type === 'configmap' && (input.link === undefined || manifest.links.indexOf(link) === Number(input.link)));

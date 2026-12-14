@@ -334,7 +334,17 @@ export class StageRunner {
     schema: OpenSpecSchemaInfo,
     id: unknown,
     stageName: string,
-    input: StageStartInput & { launchedBy?: string | null; title?: string | null; coordinated?: boolean } = {},
+    input: StageStartInput & {
+      launchedBy?: string | null;
+      title?: string | null;
+      coordinated?: boolean;
+      /**
+       * Start on the user's own defaults from Settings: the stage tier, the saved stage choices and the
+       * request's model, effort and context are left out, so the session host falls back exactly as it
+       * does for a new session (default model, then last used; effort; context size). The preset stays.
+       */
+      userDefaults?: boolean;
+    } = {},
   ): Promise<SessionSummary> {
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
@@ -363,10 +373,12 @@ export class StageRunner {
       kind: 'work',
       prompt,
       presetId: plan.presetId,
-      model: plan.model,
-      thinking: plan.thinking,
-      ...(plan.contextTier !== undefined ? { contextTier: plan.contextTier } : {}),
-      ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit } : {}),
+      ...(input.userDefaults === true ? {} : {
+        model: plan.model,
+        thinking: plan.thinking,
+        ...(plan.contextTier !== undefined ? { contextTier: plan.contextTier } : {}),
+        ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit } : {}),
+      }),
       skills: plan.skill ? [plan.skill] : [],
       openspec: { change: plan.change, stage: stage.name },
       // A check started from the UI is reported to the change's master when it ends, as if the master had launched it.
