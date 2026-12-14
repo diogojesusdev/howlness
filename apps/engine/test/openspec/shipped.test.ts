@@ -61,7 +61,7 @@ describe('shipped stages (5.4)', () => {
     expect(matches).toHaveLength(1);
     expect(matches[0]).toMatchObject({ custom: 'scope', task: 'My own scan of {change}.' });
     expect(state.shipped('scope_c')[0]).toMatchObject({ enabled: true, replaced: true });
-    expect(shippedStageDefs({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [], shippedStages: { SonarQube: true } }, ['sonarqube'])).toEqual([]);
+    expect(shippedStageDefs({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], shippedStages: { SonarQube: true } }, ['sonarqube'])).toEqual([]);
   });
 
   it('drops unknown or malformed shipped choices from a hand-edited file', () => {

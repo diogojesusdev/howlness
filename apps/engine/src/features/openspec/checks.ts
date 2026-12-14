@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, STAGES, stageByName, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+import { actionClashes, actionEnabled, actionWaitText, clashText, STAGES, stageByName, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
 
 /**
  * The code checks of a change (the stages flagged `check`: Code review and
@@ -103,13 +103,16 @@ export function checkStates(
   order: unknown = [],
   checks: string[] = CODE_CHECKS,
   stages: StageDef[] = STAGES,
+  queued: string[] = [],
 ): CheckState[] {
   if (!change || change.allDone || change.step < 3) return [];
   const live = sessions.filter((session) => !session.archivedAt);
   const runs = stageRuns(live.map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) })));
   const last = lastFinishedRuns(sessions);
+  // Checks run one at a time: while one runs or waits in the queue, the others cannot start by hand.
+  const busyNames = new Set([...runs.keys(), ...queued]);
   return orderChecks(order, checks).map((name) => {
-    const busy = actionClashes(name, runs);
+    const busy = actionClashes(name, busyNames, checks);
     const enabled = actionEnabled(name, change, busy, stages);
     const running = runs.get(name);
     const run = actionRunState(name, last.get(name) ?? null, codeChanges, checks) as CheckRun;
@@ -118,7 +121,7 @@ export function checkStates(
       icon: stageByName(name, stages)?.icon ?? null,
       run,
       enabled,
-      waitText: enabled ? null : running ? `${name} is already running` : busy ? 'waits until the other sessions of this change finish' : actionWaitText(name, change, stages),
+      waitText: enabled ? null : running ? `${name} is already running` : queued.includes(name) ? `${name} is queued: it starts when the check before it finishes` : busy ? clashText(name, busyNames, checks) : actionWaitText(name, change, stages),
       running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
     };
   });

@@ -556,11 +556,14 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   `. :(exclude)openspec` (the last commit on the current branch that touched code) and the mtime of every file
   `git status --porcelain -z --untracked-files=all` lists outside `openspec/` (a deleted file counts by its
   folder's mtime). A folder that is not a git repo reports why and its checks never go stale. Routes:
-  `GET /changes/:change/checks` → `ChecksReport { checks, order, sequential, code, queued }`,
-  `POST /changes/:change/checks { names, sequential }` → `ChecksRunResult { started, queued, refused }`; the order
-  and mode are per-scope settings (`checkOrder`, `checkSequential`, through `PUT /settings`). Sequential runs start
-  the next check when the previous one's turn ends `done` (from `run.end`); a failed or stopped one drops the rest.
-  The queue is in memory: an engine restart drops it. The strip polls every 8 s while visible, because code can
+  `GET /changes/:change/checks` → `ChecksReport { checks, order, code, queued }`,
+  `POST /changes/:change/checks { names }` → `ChecksRunResult { started, queued, refused }`; the order is a
+  per-scope setting (`checkOrder`, through `PUT /settings`). The checks never run side by side (one can change the
+  code another reads, which would leave the first one out of date): a run starts the first check and queues the
+  rest, and the next one starts when the previous one's turn ends `done` (from `run.end`); a failed or stopped one
+  drops the rest. While a check runs or waits in the queue, no other check can start (`actionClashes`, 409). The
+  strip shows "running" and "queued #n" next to the chips. The queue is in memory: an engine restart drops it.
+  The strip polls every 8 s while visible, because code can
   change without anything under `openspec/` moving. Phase 4.1 adds target repos as more `CodeChange` sources
   through `RunnerDeps.codeChanges`.
 - **Chat header (3.9):** `ChatView` got a generic `head` snippet prop (rendered under the chips; the second extra
@@ -596,9 +599,9 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
   the folder's list. A per-scope registry was rejected: two folders may define different stages with one name.
 - **Gates of a non-built-in stage** (`extraStageMinStep`): a check needs code (tasks.md, step ≥ 3); otherwise a
   Propose stage needs the proposal (≥ 1), an Apply stage tasks.md (≥ 3), an Archive stage every task done (≥ 4).
-  Clashes are the built-in rule (one session per stage; Archive alone). Skills resolve as for built-ins (`words`,
+  Clashes are the built-in rule (one session per stage; Archive alone; one check at a time). Skills resolve as for built-ins (`words`,
   then `own`); the start dialog, follow-up prompt, per-folder template/skill overrides, Checks strip ordering and
-  sequential runs all work on custom stages unchanged.
+  one-by-one runs all work on custom stages unchanged.
 - `{env folder}` is a new template variable: `<dataDir>/openspec/env/<scopeId>/<change>`, created when a prompt
   mentions it (files that must stay out of the repos: Local env runbooks, SonarQube settings).
 - Routes: `PUT /settings` takes `customStages` (folder) and `library`; `POST /stages/import { json, target }`

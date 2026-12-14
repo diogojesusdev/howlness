@@ -289,7 +289,6 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-progress-col .ws-checks-list,
 .os-progress-col .ws-checks-actions { width: 100%; min-width: 0; }
 .os-progress-col .ws-check-item,
-.os-progress-col .ws-checks-mode,
 .os-progress-col .ws-check-cancel { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .os-progress-col .ws-checks-body button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .os-progress-col .ws-env-repo { flex-wrap: wrap; }

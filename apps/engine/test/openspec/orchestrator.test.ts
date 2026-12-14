@@ -214,7 +214,7 @@ describe('openspec_run_stage', () => {
     expect(await tools.runStage({ stage: 'Code review', name: 'Review the code' })).toMatch(/^Started/);
     expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toBe(SECOND_STAGE);
     turns.started('orch', 'run-2');
-    expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toMatch(/^Started Code quality/);
+    expect(await tools.runStage({ stage: 'Code quality', name: 'Quality' })).toBe('Not started: Code quality waits until Code review finishes: the checks run one at a time.');
     const untagged = openspecBridge({ runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'y', change: null });
     expect(await untagged.runStage({ stage: 'Review', name: 'x' })).toMatch(/say which change/);
   });
@@ -375,16 +375,30 @@ describe('the change master', () => {
 });
 
 describe('running checks', () => {
-  it('starts the picked checks side by side, refusing names that are not checks', async () => {
+  it('starts only the first picked check, queues the rest, and refuses names that are not checks', async () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review', 'Apply'] });
-    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code review', 'Code quality']);
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code review']);
+    expect(result.queued).toEqual(['Code quality']);
     expect(result.refused).toEqual([{ name: 'Apply', reason: 'Apply is not a code check' }]);
-    expect(result.queued).toEqual([]);
+  });
+
+  it('never starts a check by hand while another runs or waits', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'] });
+    const report = await runner.checks(scope, root, schema(), 'harden-auth');
+    expect(report.queued).toEqual(['Code quality']);
+    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['Code review', false], ['Code quality', false]]);
+    expect(report.checks.find((check) => check.name === 'Code quality')?.waitText).toMatch(/queued/);
+    await expect(runner.start(scope, root, schema(), 'harden-auth', 'Code quality')).rejects.toThrow(/already queued/);
+    sessions.forEach((session) => { session.state = 'idle'; });
+    await runner.checkFinished(result.started[0]!.id, false);
+    const free = await runner.checks(scope, root, schema(), 'harden-auth');
+    expect(free.queued).toEqual([]);
+    expect(free.checks.every((check) => check.enabled)).toBe(true);
   });
 
   it('runs them one after another in the saved order, and drops the rest when one fails', async () => {
-    state.update(scope.id, { checkOrder: ['Code quality'], checkSequential: true });
-    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'], sequential: true });
+    state.update(scope.id, { checkOrder: ['Code quality'] });
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'] });
     expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
     expect(result.queued).toEqual(['Code review']);
     expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual(['Code review']);
@@ -395,21 +409,20 @@ describe('running checks', () => {
     expect(next!.started?.openspec?.stage).toBe('Code review');
     expect(await runner.checkFinished(first.id, true)).toBeNull();
 
-    const again = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'], sequential: true });
-    // Code review still runs, so when Code quality finishes it cannot follow: the run ends there.
-    expect(again.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
-    expect(again.queued).toEqual(['Code review']);
-    expect(await runner.checkFinished(again.started[0]!.id, true)).toMatchObject({ started: null, dropped: ['Code review'] });
+    // Code review still runs, so no other check can start: both are refused.
+    const again = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'] });
+    expect(again.started).toEqual([]);
+    expect(again.refused.map((item) => item.name)).toEqual(['Code quality', 'Code review']);
     sessions.forEach((session) => { session.state = 'idle'; });
-    const third = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'], sequential: true });
+    const third = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review'] });
     expect(await runner.checkFinished(third.started[0]!.id, false)).toMatchObject({ started: null, dropped: ['Code review'] });
     expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual([]);
   });
 
-  it('reports the saved order and mode with the checks', async () => {
-    state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'], checkSequential: true });
+  it('reports the saved order with the checks', async () => {
+    state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
-    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'Code review'], sequential: true });
+    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'Code review'] });
     expect(report.checks.map((check) => check.run.kind)).toEqual(['never', 'never']);
     expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
   });

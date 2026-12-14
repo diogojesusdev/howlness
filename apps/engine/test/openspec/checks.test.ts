@@ -101,9 +101,9 @@ describe('checkStates', () => {
     expect(checks.map((check) => check.name)).toEqual(['Code quality', 'Code review']);
     const [quality, review] = checks;
     expect(quality).toMatchObject({ run: { kind: 'never' }, enabled: false, waitText: 'Code quality is already running', running: { sessionId: 'cq', state: 'running' }, icon: '✨' });
-    expect(review).toMatchObject({ run: { kind: 'stale', sessionId: 'cr' }, enabled: true, waitText: null, running: null, icon: '🔍' });
-    // Only what can start now and is never run or out of date gets ticked.
-    expect(checksToRun(checks).map((check) => check.name)).toEqual(['Code review']);
+    expect(review).toMatchObject({ run: { kind: 'stale', sessionId: 'cr' }, enabled: false, waitText: 'waits until Code quality finishes: the checks run one at a time', running: null, icon: '🔍' });
+    // Nothing can start while another check runs: they never run side by side.
+    expect(checksToRun(checks)).toEqual([]);
     expect(checksToRun(checkStates(applying, [session('cr', 'Code review', 'idle', T0)], [])).map((check) => check.name)).toEqual(['Code quality']);
   });
 });

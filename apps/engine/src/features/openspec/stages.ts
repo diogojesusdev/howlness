@@ -288,11 +288,26 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
 
 /**
  * Whether starting `name` now clashes with what runs (`running`: stage names).
- * Two sessions of one stage write the same files, and Archive moves the change
- * folder away under any other session. Everything else may run side by side.
+ * Two sessions of one stage write the same files, Archive moves the change
+ * folder away under any other session, and the code checks (`checks`) run one
+ * at a time: a check can change the code another one is reading, which would
+ * leave the check that finished first out of date. Everything else may run
+ * side by side.
  */
-export const actionClashes = (name: string, running: Set<string> | Map<string, unknown>): boolean =>
-  running.has(name) || (name === 'Archive' && running.size > 0);
+export const actionClashes = (name: string, running: Set<string> | Map<string, unknown>, checks: string[] = checkStageNames()): boolean =>
+  running.has(name)
+  || (name === 'Archive' && running.size > 0)
+  || (checks.includes(name) && checks.some((other) => other !== name && running.has(other)));
+
+/** The names of the code checks among `stages`. */
+export const checkStageNames = (stages: StageDef[] = STAGES): string[] => stages.filter((stage) => stage.check && !stage.hidden).map((stage) => stage.name);
+
+/** Why a clashing `name` waits (for a tooltip or a 409), when it is not its own session that runs. */
+export function clashText(name: string, running: Set<string> | Map<string, unknown>, checks: string[] = checkStageNames()): string {
+  if (name === 'Archive') return 'waits until the other sessions of this change finish: it moves the change folder away under them';
+  const other = checks.find((item) => item !== name && running.has(item));
+  return other ? `waits until ${other} finishes: the checks run one at a time` : 'waits until the other sessions of this change finish';
+}
 
 export function actionRevisitable(name: string, change: StageChange | null): boolean {
   if (!change || change.allDone) return false;
@@ -639,7 +654,7 @@ export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
  * Everything the change detail needs about its stages, computed from the
  * change and its tagged sessions: buttons, the Next action, step activity.
  */
-export function stageView(change: StageChange, sessions: SessionSummary[], stages: StageDef[] = STAGES): {
+export function stageView(change: StageChange, sessions: SessionSummary[], stages: StageDef[] = STAGES, queued: string[] = []): {
   actions: StageAction[];
   next: StageNext | null;
   activity: StepActivity[];
@@ -651,6 +666,9 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
     .filter((session) => !(session.kind === 'orchestrator' && !session.openspec?.stage))
     .map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));
   const runs = stageRuns(items);
+  // Checks waiting in a one-by-one run count as busy: the queue will start them.
+  const busyNames = new Set([...runs.keys(), ...queued]);
+  const checks = checkStageNames(stages);
   const latest = latestStageSessions(sessions.map((session) => ({
     sessionId: session.id,
     stage: session.openspec?.stage ?? null,
@@ -663,7 +681,7 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
     if (stage) counts.set(stage, (counts.get(stage) ?? 0) + 1);
   }
   const actions: StageAction[] = visibleStages(stages).map((stage) => {
-    const busy = actionClashes(stage.name, runs);
+    const busy = actionClashes(stage.name, busyNames, checks);
     const enabled = actionEnabled(stage.name, change, busy, stages);
     const running = runs.get(stage.name);
     const last = latest.get(stage.name);
@@ -671,7 +689,8 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
     if (!enabled) {
       if (change.allDone) waitText = 'the change is archived';
       else if (running) waitText = `${stage.name} is already running`;
-      else if (busy) waitText = 'waits until the other sessions of this change finish (it moves the change folder)';
+      else if (queued.includes(stage.name)) waitText = `${stage.name} is queued: it starts when the check before it finishes`;
+      else if (busy) waitText = clashText(stage.name, busyNames, checks);
       else waitText = actionWaitText(stage.name, change, stages);
     }
     return {

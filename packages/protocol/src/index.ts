@@ -413,8 +413,6 @@ export interface OpenSpecScopeSettings {
   reviewOverrides: string[];
   /** The order of the code checks in the Checks strip (names; unknown ones are ignored). */
   checkOrder: string[];
-  /** Run the ticked checks one after another instead of side by side. */
-  checkSequential: boolean;
   /** Stages only this folder has (a stage of the same name in the settings library is replaced). */
   customStages: CustomStage[];
   /** Shipped stages turned on (true) or off (false) here; a missing name keeps its default. */
@@ -643,9 +641,8 @@ export interface ChecksReport {
   /** Empty until the change has code to check (tasks.md exists). */
   checks: CheckState[];
   order: string[];
-  sequential: boolean;
   code: CodeChange[];
-  /** Checks of a sequential run that wait for the one before them. */
+  /** Checks waiting for the one before them, in the order they start (checks never run side by side). */
   queued: string[];
 }
 

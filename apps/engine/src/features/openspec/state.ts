@@ -26,7 +26,7 @@ const CHANGE_NAME = /^[\w.-]{1,120}$/;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
 export const emptyScopeSettings = (): OpenSpecScopeSettings => ({
-  skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], checkSequential: false, customStages: [], repos: [], changeRepos: {},
+  skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], repos: [], changeRepos: {},
 });
 
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
@@ -57,7 +57,6 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     templates: stringMap(raw.templates, known),
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
-    checkSequential: raw.checkSequential === true,
     customStages,
     repos: sanitizeRepoTargets(raw.repos),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
@@ -229,7 +228,6 @@ export class OpenSpecState {
     skills?: Record<string, string | null>;
     templates?: Record<string, string | null>;
     checkOrder?: unknown;
-    checkSequential?: unknown;
     customStages?: unknown;
     stageSettings?: unknown;
   }): OpenSpecScopeSettings {
@@ -240,13 +238,8 @@ export class OpenSpecState {
     }
     for (const [stage, skill] of Object.entries(patch.skills ?? {})) this.setSkill(scopeId, stage, typeof skill === 'string' ? skill : null);
     for (const [stage, template] of Object.entries(patch.templates ?? {})) this.setTemplate(scopeId, stage, typeof template === 'string' ? template : null);
-    if (patch.checkOrder !== undefined || patch.checkSequential !== undefined) {
-      const current = this.get(scopeId);
-      const next = sanitizeScopeSettings({
-        ...current,
-        ...(patch.checkOrder !== undefined ? { checkOrder: patch.checkOrder } : {}),
-        ...(patch.checkSequential !== undefined ? { checkSequential: patch.checkSequential } : {}),
-      }, this.library().map((stage) => stage.name));
+    if (patch.checkOrder !== undefined) {
+      const next = sanitizeScopeSettings({ ...this.get(scopeId), checkOrder: patch.checkOrder }, this.library().map((stage) => stage.name));
       this.#save(scopeId, next);
     }
     return this.get(scopeId);

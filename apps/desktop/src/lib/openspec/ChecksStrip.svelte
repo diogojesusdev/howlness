@@ -13,9 +13,11 @@ import { lastSeen, remember } from './lastSeen';
  * with ○ never run, ✓ up to date, ↻ out of date because the code changed
  * after the last run. A chip only ticks it (☐/☑); "Tick outdated" ticks what
  * never ran or went stale, and "Start N sessions" starts the ticked ones each
- * in its own session, side by side (⇉ Parallel) or one after another
- * (↓ One by one, in the order ▲ ▼ set for this folder). A running check opens
- * its session, ✕ stops and deletes it, ↩ opens the latest finished one.
+ * in its own session, one after another in the order ▲ ▼ set for this folder:
+ * the checks never run side by side, as one can change the code another one
+ * reads. The running check shows a spinner and "running", the ones waiting
+ * show ⏳ and "queued #n". A running check opens its session, ✕ stops and
+ * deletes it, ↩ opens the latest finished one.
  */
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
 
@@ -138,23 +140,13 @@ async function move(name: string, delta: number) {
   }
 }
 
-async function setSequential(sequential: boolean) {
-  if (!report) return;
-  report = { ...report, sequential };
-  try {
-    await saveCheckPrefs(scopeId, { checkSequential: sequential });
-  } catch (failure) {
-    store.toast('error', failure instanceof Error ? failure.message : String(failure));
-  }
-}
-
 async function run() {
   if (!report || !picked.length || running) return;
   const change = detail.id;
   const scope = scopeId;
   running = true;
   try {
-    const result = await runChecks(scope, change, picked, report.sequential);
+    const result = await runChecks(scope, change, picked);
     ticked = {};
     for (const session of result.started) store.upsertSession(session);
     if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
@@ -169,24 +161,31 @@ async function run() {
 </script>
 
 {#if report && report.checks.length > 0 && applyRan}
-  {@const sequential = report.sequential}
   <div class="os-group ws-checks-row" role="group" aria-label="Checks of the code">
     <div class="ws-row-label os-code-label">Checks</div>
     <div class="ws-checks-body">
       <div class="ws-checks-list">
         {#each report.checks as check, index (check.name)}
           {@const working = !!check.running || (running && picked.includes(check.name))}
+          {@const wait = report.queued.indexOf(check.name)}
           {@const on = !!ticked[check.name] && check.enabled && !check.running}
-          <div class="ws-check-item">
+          <div class="ws-check-item" class:is-queued={wait >= 0}>
             <button type="button" class={`ws-action-bubble ws-run-bubble ${stageClass(check.name)} run-${check.run.kind} ${working ? 'is-running' : ''}`}
-              aria-pressed={check.running ? undefined : on} disabled={!check.enabled && !check.running} title={tooltip(check)} onclick={() => toggle(check)}>
+              aria-pressed={check.running || wait >= 0 ? undefined : on} disabled={!check.enabled && !check.running} title={tooltip(check)} onclick={() => toggle(check)}>
               {#if working}
                 <span class="ws-spinner ws-spinner-tiny ws-check-spin" aria-label={check.running?.state === 'needs' ? 'waiting for you' : 'running'}></span>
+              {:else if wait >= 0}
+                <span class="ws-check-mark" aria-hidden="true">⏳</span>
               {:else}
                 <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
               {/if}
-              <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
+              <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
             </button>
+            {#if check.running}
+              <span class="ws-check-state is-now" title={check.running.state === 'needs' ? `${check.name} waits for you` : `${check.name} is running now`}>{check.running.state === 'needs' ? 'waiting for you' : 'running'}</span>
+            {:else if wait >= 0}
+              <span class="ws-check-state is-wait" title={`${check.name} starts when the check before it finishes: the checks run one at a time`}>queued #{wait + 1}</span>
+            {/if}
             {#if !working && lastSession(check)}
               <Button size="sm" class="ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`} onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</Button>
             {/if}
@@ -204,8 +203,7 @@ async function run() {
                 <Button size="sm" class="ws-check-cancel-btn" title={`Cancel ${check.name}: stop it and delete its session`} aria-label={`Cancel ${check.name}`} onclick={() => (cancel = { name: check.name, busy: false })}>✕</Button>
               {/if}
             {/if}
-            {#if report.queued.includes(check.name)}<span class="ws-faint small" title="Starts when the check before it finishes">next</span>{/if}
-            {#if sequential && report.checks.length > 1}
+            {#if report.checks.length > 1}
               <span class="ws-check-move" role="group" aria-label={`Order of ${check.name}`}>
                 <Button size="sm" disabled={index === 0} title={`Run ${check.name} earlier`} aria-label={`Move ${check.name} up`} onclick={() => void move(check.name, -1)}>▲</Button>
                 <Button size="sm" disabled={index === report.checks.length - 1} title={`Run ${check.name} later`} aria-label={`Move ${check.name} down`} onclick={() => void move(check.name, 1)}>▼</Button>
@@ -216,13 +214,9 @@ async function run() {
       </div>
       <div class="ws-checks-actions" role="group" aria-label="Run the ticked checks">
         {#if picked.length > 0}
-          <Button class="ws-checks-go" disabled={running} title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(sequential ? ' → ' : ', ')}), ${sequential ? 'one after the other, top to bottom' : 'all at once'}`} onclick={() => void run()}>
+          <Button class="ws-checks-go" disabled={running} title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(' → ')}), one after the other, top to bottom: the checks never run side by side`} onclick={() => void run()}>
             <span aria-hidden="true">{running ? '⏳' : '🚀'}</span> {running ? 'Starting…' : `Start ${picked.length} session${picked.length === 1 ? '' : 's'}`}
           </Button>
-          <span class="ws-checks-mode" role="group" aria-label="How to start them">
-            <Button size="sm" pressed={!sequential} title="All the ticked checks start at once, each in its own session" onclick={() => void setSequential(false)}>⇉ Parallel</Button>
-            <Button size="sm" pressed={sequential} title="One session at a time, top to bottom: each waits for the one before it to finish. Use ▲ ▼ to set the order; it is remembered" onclick={() => void setSequential(true)}>↓ One by one</Button>
-          </span>
           {#if picked.length === 1}
             <Button size="sm" title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
           {/if}

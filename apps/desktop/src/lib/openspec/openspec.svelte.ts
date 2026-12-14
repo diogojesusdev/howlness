@@ -223,12 +223,12 @@ class CheckNames {
 export const checkNames = new CheckNames();
 
 /** Starts the picked checks, side by side or one after another. */
-export async function runChecks(scopeId: string, change: string, names: string[], sequential: boolean): Promise<ChecksRunResult> {
-  return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names, sequential });
+export async function runChecks(scopeId: string, change: string, names: string[]): Promise<ChecksRunResult> {
+  return api.post<ChecksRunResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/checks`, { names });
 }
 
 /** Saves the check order and run mode of a scope. */
-export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: string[]; checkSequential?: boolean }): Promise<OpenSpecScopeSettings> {
+export async function saveCheckPrefs(scopeId: string, prefs: { checkOrder?: string[] }): Promise<OpenSpecScopeSettings> {
   return (await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, prefs)).scope;
 }
 

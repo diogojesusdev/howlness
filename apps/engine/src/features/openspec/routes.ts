@@ -173,7 +173,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .post(`${BASE}/changes/:change/checks`, async ({ params, body }): Promise<ChecksRunResult> => {
       const { scope, root } = rootOf(params.id!);
       const raw = objectBody(body);
-      const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names, sequential: raw.sequential });
+      const result = await deps.runner.runChecks(scope, root, readSchema(root), params.change, { names: raw.names });
       if (result.started.length) deps.notify(params.id!, result.started[0]!.openspec?.change ?? null);
       return result;
     })
@@ -200,7 +200,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       // The library first: a template or skill in the same request may be for a stage it adds.
       if (raw.library !== undefined) saveLibrary(raw.library);
       deps.state.update(scope.id, {
-        customStages: raw.customStages, skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, checkSequential: raw.checkSequential, stageSettings: raw.stageSettings,
+        customStages: raw.customStages, skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, stageSettings: raw.stageSettings,
       });
       if (raw.customStages !== undefined || raw.library !== undefined) deps.notify(scope.id, null);
       if (raw.stageDefaults && typeof raw.stageDefaults === 'object') {

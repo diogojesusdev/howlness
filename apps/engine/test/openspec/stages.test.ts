@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
 import {
   actionClashes,
+  clashText,
   actionEnabled,
   actionRevisitable,
   actionWaitText,
@@ -188,11 +189,16 @@ describe('gates', () => {
     expect(on(at(5, { allDone: true }))).toEqual([]);
   });
 
-  it('only the same stage twice, or Archive under any working session, clashes', () => {
+  it('only the same stage twice, one check at a time, or Archive under any working session, clashes', () => {
     expect(actionClashes('Apply', new Set(['Code review']))).toBe(false);
     expect(actionClashes('Apply', new Set(['Apply']))).toBe(true);
     expect(actionClashes('Archive', new Set(['Code review']))).toBe(true);
     expect(actionClashes('Archive', new Set())).toBe(false);
+    expect(actionClashes('Code quality', new Set(['Code review']))).toBe(true);
+    expect(actionClashes('Code quality', new Set(['Apply']))).toBe(false);
+    expect(actionClashes('Code review', new Set(['Code review']))).toBe(true);
+    expect(actionClashes('Code quality', new Set(['Code review']), ['Code quality'])).toBe(false);
+    expect(clashText('Code quality', new Set(['Code review']))).toMatch(/Code review finishes.*one at a time/);
     expect(actionEnabled('Update change', at(4), actionClashes('Update change', new Set(['Apply'])))).toBe(true);
   });
 

@@ -265,9 +265,10 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
 .ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: 9px; }
 .ws-checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ws-checks-mode { display: inline-flex; }
-.ws-checks-mode .ws-btn-tiny + .ws-btn-tiny { margin-left: -1px; }
-.ws-checks-mode .ws-btn-tiny[aria-pressed="true"] { color: var(--text); border-color: var(--primary); background: rgba(217, 164, 65, 0.2); }
+.ws-check-state { padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; }
+.ws-check-state.is-now { color: #1f1b18; border-color: var(--primary); background: var(--primary); }
+.ws-check-state.is-wait { color: var(--muted); border-style: dashed; }
+.ws-check-item.is-queued .ws-run-bubble { opacity: .6; border-style: dashed; }
 .ws-btn-small.ws-checks-go { color: #1f1b18; font-weight: 700; border-color: var(--primary); background: var(--primary); }
 .ws-btn-small.ws-checks-go:hover:not(:disabled) { background: #e6b857; color: #1f1b18; }
 .ws-btn-small.ws-checks-go:disabled { opacity: .6; cursor: default; }

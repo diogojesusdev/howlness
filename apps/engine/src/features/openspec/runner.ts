@@ -31,6 +31,7 @@ import {
   actionEnabled,
   actionWaitText,
   changeStep,
+  clashText,
   composeFollowUpPrompt,
   composeStagePrompt,
   coordinationGate,
@@ -139,7 +140,7 @@ const byNewest = (a: SessionSummary, b: SessionSummary) => Date.parse(b.updatedA
 
 export class StageRunner {
   #deps: RunnerDeps;
-  /** Sequential check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
+  /** Check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
   #checkQueue = new Map<string, QueuedChecks>();
   #leads = new LeadLocks();
 
@@ -172,7 +173,7 @@ export class StageRunner {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
     const all = this.#deps.sessions.summaries(scope.id);
-    const view = stageView(change, sessions, stages);
+    const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name));
     const gate = await this.#openPrGate(scope, root);
     if (gate) {
       view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
@@ -234,10 +235,16 @@ export class StageRunner {
       stage: session.openspec?.stage ?? null,
       kind: session.state,
     })));
-    if (actionClashes(stage.name, runs)) {
+    // Checks waiting in a one-by-one run count as busy: the queue will start them.
+    const queued = scope && change.name ? this.queuedChecks(scope.id, change.name) : [];
+    const busyNames = new Set([...runs.keys(), ...queued]);
+    const checks = checkNames(scope ? this.#deps.state.stages(scope.id) : [stage]);
+    if (actionClashes(stage.name, busyNames, checks)) {
       return runs.has(stage.name)
         ? `${stage.name} is already running for this change. Wait for it, or open its session.`
-        : `${stage.name} waits until the other sessions of this change finish: it moves the change folder away under them.`;
+        : queued.includes(stage.name)
+          ? `${stage.name} is already queued: it starts when the check before it finishes.`
+          : `${stage.name} ${clashText(stage.name, busyNames, checks)}.`;
     }
     if (coordinated) {
       const gate = coordinationGate(stage.name, change, [stage]);
@@ -491,7 +498,7 @@ export class StageRunner {
     return Promise.all(places.map((place) => readCodeChange(place.dir, place.name)));
   }
 
-  /** Which checks never ran, are fresh or are out of date, and the order and mode the user saved. */
+  /** Which checks never ran, are fresh or are out of date, and the order the user saved. */
   async checks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChecksReport> {
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const saved = this.#deps.state.get(scope.id);
@@ -499,17 +506,17 @@ export class StageRunner {
     const names = checkNames(stages);
     const code = change.step >= 3 && !change.allDone ? await this.#codeChanges(scope, root, files) : [];
     const changes = code.filter((place) => place.ms).map((place) => ({ name: place.name, changedAt: place.ms! }));
+    const queued = this.queuedChecks(scope.id, files.name);
     return {
       change: files.name,
-      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages),
+      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages, queued),
       order: orderChecks(saved.checkOrder, names),
-      sequential: saved.checkSequential,
       code: code.map((place) => ({ name: place.name, changedAt: place.changedAt, what: place.what, error: place.error })),
-      queued: this.queuedChecks(scope.id, files.name),
+      queued,
     };
   }
 
-  /** Checks of a sequential run that wait for the one before them. */
+  /** Checks that wait for the one before them, in start order. */
   queuedChecks(scopeId: string, change: string): string[] {
     return [...this.#checkQueue.values()].filter((entry) => entry.scope.id === scopeId && entry.change === change).flatMap((entry) => entry.rest);
   }
@@ -530,11 +537,12 @@ export class StageRunner {
   }
 
   /**
-   * Starts the chosen checks, side by side or one after another (each when the
-   * one before it finished; see `checkFinished`). Names are taken in the saved
-   * order; unknown ones are refused.
+   * Starts the chosen checks one after another: the first now, each next one
+   * when the one before it finished (see `checkFinished`). Checks never run
+   * side by side, as one can change the code another one is reading. Names
+   * are taken in the saved order; unknown ones are refused.
    */
-  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown; sequential?: unknown }): Promise<ChecksRunResult> {
+  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }): Promise<ChecksRunResult> {
     const files = await changeDetail(root, schema, id);
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
@@ -543,16 +551,6 @@ export class StageRunner {
     const names = orderChecks(this.#deps.state.get(scope.id).checkOrder, checks).filter((name) => wanted.includes(name));
     if (!names.length) {
       if (!result.refused.length) throw fail('Pick at least one check');
-      return result;
-    }
-    if (input.sequential !== true) {
-      for (const name of names) {
-        try {
-          result.started.push(await this.start(scope, root, schema, files.name, name));
-        } catch (error) {
-          result.refused.push({ name, reason: error instanceof Error ? error.message : String(error) });
-        }
-      }
       return result;
     }
     const first = await this.#startFirst(scope, root, files.name, names, result);
@@ -564,7 +562,7 @@ export class StageRunner {
   }
 
   /**
-   * A session ended its turn: when it heads a sequential check run, start the
+   * A session ended its turn: when it heads a check run, start the
    * next check (`ok`), or drop the rest (it failed or was stopped). Returns
    * the change when something changed, so the caller can tell the UI.
    */
