@@ -428,6 +428,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
+  // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.
+  'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
   // Public web pages and search, the same two tools PI sessions have.
   'web_search', 'web_fetch',
 ]);
@@ -473,6 +475,7 @@ export function collectToolHostExtensions(
       const extension = contributor(session);
       if (extension?.openspec) out.openspec = extension.openspec;
       if (extension?.memory) out.memory = extension.memory;
+      if (extension?.userMemory) out.userMemory = extension.userMemory;
     } catch (error) {
       console.error(`[session] tool host contributor failed: ${error instanceof Error ? error.message : String(error)}`);
     }

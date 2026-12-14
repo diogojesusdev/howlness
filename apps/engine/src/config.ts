@@ -68,6 +68,7 @@ export class SettingsStore {
       copilot: { ...(this.#settings.copilot ?? { path: null }), ...(patch.copilot ?? {}) },
       lastUsed: { ...(this.#settings.lastUsed ?? {}), ...(patch.lastUsed ?? {}) },
       resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
+      userMemory: { ...(this.#settings.userMemory ?? {}), ...(patch.userMemory ?? {}) },
       cliTools: mergeCliTools(this.#settings.cliTools, patch.cliTools),
     };
     // The Copilot-only install has no other backend to choose.

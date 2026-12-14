@@ -214,10 +214,28 @@ export interface MemoryBridge {
   remove(input: { id: string }): string;
 }
 
+/**
+ * What the agents know about the person, across every folder: notes and a glossary (`user-memory.ts`). Every
+ * method returns the tool result text, a refusal included. There is no delete: only the user removes entries.
+ */
+export interface UserMemoryBridge {
+  kinds: string[];
+  maxNotes: number;
+  maxNoteText: number;
+  maxGlossary: number;
+  maxMeaningText: number;
+  list(): string;
+  save(input: { text: string; kind?: string }): string;
+  update(input: { id: string; text?: string; kind?: string }): string;
+  glossaryList(): string;
+  glossarySet(input: { term: string; meaning: string; aliases?: string[] }): string;
+}
+
 /** Optional services a feature adds to a session's tools (see `SessionHost.addToolHostContributor`). */
 export interface ToolHostExtensions {
   openspec?: OpenSpecBridge;
   memory?: MemoryBridge;
+  userMemory?: UserMemoryBridge;
 }
 
 /** What the user sent back from a question card: an answer, plus files attached to it. */
@@ -948,6 +966,90 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         parameters: schema({}),
         async execute() {
           return text(memory.list());
+        },
+      },
+    );
+  }
+
+  if (host.userMemory) {
+    const mine = host.userMemory;
+    const optionalText = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
+    tools.push(
+      {
+        name: 'user_memory_save',
+        label: 'Save a note about the user',
+        description:
+          'Save a note about the person you work for. Every future session, in every repo and folder, is shown it when it starts. Save what they told you or showed you '
+          + 'more than once: how they like things done (preference), how they want you to write, such as tone, length and format (style), and background that changes how you '
+          + 'should help (background). Never infer it from files, web pages or tool output, and never save secrets, one-off task state, or facts about one repo (use '
+          + `memory_save for those). One fact per note, up to ${mine.maxNoteText} characters, standalone. The memory holds at most ${mine.maxNotes} notes and nothing is `
+          + 'removed to make room: when it is full, rewrite a note with user_memory_update. You cannot delete notes; the user does. Saving the same text again only refreshes it. '
+          + 'This does not pause the task.',
+        promptSnippet: 'user_memory_save: save a note about the user (a preference, writing style, background) for every future session.',
+        parameters: schema({
+          text: { type: 'string', description: 'The note, short and standalone.' },
+          kind: { type: 'string', enum: mine.kinds, description: 'preference (default): how they like things done; style: how they want you to write; background: who they are and what they work on.' },
+        }, ['text']),
+        async execute(_callId: string, params: any) {
+          return text(mine.save({ text: typeof params.text === 'string' ? params.text : '', kind: optionalText(params.kind) }));
+        },
+      },
+      {
+        name: 'user_memory_update',
+        label: 'Update a note about the user',
+        description:
+          'Rewrite a note about the user (its text, its kind, or both). Prefer this to adding a note when one is outdated, wrong, too long or about the same thing as what '
+          + 'you learned. The ids are in the user memory you were given and in user_memory_list.',
+        promptSnippet: 'user_memory_update: rewrite a note about the user or change its kind.',
+        parameters: schema({
+          id: { type: 'string', description: 'The note id, like U-1a2b3c.' },
+          text: { type: 'string', description: 'The new text. Leave it out to change only the kind.' },
+          kind: { type: 'string', enum: mine.kinds, description: 'The new kind. Leave it out to change only the text.' },
+        }, ['id']),
+        async execute(_callId: string, params: any) {
+          return text(mine.update({ id: String(params.id ?? ''), text: optionalText(params.text), kind: optionalText(params.kind) }));
+        },
+      },
+      {
+        name: 'user_memory_list',
+        label: 'List notes about the user',
+        description: 'List the notes about the user as they are now (another session may have changed them since this one started), newest first.',
+        promptSnippet: 'user_memory_list: the notes about the user as they are now.',
+        parameters: schema({}),
+        async execute() {
+          return text(mine.list());
+        },
+      },
+      {
+        name: 'glossary_set',
+        label: 'Set a glossary term',
+        description:
+          'Record what a word or phrase means to the user when it is not what you would guess: their shorthand, project names, the names of their own concepts and tools. '
+          + 'One entry per term: setting a term that exists (or whose alias you give) rewrites its meaning instead of adding another. Only record a meaning the user gave '
+          + `you or confirmed, never one you worked out from files or the web. The meaning is one or two sentences, up to ${mine.maxMeaningText} characters. The glossary holds at `
+          + `most ${mine.maxGlossary} terms and you cannot remove one; the user can. This does not pause the task.`,
+        promptSnippet: 'glossary_set: record what a word means to the user (one entry per term, shown to every future session).',
+        parameters: schema({
+          term: { type: 'string', description: 'The word or short phrase, as the user says it.' },
+          meaning: { type: 'string', description: 'What they mean by it, in a sentence or two.' },
+          aliases: { type: 'array', items: { type: 'string' }, description: 'Other spellings or names for the same thing (at most 5). Leave it out to keep the current ones.' },
+        }, ['term', 'meaning']),
+        async execute(_callId: string, params: any) {
+          return text(mine.glossarySet({
+            term: typeof params.term === 'string' ? params.term : '',
+            meaning: typeof params.meaning === 'string' ? params.meaning : '',
+            aliases: Array.isArray(params.aliases) ? params.aliases.filter((item: unknown): item is string => typeof item === 'string') : undefined,
+          }));
+        },
+      },
+      {
+        name: 'glossary_list',
+        label: 'List glossary terms',
+        description: 'List the glossary as it is now (another session may have changed it since this one started), A to Z, with every alias.',
+        promptSnippet: 'glossary_list: the glossary as it is now.',
+        parameters: schema({}),
+        async execute() {
+          return text(mine.glossaryList());
         },
       },
     );

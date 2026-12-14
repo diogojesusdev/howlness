@@ -85,6 +85,11 @@ const CUSTOM_TOOLS = new Set([
   'memory_update',
   'memory_delete',
   'memory_list',
+  'user_memory_save',
+  'user_memory_update',
+  'user_memory_list',
+  'glossary_set',
+  'glossary_list',
 ]);
 
 function mapTools(values: string[] | undefined): string[] | undefined {

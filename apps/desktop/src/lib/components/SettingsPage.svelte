@@ -16,12 +16,14 @@ import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
+import Lazy from './Lazy.svelte';
+import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
 /** Setup (backend, hosts, Jira) opens first so a new install sees what it needs to connect. */
-let section = $state<'setup' | 'general'>('setup');
+let section = $state<'setup' | 'general' | 'you'>('setup');
 let key = $state('');
 let keyBusy = $state(false);
 let saving = $state<string | null>(null);
@@ -201,6 +203,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     <Tab variant="top" selected={section === 'general'} role="tab" aria-selected={section === 'general'} onclick={() => (section = 'general')}>
       <Icon name="sliders" size={14} /> General
     </Tab>
+    <Tab variant="top" selected={section === 'you'} role="tab" aria-selected={section === 'you'} onclick={() => (section = 'you')}>
+      <Icon name="sparkles" size={14} /> You
+    </Tab>
   </div>
 
   {#if section === 'setup'}
@@ -326,6 +331,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         }} />
     </Field>
   </Card>
+
+  {:else if section === 'you'}
+  <Lazy load={screens.userMemory} props={{}} />
 
   {:else}
   {#if viewPreference}

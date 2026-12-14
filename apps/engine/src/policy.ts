@@ -104,6 +104,13 @@ const INTERNAL_TOOLS = new Set([
   'memory_update',
   'memory_delete',
   'memory_list',
+  // What the agents know about the user (src/user-memory.ts): howlness's own data folder, never the repo. A session
+  // that read untrusted content must ask first for the writes (see taint.ts).
+  'user_memory_save',
+  'user_memory_update',
+  'user_memory_list',
+  'glossary_set',
+  'glossary_list',
   // Web access (src/web.ts): GET-only, public hosts only (every redirect hop checked), results marked as untrusted text.
   'web_search',
   'web_fetch',

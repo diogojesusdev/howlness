@@ -15,6 +15,7 @@ export const HOWLNESS_TOOL_NAMES: readonly string[] = [
   'openspec_status', 'publish_artifact', 'read_my_notes', 'read_session', 'read_session_artifacts', 'record_correction',
   'record_decision', 'rename_session', 'request_capability', 'set_goal', 'set_session_emoji', 'start_session',
   'stop_session', 'suggest_next_steps', 'todo_write', 'unwatch_session', 'wait_for_session', 'watch_session',
+  'glossary_list', 'glossary_set', 'user_memory_list', 'user_memory_save', 'user_memory_update',
 ];
 
 export interface LeakedToolCall {

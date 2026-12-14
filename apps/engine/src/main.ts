@@ -2,7 +2,7 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -29,6 +29,7 @@ import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
 import { buildCanvasSdkScript, injectCanvasSdk } from './canvas-sdk.js';
 import { handleMcp } from './mcp-artifacts.js';
 import { memoryBridge, memoryInstruction, MemoryTurns, ScopeMemory } from './memory.js';
+import { UserMemoryStore, userMemoryBridge, userMemoryInstruction, userMemoryLimits, userMemoryWritesOn } from './user-memory.js';
 import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { parseDraftAttachments } from './references.js';
 import { GitHubHosts } from './hosts.js';
@@ -86,6 +87,8 @@ async function main(): Promise<void> {
   // shared by its sessions and shown to each of them when it opens.
   const memory = new ScopeMemory();
   const memoryTurns = new MemoryTurns();
+  // What the agents know about the user (notes and a glossary): one file for every scope (Settings > You).
+  const userMemory = new UserMemoryStore(paths.userMemory(), () => userMemoryLimits(settings.get()));
   hub.subscribe((event) => {
     if (event.type === 'run.start') memoryTurns.started(event.sessionId, event.runId);
   });
@@ -131,6 +134,21 @@ async function main(): Promise<void> {
     ui,
   });
   sessionsRef = sessions;
+  // What is known about the user comes first: it applies to every session, scope or not, and the folder's own memory
+  // (below) is read after it. Without agent writes it is read-only, and with nothing in it there is nothing to show.
+  sessions.addPromptContributor(() => userMemoryInstruction(userMemory.notes(), userMemory.glossary(), {
+    limits: userMemory.limits,
+    tools: true,
+    writes: userMemoryWritesOn(settings.get()),
+  }));
+  sessions.addToolHostContributor(({ record }) => ({
+    userMemory: userMemoryBridge({
+      store: () => userMemory,
+      enabled: () => userMemoryWritesOn(settings.get()),
+      turn: () => memoryTurns.current(record.id),
+      onWrite: () => hub.publish({ type: 'user_memory.changed', sessionId: '' }),
+    }),
+  }));
   // The memory every session of a scope is shown when it opens, and the
   // memory_* tools it keeps it with. A tagged OpenSpec session gets it too:
   // one memory per folder, not one per feature. The Copilot CLI backend has no
@@ -178,6 +196,11 @@ async function main(): Promise<void> {
   const changedMemory = (id: string): AgentMemoryState => {
     hub.publish({ type: 'memory.changed', sessionId: '', scopeId: id });
     return memory.store(id).state();
+  };
+
+  const changedUserMemory = (): UserMemoryState => {
+    hub.publish({ type: 'user_memory.changed', sessionId: '' });
+    return userMemory.state(settings.get());
   };
 
   const state = async (): Promise<AppState> => ({
@@ -698,6 +721,43 @@ async function main(): Promise<void> {
     .delete('/api/scopes/:id/memory/:memoryId', ({ params }): AgentMemoryState => {
       memoryOf(params.id!).remove(params.memoryId!, { force: true });
       return changedMemory(params.id!);
+    })
+
+    // What the agents know about the user (Settings > You): notes and a glossary shared by every scope. The user reads,
+    // edits and deletes here; the limits and the agent-writes switch are `settings.userMemory` (POST /api/settings).
+    .get('/api/user-memory', (): UserMemoryState => userMemory.state(settings.get()))
+    .post('/api/user-memory/notes', ({ body }): UserMemoryState => {
+      const raw = jsonBody<{ text?: unknown; kind?: unknown }>(body);
+      userMemory.addNote({ text: raw.text, kind: raw.kind, by: 'user' });
+      return changedUserMemory();
+    })
+    .put('/api/user-memory/notes/:noteId', ({ params, body }): UserMemoryState => {
+      const raw = jsonBody<{ text?: unknown; kind?: unknown }>(body);
+      userMemory.updateNote(params.noteId!, { text: raw.text, kind: raw.kind, by: 'user' });
+      return changedUserMemory();
+    })
+    .delete('/api/user-memory/notes/:noteId', ({ params }): UserMemoryState => {
+      userMemory.removeNote(params.noteId!);
+      return changedUserMemory();
+    })
+    // A new term, or the meaning of an existing one rewritten.
+    .post('/api/user-memory/glossary', ({ body }): UserMemoryState => {
+      const raw = jsonBody<{ term?: unknown; meaning?: unknown; aliases?: unknown }>(body);
+      userMemory.setEntry({ term: raw.term, meaning: raw.meaning, aliases: raw.aliases, by: 'user' });
+      return changedUserMemory();
+    })
+    .put('/api/user-memory/glossary/:term', ({ params, body }): UserMemoryState => {
+      const raw = jsonBody<{ term?: unknown; meaning?: unknown; aliases?: unknown }>(body);
+      userMemory.updateEntry(params.term!, { term: raw.term, meaning: raw.meaning, aliases: raw.aliases, by: 'user' });
+      return changedUserMemory();
+    })
+    .delete('/api/user-memory/glossary/:term', ({ params }): UserMemoryState => {
+      userMemory.removeEntry(params.term!);
+      return changedUserMemory();
+    })
+    .delete('/api/user-memory', (): UserMemoryState => {
+      userMemory.clear();
+      return changedUserMemory();
     })
 
     // The repo's Artifacts tab: what sessions published (mockups, prototypes, reports), kept in the app data folder.

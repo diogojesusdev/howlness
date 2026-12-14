@@ -44,6 +44,9 @@ const isPriority = (value: unknown): value is MemoryPriority => typeof value ===
 
 export const isMemoryId = (value: unknown): boolean => ID.test(String(value ?? ''));
 
+/** Whether a text looks like a token, key or password: no memory (a folder's or the user's) may keep one. */
+export const looksSecret = (text: string): boolean => SECRET.test(text);
+
 /** Highest priority first, then the most recently updated. */
 export function sortMemories(list: AgentMemory[]): AgentMemory[] {
   return [...list].sort((a, b) => RANK[b.priority] - RANK[a.priority] || byAge(b, a));

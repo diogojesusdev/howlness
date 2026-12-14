@@ -63,6 +63,7 @@ const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.py
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 
 const PERMISSION_TOOLS = new Set(['configure_session', 'request_capability']);
+const USER_MEMORY_WRITE_TOOLS = new Set(['user_memory_save', 'user_memory_update', 'glossary_set']);
 const WRITE_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 const SHELL = new Set(['bash', 'powershell']);
 
@@ -134,6 +135,8 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
     return null;
   }
   if (PERMISSION_TOOLS.has(toolName)) return `${why}; changing a session's permissions or settings, or asking for one to be changed, needs you`;
+  // Text planted in a file or page could teach every future session something false about the user.
+  if (USER_MEMORY_WRITE_TOOLS.has(toolName)) return `${why}; saving to your personal memory (it reaches every future session) needs you`;
   if (toolName.startsWith('mcp__')) {
     const blob = JSON.stringify(input);
     if (SECRET_FILES.test(blob)) return `${why}; this call mentions a secret or credential file`;

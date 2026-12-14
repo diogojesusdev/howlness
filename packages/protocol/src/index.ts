@@ -1013,6 +1013,63 @@ export interface AgentMemoryState {
   priorities: MemoryPriority[];
 }
 
+// ---------- user memory: what the agents know about the person, across every folder ----------
+
+export type UserNoteKind = 'preference' | 'style' | 'background';
+
+/** One note about the user (`user_memory_*` tools, Settings > You). */
+export interface UserNote {
+  /** `U-` and six hex digits. */
+  id: string;
+  kind: UserNoteKind;
+  text: string;
+  /** Who wrote it last. */
+  by: 'agent' | 'user';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A word or phrase the user means something specific by (`glossary_set`). One entry per term. */
+export interface GlossaryEntry {
+  term: string;
+  meaning: string;
+  /** Other spellings that mean the same, so one entry covers them. */
+  aliases: string[];
+  by: 'agent' | 'user';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The limits of the user memory: the defaults, overridden by `Settings.userMemory`. Global, never per folder. */
+export interface UserMemoryLimits {
+  maxNotes: number;
+  maxNoteText: number;
+  maxGlossary: number;
+  maxMeaningText: number;
+  /** The most characters of notes and glossary every session is shown when it opens. */
+  maxInjectedChars: number;
+}
+
+/** What the user chose in Settings > You: any limit, and whether agents may write at all. */
+export interface UserMemorySettings extends Partial<UserMemoryLimits> {
+  /** `false` makes the memory read-only for agents (default `true`). */
+  agentWrites?: boolean;
+}
+
+/** `GET /api/user-memory`: the notes (newest first), the glossary (A to Z), and the limits in force. */
+export interface UserMemoryState {
+  notes: UserNote[];
+  glossary: GlossaryEntry[];
+  kinds: UserNoteKind[];
+  limits: UserMemoryLimits;
+  defaults: UserMemoryLimits;
+  /** The `[min, max]` each limit may take (what Settings > You offers). */
+  ranges: Record<keyof UserMemoryLimits, [number, number]>;
+  agentWrites: boolean;
+  /** How many characters of it the next session is shown (at most `limits.maxInjectedChars`). */
+  injectedChars: number;
+}
+
 /** A shell the Terminal tab can start (`GET /api/terminals/profiles`); the first is the default. */
 export interface TerminalProfile {
   id: string;
@@ -2298,6 +2355,8 @@ export type EngineEvent =
   | { type: 'artifacts'; sessionId: ''; seq: number; at: string; scopeId: string; artifacts: RepoArtifact[]; deleted: DeletedArtifact[]; }
   | { type: 'openspec.changed'; sessionId: ''; seq: number; at: string; scopeId: string; change?: string | null; openspec: OpenSpecInfo | null; }
   | { type: 'memory.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
+  /** The user memory (notes or glossary) changed: Settings > You reloads it. */
+  | { type: 'user_memory.changed'; sessionId: ''; seq: number; at: string; }
   /** One workspace switched a capability: a window showing its Capabilities tab reloads it. */
   | { type: 'capabilities.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
   | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; };
@@ -2384,6 +2443,8 @@ export interface Settings {
   resilience?: ResilienceSettings;
   /** What sessions may do with each CLI tool (kubectl, aws, gh, git), by tool id; see `cli-tools.ts` in the engine. */
   cliTools?: Record<string, import('./cli-tools.js').CliToolSetting>;
+  /** The user memory's limits and write switch (Settings > You); every field falls back to its default when missing. */
+  userMemory?: UserMemorySettings;
 }
 
 export interface ResilienceSettings {

@@ -60,6 +60,8 @@ export const paths = {
   notes: () => path.join(dataDir(), 'notes'),
   /** What the agents remember of a scope, one JSON file per scope. Never inside a scope. */
   memory: () => path.join(dataDir(), 'memory'),
+  /** What the agents know about the user: notes and a glossary, shared by every scope. Not in `memory/`, so no scope id can collide with it. */
+  userMemory: () => path.join(dataDir(), 'user-memory.json'),
   runs: () => path.join(dataDir(), 'runs'),
   runDir: (scopeId: string) => path.join(dataDir(), 'runs', scopeId),
   reviews: () => path.join(dataDir(), 'reviews'),
