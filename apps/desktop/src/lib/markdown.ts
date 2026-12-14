@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import { ChatCache } from './chatCache';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
-import { fileCodeHref, parseInternalHref } from './internalLinks';
+import { fileCodeHref, fileOfBlobUrl, parseInternalHref } from './internalLinks';
 import { chipContextVersion, chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
 
 /** The chip context of the render in progress; `marked` renders synchronously, so a module variable is safe. */
@@ -60,6 +60,11 @@ function createMarked(highlight: boolean, github = false): Marked {
           if (chip.kind === 'jira') learnJira(chip.key, { base: parseJiraUrl(href)?.base, title });
           const bare = (tokens as Array<{ raw?: string }>).map((token) => token.raw ?? '').join('').trim() === href.trim();
           return chipHtml(chip, bare ? escapeHtml(defaultLabel(chip)) : text, chipContext, title);
+        }
+        const blob = !internal && !github ? fileOfBlobUrl(href) : null;
+        if (blob) {
+          const target = `howlness:file/${blob.path}${blob.from ? `#L${blob.from}${blob.to ? `-${blob.to}` : ''}` : ''}`;
+          return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(target)}" title="${escapeAttr(title ?? href)}">${text}</a>`;
         }
         if (internal) return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(href)}"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
         const safeHref = /^https?:\/\//i.test(href) || href.startsWith('#') || href.startsWith('mailto:') ? href : '#';

@@ -91,6 +91,30 @@ export function fileOfCode(text: string): Extract<InternalTarget, { kind: 'file'
   return { kind: 'file', path: path.replace(/^\.\//, ''), from: from ? Number(from) : null, to: to ? Number(to) : null };
 }
 
+/** Branch names that carry a second segment (`feature/SPRINT-1-x`), so the path of a blob URL starts after both. */
+const BRANCH_PREFIX = /^(feature|features|bugfix|hotfix|fix|chore|release|releases|howl|copilot|dependabot|renovate)$/i;
+
+/**
+ * A file the agent linked on GitHub: `https://host/owner/repo/blob/<branch>/<path>#L9-L13`. The branch is not in the
+ * checkout's path, so it is dropped; a branch with a slash is only recognised by its usual prefix (`feature/`).
+ */
+export function fileOfBlobUrl(href: string): Extract<InternalTarget, { kind: 'file' }> | null {
+  const match = /^https?:\/\/[^/]+\/[^/]+\/[^/]+\/blob\/([^?#]+)(?:\?[^#]*)?(?:#(.*))?$/i.exec(String(href ?? '').trim());
+  if (!match) return null;
+  const parts = match[1]!.split('/').filter(Boolean).map((part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  });
+  const skip = parts[0] && BRANCH_PREFIX.test(parts[0]) ? 2 : 1;
+  const path = parts.slice(skip).join('/');
+  if (!path || path.includes('..')) return null;
+  const hash = match[2] ?? '';
+  return { kind: 'file', path, ...range(/^L?\d+(?:-L?\d+)?$/i.test(hash) ? hash : '') };
+}
+
 /** The `howlness:file` link of a file written as inline code, or null when the text is not one. */
 export function fileCodeHref(text: string): string | null {
   const file = fileOfCode(text);

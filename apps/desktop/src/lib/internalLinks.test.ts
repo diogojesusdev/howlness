@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileCodeHref, fileOfCode, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
+import { fileCodeHref, fileOfBlobUrl, fileOfCode, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
 import { parseRich } from './rich';
 
 describe('parseInternalHref', () => {
@@ -89,5 +89,14 @@ describe('files written as inline code', () => {
     expect(fileCodeHref('src/a.ts')).toBe('howlness:file/src/a.ts');
     expect(parseInternalHref(fileCodeHref('src/a.ts:7-9')!)).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: 9 });
     expect(fileCodeHref('PlanWatch')).toBeNull();
+  });
+});
+
+describe('GitHub blob links', () => {
+  it('become file targets without the branch', () => {
+    expect(fileOfBlobUrl('https://ghe.example.com/o/r/blob/feature/SPRINT-1-x/openspec/changes/c/proposal.md#L9-L13')).toEqual({ kind: 'file', path: 'openspec/changes/c/proposal.md', from: 9, to: 13 });
+    expect(fileOfBlobUrl('https://github.com/o/r/blob/main/src/a.ts#L7')).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: null });
+    expect(fileOfBlobUrl('https://github.com/o/r/blob/main/README.md')).toEqual({ kind: 'file', path: 'README.md', from: null, to: null });
+    expect(fileOfBlobUrl('https://github.com/o/r/pull/3')).toBeNull();
   });
 });
