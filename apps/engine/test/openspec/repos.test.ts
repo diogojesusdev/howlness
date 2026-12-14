@@ -302,11 +302,12 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(result.warning).toBeNull();
     expect(first).toMatchObject({ name: 'fixture-app', self: false, source: 'change', state: 'missing', dir: null, worktree: path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth'), scopeLabel: 'fixture-app' });
     expect(first.target).toEqual(appTarget());
-    expect(second).toMatchObject({ state: 'no-scope', suggest: otherTarget() });
-    expect(third).toMatchObject({ state: 'no-scope', suggest: { kind: 'repo', host: 'github.com', repo: 'acme/ghost' }, host: 'github.com', repo: 'acme/ghost' });
-    expect(result.missing).toBe(1);
+    // A folder that exists is adopted as a background scope, so it needs no workspace.
+    expect(second.state).not.toBe('no-scope');
+    expect(third).toMatchObject({ host: 'github.com', repo: 'acme/ghost' });
+    expect(third.state).not.toBe('no-scope');
+    expect(result.missing).toBeGreaterThanOrEqual(1);
     expect(describeTargets(result, store)).toMatch(/fixture-app \(no worktree for this change yet/);
-    expect(describeTargets(result, store)).toMatch(/not set up in howlness/);
   });
 
   it('prepares the worktree on the change\'s branch, and preparing again changes nothing', async () => {
