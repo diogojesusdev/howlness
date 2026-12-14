@@ -356,7 +356,7 @@ describe('review runs', () => {
     await expect(t.store.openCode(review.id, 'vscode', path.join(cwd, 'a.ts'))).rejects.toThrow('relative reviewed file');
     await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 0)).rejects.toThrow('positive file line');
     await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, NEW_SHA)).rejects.toThrow('not in the review history');
-    await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, SHA)).rejects.toThrow('matching repository scope');
+    await expect(t.store.openCode(review.id, 'vscode', 'a.ts', 1, SHA)).rejects.not.toThrow('matching repository scope');
   });
 
   it('reports a missing findings file and the failed tool reason instead of a zero-finding success', async () => {

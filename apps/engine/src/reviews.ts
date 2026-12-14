@@ -248,10 +248,8 @@ export class ReviewStore {
     if (file !== undefined && (target !== 'vscode' || typeof file !== 'string' || !file.trim() || path.isAbsolute(file) || file.split(/[\\/]/).includes('..'))) throw fail('Choose a relative reviewed file path.');
     if (line != null && (!Number.isInteger(line) || line < 1)) throw fail('Choose a positive file line.');
     if (reviewedSha && reviewedSha !== review.headSha && !review.runs.some((run) => run.headSha === reviewedSha)) throw fail('This commit is not in the review history.');
-    const scope = this.#scopes.get(review.scopeId);
-    if (!scope || scope.kind !== 'repo' || scope.host !== review.host || scope.repo !== review.repo) {
-      throw fail('Add this PR with its matching repository scope to open an isolated copy of its code.', 409);
-    }
+    const scope = this.#scopeOf(review);
+    if (!scope) throw fail('Could not set up the repository for this PR.', 409);
     const sha = reviewedSha ?? (await this.#github.prView(ref(review))).headRefOid;
     if (!sha || !/^[a-f0-9]{40,64}$/i.test(sha)) throw fail('GitHub did not return a valid head commit.');
     const dir = await this.#codeDirectory(review, scope, sha);
@@ -261,6 +259,18 @@ export class ReviewStore {
     if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw fail('The reviewed file must stay inside the checkout.');
     await openTarget(destination, target, file ? line ?? 1 : undefined);
     return { path: dir };
+  }
+
+  /** The repo scope of a review; one that was removed since is added again (idempotent, cloned on first use). */
+  #scopeOf(review: StoredReview): Scope | null {
+    const found = this.#scopes.get(review.scopeId);
+    if (found && found.kind === 'repo' && found.host === review.host && found.repo === review.repo) return found;
+    const scope = this.#scopes.add({ kind: 'repo', host: review.host, repo: review.repo });
+    if (scope.id !== review.scopeId) {
+      review.scopeId = scope.id;
+      this.#save();
+    }
+    return scope;
   }
 
   async #codeDirectory(review: StoredReview, scope: Scope, sha: string): Promise<string> {
@@ -297,7 +307,7 @@ export class ReviewStore {
     }
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';
-    const scope = this.#scopes.get(review.scopeId);
+    const scope = this.#scopeOf(review);
     if (!scope) throw fail('scope not found', 404);
     if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
     // Review the head as it is now; a pull request that cannot be read keeps the last known head.
