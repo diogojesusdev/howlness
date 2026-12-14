@@ -560,6 +560,16 @@ Sessions that belong to no workspace (2026-12-13), decided with the user:
 | N2 | How does the rail show it? | One section of its own inside the workspace list, titled **No workspace**, dashed and muted: the sessions with the usual rows, their archived ones and PR reviews, search and its own collapse state, and none of a workspace row's parts (lead card, change picker, totals, drag, rename). |
 | N3 | What about an install whose `scopes.json` already has "Scratch"? | No migration: the scope is recognised by its path, so its tree disappears from the workspace list and its sessions (an orchestrator one included) show in the new section. |
 
+Agentic hooks (2026-12-14), decided with the user; full design, spike results and milestones H0–H6 in
+[AGENTIC-HOOKS.md](AGENTIC-HOOKS.md):
+
+| # | Question | Decision |
+|---|---|---|
+| AH1 | What are they? | User-defined prompts or commands on session triggers (tool calls, the final answer, budgets, git, schedules…) that may allow, deny, rewrite, redo or act; howlness ships none. |
+| AH2 | Where are they kept? | `~/.howlness/customize/agentic-hooks/*.hook.md`; `~/.howlness/customize` becomes the home of agents, skills and MCP servers too (copied once from the data folder, which stays as a fallback). |
+| AH3 | Failure | Fail-open: a broken or slow hook is skipped and the chat says so. |
+| AH4 | Default hook model | `auto`: Claude Haiku, then Gemini Flash, then GPT mini (Copilot: Haiku, then GPT mini); effort low, 64k context, no tools, 60 s. |
+
 ## 14. Implementation status (0.1)
 
 Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence):

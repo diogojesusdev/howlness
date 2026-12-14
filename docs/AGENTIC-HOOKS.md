@@ -1,0 +1,181 @@
+# Agentic hooks
+
+Agentic hooks let the user attach their own checks and follow-ups to the moments of a session: a prompt or a command
+runs at a trigger (a tool call, the agent's final answer, a budget, a schedule…) and may allow, deny, rewrite, redo or
+act. They are built in **Configure → Agentic hooks**, stored as files the user owns, and run as small hidden "hook runs"
+the chat names and lets the user open.
+
+Decided with the user on 2026-12-14. howlness ships **no** hooks: the use cases below are the yardstick the design is
+checked against, not built-in content.
+
+## 1. Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| H1 | Where do hooks live? | One Markdown file per hook in `~/.howlness/customize/agentic-hooks/<id>.hook.md` (YAML frontmatter + the prompt as the body). `~/.howlness` is the new home of everything the user adds: agents, skills, MCP servers and hooks (§5). |
+| H2 | How does a hook that uses a model run? | As a hidden **hook run**: a one-shot model call when it needs no tools, else a hidden child session. The chat shows one compact row per trigger that fired, naming every hook; a click opens the run (prompt, answer, decision, cost) and, for a session run, its whole transcript. |
+| H3 | A hook rewrote the reply: what does the user see? | The rewritten text. The original stays on the message, shown by a button next to the info and quote buttons. |
+| H4 | Which triggers? | All of §2, in the first version. |
+| H5 | What if a hook fails, times out or answers nonsense? | **Fail-open**: the hook is skipped, the session carries on, and the hook row says why (`timed out`, `failed: …`). No hook can block a session by breaking. |
+| H6 | Default model and settings of a hook | `auto`: the fastest good model the backend has — Claude Haiku (newest offered), then Gemini Flash, then GPT mini; on the Copilot backend the CLI's Haiku, then GPT mini. Effort **low**, context capped at **64k** (the hook only sees what it is given, not the session's history), tools **none**, timeout **60 s**. All editable per hook. |
+| H7 | Where does a hook run? | A **scope** per hook: all workspaces, or *only* / *all except* a list of repos and folders. A repo is picked with the remote repo picker and matched by its remote (`host/owner/name`), so every clone and worktree of it counts. A switch decides whether sessions with no workspace count. |
+| H8 | Can the user be overwhelmed by options? | The editor only offers what fits: each trigger declares its actions and filters (§3), and the editor shows nothing else. Advanced settings (timeout, redo limit, priority) are folded away. |
+| H9 | How does a session know about hooks? | A built-in skill, `agentic-hooks`, explains the concept, the file format and the trigger/action matrix, and tells the agent to link the user to the tab (`howlness:settings/app/hooks`). Sessions can create and edit hook files with their normal file tools. |
+| H10 | How does the user start a hook without knowing the format? | The tab opens on a **brainstorm** composer: *When should it run?*, *What should it do?*, *Anything else?*, each optional ("leave empty if you are not sure"), with the usual model/effort/agent pickers. **Brainstorm agentic hook** starts a session with no workspace with that request and switches to it. |
+| H11 | Loops | A hook's own runs never fire hooks. `redo` is capped per prompt (`maxRedo`, default 2). A hook that sends a message cannot be fired again by the turn that message starts (same trigger, same hook). |
+| H12 | Two hooks on one trigger | They run in `priority` order (high first). A `deny` wins over everything; the first `rewrite`/`modify-args` is applied and the next hook sees the result. |
+| H13 | Can a hook widen permissions? | No. `tools: session` gives a hook run the session's folder and approval mode, never more; a hook run cannot answer an approval card, so a call that would ask is refused. `allow` on `approval-requested` only answers that one card. |
+
+### 1.1 Spike results (the two open items)
+
+- **Rewriting a tool call's arguments.** PI: proven — the `tool_call` hook changes `event.input` in place (the engine
+  already sets `timeout` this way, `shellTimeout` in `pi/permissions.ts`). Copilot CLI: ACP permission requests can only
+  allow or reject. Decision: on Copilot, `modify-args` becomes a refusal whose reason carries the corrected call, and the
+  session is told it after the turn ends (the CLI ends a turn after a refusal), so the agent repeats it with the
+  correction.
+- **Context threshold on the Copilot backend.** Proven: the CLI's `usage_update` carries `used` and `size`, which the
+  engine already turns into the `context` event (`#setContext`). Both backends fire `context-threshold` from that one
+  place. Compaction is seen on both (`compaction_start` / `compaction_update`).
+
+Known gap, unchanged: Copilot CLI tools that never ask for permission (most reads) are invisible to `before-tool-call`.
+
+## 2. Triggers
+
+Grouped the way the tab groups them: by when they happen in a session.
+
+| Group | Trigger | Fires when | Filters |
+|---|---|---|---|
+| Session | `session-start` | A session's first prompt is about to be sent | — |
+| | `session-idle` | A session has been idle for N minutes after a turn | `idleMinutes` |
+| | `session-end` | A session is archived or deleted | — |
+| Prompt | `user-prompt` | The user (not the app) sends a message, before the agent sees it | `textMatches` |
+| Tools | `before-tool-call` | A tool call is about to run (after the policy, before an approval card) | `tools`, `command`, `paths` |
+| | `approval-requested` | A tool call is about to ask the user | `tools`, `command`, `paths` |
+| | `after-tool-call` | A tool call finished | `tools`, `command`, `paths` |
+| | `file-changed` | A tool call wrote or edited a file | `paths` |
+| Output | `before-agent-output` | The agent ended its turn; its answer is not final yet | `textMatches` |
+| | `after-agent-output` | The turn is over | `minTurnMinutes` |
+| Work | `plan-changed` | The goal or todo list changed | — |
+| | `subagent-start` / `subagent-end` | A sub-agent starts / ends | — |
+| | `artifact-published` | An agent published an artifact | — |
+| | `review-finding` | A PR review run produced findings | — |
+| | `openspec-before-step` / `openspec-after-step` | An OpenSpec stage session starts / ends | `steps` |
+| Limits | `context-threshold` | The context passes N % of the window (once per crossing) | `percent` |
+| | `budget` | A session's cost passes an amount, or a turn runs longer than N minutes | `usd`, `credits`, `minutes` |
+| | `error` | A turn failed (after the engine's own retries) | `textMatches` |
+| Git | `git-before-commit` / `git-before-push` | A session's shell runs `git commit` / `git push` | `command` |
+| | `git-worktree-created` | A session got a new worktree | — |
+| | `git-branch-changed` | A session's checkout moved to another branch | — |
+| Time | `schedule` | Every N minutes, daily at a time, weekly, or by **Run now** | `every`, `at`, `day` |
+
+Every trigger also takes the common filters: `sessionKinds` (work, review, orchestrator, temporary, sub-agent),
+`agents`, `backends`, and the hook's scope (H7).
+
+## 3. Actions per trigger
+
+| Action | What it does | Offered on |
+|---|---|---|
+| `allow` | Runs the call without a card | before-tool-call, approval-requested |
+| `deny` | Refuses it, with a reason the agent sees | user-prompt, before-tool-call, approval-requested, subagent-start, openspec-before-step, git-before-commit, git-before-push |
+| `ask` | Forces an approval card | before-tool-call |
+| `modify-args` | Changes the call's arguments (PI; Copilot: §1.1) | before-tool-call |
+| `rewrite-prompt` | Replaces the user's message before the agent sees it | user-prompt |
+| `inject-context` | Adds a note the agent reads with its next request | session-start, user-prompt, before/after-tool-call, file-changed, approval-requested, plan-changed, subagent-start/end, artifact-published, openspec steps, context-threshold, git-before-commit, git-branch-changed |
+| `edit-result` | Replaces a tool's result the agent sees (PI only) | after-tool-call |
+| `redo` | Sends the agent back with feedback before the answer is final | before-agent-output |
+| `rewrite-reply` | Replaces the answer the user sees (original kept, H3) | before-agent-output |
+| `send-message` | Sends the session a message (starts a turn) | after-agent-output, session-idle |
+| `run-command` | Runs the hook's shell command in the session's folder | everything but approval-requested and review-finding |
+| `notify` | Desktop notification and a toast | everything |
+| `write-memory` | Saves a line to the workspace's agent memory | session-start, before/after-agent-output, session-idle, session-end, context-threshold, openspec-after-step, schedule |
+| `update-todos` | Adds todo items to the session's plan | session-start, before/after-agent-output |
+| `start-session` | Starts a new session in the same workspace | after-agent-output, session-idle, schedule |
+| `create-artifact` | Publishes the hook's answer as an artifact | after-agent-output, session-end, schedule |
+| `switch-model` | Puts the session on another model from its next request | context-threshold, budget, error |
+| `compact` | Compacts the session's context now (PI; Copilot `/compact`) | context-threshold |
+| `pause` | Stops the running turn | budget |
+| `retry` | Retries the failed turn once | error |
+| `drop-findings` | Removes review findings the hook names | review-finding |
+
+The hook says which of its trigger's actions it may take. A hook with a prompt lets its model choose among them (§4); a
+hook with no prompt takes them as written (a static `deny` with a `reason`, a `run-command`, a `notify`).
+
+## 4. Hook file
+
+```markdown
+---
+name: Secret guard
+description: Refuses writes that contain a key or token.
+enabled: true
+triggers:
+  - on: before-tool-call
+    tools: [write, edit, bash]
+when:
+  textMatches: '(?i)(api[_-]?key|secret|token)'
+actions: [deny]
+scope:
+  mode: all            # all | include | exclude
+  repos: []            # host/owner/name
+  folders: []
+  noWorkspace: true
+model: auto
+effort: low
+contextLimit: 64000
+tools: none            # none | read-only | session
+timeoutSec: 60
+maxRedo: 2
+priority: 0
+---
+Look at the content this tool call writes: {{tool.args}}.
+If it contains a real credential (not a placeholder), deny it and say which line.
+```
+
+The body is the prompt. `{{…}}` variables are filled per trigger (the editor autocompletes them): `session.*` (title,
+kind, cwd, branch, repo, agent, model, costUsd, minutes), `tool.name`, `tool.args`, `tool.command`, `tool.paths`,
+`tool.result`, `prompt`, `reply`, `diff` (the session folder's uncommitted diff, read only when used), `plan`,
+`context.percent`, `error`, `artifact.title`, `artifact.text`, `step`, `command.output`, `findings`.
+
+The hook model answers with one JSON object (anywhere in its reply, a fenced block is fine):
+`{"decision": "allow|deny|ask|modify-args|rewrite-prompt|redo|rewrite-reply|edit-result|none", "reason": "…",
+"text": "…", "args": {…}, "context": "…", "notify": "…", "memory": "…", "todos": ["…"], "message": "…",
+"model": "…", "drop": ["…"]}`. Decisions and fields outside the hook's `actions` are ignored. A reply with no JSON is
+`none` (fail-open).
+
+## 5. The `~/.howlness` home
+
+`~/.howlness/customize/` holds what the user adds: `agents/`, `skills/`, `mcp.json` and `agentic-hooks/`. App state
+(sessions, clones, settings, the built-in skills) stays in the data folder.
+
+- On the first start after the update the engine copies `agents/`, `skills/` and `mcp.json` from the data folder into
+  `~/.howlness/customize/` (never overwriting) and writes a marker. The old copies stay, untouched, as a fallback: if
+  the copy failed the engine keeps reading them.
+- `HOWLNESS_HOME` moves the home. A dev or test engine with its own `HOWLNESS_DATA_DIR` uses `<data dir>/home`, so it
+  never touches the user's real `~/.howlness`.
+
+## 6. Use cases checked against the design
+
+| Use case | How |
+|---|---|
+| Secret guard | `before-tool-call` on write/edit/bash, `textMatches`, `deny` (prompt or static reason) |
+| Auto-format before commit | `git-before-commit`, `run-command` (`npm run format && git add -u`) |
+| Human-readable PR description | `before-tool-call`, `command: gh pr create*`, `modify-args` (PI) / deny with the rewritten body (Copilot) |
+| Spec-aligned code | `before-agent-output`, `sessionKinds`/`steps` or scope, prompt with `{{diff}}`, `redo` |
+| Context saver | `context-threshold` 80 %, `write-memory` |
+| Safe PR review | `before-tool-call`, `sessionKinds: [review]`, static `deny` on write tools |
+| Session bootstrap | `session-start`, `run-command` (`gh run list …`) + `inject-context` |
+| Scope fence | `before-tool-call`, `paths`, static `deny`, scope include list |
+| Second opinion | `before-tool-call`, `command`, another `model`, `allow`/`deny`/`ask` |
+| Human-readable summary | `before-agent-output`, `{{diff}}`, `rewrite-reply` appending a footer |
+| Notify on finish | `after-agent-output`, `minTurnMinutes: 5`, `notify`, no prompt |
+
+## 7. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| H0 | This document | Decisions and spike recorded |
+| H1 | `~/.howlness` home + migration | agents, skills, MCP read from `~/.howlness/customize`; copy-once migration with marker; old folder as fallback; `HOWLNESS_HOME` |
+| H2 | Hook model, file store, catalog, API | `packages/protocol/src/hooks.ts` (triggers, actions, filters, variables, matrix); `features/hooks` store with parse/validate/save/toggle/delete; `/api/hooks*` routes; unit tests |
+| H3 | Hook engine | Dispatcher with scope + filter matching, fail-open runner (one-shot or hidden session), decisions applied, loop guard, run records; every trigger of §2 wired into the session host, reviews, OpenSpec and the scheduler; unit + integration tests |
+| H4 | Configure → Agentic hooks | Brainstorm composer, list grouped by trigger group, editor that shows only valid actions/filters, scope picker (remote repo picker + folders, include/exclude), autocomplete for tools/agents/models/variables, enable switch, Run now |
+| H5 | Chat | Compact hook rows naming each hook; run modal (prompt, answer, decision, transcript of a session run); original-reply button on a rewritten message; hook runs hidden from the rail |
+| H6 | Sessions know hooks | Built-in `agentic-hooks` skill, `howlness:settings/app/hooks` links, brainstorm session |
