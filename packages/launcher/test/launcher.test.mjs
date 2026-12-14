@@ -6,7 +6,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import { main } from '../lib/cli.mjs';
 import { asWindowedExe } from '../lib/gui-node.mjs';
 import { appEntryDir } from '../lib/paths.mjs';
-import { desktopEntry, execQuote, macInfoPlist, macLauncherScript, shQuote, shortcutName, shortcutPath } from '../lib/shortcut.mjs';
+import { desktopEntry, execQuote, macInfoPlist, macLauncherScript, pngToIcns, shQuote, shortcutName, shortcutPath } from '../lib/shortcut.mjs';
 import { appLog, cleanup, cleanupPacks, electronFiles, payloadFiles, readJson, startRegistry, testEnv } from './harness.mjs';
 
 let registry;
@@ -295,6 +295,22 @@ describe('app entry off Windows', () => {
     assert.match(entry, /^\[Desktop Entry\]\n/);
     assert.match(entry, /\nExec="\/usr\/bin\/node" "\/home\/a\/\.local\/share\/howlness\/launcher\/bin\/howlness\.mjs"\n/);
     assert.match(entry, /\nIcon=\/i\.png\n/);
+  });
+
+  it('wraps the 512 px PNG in an icns the bundle names', () => {
+    const png = Buffer.alloc(40);
+    png.write('\x89PNG', 0, 'latin1');
+    png.writeUInt32BE(512, 16);
+    png.writeUInt32BE(512, 20);
+    const icns = pngToIcns(png);
+    assert.equal(icns.toString('latin1', 0, 4), 'icns');
+    assert.equal(icns.readUInt32BE(4), icns.length);
+    assert.equal(icns.toString('latin1', 8, 12), 'ic09');
+    assert.equal(icns.readUInt32BE(12), 8 + png.length);
+    assert.ok(icns.subarray(16).equals(png));
+    assert.throws(() => pngToIcns(Buffer.from('not a png at all, really not')), /not a PNG/);
+    assert.match(macInfoPlist('0.3.0', { icon: true }), /<key>CFBundleIconFile<\/key>\n  <string>howlness<\/string>/);
+    assert.doesNotMatch(macInfoPlist('0.3.0'), /CFBundleIconFile/);
   });
 
   it('is written on first run and points at the launcher copy', { skip: process.platform === 'win32' }, async () => {

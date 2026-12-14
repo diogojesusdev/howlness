@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { TerminalServerMessage } from '@howlness/protocol';
 import type { WebSocket } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { detectShells, TerminalManager } from '../src/pty.js';
+import { detectShells, TerminalManager, terminalSupported } from '../src/pty.js';
 
 /** Just enough of a `ws` socket for the manager: it sends JSON and listens for messages and close. */
 class FakeSocket extends EventEmitter {
@@ -49,6 +49,14 @@ describe('detectShells', () => {
     const shells = detectShells();
     expect(shells.length).toBeGreaterThan(0);
     expect(new Set(shells.map((shell) => shell.id)).size).toBe(shells.length);
+  });
+});
+
+describe('terminalSupported', () => {
+  it('offers the terminal on Windows and macOS, not on Linux', () => {
+    expect(terminalSupported('win32')).toBe(true);
+    expect(terminalSupported('darwin')).toBe(true);
+    expect(terminalSupported('linux')).toBe(false);
   });
 });
 

@@ -91,6 +91,14 @@ export function detectShells(): Shell[] {
  * node-pty is a native module with prebuilt binaries for Windows and macOS. It is loaded on first use, so a machine
  * where it cannot load still boots, and the tab says why instead.
  */
+/**
+ * Whether the Terminal tab is offered on a platform: Windows and macOS, where node-pty ships prebuilt binaries. On Linux
+ * it would have to compile, which the published app's install (`--ignore-scripts`) never does, so the tab is not shown.
+ */
+export function terminalSupported(platform: string = process.platform): boolean {
+  return platform === 'win32' || platform === 'darwin';
+}
+
 export class TerminalManager {
   #terminals = new Map<string, Terminal>();
   #pty: PtyModule | null = null;
@@ -101,6 +109,10 @@ export class TerminalManager {
   async #module(): Promise<PtyModule | null> {
     if (!this.#loaded) {
       this.#loaded = true;
+      if (!terminalSupported()) {
+        this.#loadError = 'The terminal is available on Windows and macOS only.';
+        return null;
+      }
       try {
         const loaded = await import('node-pty');
         // CommonJS through an ESM import: the functions sit on `default` under some loaders.

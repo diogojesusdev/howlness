@@ -36,14 +36,33 @@ export function macLauncherScript(node, launcherBin) {
   ].join('\n');
 }
 
+/**
+ * An .icns holding one PNG. Modern macOS reads PNG data straight from an icns entry; the type says the size
+ * (ic07 128, ic08 256, ic09 512, ic10 1024 px). Layout: 'icns', total length, then per entry its type, its length
+ * (8-byte header included) and the data, all lengths big-endian. Throws when the bytes are not a PNG of a known size.
+ */
+export function pngToIcns(png) {
+  if (png.length < 24 || png.toString('latin1', 1, 4) !== 'PNG') throw new Error('not a PNG');
+  const width = png.readUInt32BE(16);
+  const type = { 128: 'ic07', 256: 'ic08', 512: 'ic09', 1024: 'ic10' }[width];
+  if (!type || png.readUInt32BE(20) !== width) throw new Error(`no icns type for a ${width} px PNG`);
+  const header = Buffer.alloc(16);
+  header.write('icns', 0, 'latin1');
+  header.writeUInt32BE(16 + png.length, 4);
+  header.write(type, 8, 'latin1');
+  header.writeUInt32BE(8 + png.length, 12);
+  return Buffer.concat([header, png]);
+}
+
 const xmlEscape = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
  * The bundle's Info.plist. LSUIElement keeps the launcher itself out of the Dock: it only starts the app (whose own
  * Electron window has the Dock icon) and runs a background update, so a second icon would just bounce and vanish.
  */
-export function macInfoPlist(version) {
+export function macInfoPlist(version, { icon = false } = {}) {
   const entries = {
+    ...(icon ? { CFBundleIconFile: 'howlness' } : {}),
     CFBundleName: 'howlness',
     CFBundleDisplayName: 'howlness',
     CFBundleIdentifier: 'com.howlness.launcher',
@@ -89,7 +108,18 @@ function writePosixEntry(ctx, file, spec) {
   if (process.platform === 'darwin') {
     const exe = path.join(temp, 'Contents', 'MacOS', 'howlness');
     fs.mkdirSync(path.dirname(exe), { recursive: true });
-    fs.writeFileSync(path.join(temp, 'Contents', 'Info.plist'), macInfoPlist(ctx.launcherVersion));
+    // The app's own icon, from the PNG the payload ships; without it the bundle shows the generic app icon.
+    let icon = false;
+    if (spec.icon) {
+      try {
+        fs.mkdirSync(path.join(temp, 'Contents', 'Resources'), { recursive: true });
+        fs.writeFileSync(path.join(temp, 'Contents', 'Resources', 'howlness.icns'), pngToIcns(fs.readFileSync(spec.icon)));
+        icon = true;
+      } catch (error) {
+        ctx.log.warn(`howlness.app has no icon: ${error.message}`);
+      }
+    }
+    fs.writeFileSync(path.join(temp, 'Contents', 'Info.plist'), macInfoPlist(ctx.launcherVersion, { icon }));
     fs.writeFileSync(exe, macLauncherScript(spec.target, ctx.launcherBin), { mode: 0o755 });
   } else {
     fs.writeFileSync(temp, desktopEntry(spec.target, ctx.launcherBin, spec.icon), { mode: 0o755 });

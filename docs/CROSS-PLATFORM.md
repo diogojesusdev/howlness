@@ -33,7 +33,10 @@ An audit of the code (December 2026) found that most of the app was already port
    is found by `scripts/lib/pinned-node.mjs` (`.tools/node/node.exe` on Windows, `.tools/node/bin/node` elsewhere).
 5. **Packaging.** `electron-builder.yml` has `mac` (dmg + zip) and `linux` (AppImage) targets, and
    `npm run package` picks the one for the machine it runs on.
-6. **CI.** `.github/workflows/cross-platform.yml` runs `npm run check` and the unit suites on macOS and Linux. It is
+6. **Icons on macOS.** The launcher wraps the payload's 512 px `icon.png` in `howlness.app/Contents/Resources/howlness.icns`
+   (no macOS tools needed), and the shell sets the Dock icon, which would otherwise be Electron's logo.
+7. **No Terminal tab on Linux** (see below).
+8. **CI.** `.github/workflows/cross-platform.yml` runs `npm run check` and the unit suites on macOS and Linux. It is
    informational (`continue-on-error`) until it has been green for a while, so it never blocks a release.
 
 ## Not done yet (needs a Mac or an account)
@@ -43,10 +46,9 @@ An audit of the code (December 2026) found that most of the app was already port
 - **Signing and notarization.** A dmg built by `npm run package` is unsigned, so Gatekeeper refuses it unless it is
   opened with right-click → Open. Signing needs an Apple Developer ID (`CSC_LINK`, `APPLE_ID`, … in electron-builder).
   The npm route (`npx howlness`) is not affected: npm downloads Electron's own signed build.
-- **An `.icns` icon.** The launcher's `howlness.app` has no icon of its own yet (it shows the generic app icon);
-  electron-builder makes one from `build/icon.png` for the dmg.
 - **`npm run shortcut`** (the desktop shortcuts for the dev window) stays Windows-only.
 - **Shortcut hints in UI text** say "Ctrl" on every platform; the keys themselves accept Cmd.
-- **The published payload is still built on Windows.** That is fine: it is JavaScript plus `node-pty`, whose npm
-  package carries prebuilt binaries for Windows and macOS (Linux compiles it, which `--ignore-scripts` skips, so the
-  Terminal tab reports node-pty as unavailable there until a prebuild is added).
+- **The Terminal tab is not offered on Linux.** The published payload is JavaScript plus `node-pty`, whose npm package
+  carries prebuilt binaries for Windows and macOS only; on Linux it would have to compile, which `--ignore-scripts`
+  skips. The engine reports `terminal: false` in its state there (`terminalSupported()` in `apps/engine/src/pty.ts`)
+  and the page hides the tab. Shipping a Linux prebuild would let it come back.

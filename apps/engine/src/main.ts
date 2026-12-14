@@ -22,7 +22,7 @@ import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
-import { TerminalManager } from './pty.js';
+import { TerminalManager, terminalSupported } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
 import { previewHeaders, RepoArtifactStore } from './repo-artifacts.js';
@@ -185,6 +185,7 @@ async function main(): Promise<void> {
     node: process.version,
     dataDir: paths.root(),
     edition: EDITION,
+    terminal: terminalSupported(),
     openrouter: !COPILOT_ONLY && !!openRouterKey(),
     openrouterKeyHint: keyHint(openRouterKey()),
     mock: FAKE_MODEL,

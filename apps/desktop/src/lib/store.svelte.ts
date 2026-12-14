@@ -987,6 +987,11 @@ class Store {
     return this.session(this.sessionId);
   }
 
+  /** The Terminal tab is offered (not on Linux; older engines did not say, which means offered). */
+  get terminalAvailable(): boolean {
+    return this.app?.terminal !== false;
+  }
+
   /** The Copilot-only install: there is no OpenRouter (PI) backend to choose, configure or hand a session to. */
   get copilotOnly(): boolean {
     return this.app?.edition === 'copilot';

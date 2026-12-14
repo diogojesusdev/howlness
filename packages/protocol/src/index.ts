@@ -2321,6 +2321,8 @@ export interface AppState {
   dataDir: string;
   /** `copilot`: the Copilot-only install, which has no OpenRouter (PI) backend at all. Absent on older engines (= `full`). */
   edition?: 'full' | 'copilot';
+  /** False where the Terminal tab is not offered (Linux: no node-pty prebuild ships there). Absent on older engines (= offered). */
+  terminal?: boolean;
   openrouter: boolean;
   /** Non-secret fingerprint of the OpenRouter key in use (prefix and last 4), never the key itself. */
   openrouterKeyHint?: string | null;

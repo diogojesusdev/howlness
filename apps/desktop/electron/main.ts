@@ -384,6 +384,8 @@ function quit(): void {
 
 async function start(): Promise<void> {
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+  // The npm install runs Electron's own binary, whose Dock icon is Electron's logo: show howlness's instead.
+  else app.dock?.setIcon(iconPath());
   hardenWebContents();
   if (!devUrl) registerAppProtocol();
 

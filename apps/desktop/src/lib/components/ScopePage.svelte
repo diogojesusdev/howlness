@@ -227,6 +227,10 @@ $effect(() => {
 });
 
 const tab = $derived(store.scopeView);
+// A restored or linked Terminal view where the tab is not offered (Linux) opens the sessions instead.
+$effect(() => {
+  if (tab === 'terminal' && !store.terminalAvailable) store.scopeView = 'sessions';
+});
 const artifactCount = $derived(scope && store.artifactsScope === scope.id ? store.repoArtifacts.length : 0);
 $effect(() => {
   if (scope?.id) void store.loadArtifacts(scope.id);
@@ -400,10 +404,12 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     <Tab selected={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
       <Icon name="square-pen" size={14} />My Notes
     </Tab>
-    <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
-      <Icon name="terminal" size={14} />Terminal
-      {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
-    </Tab>
+    {#if store.terminalAvailable}
+      <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
+        <Icon name="terminal" size={14} />Terminal
+        {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
+      </Tab>
+    {/if}
     <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')} title="What every session of this folder is shown when it opens">
       <Icon name="sparkles" size={14} />Memory
       {#if memoryCount > 0}<span class="ws-tab-badge">{memoryCount}</span>{/if}
@@ -461,7 +467,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       <div class="hz-repos-page"><Lazy load={screens.repos} props={{ scopeId: scope.id }} /></div>
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
-    {:else if tab === 'terminal'}
+    {:else if tab === 'terminal' && store.terminalAvailable}
       <Lazy load={screens.terminal} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'repoArtifacts'}
       <Lazy load={screens.repoArtifacts} props={{ scopeId: scope?.id ?? '' }} />
