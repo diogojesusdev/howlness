@@ -4,6 +4,7 @@ import { api } from '../api';
 import { highlightDiff, MARK_WORD, parsePatch } from '../fileDiff';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
@@ -107,6 +108,13 @@ const split = (path: string) => {
   return { dir: cut >= 0 ? path.slice(0, cut + 1) : '', name: cut >= 0 ? path.slice(cut + 1) : path };
 };
 const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
+
+/** Takes the reader to the file in the Files tab of the repo's own folder. */
+async function openInFiles(path: string) {
+  if (store.scopeId !== scopeId) await store.selectScope(scopeId);
+  store.pendingFile = { path, from: null, to: null };
+  store.scopeView = 'artifacts';
+}
 </script>
 
 {#if error}
@@ -129,6 +137,7 @@ const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
         {#each files as file (file.path)}
           {@const parts = split(file.path)}
           <li class="ucs-item">
+            <div class="ucs-line-head">
             <button type="button" class="ucs-row" aria-expanded={!!open[file.path]} onclick={() => toggle(file)} title={file.path}>
               <Icon name={open[file.path] ? 'chevron-down' : 'chevron-right'} size={12} />
               <span class={`ucs-mark ucs-mark-${file.status}`} title={`${MARK_WORD[file.status]}${file.untracked ? ' (not tracked yet)' : file.staged ? ' (staged)' : ''}`}>{file.untracked ? 'U' : file.status}</span>
@@ -138,6 +147,9 @@ const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
                 {:else}<span class="ucs-plus">+{file.added}</span><span class="ucs-minus">−{file.removed}</span>{/if}
               </span>
             </button>
+            <IconButton icon="files" size="sm" label={file.status === 'D' ? 'This file is deleted' : 'Open this file in the Files tab'}
+              disabled={file.status === 'D'} onclick={() => void openInFiles(file.path)} />
+            </div>
             {#if open[file.path]}
               {@const loaded = diffs[file.path]}
               {#if failed[file.path] && !loaded}
@@ -186,7 +198,8 @@ const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
   .ucs-more { display: block; margin: 4px 8px; }
   .ucs-list { list-style: none; margin: 0; padding: 0; }
   .ucs-item + .ucs-item { border-top: 1px solid var(--border); }
-  .ucs-row { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; text-align: left; }
+  .ucs-line-head { display: flex; align-items: center; padding-right: 6px; }
+  .ucs-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; text-align: left; }
   .ucs-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .ucs-mark { flex: none; width: 16px; text-align: center; font-size: 10.5px; font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
   .ucs-mark-M { color: var(--warn, #d9a441); }
