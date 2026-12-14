@@ -49,6 +49,15 @@ async function openScope(page: Page): Promise<void> {
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
   await expect(newSessionButton(page)).toBeVisible({ timeout: 20_000 });
+  await showSessions(page);
+}
+
+/** Unfolds the workspace's session list in the rail. A click on the row of the workspace that is already selected and
+ *  open folds it, so after a reload (which keeps the selection) the click in openScope can leave it folded. */
+async function showSessions(page: Page): Promise<void> {
+  const show = page.getByRole('button', { name: `Show sessions in ${scopeName}` });
+  if (await show.count()) await show.first().click();
+  await expect(page.getByRole('button', { name: `Hide sessions in ${scopeName}` }).first()).toBeVisible();
 }
 
 /** Start a new session from the UI and send its first message. */
@@ -56,15 +65,15 @@ async function startSession(page: Page, prompt: string): Promise<void> {
   await newSessionButton(page).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill(prompt);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
 async function waitForAssistant(page: Page, text: string | RegExp): Promise<void> {
   const last = page.locator('.hl-msg-copilot').last();
   await expect(last).toContainText(text, { timeout: 45_000 });
-  // The streaming preview uses the same class; wait until it is replaced by the
-  // final timeline item (which has no working indicator).
-  await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
+  // The streamed reply reads complete before the turn has ended and its final item has landed (with a later stamp):
+  // wait for the turn to end, which takes the composer's Stop button away.
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 45_000 });
 }
 
 /** A 40x24 PNG: the engine normalises prompt images, so the bytes must decode, and a
@@ -180,7 +189,7 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await page.screenshot({ path: testInfo.outputPath('chat-reading-font.png') });
 
   await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const multiline = page.locator('.ws-bubble .hl-user-text').last();
   await expect(multiline).toHaveText('First line\nSecond line');
   await expect(multiline).toHaveCSS('white-space', 'pre-wrap');
@@ -190,7 +199,7 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await openScope(page);
   await startSession(page, 'Summarise this clear-view project.');
   await waitForAssistant(page, 'the engine is wired correctly');
-  const menu = page.getByRole('button', { name: 'Session menu' });
+  const menu = page.getByRole('button', { name: 'Rename, archive or delete' });
   await menu.click();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Clear view/ }).click();
@@ -198,12 +207,13 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await expect(page.locator('.ws-bubble')).toHaveCount(0);
   // The view stays cleared after a reload, and the history comes back on request.
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await showSessions(page);
   await page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' }).first().click();
   await expect(page.getByRole('heading', { name: 'View cleared' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Show it again' }).click();
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this clear-view project');
   // Clear and forget removes the session and opens a new draft in its place.
-  await page.getByRole('button', { name: 'Session menu' }).click();
+  await menu.click();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Delete history/ }).click();
   await expect(page.locator('.hz-sess', { hasText: 'Summarise this clear-view project.' })).toHaveCount(0, { timeout: 30_000 });
@@ -272,34 +282,31 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await waitForAssistant(page, 'tool call finished');
 });
 
-test('folds the steps of older turns, keeps the latest open, and the density button opens or folds all', async ({ page }) => {
+test('folds a finished turn\'s steps to one line, opens them on a click, and the verbose switch keeps that choice', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[tool] run something folded');
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await waitForAssistant(page, 'tool call finished');
   const heads = page.locator('.hl-process-head');
-  // The latest turn is open: its tool call is on screen.
+  // A group is open while its turn runs and folds once the turn ends (d706bc5); the final answer stays.
   await expect(heads).toHaveCount(1);
-  await expect(heads.first()).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-
-  // A new prompt makes that turn older: it folds, the final answer stays.
-  await page.getByRole('textbox', { name: 'Message' }).fill('Summarise this project.');
-  await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.locator('.ws-bubble').last()).toContainText('Summarise this project');
-  await expect(heads.first()).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 });
+  await expect(heads.first()).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hl-tool')).toHaveCount(0);
   await expect(page.locator('.hl-msg-copilot', { hasText: 'tool call finished' })).toBeVisible();
 
-  // One row opens on its own; the density button (normal -> detailed -> quiet) opens and folds them all.
+  // One row opens on its own; the verbose switch changes how much it draws, never what the reader opened or folded.
   await heads.first().click();
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  const density = page.locator('.hl-verbose');
-  await density.click();
-  await expect(density).toContainText('detailed');
+  const verbose = page.getByRole('group', { name: 'Detail' }).getByRole('switch', { name: 'verbose' });
+  await expect(verbose).toHaveAttribute('aria-checked', 'false');
+  await verbose.click();
+  await expect(verbose).toHaveAttribute('aria-checked', 'true');
+  await expect(heads.first()).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  await density.click();
-  await expect(density).toContainText('quiet');
+  await verbose.click();
+  await expect(verbose).toHaveAttribute('aria-checked', 'false');
+  await heads.first().click();
+  await expect(heads.first()).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hl-tool')).toHaveCount(0);
 });
 
@@ -311,25 +318,27 @@ test('starts a session from the repo or folder row, with the caret in the compos
   // The + that opened the draft is an invitation to type.
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
   await page.getByRole('textbox', { name: 'Message' }).fill('Hello from the row.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await waitForAssistant(page, 'mock provider');
   await expect(page.locator('.hl-session-title')).toHaveText('Hello from the row.');
 });
 
-test('starts a top-level session with + New, inside the app\'s Scratch folder', async ({ page }) => {
+test('starts a top-level session with + New, under No workspace', async ({ page }) => {
   await openScope(page);
   await page.locator('.hz-new').click();
-  await expect(page.locator('.hz-id h2').last()).toHaveText('New session · Scratch');
-  // The Scratch folder joins the rail, so the session has a row of its own afterwards.
-  await expect(page.locator('.hz-scope-row', { hasText: 'Scratch' })).toHaveCount(1);
+  await expect(page.locator('.hz-id h2').last()).toHaveText('New session · No workspace');
+  // The app's own folder never becomes a workspace row; its sessions get a section of their own.
+  await expect(page.locator('.hz-none-name')).toContainText('No workspace');
+  await expect(page.locator('.hz-scope-row', { hasText: 'Scratch' })).toHaveCount(0);
 });
 
-test('shows every session with its emoji and the agent driving it', async ({ page }) => {
+test('shows every session with its emoji, in the rail and the chat header', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Name this session.');
   const row = page.locator('.hz-sess', { hasText: 'Name this session.' }).first();
   await expect(row.locator('.hz-sess-emoji')).toHaveText('💬');
-  await expect(row.locator('.hz-sess-agent')).toContainText('Default');
+  // The second line names the OpenSpec stage, not the agent (7db915f): a plain session has none.
+  await expect(row.locator('.hz-sess-agent')).toHaveCount(0);
   // The same emoji prefixes the title in the chat header.
   await expect(page.locator('.hl-title-emoji')).toHaveText('💬');
 });
@@ -343,19 +352,20 @@ test('shows the skills a session used, and when it used them', async ({ page }) 
   });
   expect(created.ok).toBe(true);
 
-  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await page.locator('.hz-scope', { hasText: scopeName }).first().click();
+  await openScope(page);
   await page.locator('.hz-sess', { hasText: 'Skill history' }).first().click();
-  const button = page.locator('.hl-skills-wrap button', { hasText: 'Skills 1' });
+  const button = page.locator('.hl-usage-wrap').getByRole('button', { name: '1', exact: true });
   await expect(button).toBeVisible({ timeout: 30_000 });
   // The session card itself carries no skills chip.
   await expect(page.locator('.hz-sess-skills')).toHaveCount(0);
 
   await button.click();
-  const history = page.locator('.hl-skills-list');
+  const history = page.getByRole('dialog', { name: 'What this session used' });
   await expect(history).toBeVisible();
-  await expect(history).toContainText('pr-review');
-  await expect(history.locator('.hl-skills-load')).toHaveCount(1);
+  await expect(history).toContainText('Skills');
+  const row = history.locator('.hl-usage-row', { hasText: 'pr-review' });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('picked');
 });
 
 test('deletes selected sessions, and every archived one of a scope', async ({ page }) => {
@@ -481,7 +491,7 @@ test('quotes a selected passage into the next message', async ({ page }) => {
   await expect(quoteChip).toContainText('Summary');
 
   await page.keyboard.type(' What does that mean?');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const bubble = page.locator('.ws-bubble').last();
   await expect(bubble).toContainText('What does that mean?');
   await expect(bubble.locator('.hl-pref[data-ref-kind="quote"]')).toContainText('Summary');
@@ -528,7 +538,7 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
   await waitForAssistant(page, 'mock provider');
 
   await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming until I stop you');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const stop = page.getByRole('button', { name: 'Stop', exact: true });
   await expect(stop).toBeVisible({ timeout: 20_000 });
   await stop.click();
@@ -540,7 +550,7 @@ test('cancels a turn, edits the prompt back and deletes the cancelled message', 
   await page.getByRole('button', { name: 'Edit and resend' }).click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText(/\[slow\]/);
 
-  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('.hl-cancelled-actions').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(cancelled).toHaveCount(0);
 });
 
@@ -564,8 +574,12 @@ async function liveModel(): Promise<{ model: string | null; pending: string | nu
 
 /** Picks a model in the composer's model picker, while a turn is running. The prompt
  *  marks in the rail also match a loose "model" name, so this targets the picker. */
+function modelPicker(page: Page) {
+  return page.locator('.hl-pickers .hl-picker-btn[title^="Model"]');
+}
+
 async function pickModelWhileRunning(page: Page, name: string): Promise<void> {
-  await page.locator('.hl-pickers .hl-picker-btn[title="Model"]').click();
+  await modelPicker(page).click();
   await page.locator('.hl-picker-item', { hasText: name }).first().click();
 }
 
@@ -578,7 +592,7 @@ test('asks what a mid-turn model switch should do, and defers it to the next pro
 
   // A slow turn, so the pick happens while the model is still thinking.
   await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming while I pick a model');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 20_000 });
 
   await pickModelWhileRunning(page, 'Mock Alt');
@@ -597,7 +611,7 @@ test('asks what a mid-turn model switch should do, and defers it to the next pro
   // The running turn finishes on the old model; the next prompt takes the new one.
   await waitForAssistant(page, /Step \d+/);
   await page.getByRole('textbox', { name: 'Message' }).fill('Which model is this now?');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await liveModel()).model, { timeout: 30_000 }).toContain('mock-alt');
   expect((await liveModel()).pending).toBeNull();
 });
@@ -608,7 +622,7 @@ test('applying the switch now closes the dialog and leaves the turn to the new m
   await waitForAssistant(page, 'mock provider');
 
   await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming while I pick a model');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 20_000 });
 
   await pickModelWhileRunning(page, 'Mock Alt');
@@ -618,7 +632,7 @@ test('applying the switch now closes the dialog and leaves the turn to the new m
   // went through the same `setPick` that had armed it.
   await dialog.getByRole('button', { name: /Apply now/ }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.hl-pickers .hl-picker-btn[title="Model"]')).toContainText('mock-alt');
+  await expect(modelPicker(page)).toContainText('mock-alt');
   expect((await liveModel()).model).toContain('mock-alt');
 });
 
@@ -642,7 +656,7 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await expect(composer.locator('.att-thumb img').first()).toHaveJSProperty('naturalWidth', 40);
 
   await page.getByRole('textbox', { name: 'Message' }).fill('Look at these.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const bubble = page.locator('.ws-bubble').last();
   await expect(bubble).toContainText('Look at these.');
   await expect(bubble.locator('.att-thumb')).toHaveCount(2);
@@ -737,7 +751,7 @@ test('keeps message drafts separate across sessions and tabs', async ({ page }) 
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('');
   await expect(page.locator('.ws-composer')).not.toContainText('first.txt');
   await page.getByRole('textbox', { name: 'Message' }).fill('Unsent second message');
-  await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
+  await showSessions(page);
   await first.click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Unsent first message');
   await expect(page.locator('.ws-composer')).toContainText('first.txt');
@@ -770,7 +784,7 @@ test('keeps question answer drafts and attachments across navigation', async ({ 
   await expect(card).toContainText('answer.txt');
   await startSession(page, 'Another question draft session');
   await expect(page.getByRole('heading', { name: 'Another question draft session' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
+  await showSessions(page);
   await page.locator('.hz-sess', { hasText: 'Draft question' }).first().click();
   await expect(card.getByRole('textbox', { name: 'Answer' })).toHaveText('My answer in progress');
   await expect(card).toContainText('answer.txt');
@@ -786,7 +800,8 @@ test('keeps an upload that finishes after leaving the session tab', async ({ pag
   let uploadStarted!: () => void;
   const started = new Promise<void>((resolve) => { uploadStarted = resolve; });
   const released = new Promise<void>((resolve) => { releaseUpload = resolve; });
-  await page.route('**/api/attachments', async (route) => {
+  // The upload names its session in the query (?session=…), which a bare '**/api/attachments' glob does not match.
+  await page.route((url) => url.pathname === '/api/attachments', async (route) => {
     const response = await route.fetch();
     uploadStarted();
     await released;
@@ -853,7 +868,7 @@ test('shows an attached picture full screen and closes it on the way out', async
 
   // The same picture in the sent message opens the same way.
   await page.getByRole('textbox', { name: 'Message' }).fill('Look at this.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const sent = page.locator('.ws-bubble').last();
   await expect(sent.locator('.att-thumb')).toHaveCount(1);
   await sent.getByRole('button', { name: 'Enlarge shot.png' }).click();
@@ -868,7 +883,7 @@ test('drops and pastes attachments into a question answer', async ({ page }) => 
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
 
-  await pasteFiles(page, '.hl-ask textarea', [{ name: 'sketch.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  await pasteFiles(page, '.hl-ask [data-prompt-editor]', [{ name: 'sketch.png', type: 'image/png', base64: PICTURE_BASE64 }]);
   await dropFiles(page, '.hl-ask', [{ name: 'notes.txt', type: 'text/plain', base64: Buffer.from('notes for the agent').toString('base64') }]);
   await expect(card.locator('.att-thumb')).toHaveCount(1);
   await expect(card.locator('.hl-chip')).toContainText('notes.txt');

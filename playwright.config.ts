@@ -37,7 +37,9 @@ export default defineConfig({
   retries: 1,
   timeout: 90_000,
   expect: { timeout: 25_000 },
-  reporter: [['list']],
+  // CI uses 'line', which prints each failure's error the moment the test fails: with 'list' the details only come in
+  // the summary at the end, and a run cut off by the job's time limit never reaches it.
+  reporter: process.env.CI ? [['line']] : [['list']],
   outputDir: path.join(runDir, 'artifacts'),
   use: {
     baseURL: `http://127.0.0.1:${uiPort}`,
