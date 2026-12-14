@@ -146,6 +146,11 @@ class Store {
   draft = $state<{ scopeId: string; prompt?: string; worktree?: boolean } | null>(null);
   /** A prompt waiting to land in a composer (see `prefillComposer`). */
   composerPrefill = $state<{ sessionId: string | null; text: string } | null>(null);
+  /**
+   * Bumped whenever the user hands the agent something to act on (a prompt, an answer, "let the agent decide", retry):
+   * the open chat goes back to the newest output and follows it again, however far up the reader had scrolled.
+   */
+  followRequest = $state(0);
 
   timeline = $state<TimelineItem[]>([]);
   metrics = $state<SessionMetrics>({ ...EMPTY_METRICS });
@@ -1518,6 +1523,8 @@ class Store {
         clientId,
       });
     }
+    // The new row is drawn now: the chat goes back to it and follows the agent's answer.
+    this.followRequest += 1;
     try {
       const sent = await this.expandQuotes(quotes);
       const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId });
@@ -1605,6 +1612,7 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/retry`, {});
     const session = this.session(this.sessionId);
     if (session) session.state = 'running';
+    this.followRequest += 1;
   }
 
   // ---------- artifacts (repo-artifacts.ts in the engine) ----------
@@ -1826,6 +1834,7 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: true });
     const answered = new Set(answers.map((item) => item.questionId));
     this.questions = this.questions.filter((question) => !answered.has(question.id));
+    this.followRequest += 1;
   }
 
   /** "Let the agent decide" for every question of the call: it picks and carries on. */

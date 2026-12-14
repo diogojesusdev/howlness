@@ -512,6 +512,19 @@ function jumpToLatest() {
   scroller.scrollTop = scroller.scrollHeight;
 }
 
+// The user gave the agent something to act on (a prompt, an answer, retry): follow it again, after the row it adds and
+// any card it removes have laid out. Only a change counts, not the value this view starts with.
+let seenFollowRequest = untrack(() => store.followRequest);
+$effect(() => {
+  const request = store.followRequest;
+  if (request === seenFollowRequest) return;
+  seenFollowRequest = request;
+  void tick().then(() => {
+    jumpToLatest();
+    requestAnimationFrame(() => jumpToLatest());
+  });
+});
+
 // ---------- jumping to your own prompts ----------
 
 /** One mark per prompt the user typed; anything the app or an orchestrator sent is not a place to return to. */
@@ -665,10 +678,6 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
     store.toast('error', error instanceof Error ? error.message : String(error));
     throw error;
   }
-  // Sending is a request for what happens next: come back to the newest output and follow it again, even when the
-  // reader had scrolled up into the history. The queue row and the new prompt are in the DOM by then.
-  await tick();
-  jumpToLatest();
 }
 
 function focusComposer() {
