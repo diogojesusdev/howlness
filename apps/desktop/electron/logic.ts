@@ -207,6 +207,8 @@ export interface LaunchInput {
   /** `resources/engine` of the installed app (packaged). */
   engineDir: string;
   dataDir: string;
+  /** `~/.howlness`, the home of what the user adds (agents, skills, MCP servers, agentic hooks). Unset: the engine keeps it inside `dataDir`. */
+  homeDir?: string | null;
   /** Path of the running Electron binary: it doubles as Node through ELECTRON_RUN_AS_NODE. */
   execPath: string;
   /** Developer override (HOWLNESS_NODE): run the engine on this Node instead of Electron's. */
@@ -230,6 +232,7 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     HOWLNESS_HOST: '127.0.0.1',
   };
   if (input.apiKey) env.OPENROUTER_API_KEY = input.apiKey;
+  if (input.homeDir) env.HOWLNESS_HOME = input.homeDir;
 
   const useCustom = !input.packaged && !!input.customNode;
   const command = useCustom ? input.customNode! : input.execPath;

@@ -135,8 +135,8 @@ describe('skill library', () => {
     }));
     const installed = await installSkillFromGithub({ cwd, url: 'https://github.com/o/r/tree/main/skills/demo', target: 'user' });
     expect(installed.name).toBe('installed');
-    expect(fs.existsSync(path.join(root, 'data', 'skills', 'installed', 'SKILL.md'))).toBe(true);
-    expect(fs.existsSync(path.join(root, 'data', 'skills', 'installed', 'scripts', 'run.sh'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'data', 'home', 'customize', 'skills', 'installed', 'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'data', 'home', 'customize', 'skills', 'installed', 'scripts', 'run.sh'))).toBe(true);
     await expect(installSkillFromGithub({ cwd, url: 'https://github.com/o/r/tree/main/skills/demo', target: 'user' }))
       .rejects.toThrow(/already exists/i);
     const replaced = await installSkillFromGithub({ cwd, url: 'https://github.com/o/r/tree/main/skills/demo', target: 'user', overwrite: true });

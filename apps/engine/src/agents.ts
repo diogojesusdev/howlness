@@ -6,6 +6,7 @@ import { BUILTIN_PRESETS } from './config.js';
 import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubAgent } from './asset-github.js';
 import { copilotAgentDir, copilotDisabledSubagents, copilotPluginAgentDirs } from './copilot/resources.js';
+import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
 import { resourceOn, scopeOverrideValue } from './capability-scope.js';
 import { forget, isDisabled } from './resource-state.js';
@@ -179,7 +180,7 @@ function listAgentFiles(dir: string): string[] {
 }
 
 export function userAgentDir(): string {
-  return path.join(paths.root(), 'agents');
+  return userResourcePath('agents');
 }
 
 function projectAgentDir(cwd: string): string {

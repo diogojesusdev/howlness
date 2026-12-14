@@ -45,7 +45,7 @@ describe('bulk skills', () => {
       ['alpha', 'added', 2],
       ['beta', 'added', 2],
     ]);
-    const root1 = path.join(root, 'data', 'skills');
+    const root1 = path.join(root, 'data', 'home', 'customize', 'skills');
     expect(fs.existsSync(path.join(root1, 'alpha', 'references', 'notes.md'))).toBe(true);
     expect(fs.existsSync(path.join(root1, 'beta', 'scripts', 'run.mjs'))).toBe(true);
     expect(listSkills(cwd).filter((entry) => ['alpha', 'beta'].includes(entry.name))).toHaveLength(2);

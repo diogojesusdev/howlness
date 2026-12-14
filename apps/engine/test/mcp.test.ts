@@ -89,7 +89,7 @@ describe('MCP configuration', () => {
     });
     expect(saved.origin).toBe('user');
     expect(saved.enabled).toBe(true);
-    expect(fs.existsSync(path.join(root, 'data', 'mcp.json'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'data', 'home', 'customize', 'mcp.json'))).toBe(true);
     expect(listMcpServers(cwd).map((server) => server.name)).toEqual(['filesystem']);
 
     const off = toggleMcpServer(cwd, 'filesystem', false);

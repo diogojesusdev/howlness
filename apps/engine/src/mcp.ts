@@ -13,6 +13,7 @@ import type {
 import { AssetError } from './assets.js';
 import { scopeOverrideValue } from './capability-scope.js';
 import { copilotMcpFile } from './copilot/resources.js';
+import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
 import { forget, isDisabled, setDisabled } from './resource-state.js';
 import { readJson, writeJson } from './store.js';
@@ -33,7 +34,7 @@ interface Loaded {
 }
 
 export function userMcpFile(): string {
-  return path.join(paths.root(), 'mcp.json');
+  return userResourcePath('mcp.json');
 }
 
 function trustFile(): string {

@@ -53,6 +53,7 @@ import { mcpPresets } from './mcp-presets.js';
 import { cliToolDef, cliToolPatch } from './cli-tools.js';
 import { CliInstaller, detectTools } from './cli-tools-detect.js';
 import { registerOpenSpec } from './features/openspec/index.js';
+import { customizeDir, migrateToHome } from './home.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
 import { parseViewableKind, viewResource } from './resource-view.js';
@@ -69,6 +70,10 @@ async function main(): Promise<void> {
   ensureDir(paths.attachments());
   ensureDir(paths.reviews());
   ensureDir(paths.memory());
+  // What the user added moves to ~/.howlness/customize once; the data folder keeps its copy as a fallback.
+  const moved = migrateToHome();
+  if (moved.error) console.error(`[engine] could not copy agents, skills and MCP servers to ${customizeDir()}: ${moved.error}`);
+  else if (moved.copied.length) console.error(`[engine] copied ${moved.copied.join(', ')} to ${customizeDir()}`);
   ensureBuiltinSkills();
   migrateLegacyPresets();
   ensureKeyEnv();

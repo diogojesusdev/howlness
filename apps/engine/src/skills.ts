@@ -8,6 +8,7 @@ import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js
 import { fetchGithubSkill } from './asset-github.js';
 import { resourceOn } from './capability-scope.js';
 import { copilotSkillRoot } from './copilot/resources.js';
+import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
 import { forget } from './resource-state.js';
 
@@ -45,7 +46,7 @@ function projectSkillRoots(cwd: string): SkillRoot[] {
 }
 
 export function userSkillRoot(): SkillRoot {
-  return { origin: 'user', dir: path.join(paths.root(), 'skills'), label: 'Your library' };
+  return { origin: 'user', dir: userResourcePath('skills'), label: 'Your library' };
 }
 
 /** Personal skill folders that the Agent Skills spec and the Copilot CLI already use. */

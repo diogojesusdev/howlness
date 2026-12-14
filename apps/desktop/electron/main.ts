@@ -81,6 +81,10 @@ protocol.registerSchemesAsPrivileged([
 // installed app serves dist/ (app://howlness, with the CSP), instead of a Vite dev server.
 const pageDir = !released && process.env.HOWLNESS_PAGE_DIR?.trim() ? path.resolve(process.env.HOWLNESS_PAGE_DIR.trim()) : path.join(appDir, 'dist');
 const userData = process.env.HOWLNESS_USER_DATA?.trim() || path.join(app.getPath('appData'), 'com.howlness.app');
+// What the user adds (agents, skills, MCP servers, agentic hooks) lives in ~/.howlness; a throwaway data folder
+// (HOWLNESS_USER_DATA) gets a throwaway home inside it, so a test copy never touches the real one.
+const userHome = process.env.HOWLNESS_HOME?.trim()
+  || (process.env.HOWLNESS_USER_DATA?.trim() ? path.join(userData, 'home') : path.join(os.homedir(), '.howlness'));
 app.setPath('userData', userData);
 app.setPath('sessionData', path.join(userData, 'electron'));
 app.setName('howlness');
@@ -421,6 +425,7 @@ async function start(): Promise<void> {
         root: repoRoot,
         engineDir: layout === 'installer' ? path.join(process.resourcesPath, 'engine') : path.join(appDir, 'engine'),
         dataDir: userData,
+        homeDir: userHome,
         execPath: process.execPath,
         customNode,
         devEngine: process.env.HOWLNESS_DEV_ENGINE?.trim() || null,

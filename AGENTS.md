@@ -17,7 +17,8 @@ running at the same time.
    clipboard, drag-and-drop, file pickers, notifications or other native integration.
 6. **Never touch the running app.** The user normally has the installed howlness window open. Never launch it
    (`npm run app`, the desktop shortcut, the installed exe), never kill, restart or attach to its processes, and
-   never write into its data folder (`%APPDATA%\com.howlness.app` — sessions, attachments, `.builtin` skills).
+   never write into its data folder (`%APPDATA%\com.howlness.app` — sessions, attachments, `.builtin` skills) or its
+   home (`~/.howlness` — the user's agents, skills, MCP servers and agentic hooks).
    For UI checks use your own worktree's dev server and the `ui_*` headless browser; if something can only be seen
    in the desktop window, ask the user to look.
 7. **Reuse a running session before starting another.** Every worktree adds test and landing load, and a landing

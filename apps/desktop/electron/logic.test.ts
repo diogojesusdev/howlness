@@ -185,6 +185,11 @@ describe('how the engine is launched', () => {
     expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
   });
 
+  it('hands the engine the user home (~/.howlness) only when the shell picked one', () => {
+    expect(buildLaunch({ ...base, packaged: true, apiKey: null, homeDir: '/home/me/.howlness' }).env.HOWLNESS_HOME).toBe('/home/me/.howlness');
+    expect(buildLaunch({ ...base, packaged: true, apiKey: null }).env.HOWLNESS_HOME).toBeUndefined();
+  });
+
   it("passes the shell's environment through, so developer switches still reach the engine", () => {
     const spec = buildLaunch({ ...base, packaged: false, apiKey: null, env: { PATH: '/bin', HOWLNESS_FAKE_MODEL: '1' } });
     expect(spec.env.PATH).toBe('/bin');
