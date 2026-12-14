@@ -892,6 +892,16 @@ export interface ChangePrComments {
   prs: ChangePrCommentsEntry[];
 }
 
+/** `GET …/changes/:change/pr-comments/code`: lines of a file in the checkout, to show around a review comment. */
+export interface PrCodeWindow {
+  path: string;
+  /** Line number of `lines[0]` (1-based). */
+  start: number;
+  lines: string[];
+  /** Lines in the whole file. */
+  total: number;
+}
+
 /** The file format of exported custom stages. */
 export interface CustomStageExport {
   howlness: 'openspec-stages';

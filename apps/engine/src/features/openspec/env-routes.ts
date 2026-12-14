@@ -10,6 +10,7 @@ import type {
   LocalEnvActionResult,
   LocalEnvSessionInput,
   LocalEnvStatus,
+  PrCodeWindow,
   Scope,
   SessionSummary,
 } from '@howlness/protocol';
@@ -18,6 +19,7 @@ import type { ScopeStore } from '../../scopes.js';
 import { repoStatus } from '../../git.js';
 import type { PrCommentsService } from '../../source-control.js';
 import { changeDetail, etagOf } from './changes.js';
+import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
 import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
@@ -242,6 +244,15 @@ export function registerEnvRoutes(server: ApiServer, deps: {
         }
       }));
       return { change: files.name, prs: entries };
+    })
+    .get(`${BASE}/changes/:change/pr-comments/code`, async ({ params, url }): Promise<PrCodeWindow> => {
+      const { root, repos } = await load(params.id!, params.change, true);
+      const entry = prEntries(root, repos).find((item) => item.name === url.searchParams.get('name'));
+      if (!entry?.dir || entry.error) throw new HttpError(409, entry?.error ?? 'That repo has no checkout for this change.');
+      const from = Number(url.searchParams.get('from'));
+      const to = Number(url.searchParams.get('to'));
+      if (!Number.isFinite(from) || !Number.isFinite(to)) throw new HttpError(400, 'from and to must be line numbers.');
+      return readCodeWindow(entry.dir, url.searchParams.get('path') ?? '', from, to);
     })
     .post(`${BASE}/changes/:change/pr-comments/triage`, async ({ params, body }): Promise<{ session: SessionSummary }> => {
       const { scope, root, files, repos } = await load(params.id!, params.change, true);

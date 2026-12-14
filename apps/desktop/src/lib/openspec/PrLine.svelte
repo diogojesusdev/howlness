@@ -48,5 +48,5 @@ const allItems = $derived(entry?.comments?.items ?? []);
       </Button>
     {/if}
   </div>
-  {#if showAll}<PrCommentsModal {label} items={allItems} onClose={() => (showAll = false)} />{/if}
+  {#if showAll}<PrCommentsModal {label} items={allItems} loadCode={entry ? (file, from, to) => prs.code(entry.name, file, from, to) : null} onClose={() => (showAll = false)} />{/if}
 {/if}

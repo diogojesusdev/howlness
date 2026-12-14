@@ -1,6 +1,6 @@
-import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus } from '@howlness/protocol';
+import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { envAction, envSession, fetchEnv, fetchPrComments, fetchRunbook, fetchServiceLog, saveRunbook, triagePrComments } from './envApi';
+import { envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRunbook, fetchServiceLog, saveRunbook, triagePrComments } from './envApi';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
@@ -191,6 +191,12 @@ export class ChangePrs {
     } catch (failure) {
       if (change === this.#change) this.error = message(failure);
     }
+  }
+
+  /** Lines of a file in one pull request's checkout (the code around a comment). */
+  code(name: string, file: string, from: number, to: number): Promise<PrCodeWindow> {
+    if (!this.#change) return Promise.reject(new Error('No change is open'));
+    return fetchPrCode(this.#scopeId, this.#change, name, file, from, to);
   }
 
   /** The read-only `pr-comment-triage` session of one pull request, tagged with the change. */

@@ -4,6 +4,7 @@ import type {
   LocalEnvActionResult,
   LocalEnvSessionInput,
   LocalEnvStatus,
+  PrCodeWindow,
   SessionSummary,
 } from '@howlness/protocol';
 import { api } from '../api';
@@ -41,6 +42,12 @@ export async function fetchServiceLog(scopeId: string, change: string, service: 
 
 export async function fetchPrComments(scopeId: string, change: string): Promise<ChangePrComments> {
   return api.cachedGet<ChangePrComments>(`${changeBase(scopeId, change)}/pr-comments`, 60_000);
+}
+
+/** Lines `from`..`to` of a file of one pull request's checkout, to show around a comment. */
+export async function fetchPrCode(scopeId: string, change: string, name: string, file: string, from: number, to: number): Promise<PrCodeWindow> {
+  const query = new URLSearchParams({ name, path: file, from: String(from), to: String(to) });
+  return api.get<PrCodeWindow>(`${changeBase(scopeId, change)}/pr-comments/code?${query}`);
 }
 
 /** Starts the read-only `pr-comment-triage` session of one pull request of the change (its open comments, or `ids`). */
