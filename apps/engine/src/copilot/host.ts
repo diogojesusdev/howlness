@@ -19,6 +19,19 @@ import {
 } from './types.js';
 
 /**
+ * The model a new Copilot session starts on when nothing is stored: Sonnet 5.5 when the catalog lists it (the built-in
+ * choice the pickers show), else the model the CLI itself is on, else the first one that is not `auto`. The CLI's own
+ * current model is often `auto`, which a session the app starts for the user must not fall into.
+ */
+export function defaultCopilotModel(models: ReadonlyArray<{ id: string }>, cliCurrent: string | null): string | null {
+  const preferred = models.find((model) => /sonnet-5[.-]5(?!\d)/i.test(model.id));
+  if (preferred) return `copilot/${preferred.id}`;
+  if (cliCurrent) return `copilot/${cliCurrent}`;
+  const first = models.find((model) => model.id !== 'auto') ?? models[0];
+  return first ? `copilot/${first.id}` : null;
+}
+
+/**
  * Owns the local GitHub Copilot CLI: finds it, starts the long-lived ACP server,
  * probes install/auth state, and opens one ACP session per howlness session.
  *
@@ -116,11 +129,13 @@ export class CopilotHost {
     return this.#models.find((model) => model.id === id) ?? null;
   }
 
-  /** The reference a new session starts on when the user has no preference. */
+  /**
+   * The reference a new session starts on when the user has no preference: Sonnet 5.5 when the catalog lists it (the
+   * same built-in choice the pickers show), else the model the CLI itself is on. The CLI's own current model is
+   * often `auto`, which a session the app starts for the user must not fall into.
+   */
   defaultModelReference(): string | null {
-    if (this.#defaultModelId) return `copilot/${this.#defaultModelId}`;
-    const first = this.#models.find((model) => model.id !== 'auto') ?? this.#models[0];
-    return first ? `copilot/${first.id}` : null;
+    return defaultCopilotModel(this.#models, this.#defaultModelId);
   }
 
   /** Run a one-off CLI command (`skill list`, `mcp disable x`, ...). Null when the CLI is not installed. */
