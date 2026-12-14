@@ -1,13 +1,13 @@
 <script lang="ts">
-import type { ChecksReport, OpenSpecOverview, SessionSummary } from '@howlness/protocol';
+import type { ChangeRepos, ChecksReport, OpenSpecOverview, SessionSummary } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { leadRole } from '../orchestration';
-import { ChangeWatch, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
+import { ChangeWatch, fetchChecks, fetchOverview, fetchRepos, onOpenSpecChanged } from './openspec.svelte';
 import { changeMasterSuggestions, orchestratorSuggestions, type SuggestedPrompt } from './suggestedPrompts';
 
 /**
- * Deterministic suggested prompts (up to 3) shown above the composer on OpenSpec
+ * Deterministic suggested prompts (up to 5) shown above the composer on OpenSpec
  * Change Master and Orchestrator sessions. Clicking a suggestion sends it straight
  * into the session.
  */
@@ -25,6 +25,7 @@ const change = $derived(role === 'change master' ? (session.openspec?.change ?? 
 
 const watch = new ChangeWatch();
 let checks = $state<ChecksReport | null>(null);
+let repos = $state<ChangeRepos | null>(null);
 let overview = $state<OpenSpecOverview | null>(null);
 let sending = $state<string | null>(null);
 
@@ -40,9 +41,13 @@ $effect(() => {
   const stopWatch = watch.attach(s, c);
   let cancelled = false;
   checks = null;
+  repos = null;
   const loadChecks = () => {
     void fetchChecks(s, c).then((data) => {
       if (!cancelled) checks = data;
+    }).catch(() => {});
+    void fetchRepos(s, c).then((data) => {
+      if (!cancelled) repos = data;
     }).catch(() => {});
   };
   loadChecks();
@@ -82,6 +87,7 @@ const items = $derived.by<SuggestedPrompt[]>(() => {
     return changeMasterSuggestions({
       detail: watch.detail,
       checks,
+      repos,
       sessions: changeSessions,
       selfId: session.id,
     });

@@ -1,8 +1,8 @@
-import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeRepos, ChangeSummary, ChecksReport, SessionSummary } from '@howlness/protocol';
 import type { IconName } from '../icons';
 import { launchedState, leadRole } from '../orchestration';
 
-export const MAX_SUGGESTIONS = 3;
+export const MAX_SUGGESTIONS = 5;
 
 export interface SuggestedPrompt {
   /** Short scannable button label. */
@@ -50,16 +50,18 @@ const START_NEW_CHANGE: SuggestedPrompt = {
 };
 
 /**
- * Deterministic suggested prompts (up to 3) for a change's Change Master,
+ * Deterministic suggested prompts (up to 5) for a change's Change Master,
  * driven by the change's current OpenSpec state, checks, and live sessions.
  */
 export function changeMasterSuggestions(input: {
   detail: ChangeDetail | null;
   checks?: ChecksReport | null;
+  /** The change's code repos and their pull requests; null while unknown. */
+  repos?: ChangeRepos | null;
   sessions: SessionSummary[];
   selfId?: string;
 }): SuggestedPrompt[] {
-  const { detail, checks = null, selfId } = input;
+  const { detail, checks = null, repos = null, selfId } = input;
   const peers = input.sessions.filter((session) => isLiveSession(session, selfId));
   const failed = peers.filter((session) => launchedState(session) === 'error');
   const waiting = peers.filter(waitsForUser);
@@ -197,17 +199,35 @@ export function changeMasterSuggestions(input: {
   const allTasksDone = !!tasks && tasks.total > 0 && tasks.done === tasks.total;
   const remaining = tasks ? Math.max(0, tasks.total - tasks.done) : 0;
 
+  // Sync needs every task done and every code repo's pull request merged; Archive needs Sync to have run.
+  const codeRepos = (repos?.repos ?? []).filter((repo) => !repo.self);
+  const codeMerged = !!repos && codeRepos.every((repo) => repo.pr?.state?.toUpperCase() === 'MERGED');
+  const syncReady = allTasksDone && codeMerged && !!syncAction?.enabled && !syncAction.running;
+  const syncDone = !syncAction || (!!syncAction.lastRun && !syncAction.running);
+  const syncPrompt: SuggestedPrompt | null = syncReady && !syncAction?.lastRun
+    ? { label: 'Sync specs', prompt: 'Start the Sync stage to merge the delta specs into openspec/specs/.', icon: 'layers' }
+    : null;
+  const unmerged = codeRepos.filter((repo) => repo.pr?.state?.toUpperCase() !== 'MERGED');
+  const mergePrompt: SuggestedPrompt | null = allTasksDone && repos && unmerged.length > 0
+    ? { label: 'Check PR merges', prompt: `These code repos have a pull request that is not merged yet: ${unmerged.map((repo) => repo.name).join(', ')}. Check where each one stands and what blocks merging.`, icon: 'git-pull-request' }
+    : null;
+  const extras = [
+    localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can try the change locally.', icon: 'terminal' as const } : null,
+    openPrReady ? { label: 'Open / update PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' as const } : null,
+  ];
+
   // Ready to archive (verify written or schema has no verify step).
   if (detail.next?.name === 'Archive') {
     return collect([
       ...urgent,
       checksPrompt(),
-      archiveAction?.enabled && !archiveAction.running
+      mergePrompt,
+      syncPrompt,
+      syncDone && archiveAction?.enabled && !archiveAction.running
         ? { label: 'Archive change', prompt: 'Start the Archive stage to sync specs and archive this change.', icon: 'archive' }
         : null,
       WHERE_DO_WE_STAND,
-      localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can test the change locally.', icon: 'terminal' } : null,
-      syncAction?.enabled && !syncAction.running ? { label: 'Sync specs', prompt: 'Start the Sync stage to merge the delta specs into openspec/specs/.', icon: 'layers' } : null,
+      ...extras,
       finished.length >= 2 ? { label: 'Archive finished sessions', prompt: 'Archive the finished stage sessions for this change.', icon: 'archive' } : null,
     ]);
   }
@@ -233,6 +253,9 @@ export function changeMasterSuggestions(input: {
       checksPrompt()
         ?? (localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can test the change locally before archiving.', icon: 'terminal' } : null)
         ?? (openPrReady ? { label: 'Open / update PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' } : null),
+      mergePrompt,
+      syncPrompt,
+      ...extras,
     ]);
   }
 
@@ -260,11 +283,12 @@ export function changeMasterSuggestions(input: {
     checksPrompt()
       ?? (localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can try the change locally.', icon: 'terminal' } : null)
       ?? { label: 'Update specs or tasks', prompt: 'Check if the specs or tasks need updating based on what Apply changed so far.', icon: 'pencil' },
+    ...extras,
   ]);
 }
 
 /**
- * Deterministic suggested prompts (up to 3) for the OpenSpec workspace Orchestrator,
+ * Deterministic suggested prompts (up to 5) for the OpenSpec workspace Orchestrator,
  * driven by active/archived changes and live sessions across the workspace.
  */
 export function orchestratorSuggestions(input: {

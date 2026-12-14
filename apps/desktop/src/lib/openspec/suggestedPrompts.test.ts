@@ -145,7 +145,7 @@ describe('changeMasterSuggestions', () => {
       sessions: [],
     });
     expect(out[0]?.label).toBe('Apply review changes');
-    expect(out).toHaveLength(MAX_SUGGESTIONS);
+    expect(out.length).toBeLessThanOrEqual(MAX_SUGGESTIONS);
   });
 
   it('proposes Propose and Review actions in the Propose phase', () => {
@@ -219,7 +219,7 @@ describe('changeMasterSuggestions', () => {
     expect(out.map((item) => item.label)).toEqual(['Archive change', 'Where do we stand?', 'Start Local env']);
   });
 
-  it('surfaces failed and user-waiting sessions ahead of routine steps while capping at 3', () => {
+  it('surfaces failed and user-waiting sessions ahead of routine steps while capping at 5', () => {
     const out = changeMasterSuggestions({
       detail: makeDetail(),
       sessions: [
@@ -232,7 +232,32 @@ describe('changeMasterSuggestions', () => {
       selfId: 'self',
     });
     expect(out).toHaveLength(MAX_SUGGESTIONS);
-    expect(out.map((item) => item.label)).toEqual(['Check failed Apply', 'What needs my input?', 'Start Apply']);
+    expect(out.map((item) => item.label)).toEqual(['Check failed Apply', 'What needs my input?', 'Start Apply', 'Where do we stand?', 'Check target repos']);
+  });
+
+  it('suggests Sync only once tasks are done and code PRs are merged, and Archive only after Sync', () => {
+    const repo = (state: string) => ({ self: false, name: 'ui', pr: { state } }) as never;
+    const base = (syncRun: boolean, prState: string) => changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Ready to archive',
+        tasks: { done: 12, total: 12 },
+        actions: [
+          makeAction({ name: 'Sync', step: 'Archive', enabled: true, lastRun: syncRun ? { sessionId: 's', at: '2026-01-01T00:00:00Z' } : null }),
+          makeAction({ name: 'Archive', step: 'Archive', enabled: true }),
+        ],
+        next: { name: 'Archive', text: 'Archive', enabled: true, waitText: null },
+      }),
+      repos: { repos: [repo(prState)] } as never,
+      sessions: [],
+    }).map((item) => item.label);
+
+    expect(base(false, 'OPEN')).toContain('Check PR merges');
+    expect(base(false, 'OPEN')).not.toContain('Sync specs');
+    expect(base(false, 'OPEN')).not.toContain('Archive change');
+    expect(base(false, 'MERGED')).toContain('Sync specs');
+    expect(base(false, 'MERGED')).not.toContain('Archive change');
+    expect(base(true, 'MERGED')).toContain('Archive change');
+    expect(base(true, 'MERGED')).not.toContain('Sync specs');
   });
 
   it('handles archived changes and null detail gracefully', () => {
@@ -243,7 +268,7 @@ describe('changeMasterSuggestions', () => {
     expect(archived.map((item) => item.label)).toEqual(['Summarize this change', 'Check main specs', 'Archive finished sessions']);
 
     const fallback = changeMasterSuggestions({ detail: null, sessions: [] });
-    expect(fallback).toHaveLength(MAX_SUGGESTIONS);
+    expect(fallback.length).toBeLessThanOrEqual(MAX_SUGGESTIONS);
     expect(fallback[0]?.label).toBe('Where do we stand?');
   });
 });
@@ -263,10 +288,10 @@ describe('orchestratorSuggestions', () => {
       archivedCount: 0,
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Where does DESK-201 stand?', 'Start Apply on DESK-201', 'Start a new change']);
+    expect(out.map((item) => item.label)).toEqual(['Where does DESK-201 stand?', 'Start Apply on DESK-201', 'Start a new change', 'What should I focus on?']);
   });
 
-  it('prioritizes failed and waiting sessions, then workspace status, capped at 3', () => {
+  it('prioritizes failed and waiting sessions, then workspace status, capped at 5', () => {
     const out = orchestratorSuggestions({
       changes: [
         makeChangeSummary({ id: 'a', name: 'A-1', review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }),
@@ -280,7 +305,7 @@ describe('orchestratorSuggestions', () => {
       ],
       selfId: 'orch',
     });
-    expect(out.map((item) => item.label)).toEqual(['Check failed session', 'What needs my input?', 'Workspace status']);
+    expect(out.map((item) => item.label)).toEqual(['Check failed session', 'What needs my input?', 'Workspace status', 'Unblock A-1 review', 'Start a new change']);
   });
 
   it('proposes unblocking reviews or archiving finished changes across multiple changes', () => {
@@ -292,7 +317,7 @@ describe('orchestratorSuggestions', () => {
       archivedCount: 0,
       sessions: [],
     });
-    expect(reviewBlocked.map((item) => item.label)).toEqual(['Workspace status', 'Unblock A-1 review', 'Start a new change']);
+    expect(reviewBlocked.map((item) => item.label)).toEqual(['Workspace status', 'Unblock A-1 review', 'Start a new change', 'What should I focus on?']);
 
     const readyArchive = orchestratorSuggestions({
       changes: [
@@ -302,6 +327,6 @@ describe('orchestratorSuggestions', () => {
       archivedCount: 0,
       sessions: [],
     });
-    expect(readyArchive.map((item) => item.label)).toEqual(['Workspace status', 'Archive A-1', 'Start a new change']);
+    expect(readyArchive.map((item) => item.label)).toEqual(['Workspace status', 'Archive A-1', 'Start a new change', 'What should I focus on?']);
   });
 });
