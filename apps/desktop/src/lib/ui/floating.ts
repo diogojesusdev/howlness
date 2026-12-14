@@ -16,6 +16,8 @@ export function floating(node: HTMLElement, options: { align?: 'start' | 'end'; 
   function place() {
     if (!anchor || !anchor.isConnected) return;
     const rect = anchor.getBoundingClientRect();
+    // Measuring without a cap clamps the scroll position to 0, so put it back afterwards.
+    const scrolled = node.scrollTop;
     node.style.maxHeight = 'none';
     const wanted = Math.min(limit, node.scrollHeight + 2);
     const above = rect.top - GAP - MARGIN;
@@ -28,11 +30,14 @@ export function floating(node: HTMLElement, options: { align?: 'start' | 'end'; 
     const width = node.getBoundingClientRect().width;
     const wish = end ? rect.right + 8 - width : rect.left;
     node.style.left = `${Math.max(MARGIN, Math.min(wish, window.innerWidth - width - MARGIN))}px`;
+    node.scrollTop = scrolled;
   }
+  // Scrolling inside the popup does not move its anchor, so it needs no re-placement.
+  const onScroll = (event: Event) => { if (event.target !== node && !node.contains(event.target as Node)) place(); };
   place();
   const observer = new ResizeObserver(place);
   observer.observe(node);
   window.addEventListener('resize', place);
-  window.addEventListener('scroll', place, true);
-  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); node.remove(); } };
+  window.addEventListener('scroll', onScroll, true);
+  return { destroy: () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', onScroll, true); node.remove(); } };
 }
