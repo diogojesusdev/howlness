@@ -1929,6 +1929,8 @@ export interface Question {
   context?: string;
   choices: QuestionChoice[];
   allowFreeform: boolean;
+  /** Several choices may apply: the card shows checkboxes, and the answer lists every one picked. */
+  multiple?: boolean;
   createdAt: string;
   answeredAt?: string | null;
   answer?: string | null;

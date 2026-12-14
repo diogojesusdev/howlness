@@ -160,8 +160,8 @@ body { overflow: hidden; }
 /* The pinned card is a column of its own height: the explanation takes what is left and scrolls, everything else keeps its size. */
 .hl-ask-pinned .hl-ask { max-height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; gap: 4px; }
 .hl-ask-pinned .hl-ask > * { flex: none; }
-.hl-ask-pinned .hl-ask > .hl-ask-scroll { flex: 1 1 auto; min-height: 44px; overflow-y: auto; display: grid; gap: 4px; align-content: start; }
-.hl-ask-pinned .hl-ask > .hl-ask-choices { max-height: 38%; overflow-y: auto; }
+.hl-ask-pinned .hl-ask > .hl-ask-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 4px; align-content: start; }
+.hl-ask-pinned .hl-ask > .hl-ask-choices { max-height: max(38%, 140px); overflow-y: auto; }
 /* The question reads like the agent's own turns, so its text is the size of an agent output. */
 .hl-ask-context { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .hl-ask .hl-prose { font-family: var(--chat); font-size: inherit; line-height: 1.4; }
@@ -174,7 +174,13 @@ body { overflow: hidden; }
 .hl-ask .hl-prose > :first-child { margin-top: 0; }
 .hl-ask .hl-prose > :last-child { margin-bottom: 0; }
 .hl-ask-choices { display: grid; gap: 3px; }
-.hl-ask-choice { display: grid; gap: 2px; border: 1px solid var(--border-strong); background: #201c19; padding: 4px 7px; cursor: pointer; text-align: left; font: 12.5px var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
+.hl-ask-choice { display: flex; align-items: flex-start; gap: 4px; border: 1px solid var(--border-strong); background: #201c19; padding: 3px 4px 3px 7px; font: 12.5px var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
+.hl-ask-choice-main { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hl-ask-choice-editrow { display: flex; align-items: center; gap: 5px; cursor: default; }
+.hl-ask-choice-edit { flex: 1; min-width: 0; padding: 2px 5px; font: inherit; color: var(--text); background: #14110f; border: 1px solid var(--primary); outline: none; }
+.hl-ask-edited { margin-left: 4px; font: 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--warn); }
+.hl-ask-choice > .ws-btn-icon { flex: none; opacity: .55; }
+.hl-ask-choice:hover > .ws-btn-icon, .hl-ask-choice > .ws-btn-icon:focus-visible { opacity: 1; }
 .hl-ask-choice:hover { border-color: var(--warn); background: #241f14; }
 .hl-ask-choice.on { border-color: var(--warn); background: #2a2413; }
 .hl-ask-choice small { color: var(--muted); }

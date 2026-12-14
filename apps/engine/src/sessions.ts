@@ -3952,6 +3952,7 @@ export class SessionHost {
       context: item.context,
       choices: item.choices.map((label) => ({ label })),
       allowFreeform: item.allowFreeform,
+      ...(item.multiple ? { multiple: true } : {}),
       createdAt: nowIso(),
       answeredAt: null,
       answer: null,

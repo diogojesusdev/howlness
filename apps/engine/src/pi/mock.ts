@@ -194,6 +194,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const wantsAskBatch = /\[ask-batch\]/i.test(text) && !hasToolResult;
   // [ask-parent]: ask the session that started this one instead of the user.
   const wantsAskParent = /\[ask-parent\]/i.test(text) && !hasToolResult;
+  // [ask-multi]: one question whose choices can be ticked together.
+  const wantsAskMulti = /\[ask-multi\]/i.test(text) && !hasToolResult;
   // A launched session's question to the session that started it: the parent answers it, as a real one would.
   const askedById = /\(`([\w.-]+)`\) asks you to decide/.exec(text)?.[1] ?? '';
   const wantsTool = /\[tool\]|run something/i.test(text) && !hasToolResult;
@@ -416,7 +418,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     return;
   }
 
-  if (!hasToolResult && (wantsAsk || wantsAskBatch || wantsAskParent || wantsTool || wantsSub || wantsOrch)) {
+  if (!hasToolResult && (wantsAsk || wantsAskBatch || wantsAskParent || wantsAskMulti || wantsTool || wantsSub || wantsOrch)) {
     const call = wantsSub
       ? {
         name: 'task',
@@ -438,6 +440,15 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
               ask: 'parent',
             },
           }
+          : wantsAskMulti
+            ? {
+              name: 'ask_user',
+              args: {
+                question: 'Which parts should I include?',
+                choices: ['Tests (recommended)', 'Docs', 'A changelog entry'],
+                multiple: true,
+              },
+            }
           : wantsAskBatch
             ? {
               name: 'ask_user',

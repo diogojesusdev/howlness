@@ -210,6 +210,27 @@ test('Clear view hides the conversation without losing it, and Clear and forget 
   await expect(page.getByText('The first message starts the session')).toBeVisible({ timeout: 30_000 });
 });
 
+test('ticks several choices, rewords one inline, adds a note, and sends them together', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[ask-multi] Which parts?');
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  // No explanation to show: the card must not reserve room for one.
+  await expect(card.locator('.hl-ask-scroll')).toHaveCount(0);
+  await card.getByRole('checkbox', { name: /Tests/ }).click();
+  await card.getByRole('checkbox', { name: /changelog/i }).click();
+  await expect(card.getByRole('checkbox', { name: /Tests/ })).toHaveAttribute('aria-checked', 'true');
+  await card.getByRole('button', { name: 'Reword this choice before sending it' }).nth(1).click();
+  await card.getByRole('textbox', { name: 'Your wording of this choice' }).fill('Docs for the CLI only');
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('checkbox', { name: /Docs for the CLI only/ })).toHaveAttribute('aria-checked', 'true');
+  await card.getByRole('textbox', { name: 'Answer' }).fill('Keep it short');
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('Docs for the CLI only');
+  await expect(card).toContainText('changelog');
+  await expect(card).toContainText('Keep it short');
+});
+
 test('asks a question and continues after the answer', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');
@@ -719,21 +740,21 @@ test('keeps question answer drafts and attachments across navigation', async ({ 
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await card.getByRole('radio', { name: /The focused change/ }).click();
-  await card.locator('textarea').fill('My answer in progress');
+  await card.getByRole('textbox', { name: 'Answer' }).fill('My answer in progress');
   await dropFiles(page, '.hl-ask', [
     { name: 'answer.txt', type: 'text/plain', base64: Buffer.from('answer').toString('base64') },
   ]);
   await expect(card).toContainText('answer.txt');
   await page.getByRole('button', { name: 'Source control', exact: true }).click();
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: /^Sessions/ }).click();
-  await expect(card.locator('textarea')).toHaveValue('My answer in progress');
+  await expect(card.getByRole('textbox', { name: 'Answer' })).toHaveText('My answer in progress');
   await expect(card.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
   await expect(card).toContainText('answer.txt');
   await startSession(page, 'Another question draft session');
   await expect(page.getByRole('heading', { name: 'Another question draft session' })).toBeVisible();
   await page.getByRole('button', { name: 'Show sessions in workspace' }).click();
   await page.locator('.hz-sess', { hasText: 'Draft question' }).first().click();
-  await expect(card.locator('textarea')).toHaveValue('My answer in progress');
+  await expect(card.getByRole('textbox', { name: 'Answer' })).toHaveText('My answer in progress');
   await expect(card).toContainText('answer.txt');
   await card.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('My answer in progress');

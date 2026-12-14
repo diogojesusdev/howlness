@@ -5,7 +5,12 @@ export class InputDraft {
   text = $state('');
   attachments = $state<AttachmentRef[]>([]);
   quotes = $state<string[]>([]);
-  choice = $state<number | null>(null);
+  /** Indexes of the choices the user ticked (a single-answer question holds at most one). */
+  picks = $state<number[]>([]);
+  /** Choices the user reworded inline, by index: the reworded text is the answer, the agent's wording is untouched. */
+  edits = $state<Record<number, string>>({});
+  /** The engine's saved copy came back into this draft once: clearing the draft must not bring it back. */
+  restored = false;
   uploading = $state(false);
   uploadNote = $state('');
   private uploads: Promise<void> = Promise.resolve();
@@ -50,7 +55,8 @@ export class InputDraft {
     this.text = '';
     this.attachments = [];
     this.quotes = [];
-    this.choice = null;
+    this.picks = [];
+    this.edits = {};
     this.uploadNote = '';
   }
 }

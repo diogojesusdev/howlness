@@ -234,6 +234,8 @@ export interface AskUserQuestion {
   context?: string;
   choices: string[];
   allowFreeform: boolean;
+  /** The user may pick several choices (checkboxes); the answer lists them all. */
+  multiple?: boolean;
 }
 
 /** What ask_user asks: a batch answered one by one, and who answers it. */
@@ -286,6 +288,7 @@ function askQuestion(raw: any): AskUserQuestion | null {
     context: typeof raw.context === 'string' && raw.context.trim() ? raw.context : undefined,
     choices: Array.isArray(raw.choices) ? raw.choices.map(String) : [],
     allowFreeform: raw.allow_freeform !== false,
+    ...(raw.multiple === true && Array.isArray(raw.choices) && raw.choices.length > 1 ? { multiple: true } : {}),
   };
 }
 
@@ -317,7 +320,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         'Ask the user for a decision you cannot safely make alone (scope, ambiguity, a risky or irreversible step). '
         + 'Ask one focused question per call, or up to 4 questions in one batch when they belong together: the user answers '
         + 'a batch one by one and submits it, and all the answers arrive together as the tool result. Put the recommended '
-        + 'choice first, and never write the question as a chat message instead of calling this tool.'
+        + 'choice first, and never write the question as a chat message instead of calling this tool. '
+        + 'Set multiple: true on a question whose choices can apply together (the user ticks any number and may add a note).'
         + (host.askParent
           ? ` This session was started by "${oneLine(host.askParent.title, 60)}" (${host.askParent.id}): pass ask: "parent" for a decision about how to carry out that work (which file, branch, preset or approach), and "user" (the default) for what only the user can decide (the product, a risk, their own preference). The user can answer either; when that session cannot answer now, the question goes to the user.`
           : ''),
@@ -341,6 +345,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
               choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
               allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
+              multiple: { type: 'boolean', description: 'Set true when several choices can apply at once: the user ticks any number of them.' },
             },
             required: ['question'],
           },
@@ -349,6 +354,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         context: { type: 'string', description: 'Context for a single question; each entry of questions takes its own.' },
         choices: { type: 'array', items: { type: 'string' }, description: 'Choices for a single question; each entry of questions takes its own.' },
         allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead, for a single question.' },
+        multiple: { type: 'boolean', description: 'For a single question: true when several choices can apply at once.' },
         ask: {
           type: 'string',
           enum: ['user', 'parent'],

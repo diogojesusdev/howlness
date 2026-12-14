@@ -9,6 +9,7 @@ import { MAX_ATTACHMENTS } from '../attachments';
 import { answerDraft, questionWizard, type InputDraft } from '../drafts.svelte';
 import { findSecret } from '../secretDetect';
 import { splitQuestionBody } from '../questionBody';
+import { choiceText, composeAnswer } from '../askAnswer';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import PromptText from './PromptText.svelte';
@@ -60,11 +61,17 @@ const answered = $derived(!!current.answeredAt);
 const dismissed = $derived(!!current.dismissedAt);
 const settled = $derived(questions.every((item) => item.answeredAt || item.dismissedAt));
 const batchAnswered = $derived(questions.every((item) => item.answeredAt));
-/** How many of the batch's questions have something typed for them, for the Submit button. */
-const answeredCount = $derived(questions.filter((item) => {
+/** What a question's draft says to the agent: the ticked choices and the note typed on top of them. */
+function composed(item: Question): string {
   const answer = answerDraft(sessionId, item.id);
-  return answer.text.trim().length > 0 || answer.attachments.length > 0;
-}).length);
+  return composeAnswer({ choices: item.choices, picks: answer.picks, edits: answer.edits, text: answer.text });
+}
+/** How many of the batch's questions have something for them (a choice, text or a file), for the Submit button. */
+const answeredCount = $derived(questions.filter((item) => composed(item).length > 0 || answerDraft(sessionId, item.id).attachments.length > 0).length);
+/** Whether the question being answered has anything to send. */
+const hasAnswer = $derived(composed(current).length > 0 || draft.attachments.length > 0);
+/** Several choices can be ticked when the agent said they can apply together. */
+const multiple = $derived(!!current.multiple && current.choices.length > 1);
 
 let dragOver = $state(false);
 let card = $state<HTMLElement | undefined>();
@@ -72,17 +79,21 @@ let card = $state<HTMLElement | undefined>();
 let settingsOpen = $state(false);
 let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
+/** The choice being reworded inline, and the box it is typed in. */
+let editing = $state<number | null>(null);
+let editValue = $state('');
+let editInput = $state<HTMLInputElement | undefined>();
 
 /** The value the user said is not a secret, so the warning does not come back for it. */
 let notSecret = $state<string | null>(null);
-const found = $derived(findSecret(draft.text));
+const found = $derived(findSecret(composed(current)));
 const leak = $derived(found && found.value !== notSecret ? found : null);
 
 /** The answers as they stand: what each question of the call has, attachments included. */
 function answers(items: Question[]): QuestionAnswer[] {
   return items.map((item) => {
     const answer = answerDraft(sessionId, item.id);
-    return { questionId: item.id, answer: answer.text.trim(), attachments: [...answer.attachments] };
+    return { questionId: item.id, answer: composed(item), attachments: [...answer.attachments] };
   });
 }
 
@@ -94,16 +105,62 @@ function clearDrafts(draftsToClear: InputDraft[], stepState: { step: number }): 
 // A draft the engine kept (the app was reloaded mid-batch) comes back with its question.
 $effect(() => {
   const saved = current.draftAnswer?.trim() ?? '';
-  if (saved && !draft.text) draft.text = saved;
+  if (draft.restored) return;
+  draft.restored = true;
+  if (saved && !draft.text && draft.picks.length === 0) draft.text = saved;
 });
 
 /** The secret is stored; the answer keeps a reference to it instead of the value. */
 function stored(name: string) {
   const secret = leak;
   if (!secret) return;
-  draft.text = draft.text.split(secret.value).join(`$${name}`);
+  const mask = (value: string) => value.split(secret.value).join(`$${name}`);
+  draft.text = mask(draft.text);
+  draft.edits = Object.fromEntries(Object.entries(draft.edits).map(([index, value]) => [index, mask(value)]));
   notSecret = secret.value;
 }
+
+/** Ticks a choice. A single-answer question holds one: picking another replaces it, picking it again clears it. */
+function pick(index: number): void {
+  const has = draft.picks.includes(index);
+  if (multiple) draft.picks = has ? draft.picks.filter((item) => item !== index) : [...draft.picks, index];
+  else draft.picks = has ? [] : [index];
+}
+
+function startEdit(index: number): void {
+  editing = index;
+  editValue = choiceText(current.choices, draft.edits, index);
+}
+
+/** Keeps the reworded choice (and ticks it: rewording it means choosing it); an empty or unchanged box goes back to the agent's wording. */
+function commitEdit(): void {
+  const index = editing;
+  if (index === null) return;
+  editing = null;
+  const value = editValue.trim();
+  const next = { ...draft.edits };
+  if (!value || value === current.choices[index]?.label) delete next[index];
+  else {
+    next[index] = value;
+    if (!draft.picks.includes(index)) pick(index);
+  }
+  draft.edits = next;
+}
+
+// The inline box takes the keyboard as it opens, with its text selected so typing rewords it.
+$effect(() => {
+  if (editing === null || !editInput) return;
+  editInput.focus();
+  editInput.select();
+});
+
+// Another question (the next one of a batch) leaves any half-made rewording behind.
+$effect(() => {
+  void current.id;
+  editing = null;
+});
+/** Whether anything sits above the question to scroll: a card with nothing there must not reserve room for it. */
+const hasExplanation = $derived(!!(current.context || content.body || (single && current.askedOf)));
 
 // A question that appears (or the next one of a batch) comes into view and takes the keyboard: the first option when it
 // has some, else the answer box.
@@ -113,7 +170,7 @@ $effect(() => {
   const root = card;
   const frame = requestAnimationFrame(() => {
     root.scrollIntoView({ block: 'nearest' });
-    root.querySelector<HTMLElement>('.hl-ask-choice, [data-prompt-editor]')?.focus({ preventScroll: true });
+    root.querySelector<HTMLElement>('.hl-ask-choice-main, [data-prompt-editor]')?.focus({ preventScroll: true });
   });
   return () => cancelAnimationFrame(frame);
 });
@@ -134,8 +191,7 @@ async function submit() {
   const items = questions;
   const drafts = items.map((item) => answerDraft(sessionId, item.id));
   const stepState = wizard;
-  const text = draft.text.trim();
-  if (single && !text && draft.attachments.length === 0) return;
+  if (single && !hasAnswer) return;
   if (leak || draft.uploading || busy !== null) return;
   busy = 'answer';
   try {
@@ -264,32 +320,52 @@ async function dismiss() {
       <div class="hl-ask-context">The turn was stopped before an answer.</div>
     {/if}
   {:else}
-    <!-- Only the explanation scrolls: the question, its options and the buttons stay in view. -->
-    <div class="hl-ask-scroll">
-    {#if single && current.askedOf}
-      <div class="hl-ask-context">It asked <strong>{current.askedOf.title}</strong>, which can answer it; you can answer it here too.</div>
+    <!-- Only the explanation scrolls: the question, its options and the buttons stay in view. Nothing to explain, nothing rendered. -->
+    {#if hasExplanation}
+      <div class="hl-ask-scroll">
+        {#if single && current.askedOf}
+          <div class="hl-ask-context">It asked <strong>{current.askedOf.title}</strong>, which can answer it; you can answer it here too.</div>
+        {/if}
+        {#if current.context}
+          <div class="hl-ask-context"><Markdown text={current.context} /></div>
+        {/if}
+        {#if content.body}
+          <div class="hl-ask-context"><Markdown text={content.body} /></div>
+        {/if}
+      </div>
     {/if}
-    {#if current.context}
-      <div class="hl-ask-context"><Markdown text={current.context} /></div>
-    {/if}
-    {#if content.body}
-      <div class="hl-ask-context"><Markdown text={content.body} /></div>
-    {/if}
-    </div>
     <div class="hl-ask-q"><Markdown text={content.ask} /></div>
 
     {#if current.choices.length > 0}
-      <div class="hl-ask-choices" role="radiogroup" aria-label="Choices">
+      <div class="hl-ask-choices" role={multiple ? 'group' : 'radiogroup'} aria-label={multiple ? 'Choices: tick any that apply' : 'Choices'}>
         {#each current.choices as item, index (item.label)}
-          <button type="button" role="radio" disabled={busy !== null} aria-checked={draft.choice === index} class="hl-ask-choice" class:on={draft.choice === index}
-            onclick={() => { draft.choice = index; draft.text = item.label; }}>
-            <span class="hl-ask-choice-head">
-              <span class="hl-ask-choice-mark"><Icon name={draft.choice === index ? 'circle-check' : 'circle-dot'} size={14} /></span>
-              {item.label}{index === 0 && !/recommended/i.test(item.label) ? ' · recommended' : ''}
-            </span>
-            {#if item.description}<small>{item.description}</small>{/if}
-          </button>
-        {/each}
+          {@const on = draft.picks.includes(index)}
+          {@const edited = !!draft.edits[index]?.trim()}
+          <div class="hl-ask-choice" class:on class:editing={editing === index}>
+            {#if editing === index}
+              <span class="hl-ask-choice-main hl-ask-choice-editrow">
+                <span class="hl-ask-choice-mark"><Icon name="pencil" size={14} /></span>
+                <input class="hl-ask-choice-edit" bind:this={editInput} bind:value={editValue} aria-label="Your wording of this choice" placeholder={item.label}
+                  onkeydown={(event) => {
+                    if (event.key === 'Enter') { event.preventDefault(); commitEdit(); }
+                    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null; }
+                  }}
+                  onblur={commitEdit} />
+              </span>
+              <IconButton icon="check" label="Use this wording (Enter); an empty box goes back to the original" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={commitEdit} />
+            {:else}
+              <button type="button" role={multiple ? 'checkbox' : 'radio'} disabled={busy !== null} aria-checked={on} class="hl-ask-choice-main"
+                onclick={() => pick(index)}>
+                <span class="hl-ask-choice-head">
+                  <span class="hl-ask-choice-mark"><Icon name={multiple ? (on ? 'square-check' : 'square') : (on ? 'circle-check' : 'circle-dot')} size={14} /></span>
+                  {choiceText(current.choices, draft.edits, index)}{index === 0 && !edited && !/recommended/i.test(item.label) ? ' · recommended' : ''}
+                  {#if edited}<span class="hl-ask-edited">edited</span>{/if}
+                </span>
+                {#if item.description}<small>{item.description}</small>{/if}
+              </button>
+              <IconButton icon="pencil" label={edited ? 'Edit your wording of this choice' : 'Reword this choice before sending it'} disabled={busy !== null} onclick={() => startEdit(index)} />
+            {/if}
+          </div>        {/each}
       </div>
     {/if}
 
@@ -305,7 +381,7 @@ async function dismiss() {
 
     <div class="hl-ask-row">
       <div class="hl-ask-editor ws-setup-input" class:is-busy={busy !== null}>
-        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} label="Answer"
+        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? (draft.picks.length ? 'Add a note on top of your choice…' : 'Pick a choice, or type your own answer…') : 'Type an answer…'} label="Answer"
           onsubmit={() => { if (single || step === total - 1) void submit(); else void go(step + 1); }} />
       </div>
       <input bind:this={fileInput} type="file" hidden multiple
@@ -322,7 +398,7 @@ async function dismiss() {
 
     {#if single}
       <div class="hl-ask-actions">
-        <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} onclick={submit}>
+        <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || !hasAnswer || draft.uploading || !!leak} onclick={submit}>
           {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
           {busy === 'answer' ? 'Sending…' : 'Send answer'}
         </Button>
