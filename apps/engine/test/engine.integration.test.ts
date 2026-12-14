@@ -1621,6 +1621,26 @@ rl.on('line', (line) => {
       await expect(harness.api('POST', `/api/sessions/${session.id}/config`, { contextTier: 'invalid' })).rejects.toThrow(/Unknown context/);
     }, 60_000);
 
+    it('rewinds a Copilot session: the thread is cut and a fresh CLI conversation gets the chat up to there', async () => {
+      const session = await createSession('Kept prompt of a Copilot rewind');
+      await waitForAssistant(session.id);
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[recap] Dropped prompt of a Copilot rewind' });
+      const first = await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('recap='));
+      expect(first.text).toContain('recap=false');
+      const before = await copilotChat(session.id);
+      const dropped = before.items.find((item) => item.kind === 'user' && item.text?.includes('Dropped prompt'))!;
+      await harness.api('POST', `/api/sessions/${session.id}/rewind`, { itemId: dropped.id });
+      const after = await copilotChat(session.id);
+      expect(after.items.some((item) => item.text?.includes('Dropped prompt'))).toBe(false);
+      expect(after.items.some((item) => item.text?.includes('Kept prompt'))).toBe(true);
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[recap] Edited prompt of a Copilot rewind' });
+      const answer = await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('recap=true'));
+      expect(answer.text).toContain('rewound=true');
+      expect(answer.text).toContain('kept=true');
+      expect(answer.text).toContain('dropped=false');
+      expect(answer.text).not.toContain(first.text!.match(/session=\S+/)![0]);
+    }, 60_000);
+
     it('gates a Copilot tool call with an approval card and continues after allowing it', async () => {
       const session = await createSession('[tool] run the gated command');
       const approval = await harness.waitFor(async () => {

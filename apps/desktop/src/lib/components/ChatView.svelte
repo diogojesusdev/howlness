@@ -552,7 +552,7 @@ const firstPrompt = $derived.by(() => {
 /** The prompt being edited for a rewind. */
 let rewindText = $state('');
 /** Only a PI session that is not working can be taken back to an earlier prompt. */
-const canRewind = $derived(!!session && session.backend !== 'copilot' && session.state !== 'running');
+const canRewind = $derived(!!session && session.state !== 'running');
 
 /** A setting's value as the thread's trace row says it: a model by its short name. */
 const configLabel = (field: string, value: string) => (field === 'model' ? shortModel(value) : value);

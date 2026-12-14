@@ -254,6 +254,13 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  if (text.includes('[recap]')) {
+    const recap = text.includes('<previous_conversation>');
+    await streamText(sessionId, `session=${sessionId} recap=${recap} rewound=${text.includes('rewound this conversation')} kept=${text.includes('Kept prompt')} dropped=${text.includes('Dropped prompt')}`);
+    finish('end_turn');
+    return;
+  }
+
   await streamText(sessionId, 'Hello from the fake Copilot backend.');
   finish('end_turn');
 }

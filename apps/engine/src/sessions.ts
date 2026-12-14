@@ -180,6 +180,13 @@ export interface SessionRecord {
   copilotGreeted?: boolean;
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
+  /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
+  copilotRewound?: boolean;
+  /**
+   * AI credits spent in this session's earlier CLI conversations (before a rewind or a lost resume started a fresh one):
+   * the CLI's log counts only the current conversation, so the session's total is this plus what it reports.
+   */
+  copilotCreditsBefore?: number;
   /** The Copilot desktop app session this one was copied from; the original is never touched. */
   importedFrom?: string | null;
   branch?: string | null;
@@ -887,7 +894,7 @@ export class SessionHost {
   #refreshCredits(record: SessionRecord): void {
     if (record.backend !== 'copilot' || !record.copilotSessionId) return;
     const credits = readSessionCredits(record.copilotSessionId);
-    if (credits != null) record.credits = credits;
+    if (credits != null) record.credits = Math.round(((record.copilotCreditsBefore ?? 0) + credits) * 1000) / 1000;
   }
 
   /**
@@ -1672,6 +1679,8 @@ export class SessionHost {
       // instructions nor anything said so far. Send both with the next prompt (see #prepareAndPrompt).
       record.copilotGreeted = false;
       record.copilotRecap = true;
+      // What the lost conversation spent stays the session's: the new one's log starts from zero.
+      record.copilotCreditsBefore = record.credits ?? 0;
     }
     record.copilotSessionId = session.id;
     for (const event of early.splice(0)) this.#onCopilotEvent(live, event);
@@ -2125,7 +2134,6 @@ export class SessionHost {
   async rewind(sessionId: string, itemId: string): Promise<{ removed: number }> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    if (record.backend === 'copilot') throw fail('A Copilot session cannot be rewound: the CLI keeps its own history.', 409);
     const running = this.#live.get(sessionId);
     if (running?.running || running?.starting) throw fail('Stop the running turn before rewinding.', 409);
     const { meta } = this.#metaOf(sessionId);
@@ -2136,6 +2144,7 @@ export class SessionHost {
     const index = items.findIndex((item) => item.id === itemId);
     const target = items[index];
     if (!target || target.kind !== 'user' || target.from) throw fail('Only a prompt you wrote can be rewound to.', 400);
+    if (record.backend === 'copilot') return this.#rewindCopilot(record, itemId);
     const live = await this.#ensureLive(record);
     if (!live.session) throw fail('the PI session is not open', 409);
     // Which of the model's prompts this is: the same text can be sent twice, so the nth sender of it is the nth match.
@@ -2151,6 +2160,32 @@ export class SessionHost {
     this.#save();
     this.#publishSummary(record);
     this.#hub.publish({ type: 'rewound', sessionId, itemId });
+    return { removed };
+  }
+
+  /**
+   * Rewinds a Copilot session. The CLI has no way to cut its history over ACP, so the thread is cut and the next prompt
+   * starts a fresh CLI conversation that carries the chat up to that point as a recap (the same path a lost resume
+   * takes). The old CLI conversation is closed, not deleted: its credits still count for the session.
+   */
+  async #rewindCopilot(record: SessionRecord, itemId: string): Promise<{ removed: number }> {
+    const live = this.#live.get(record.id);
+    if (live) {
+      this.#live.delete(record.id);
+      live.unsubscribe();
+      if (live.copilot) await this.#copilot.closeSession(live.copilot.id).catch(() => undefined);
+    }
+    this.#refreshCredits(record);
+    record.copilotCreditsBefore = record.credits ?? 0;
+    record.copilotSessionId = null;
+    record.copilotGreeted = false;
+    record.copilotRecap = true;
+    record.copilotRewound = true;
+    const removed = this.#timeline.truncateAt(record.id, itemId);
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#publishSummary(record);
+    this.#hub.publish({ type: 'rewound', sessionId: record.id, itemId });
     return { removed };
   }
 
@@ -2558,10 +2593,14 @@ export class SessionHost {
       });
       if (record.copilotRecap) {
         const recap = transcriptText(this.#timeline.list(record.id), { limit: 40 });
-        prompt = `<previous_conversation>\nThe app could not resume your earlier conversation with the user, so you start without it. `
+        const why = record.copilotRewound
+          ? 'The user rewound this conversation to an earlier prompt: everything after it is gone, and you start a fresh conversation from that point. '
+          : 'The app could not resume your earlier conversation with the user, so you start without it. ';
+        prompt = `<previous_conversation>\n${why}`
           + `This is the end of that chat as the user sees it${mcp ? ` (read_session with session_id ${record.id} and part=transcript reads earlier items)` : ''}:\n`
           + `${recap}\n</previous_conversation>\n\n${prompt}`;
         record.copilotRecap = false;
+        record.copilotRewound = false;
       }
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
       if (process.env.HOWLNESS_DEBUG) console.error(`[session] harness instructions (copilot)\n${sections.join('\n\n')}`);
@@ -3665,7 +3704,7 @@ export class SessionHost {
     const record = live.record;
     const credits = readSessionCredits(record.copilotSessionId);
     if (credits == null) return undefined;
-    const seen = live.creditsSeen ?? record.credits ?? 0;
+    const seen = live.creditsSeen ?? Math.max(0, (record.credits ?? 0) - (record.copilotCreditsBefore ?? 0));
     live.creditsSeen = credits;
     const delta = Math.round((credits - seen) * 1000) / 1000;
     return delta > 0 ? { credits: delta } : undefined;
