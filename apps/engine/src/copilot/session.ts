@@ -423,7 +423,7 @@ export class CopilotSession {
     const tier = this.#options.contextTier;
     if (tier && !(tier === 'default' && this.contextSelection().contextOptions.length === 0)) {
       try {
-        await this.setContextTier(this.#options.contextTier);
+        await this.setContextTier(tier);
       } catch (error) {
         this.#emit({ type: 'notice', level: 'warn', text: `Copilot kept its default context size: ${messageOf(error)}` });
       }
