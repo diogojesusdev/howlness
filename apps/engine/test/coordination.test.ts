@@ -312,6 +312,8 @@ describe('inter-session helpers', () => {
     expect(isAppNotification(report)).toBe(true);
     expect(isAppNotification('Continue the work from the old session.')).toBe(false);
     expect(notificationRule('orchestrator')).toContain(`exactly ${QUIET_REPLY}`);
+    expect(notificationRule('orchestrator')).toContain('short briefing');
+    expect(notificationRule('orchestrator')).toContain('investigate');
     expect(notificationRule('orchestrator')).toContain('suggest_next_steps');
     expect(notificationRule('change master')).toContain('orchestrator asked for this work');
     expect(notificationRule(null)).not.toContain('orchestrator asked');

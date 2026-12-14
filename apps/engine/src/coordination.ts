@@ -22,9 +22,11 @@ export function notificationRule(role: LeadRole | null): string {
     ? 'If the orchestrator asked for this work and the notification completes it, reply with a short report: the orchestrator receives your last message. '
     : '';
   return `<notification_rule>\nThe message above is an automatic notification. The user did not write it and did not see it as a message. `
-    + 'Reply to the user only if something went wrong, a decision is theirs to make, or the result changes what they asked for. '
+    + 'The user talks to you, not to the sessions you started, so what those sessions find reaches them only through you. '
+    + 'Reply with a short briefing (what the session did or found, the evidence or uncertainty that matters, and what could happen next, such as fixing it) '
+    + 'whenever the session was asked to investigate, review, diagnose or answer something, or it found something, changed something the user did not expect, failed, or needs a decision. '
     + asked
-    + `If everything went as expected and nothing is needed from anyone, reply with exactly ${QUIET_REPLY} and nothing else. `
+    + `Reply with exactly ${QUIET_REPLY} and nothing else only when the notification is a plain confirmation of routine work (it finished as expected and there is nothing to report or decide). `
     + 'Do not call suggest_next_steps unless your reply is for the user and needs a choice from them.\n</notification_rule>';
 }
 /** Sessions started or messaged per user message; the user's next message starts over. */
