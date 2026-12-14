@@ -111,7 +111,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     if (files.archived) throw new HttpError(409, 'The change is archived.');
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
-    // `userDefaults`: a cluster Link/Unlink session runs on the Settings defaults, not the Feature env stage's saved model, effort or context.
+    // `userDefaults`: Link/Unlink and Link services sessions use Settings defaults, not the Feature env stage's saved model, effort or context.
     const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
@@ -140,7 +140,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const from = current.services.find((service) => named(service.name) === named(input.from));
       const to = current.services.find((service) => named(service.name) === named(input.to));
       if (!from || !to || from.name === to.name) throw new HttpError(409, 'Pick two different services of this environment.');
-      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''));
+      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''), true);
     }
     throw new HttpError(400, 'Unknown kind');
   };

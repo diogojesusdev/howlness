@@ -970,6 +970,9 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   value, so the click is the confirmation), `refresh` (read the cluster settings that have no check script) and
   `link-services` (make any one service call any other, with an optional hint). They run as the Feature env stage
   (`prompt` and `title` override, Kubernetes MCP attached), so the stage must be on for the folder (409 says so).
+  `link`, `unlink` and `link-services` use the current model, effort and context defaults from Settings; `find` and
+  `refresh` keep the stage's saved choices. For a local link, the agent records its file, key and target values in
+  env.json; the file Link/Unlink buttons apply those saved values directly, without starting another agent session.
 - **The environment for agents** (`localEnvText`): `env-routes.ts` keeps the last text per change; a tagged session gets
   it with its prompt (a snapshot, `envGuidance`), `openspec_status` and the orchestrator's child-finished reports carry a
   fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
