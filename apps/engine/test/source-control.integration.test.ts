@@ -161,6 +161,11 @@ describe('source control (fake gh)', () => {
       const first = await waitForItem(harness, refused.session.id, (item) => item.kind === 'user');
       expect(first.text).toContain('feature/local');
       expect(first.text).toContain('Never discard changes');
+
+      // The session header follows the folder's HEAD, however it was switched.
+      git(repoDir, 'checkout', '-q', '-f', 'main');
+      const state = await harness.api<{ sessions: Array<{ id: string; branch: string | null }> }>('GET', '/api/state');
+      expect(state.sessions.find((item) => item.id === refused.session.id)?.branch).toBe('main');
     });
   });
 

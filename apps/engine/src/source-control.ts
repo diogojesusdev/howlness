@@ -454,6 +454,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const result = await switchBranch(checkout.path, branch);
       if (result.ok) {
         await repoStatus(checkout.path, { fresh: true }).catch(() => null);
+        deps.sessions.republishBranchIn(checkout.path);
         return { ok: true, branch };
       }
       if (result.invalid) throw new HttpError(400, result.error);

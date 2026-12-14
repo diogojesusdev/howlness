@@ -58,7 +58,7 @@ import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilien
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
-import { repoStatus } from './git.js';
+import { headBranchSync, repoStatus } from './git.js';
 import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
@@ -929,7 +929,8 @@ export class SessionHost {
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       archivedAt: record.archivedAt ?? null,
-      branch: record.branch ?? null,
+      // The folder's own HEAD, not the branch recorded when the session started: the agent or the user can switch it.
+      branch: headBranchSync(record.cwd) ?? record.branch ?? null,
       worktree: record.worktree ?? null,
       cwd: record.cwd,
       backend: record.backend ?? 'openrouter',
@@ -5282,6 +5283,14 @@ export class SessionHost {
 
   #publishSummary(record: SessionRecord): void {
     this.#hub.publish({ type: 'session.updated', sessionId: record.id, session: this.summary(record) });
+  }
+
+  /** Tells the page that the folder `cwd` moved to another branch: every session running in it shows the new one. */
+  republishBranchIn(cwd: string): void {
+    const target = path.resolve(cwd);
+    for (const record of this.records()) {
+      if (!record.archivedAt && path.resolve(record.cwd) === target) this.#publishSummary(record);
+    }
   }
 
   /**

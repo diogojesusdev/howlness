@@ -87,6 +87,38 @@ export function repoStatus(dir: string, options: { defaultBranch?: string | null
   return memo(statusCache, STATUS_TTL_MS, key, () => readRepoStatus(dir, options.defaultBranch));
 }
 
+/**
+ * The branch a folder is on right now, read from `.git/HEAD` without starting git, so a summary can be built with it
+ * on every publish. A linked worktree's `.git` is a file that points at its own git directory. `undefined` when `dir`
+ * is not in a git checkout or HEAD cannot be read; a detached HEAD reads as `detached@<sha>`, like `repoStatus`.
+ */
+export function headBranchSync(dir: string): string | undefined {
+  try {
+    let current = path.resolve(dir);
+    for (;;) {
+      const dotGit = path.join(current, '.git');
+      const stat = fs.statSync(dotGit, { throwIfNoEntry: false });
+      if (stat) {
+        let gitDir = dotGit;
+        if (stat.isFile()) {
+          const pointer = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+          if (!pointer) return undefined;
+          gitDir = path.resolve(current, pointer[1].trim());
+        }
+        const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+        const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+        if (ref) return ref[1];
+        return /^[0-9a-f]{7,}$/i.test(head) ? `detached@${head.slice(0, 7)}` : undefined;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) return undefined;
+      current = parent;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 async function readRepoStatus(dir: string, defaultBranch?: string | null): Promise<RepoStatus> {
   const empty: RepoStatus = {
     branch: null, upstream: null, defaultBranch: null, ahead: 0, behind: 0, changed: 0, detached: false, unpublished: false,

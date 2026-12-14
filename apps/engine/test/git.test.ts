@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { detectDefaultBranchCached, installPushGuard, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
+import { detectDefaultBranchCached, headBranchSync, installPushGuard, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
 import { tempDir } from './helpers/tmp.js';
 
 describe('remote URLs', () => {
@@ -279,5 +279,28 @@ describe('uncommittedFiles', () => {
       ['staged.txt', 'M', false, true, 1, 1],
       ['sub/new.txt', 'A', true, false, 3, 0],
     ]);
+  });
+});
+
+describe('headBranchSync', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+
+  it('follows a checkout, a subfolder, a linked worktree and a detached HEAD', () => {
+    const root = tempDir('git-head-');
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(path.join(repo, 'sub'), { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'a');
+    expect(headBranchSync(repo)).toBe('main');
+    git(repo, 'checkout', '-q', '-b', 'feature/x');
+    expect(headBranchSync(repo)).toBe('feature/x');
+    expect(headBranchSync(path.join(repo, 'sub'))).toBe('feature/x');
+    const wt = path.join(root, 'wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'howl/y', wt);
+    expect(headBranchSync(wt)).toBe('howl/y');
+    git(repo, 'checkout', '-q', '--detach');
+    expect(headBranchSync(repo)).toMatch(/^detached@[0-9a-f]{7}$/);
   });
 });
