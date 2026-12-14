@@ -437,9 +437,8 @@ function keydown(event: KeyboardEvent) {
       dismiss();
       return;
     }
-    // A quiet suggestion must never turn "send" into "insert": Enter takes it only after the reader moved onto it.
-    const takes = event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && (trigger?.kind === 'slash' || navigated));
-    if (takes && items[active]) {
+    // Only Tab inserts a reference: Enter always keeps meaning "send" (or a new line with Shift).
+    if (event.key === 'Tab' && !event.shiftKey && items[active]) {
       event.preventDefault();
       pick(items[active]!);
       return;

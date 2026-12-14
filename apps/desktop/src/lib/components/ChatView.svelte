@@ -1823,7 +1823,7 @@ const kindLabel = $derived(session && !lead
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
-          placeholder={draft ? 'Describe the task to start the session…' : 'Message the agent…'}
+          placeholder={draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
           controls={composerControls}
           onSend={send} onStop={stop} />
       {/key}

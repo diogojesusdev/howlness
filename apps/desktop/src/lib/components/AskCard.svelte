@@ -49,11 +49,25 @@ const wizard = $derived(questionWizard(sessionId, batchKey));
 const step = $derived(Math.max(0, Math.min(wizard.step, total - 1)));
 const current = $derived(questions[step]);
 const draft = $derived(answerDraft(sessionId, current.id));
-/** Where references in an answer are looked up: this session's workspace. Answers carry no numbered attachments to name. */
+/**
+ * Where references in an answer are looked up: this session's workspace, plus the files attached to this answer and the
+ * ones sent earlier in the session (their numbers are the session's, so "#2" means the same file everywhere).
+ */
+const knownAttachments = $derived.by(() => {
+  const seen = new Map<string, AttachmentRef>();
+  for (const file of draft.attachments) seen.set(file.id, file);
+  if (store.sessionId === sessionId) {
+    for (const item of store.timeline) {
+      if (item.kind !== 'user') continue;
+      for (const file of item.attachments ?? []) if (file.number && !seen.has(file.id)) seen.set(file.id, file);
+    }
+  }
+  return [...seen.values()];
+});
 const refScope: RefScope = {
   get scopeId() { return store.scopeId; },
   get sessionId() { return sessionId; },
-  get attachments() { return []; },
+  get attachments() { return knownAttachments; },
 };
 const content = $derived(splitQuestionBody(current.question));
 // An answer can be attachments with no text, so the timestamp is the reliable flag.
@@ -183,7 +197,7 @@ async function addFiles(list: FileList | File[] | null): Promise<void> {
   if (!list || settled || busy) return;
   const current = draft;
   try {
-    await current.addFiles(list);
+    await current.addFiles(list, { sessionId });
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   }
@@ -399,7 +413,7 @@ async function dismiss() {
 
     <div class="hl-ask-row">
       <div class="hl-ask-editor ws-setup-input" class:is-busy={busy !== null}>
-        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? (draft.picks.length ? 'Add a note on top of your choice…' : 'Pick a choice, or type your own answer…') : 'Type an answer…'} label="Answer"
+        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? (draft.picks.length ? 'Add a note on top of your choice… / to reference' : 'Pick a choice, or type your own answer… / to reference') : 'Type an answer… / to reference files and attachments'} label="Answer"
           onsubmit={() => { if (single || step === total - 1) void submit(); else void go(step + 1); }} />
       </div>
       <input bind:this={fileInput} type="file" hidden multiple

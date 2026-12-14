@@ -20,7 +20,7 @@ import SecretWarning from './SecretWarning.svelte';
 import Spinner from './Spinner.svelte';
 
 let {
-  placeholder = 'Message the agent…',
+  placeholder = 'Message the agent… type / to reference files, branches, attachments and more',
   busy = false,
   draft,
   /** The repo or folder the prompt is for, and the session when it exists: references are looked up there. */
@@ -200,7 +200,7 @@ function stored(name: string) {
   {/if}
 
   <div class="hl-composer-row">
-    <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} label="Message" onsubmit={() => void submit()} />
+    <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
 
     <div class="hl-composer-actions">
       {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}

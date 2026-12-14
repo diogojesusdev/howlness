@@ -61,6 +61,7 @@ $effect(() => {
         <Icon name={REF_ICONS[item.ref.kind]} size={13} />
         <span class="hl-refmenu-label">{item.label}</span>
         {#if item.detail}<span class="hl-refmenu-detail">{item.detail}</span>{/if}
+        {#if index === active}<kbd class="hl-refmenu-key" title="Press Tab to add this reference">Tab</kbd>{/if}
       </button>
     {/each}
     {#if items.length === 0}
@@ -68,7 +69,7 @@ $effect(() => {
     {/if}
   </div>
   <div class="hl-refmenu-foot">
-    {#if quiet}Tab inserts · Esc dismisses{:else}↑↓ move · Enter or Tab insert · Esc closes · <span class="hl-refmenu-tip">try /files, /branch, /openspec</span>{/if}
+    {#if quiet}<kbd class="hl-refmenu-key">Tab</kbd> adds it · Esc dismisses{:else}<kbd class="hl-refmenu-key">Tab</kbd> adds to prompt · ↑↓ move · Esc closes · <span class="hl-refmenu-tip">try /files, /branch, /openspec</span>{/if}
   </div>
 </div>
 
@@ -92,4 +93,9 @@ $effect(() => {
   .hl-refmenu-empty { padding: 8px; color: var(--muted); }
   .hl-refmenu-foot { padding: 4px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
   .hl-refmenu-tip { opacity: 0.8; }
+  .hl-refmenu-key {
+    flex: none; display: inline-block; padding: 0 4px; border: 1px solid var(--border-strong); border-bottom-width: 2px;
+    font: 600 10px/1.4 var(--mono, monospace); color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .hl-refmenu-row .hl-refmenu-key { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, transparent); }
 </style>
