@@ -3,7 +3,7 @@ import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import type { OpenSpecUpdateCheck, OpenSpecVersions } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import Spinner from '../components/Spinner.svelte';
+import Chip from '../ui/Chip.svelte';
 import { checkUpdates, fetchVersions, updateCli, updateStoreSkills } from './openspec.svelte';
 import './extras.css';
 
@@ -62,6 +62,25 @@ const label = $derived(storeVersion
   : versions?.store.hasSkills ? (compact ? 'skills v?' : 'OpenSpec skills: version unknown') : (compact ? 'no skills' : 'OpenSpec skills not found'));
 const latest = $derived(check?.available[0] ?? null);
 const choice = $derived(picked || latest || cliVersion || '');
+const skillsOutdated = $derived(!!storeVersion && !!latest && compareVersions(latest, storeVersion) > 0);
+const skillsNote = $derived(
+  storeVersion
+    ? versions?.store.minimum ? 'From 2.2.0 on, skill files carry no version.'
+      : versions?.store.source === 'cli' ? 'Detected from your CLI\'s skill files.'
+        : versions?.store.source === 'recorded' ? 'Recorded when howlness last updated them.' : ''
+    : versions?.store.hasSkills ? 'The skill files carry no version.' : 'No OpenSpec skills found in this folder.',
+);
+
+/** Dotted numbers compared part by part; anything that is not a number counts as 0. */
+function compareVersions(a: string, b: string): number {
+  const left = a.split('.').map((part) => parseInt(part, 10) || 0);
+  const right = b.split('.').map((part) => parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff) return diff;
+  }
+  return 0;
+}
 
 async function act(key: string, task: () => Promise<void>) {
   busy = key;
@@ -101,56 +120,72 @@ const runCliUpdate = () => act('cli', async () => {
     </button>
     {#if open}
       <div class={`os-version-pop ${align}`} role="dialog" aria-label="OpenSpec versions">
-        <p class="small">
-          {#if storeVersion}
-            This folder's skills come from OpenSpec <strong>v{storeVersion}</strong>{#if versions.store.minimum} or newer (2.2.0 and later leave no version in the skill files){:else if versions.store.source === 'cli'}, detected because your CLI writes exactly these skill files{:else if versions.store.source === 'recorded'}, as recorded when howlness last updated them{/if}.
-          {:else if versions.store.hasSkills}
-            The OpenSpec skills of this folder carry no version, and your CLI does not write exactly these files.
-          {:else}
-            No OpenSpec skills were found in this folder.
-          {/if}
-        </p>
-        <div class="os-version-row small">
-          CLI: {#if cliVersion}<strong>v{cliVersion}</strong>{:else}<span class="ws-faint">not found</span>{/if}
-          {#if check?.cli.latest}<span class="ws-faint">· latest {check.cli.latest}</span>{/if}
+        <div class="os-version-head">
+          <strong>OpenSpec</strong>
           <span class="grow"></span>
-          <Button size="sm" disabled={busy !== null} onclick={() => void runCheck()} title="Ask npm for the OpenSpec versions (uses the network)">
-            {#if busy === 'check'}<Spinner size={10} />{/if}Check for updates
+          <Button size="sm" icon="rotate-cw" busy={busy === 'check'} disabled={busy !== null} onclick={() => void runCheck()} title="Ask npm for the OpenSpec versions (uses the network)">
+            Check for updates
           </Button>
         </div>
-        {#if check?.cli.error}<div class="ws-faint small">{check.cli.error}</div>{/if}
+
+        <dl class="os-version-facts">
+          <dt>Skills</dt>
+          <dd>
+            {#if storeVersion}<strong>v{storeVersion}{versions.store.minimum ? '+' : ''}</strong>{:else}<span class="ws-faint">version unknown</span>{/if}
+            {#if skillsOutdated}<Chip tone="warn">v{latest} available</Chip>
+            {:else if check && latest && storeVersion}<Chip tone="ok">up to date</Chip>{/if}
+            <span class="note">{skillsNote}</span>
+          </dd>
+          <dt>CLI</dt>
+          <dd>
+            {#if cliVersion}<strong>v{cliVersion}</strong>{:else}<span class="ws-faint">not installed</span>{/if}
+            {#if check?.cli.updateAvailable}<Chip tone="warn">v{check.cli.latest} available</Chip>
+            {:else if check?.cli.latest && cliVersion}<Chip tone="ok">up to date</Chip>{/if}
+            {#if check?.cli.error && cliVersion}<span class="note">{check.cli.error}</span>{/if}
+            {#if !cliVersion}<span class="note">Skills still update through npx.</span>{/if}
+          </dd>
+        </dl>
+
         {#if check?.cli.updateAvailable}
-          <div class="os-version-row small">
-            {#if check.cli.canUpdate}
-              {#if confirm === 'cli'}
-                <span>Run <code>{check.cli.command}</code>?</span>
+          <div class="os-version-step small">
+            {#if !check.cli.canUpdate}
+              <span class="ws-faint">Update the CLI yourself: <code>{check.cli.command ?? 'see the OpenSpec docs'}</code></span>
+            {:else if confirm === 'cli'}
+              <span>Run <code>{check.cli.command}</code>?</span>
+              <span class="os-version-actions">
                 <Button size="sm" onclick={() => void runCliUpdate()}>Update the CLI</Button>
-                <Button size="sm" onclick={() => (confirm = null)}>Cancel</Button>
-              {:else}
-                <Button size="sm" disabled={busy !== null} onclick={() => (confirm = 'cli')}>
-                  {#if busy === 'cli'}<Spinner size={10} />{/if}Update the CLI to {check.cli.latest}
-                </Button>
-              {/if}
+                <Button size="sm" variant="ghost" onclick={() => (confirm = null)}>Cancel</Button>
+              </span>
             {:else}
-              <span class="ws-faint">A newer CLI exists: {check.cli.command ?? 'see the OpenSpec docs'}</span>
+              <Button size="sm" busy={busy === 'cli'} disabled={busy !== null} onclick={() => (confirm = 'cli')}>Update the CLI to {check.cli.latest}</Button>
             {/if}
           </div>
         {/if}
-        {#if (check?.available.length ?? 0) > 0 || cliVersion}
-          <div class="os-version-row small">
-            <Select options={(check?.available.length ? check.available.slice(0, 15) : [cliVersion!]).map((version) => ({ value: version, label: `${version}${version === latest ? ' (latest)' : ''}${version === storeVersion ? ' (current)' : ''}` }))} value={choice} onchange={(next) => (picked = next)} disabled={busy !== null} ariaLabel="OpenSpec version for this folder's skills" />
+
+        <div class="os-version-section">
+          <span class="os-version-label">Update this folder's skills to</span>
+          {#if (check?.available.length ?? 0) > 0 || cliVersion}
+            <div class="os-version-pick">
+              <div class="os-version-select">
+                <Select options={(check?.available.length ? check.available.slice(0, 15) : [cliVersion!]).map((version) => ({ value: version, label: `${version}${version === latest ? ' (latest)' : ''}${version === storeVersion ? ' (current)' : ''}` }))} value={choice} onchange={(next) => (picked = next)} disabled={busy !== null} ariaLabel="OpenSpec version for this folder's skills" />
+              </div>
+              <Button variant="primary" busy={busy === 'store'} disabled={busy !== null || !choice || confirm === 'store' || (choice === storeVersion && !versions.store.minimum)} onclick={() => (confirm = 'store')}>Update</Button>
+            </div>
             {#if confirm === 'store'}
-              <span>Rewrites this folder's OpenSpec skills.</span>
-              <Button size="sm" onclick={() => void runStoreUpdate()}>Update</Button>
-              <Button size="sm" onclick={() => (confirm = null)}>Cancel</Button>
+              <div class="os-version-step small warn">
+                <span>This rewrites the OpenSpec skill files of this folder with v{choice}.</span>
+                <span class="os-version-actions">
+                  <Button variant="primary" onclick={() => void runStoreUpdate()}>Rewrite skills</Button>
+                  <Button variant="ghost" onclick={() => (confirm = null)}>Cancel</Button>
+                </span>
+              </div>
             {:else}
-              <Button size="sm" disabled={busy !== null || !choice || (choice === storeVersion && !versions.store.minimum)} onclick={() => (confirm = 'store')}>
-                {#if busy === 'store'}<Spinner size={10} />{/if}Update skills to {choice}
-              </Button>
+              <p class="os-version-hint">Runs that version's <code>openspec update</code> through npx, so your installed CLI stays as it is. Review and commit the changed files.</p>
             {/if}
-          </div>
-          <p class="ws-faint small">Runs that version's <code>openspec update</code> here (through npx: your installed CLI stays as it is). Review and commit the changed skill files.</p>
-        {/if}
+          {:else}
+            <p class="os-version-hint">Check for updates to list the versions you can choose from.</p>
+          {/if}
+        </div>
         {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
         {#if output}<pre class="os-version-out">{output}</pre>{/if}
       </div>
