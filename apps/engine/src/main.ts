@@ -42,9 +42,9 @@ import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, lis
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotHome, copilotResourceStatus } from './copilot/resources.js';
 import { copilotAppInstalled, copyAppSessionState, folderOfAppSession, listAppFolders, readAppSession } from './copilot/app-sessions.js';
-import { listCopilotCli, toggleCopilotCli } from './copilot/cli-resources.js';
+import { listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli } from './copilot/cli-resources.js';
 import { importFromCopilot } from './copilot/import.js';
-import { toggleResources } from './resource-toggle.js';
+import { resourceOrigins, toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
 import { installKubernetesPreset } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
@@ -388,7 +388,15 @@ async function main(): Promise<void> {
       });
       return { outcomes } satisfies CopilotAppImportResult;
     })
-    .post('/api/resources/toggle', ({ body }) => toggleResources(jsonBody<ResourceToggleRequest>(body)))
+    .post('/api/resources/toggle', async ({ body }) => {
+      const input = jsonBody<ResourceToggleRequest>(body);
+      const result = toggleResources(input);
+      // Copilot's own entries follow the same switch in the Copilot CLI, so howlness is not a read-only layer on it.
+      if (input.kind !== 'agent') {
+        await syncToggleIntoCopilot(copilot, input, result, resourceOrigins(input.kind, input.cwd ?? '')).catch(() => undefined);
+      }
+      return result;
+    })
     // Copilot backend: the CLI's own skills and MCP servers, switched through the CLI itself
     .get('/api/copilot/cli-resources', async ({ url }) => listCopilotCli(copilot, url.searchParams.get('cwd') ?? ''))
     .post('/api/copilot/cli-resources/toggle', async ({ body }) => {

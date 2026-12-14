@@ -143,7 +143,7 @@ import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
-import type { CopilotHost } from './copilot/host.js';
+import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import {
   effortFromThinking,
@@ -1643,9 +1643,9 @@ export class SessionHost {
       },
       onPermission: (request) => this.#copilotApproval(liveRef.current, request),
       onQuestion: (request) => this.#copilotQuestion(liveRef.current, request),
-      onExit: () => {
+      onExit: (error) => {
         const live = liveRef.current;
-        if (live) this.#copilotExited(live);
+        if (live) this.#copilotExited(live, error);
       },
     });
     const live: LiveSession = {
@@ -3758,14 +3758,17 @@ export class SessionHost {
     });
   }
 
-  /** The shared CLI process died: keep the session, reopen it on the next message. */
-  #copilotExited(live: LiveSession): void {
+  /** The shared CLI process died (or was restarted on purpose): keep the session, reopen it on the next message. */
+  #copilotExited(live: LiveSession, error?: Error): void {
     if (this.#live.get(live.record.id) === live) this.#live.delete(live.record.id);
+    const planned = error instanceof CopilotRestartError;
     this.#hub.publish({
       type: 'notice',
       sessionId: live.record.id,
-      level: 'error',
-      text: 'The Copilot CLI stopped unexpectedly. The next message starts it again and resumes the conversation.',
+      level: planned ? 'info' : 'error',
+      text: planned
+        ? 'Copilot restarted to load the MCP servers you switched on. The next message resumes the conversation.'
+        : 'The Copilot CLI stopped unexpectedly. The next message starts it again and resumes the conversation.',
     });
     this.#publishSummary(live.record);
   }

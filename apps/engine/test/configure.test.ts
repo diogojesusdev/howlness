@@ -82,13 +82,15 @@ describe('Copilot CLI discovery', () => {
     expect(listSkills(cwd).find((entry) => entry.name === 'cop-two')?.disabled).toBe(true);
   });
 
-  it('never writes the CLI\'s settings or MCP file when switching things off', () => {
-    const settings = fs.readFileSync(path.join(home, 'settings.json'), 'utf8');
+  it('switches Copilot agents off in the CLI\'s settings and leaves the rest of the files alone', () => {
+    const settings = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
     const mcp = fs.readFileSync(path.join(home, 'mcp-config.json'), 'utf8');
     toggleResources({ kind: 'skill', all: true, origin: 'copilot', disabled: true, cwd });
     toggleResources({ kind: 'agent', all: true, origin: 'copilot', disabled: true, cwd });
     toggleResources({ kind: 'mcp', all: true, origin: 'copilot', disabled: true, cwd });
-    expect(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).toBe(settings);
+    // Skills and MCP servers switch through the `copilot` CLI (the toggle route), agents in settings.json.
+    expect(JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')))
+      .toEqual({ ...settings, subagents: { disabledSubagents: ['Cop Agent'] } });
     expect(fs.readFileSync(path.join(home, 'mcp-config.json'), 'utf8')).toBe(mcp);
   });
 

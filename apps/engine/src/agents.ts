@@ -5,9 +5,9 @@ import { AssetError, assertAssetName, slugify } from './assets.js';
 import { BUILTIN_PRESETS } from './config.js';
 import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubAgent } from './asset-github.js';
-import { copilotAgentDir, copilotPluginAgentDirs } from './copilot/resources.js';
+import { copilotAgentDir, copilotDisabledSubagents, copilotPluginAgentDirs } from './copilot/resources.js';
 import { paths } from './paths.js';
-import { resourceOn } from './capability-scope.js';
+import { resourceOn, scopeOverrideValue } from './capability-scope.js';
 import { forget, isDisabled } from './resource-state.js';
 import { readJson } from './store.js';
 
@@ -234,11 +234,25 @@ export function listAgents(cwd: string, scopeId?: string | null): Preset[] {
   }
   for (const preset of project) result.push(preset);
   for (const preset of copilot) result.push(preset);
+  const copilotOff = new Set(copilotDisabledSubagents());
   for (const preset of result) {
     if (preset.origin && !resourceOn('agent', preset.origin, preset.id, scopeId)) preset.disabled = true;
+    // Off in the Copilot CLI is off app-wide here too; only a workspace override switches it back on.
+    else if (preset.origin === 'copilot' && copilotOff.has(copilotSubagentName(preset)) && scopeOverrideValue('agent', 'copilot', preset.id, scopeId) !== 'on') preset.disabled = true;
   }
   agentCaches.set(cacheKey, { at: now, agents: result });
   return result;
+}
+
+/**
+ * The name the Copilot CLI knows a Copilot agent by, as in `subagents.disabledSubagents`: `<plugin>:<file stem>` for a
+ * plugin's agent, the `name` in its front matter for a personal one.
+ */
+export function copilotSubagentName(preset: Pick<Preset, 'id' | 'name' | 'path'>): string {
+  const stem = preset.id.replace(/^copilot:/, '');
+  const dir = preset.path ? path.dirname(path.resolve(preset.path)) : '';
+  const plugin = dir ? copilotPluginAgentDirs().find((entry) => path.resolve(entry.dir) === dir)?.plugin : undefined;
+  return plugin ? `${plugin}:${stem}` : preset.name || stem;
 }
 
 export function getAgent(id: string | null | undefined, cwd: string, scopeId?: string | null): Preset {

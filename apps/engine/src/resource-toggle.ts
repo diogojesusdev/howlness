@@ -1,6 +1,7 @@
 import type { AssetOrigin, ResourceKind, ResourceToggleRequest, ResourceToggleResult } from '@howlness/protocol';
 import { AssetError } from './assets.js';
-import { invalidateAgents, listAgents } from './agents.js';
+import { copilotSubagentName, invalidateAgents, listAgents } from './agents.js';
+import { setCopilotSubagentsDisabled } from './copilot/resources.js';
 import { listMcpServers, toggleMcpServer } from './mcp.js';
 import { isOptInBuiltin, setDisabled } from './resource-state.js';
 import { invalidateSkills, listSkills } from './skills.js';
@@ -16,8 +17,12 @@ function rowsOf(kind: ResourceKind, cwd: string): Row[] {
   return listMcpServers(cwd).map((server) => ({ id: server.name, origin: server.origin }));
 }
 
-/**
- * Switch resources on or off without deleting them. Howlness's own (builtin)
+/** Every resource howlness lists of a kind, by id, with where it comes from. */
+export function resourceOrigins(kind: ResourceKind, cwd: string): Map<string, string> {
+  return new Map(rowsOf(kind, cwd).map((row) => [row.id, row.origin]));
+}
+
+/** Howlness's own (builtin)
  * resources are refused: they are listed under `skipped`, never changed.
  */
 export function toggleResources(input: ResourceToggleRequest): ResourceToggleResult {
@@ -55,6 +60,18 @@ export function toggleResources(input: ResourceToggleRequest): ResourceToggleRes
         toggleMcpServer(cwd, id, !input.disabled);
         changed.push(id);
       }
+    } else if (kind === 'agent' && origin === 'copilot') {
+      // A Copilot agent's switch is the CLI's own (`subagents.disabledSubagents`), so both tools agree on it.
+      const agents = new Map(listAgents(cwd).map((agent) => [agent.id, agent]));
+      const byName = new Map(ids.map((id) => [copilotSubagentName(agents.get(id)!), id]));
+      try {
+        setCopilotSubagentsDisabled([...byName.keys()], input.disabled);
+      } catch (error) {
+        throw new AssetError(`Could not change the Copilot CLI's agent settings: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      // Copilot's list is the one that counts; an older howlness-only switch would otherwise keep it off.
+      setDisabled(kind, origin, ids, false);
+      changed.push(...ids);
     } else {
       changed.push(...setDisabled(kind, origin, ids, input.disabled));
     }

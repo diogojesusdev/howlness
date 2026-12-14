@@ -77,22 +77,23 @@ export function parseMcpList(text: string): CopilotCliResource[] {
     const command = str(entry.command);
     const args = Array.isArray(entry.args) ? entry.args.filter((a): a is string => typeof a === 'string') : [];
     const plugin = str(entry.sourcePlugin);
-    // The CLI reports `enabled` from its own switch, but a server its definition marks `"disabled": true` never starts.
-    const blocked = entry.disabled === true;
+    // `"disabled": true` in the definition: the CLI never starts it, whatever its switch says. Howlness sessions do
+    // when the switch is on (`CopilotHost` passes it again with `--additional-mcp-config`).
+    const definedOff = entry.disabled === true;
     return {
       name,
       source,
       group: groupLabel(source, plugin),
       detail: str(entry.url) ?? (command ? [command, ...args].join(' ') : null),
-      enabled: entry.enabled !== false && !blocked,
-      ...(blocked ? { blockedBy: blockedReason(source, plugin) } : {}),
+      enabled: entry.enabled !== false,
+      ...(definedOff ? { definedOff: definedOffNote(source, plugin) } : {}),
     };
   });
 }
 
-function blockedReason(source: string, plugin: string | null): string {
-  const where = source === 'plugin' ? `the ${plugin ? `${plugin} plugin's` : 'plugin\'s'} .mcp.json` : 'its definition';
-  return `${where} sets "disabled": true, which wins over the switch: the Copilot CLI never starts it. Set it to false there and start a new session.`;
+function definedOffNote(source: string, plugin: string | null): string {
+  const where = source === 'plugin' ? `the ${plugin ? `${plugin} plugin` : 'plugin'}` : 'its definition';
+  return `Shipped off by ${where} ("disabled": true). When switched on, howlness sessions start it; plain Copilot CLI and app sessions still skip it.`;
 }
 
 async function runList(host: CopilotHost, args: string[], cwd: string, parse: (text: string) => CopilotCliResource[]): Promise<CopilotCliResource[]> {
@@ -129,28 +130,65 @@ export async function toggleCopilotCli(host: CopilotHost, input: CopilotCliToggl
   const cwd = input.cwd ?? '';
   const listed = new Map((await listCopilotCli(host, cwd))[input.kind === 'skill' ? 'skills' : 'mcp'].map((r) => [r.name, r]));
   const result: CopilotCliToggleResult = { kind: input.kind, changed: [], failed: [] };
-  const verb = input.enabled ? 'enable' : 'disable';
   for (const name of names) {
-    const row = listed.get(name);
-    if (!row) {
+    if (!listed.has(name)) {
       result.failed.push({ name, error: 'The Copilot CLI does not list it.' });
       continue;
     }
-    if (input.enabled && row.blockedBy) {
-      result.failed.push({ name, error: `Not switched on: ${row.blockedBy}` });
-      continue;
-    }
-    const run = await host.runCli([input.kind, verb, name], cwd || undefined);
-    if (!run || run.code !== 0) {
-      result.failed.push({ name, error: (run ? (run.stderr || run.stdout) : 'GitHub Copilot CLI not found.').trim().slice(0, 300) });
-      continue;
-    }
-    result.changed.push(name);
+    const error = await switchInCli(host, input.kind, name, input.enabled, cwd);
+    if (error) result.failed.push({ name, error });
+    else result.changed.push(name);
   }
   mirrorIntoHowlness(input.kind, result.changed, input.enabled, cwd);
-  invalidateCopilotCli();
-  if (input.kind === 'skill') invalidateSkills();
+  afterCliSwitch(host, input.kind, result.changed);
   return result;
+}
+
+async function switchInCli(host: CopilotHost, kind: 'skill' | 'mcp', name: string, enabled: boolean, cwd: string): Promise<string | null> {
+  const run = await host.runCli([kind, enabled ? 'enable' : 'disable', name], cwd || undefined);
+  if (run && run.code === 0) return null;
+  return (run ? (run.stderr || run.stdout) : 'GitHub Copilot CLI not found.').trim().slice(0, 300);
+}
+
+function afterCliSwitch(host: CopilotHost, kind: 'skill' | 'mcp', changed: string[]): void {
+  invalidateCopilotCli();
+  if (kind === 'skill') invalidateSkills();
+  // A server shipped off starts only through the override the shared process reads at start.
+  if (kind === 'mcp' && changed.length) void host.refreshMcpOverride().catch(() => undefined);
+}
+
+/**
+ * After howlness's own switch (`/api/resources/toggle`), apply it in the Copilot CLI too, so both tools agree:
+ * entries howlness lists from `~/.copilot` (origin `copilot`), and entries only the CLI knows (plugins), which
+ * howlness's switch skipped. Best effort: without the CLI, or when it refuses, howlness's switch still stands.
+ */
+export async function syncToggleIntoCopilot(
+  host: CopilotHost,
+  input: { kind: string; disabled: boolean; cwd?: string },
+  result: { changed: string[]; skipped: string[] },
+  origins: Map<string, string>,
+): Promise<void> {
+  if (input.kind !== 'skill' && input.kind !== 'mcp') return;
+  const kind = input.kind;
+  const cwd = input.cwd ?? '';
+  const ours = result.changed.filter((id) => origins.get(id) === 'copilot');
+  const unknown = result.skipped.filter((id) => !origins.has(id));
+  if (!ours.length && !unknown.length) return;
+  const list = await listCopilotCli(host, cwd).catch(() => null);
+  if (!list) return;
+  const listed = new Set((kind === 'skill' ? list.skills : list.mcp).map((row) => row.name));
+  const changed: string[] = [];
+  for (const name of [...ours, ...unknown]) {
+    if (!listed.has(name)) continue;
+    if (await switchInCli(host, kind, name, !input.disabled, cwd)) continue;
+    changed.push(name);
+    if (unknown.includes(name)) {
+      result.skipped = result.skipped.filter((id) => id !== name);
+      result.changed.push(name);
+    }
+  }
+  mirrorIntoHowlness(kind, changed.filter((name) => unknown.includes(name)), !input.disabled, cwd);
+  afterCliSwitch(host, kind, changed);
 }
 
 /** Howlness lists the same `~/.copilot` entries by itself; keep its on/off state equal to the CLI's. */

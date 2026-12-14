@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
-import { invalidateCopilotCli, listCopilotCli, parseMcpList, parseSkillList, toggleCopilotCli } from '../src/copilot/cli-resources.js';
+import { invalidateCopilotCli, listCopilotCli, parseMcpList, parseSkillList, syncToggleIntoCopilot, toggleCopilotCli } from '../src/copilot/cli-resources.js';
 import type { CopilotHost } from '../src/copilot/host.js';
 import { isDisabled } from '../src/resource-state.js';
 import { invalidateSkills } from '../src/skills.js';
@@ -31,6 +31,7 @@ function fakeHost(calls: string[][], failOn = ''): CopilotHost {
         ? { code: 1, stdout: '', stderr: 'nope' }
         : { code: 0, stdout: 'ok', stderr: '' };
     },
+    async refreshMcpOverride() {},
   } as unknown as CopilotHost;
 }
 
@@ -66,13 +67,12 @@ describe('Copilot CLI inventory', () => {
     ]);
   });
 
-  it('treats a server its plugin disables as off and says why, whatever the switch says', () => {
+  it('follows the switch for a server its plugin ships off, and notes that only howlness starts it', () => {
     const [row] = parseMcpList(JSON.stringify({
       mcpServers: { kubernetes: { source: 'plugin', sourcePlugin: 'token-core', command: 'npx', enabled: true, disabled: true } },
     }));
-    expect(row.enabled).toBe(false);
-    expect(row.blockedBy).toContain('"disabled": true');
-    expect(row.blockedBy).toContain('token-core');
+    expect(row.enabled).toBe(true);
+    expect(row.definedOff).toContain('token-core');
   });
 
   it('reads both lists through the CLI', async () => {
@@ -110,19 +110,29 @@ describe('toggleCopilotCli', () => {
     expect(isDisabled('skill', 'copilot', 'mine')).toBe(false);
   });
 
-  it('does not pretend to enable a server its plugin blocks', async () => {
+  it('switches on a server its plugin ships off, and reloads the shared process for it', async () => {
     const calls: string[][] = [];
+    let refreshed = 0;
     const host = {
       async runCli(args: string[]) {
         calls.push(args);
-        if (args[1] === 'list') return { code: 0, stdout: JSON.stringify({ mcpServers: { k8s: { source: 'plugin', sourcePlugin: 'p', command: 'x', enabled: true, disabled: true } } }), stderr: '' };
+        if (args[1] === 'list') return { code: 0, stdout: JSON.stringify({ mcpServers: { k8s: { source: 'plugin', sourcePlugin: 'p', command: 'x', enabled: false, disabled: true } } }), stderr: '' };
         return { code: 0, stdout: 'ok', stderr: '' };
       },
+      async refreshMcpOverride() { refreshed += 1; },
     } as unknown as CopilotHost;
     const result = await toggleCopilotCli(host, { kind: 'mcp', names: ['k8s'], enabled: true });
-    expect(result.changed).toEqual([]);
-    expect(result.failed[0].error).toContain('Not switched on');
-    expect(calls).not.toContainEqual(['mcp', 'enable', 'k8s']);
+    expect(result.changed).toEqual(['k8s']);
+    expect(calls).toContainEqual(['mcp', 'enable', 'k8s']);
+    expect(refreshed).toBe(1);
+  });
+
+  it('applies howlness\'s own switch in the CLI for Copilot and CLI-only entries, not for its own', async () => {
+    const calls: string[][] = [];
+    const result = { changed: ['mine', 'local'], skipped: ['review', 'ghost'] };
+    await syncToggleIntoCopilot(fakeHost(calls), { kind: 'skill', disabled: true }, result, new Map([['mine', 'copilot'], ['local', 'user']]));
+    expect(calls.filter((call) => call[1] !== 'list')).toEqual([['skill', 'disable', 'mine'], ['skill', 'disable', 'review']]);
+    expect(result).toEqual({ changed: ['mine', 'local', 'review'], skipped: ['ghost'] });
   });
 
   it('switches MCP servers the same way', async () => {

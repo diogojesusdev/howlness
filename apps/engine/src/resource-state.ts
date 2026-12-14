@@ -8,10 +8,11 @@ import { readJson, writeJson } from './store.js';
 /**
  * Which skills, agents and MCP servers the user switched off in Configure.
  *
- * Howlness keeps this in its own file and never writes the Copilot CLI's
- * settings. The first time it reads the Copilot settings it copies the CLI's
- * `disabledSkills` / `disabledMcpServers` as a starting point; after that the
- * two tools are independent. Keys are `<origin>:<id>`, so a user skill and a
+ * Howlness keeps this in its own file. The first time it reads the Copilot
+ * settings it copies the CLI's `disabledSkills` / `disabledMcpServers` as a
+ * starting point. A switch on a Copilot entry is applied in the CLI as well
+ * (`copilot skill|mcp enable|disable`, and `subagents.disabledSubagents` in its
+ * settings.json for agents), so both tools agree. Keys are `<origin>:<id>`, so a user skill and a
  * Copilot skill with the same name switch independently. Builtins are never
  * disabled, except the few that ship switched off (`optIn`), which are listed in `enabledOptIn` once switched on.
  */

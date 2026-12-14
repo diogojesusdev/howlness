@@ -65,13 +65,13 @@ export interface CapabilitySnapshot {
     /** Where the mode was set, when it is not read/write: this workspace's override or the app-wide setting. */
     setBy?: SettingsLevel;
   }>;
-  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string; offBy?: OffBy }>;
-  mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean; offBy?: OffBy; blockedBy?: string }>;
+  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string; offBy?: OffBy; copilotCli?: true }>;
+  mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean; offBy?: OffBy; copilotCli?: true }>;
   agents: Array<{ id: string; name: string; origin: string; description: string }>;
 }
 
-/** What switched an entry off: the app-wide setting, this workspace's override, or its plugin's own definition. */
-export type OffBy = SettingsLevel | 'plugin';
+/** What switched an entry off: the app-wide setting or this workspace's override. */
+export type OffBy = SettingsLevel;
 
 /** Where an off entry was switched off; a workspace override only counts when the session has a workspace. */
 const offBy = (enabled: boolean, overridden: boolean, scope: string | null): OffBy | undefined =>
@@ -139,6 +139,7 @@ export function capabilitySnapshot(
           overridden: here,
           description: skill.group,
           path: skill.detail ?? '',
+          copilotCli: true as const,
           ...(enabled ? {} : { offBy: skill.enabled ? 'workspace' as const : 'app' as const }),
         };
       }),
@@ -170,8 +171,8 @@ export function capabilitySnapshot(
           tools: 0,
           disabledTools: 0,
           onRequest: false,
-          ...(enabled ? {} : { offBy: server.blockedBy ? 'plugin' as const : server.enabled ? 'workspace' as const : 'app' as const }),
-          ...(server.blockedBy ? { blockedBy: server.blockedBy } : {}),
+          copilotCli: true as const,
+          ...(enabled ? {} : { offBy: server.enabled ? 'workspace' as const : 'app' as const }),
         };
       }),
     ],
@@ -189,8 +190,7 @@ const linkTo = (by: OffBy | SettingsLevel | undefined, kind: 'skill' | 'mcp' | '
   `[${label}](${settingsHref(by === 'workspace' ? 'workspace' : 'app', SECTION_OF[kind]!, name)})`;
 
 /** Why an entry is off and where to switch it, in one clause the agent can pass on to the user. */
-function whyOff(by: OffBy | undefined, kind: 'skill' | 'mcp', name: string, blockedBy?: string): string {
-  if (by === 'plugin') return `blocked by its plugin: ${blockedBy ?? 'its definition says disabled'} (see ${linkTo('plugin', kind, name, 'where it is listed')})`;
+function whyOff(by: OffBy | undefined, kind: 'skill' | 'mcp', name: string): string {
   if (by === 'workspace') return `switched off in this workspace; switch it on: ${linkTo(by, kind, name)}`;
   return `switched off app-wide in Configure; switch it on: ${linkTo(by, kind, name)}`;
 }
@@ -231,7 +231,7 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   }).join('; ');
   const off = snapshot.skills.filter((skill) => !skill.enabled).map((skill) => skill.name);
   const on = snapshot.skills.length - off.length;
-  const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : server.offBy === 'plugin' ? 'off (blocked by its plugin)' : 'off'}`).join(', ');
+  const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
   const where = snapshot.scopeId
     ? 'the user can change them in Configure (app-wide) or in this workspace\'s Workspace settings → Capabilities at any time'
     : 'the user can change them in Configure at any time';
@@ -271,7 +271,7 @@ export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): s
     lines.push('MCP servers:');
     if (!snapshot.mcp.length) lines.push('- none configured');
     for (const server of snapshot.mcp) {
-      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}${server.overridden ? here : ''}${server.tools ? `, ${server.tools} tools` : ''}${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}${server.enabled ? '' : ` (${whyOff(server.offBy, 'mcp', server.name, server.blockedBy)})`}`);
+      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}${server.overridden ? here : ''}${server.tools ? `, ${server.tools} tools` : ''}${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}${server.enabled ? '' : ` (${whyOff(server.offBy, 'mcp', server.name)})`}`);
     }
   }
   if (want('agents')) {
@@ -316,14 +316,16 @@ export function capabilityRequest(raw: unknown, snapshot: CapabilitySnapshot): C
     const skill = snapshot.skills.find((item) => item.name === name);
     if (!skill) return { ok: false, error: `no skill called ${name}; call list_capabilities to see them.` };
     if (skill.enabled) return { ok: false, error: `the ${name} skill is already on.` };
-    return card({ target, name, state }, reason, snapshot.scopeId);
+    return card({ target, name, state }, reason, appWideInCopilot(skill) ? undefined : snapshot.scopeId);
   }
   const server = snapshot.mcp.find((item) => item.name === name);
   if (!server) return { ok: false, error: `no MCP server called ${name}; call list_capabilities to see them.` };
   if (server.enabled) return { ok: false, error: `the ${name} MCP server is already on.` };
-  if (server.blockedBy) return { ok: false, error: `${name} is blocked, not just off: ${server.blockedBy} A switch cannot change that; tell the user, and link ${settingsHref('app', 'mcp', name)}.` };
-  return card({ target, name, state }, reason, snapshot.scopeId);
+  return card({ target, name, state }, reason, appWideInCopilot(server) ? undefined : snapshot.scopeId);
 }
+
+/** The Copilot CLI's switch is app-wide: a workspace cannot turn on what the CLI has off, so the card goes there. */
+const appWideInCopilot = (entry: { copilotCli?: true; offBy?: OffBy }): boolean => Boolean(entry.copilotCli) && entry.offBy === 'app';
 
 function card(change: CapabilityChange, reason: string, scopeId?: string): CapabilityRequestResult {
   const section = CAPABILITY_SECTION[change.target];

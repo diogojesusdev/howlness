@@ -109,7 +109,7 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
       {#if group.items.some((row) => !row.enabled)}<Chip tone="warn">{group.items.filter((row) => !row.enabled).length} off</Chip>{/if}
       {#if !filtering}
         <span class="cli-group-actions">
-          <Button size="sm" disabled={working !== null || group.items.every((row) => row.enabled || row.blockedBy)} onclick={() => set(group.items.filter((row) => !row.enabled && !row.blockedBy).map((row) => row.name), true, `all:${group.label}`)}>
+          <Button size="sm" disabled={working !== null || group.items.every((row) => row.enabled)} onclick={() => set(group.items.filter((row) => !row.enabled).map((row) => row.name), true, `all:${group.label}`)}>
             <Icon name="check" size={11} /> Enable all
           </Button>
           <Button size="sm" disabled={working !== null || group.items.every((row) => !row.enabled)} onclick={() => set(group.items.filter((row) => row.enabled).map((row) => row.name), false, `all:${group.label}`)}>
@@ -120,11 +120,11 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
     </div>
     <div class="rg">
       {#each group.items as row (row.name)}
-        <ResourceItem name={row.name} desc={row.blockedBy ?? row.detail ?? ''} mono title={row.blockedBy ?? row.detail ?? undefined} off={!row.enabled}>
-          {#snippet badges()}{#if row.blockedBy}<span class="ri-badge warn" title={row.blockedBy}>blocked by plugin</span>{:else if !row.enabled}<span class="ri-badge warn">off</span>{/if}{/snippet}
+        <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
+          {#snippet badges()}{#if !row.enabled}<span class="ri-badge warn">off</span>{/if}{#if row.definedOff}<span class="ri-badge" title={row.definedOff}>{row.enabled ? 'howlness sessions only' : 'ships off'}</span>{/if}{/snippet}
           {#snippet actions()}
             {#if working === row.name || working === `all:${group.label}`}<Spinner size={12} />{/if}
-            <Button size="sm" disabled={working !== null || (!!row.blockedBy && !row.enabled)} pressed={row.enabled} title={row.blockedBy ?? (row.enabled ? 'Disable in Copilot' : 'Enable in Copilot')} onclick={() => set([row.name], !row.enabled, row.name)}>
+            <Button size="sm" disabled={working !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => set([row.name], !row.enabled, row.name)}>
               <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
             </Button>
           {/snippet}

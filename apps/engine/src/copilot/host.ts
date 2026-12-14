@@ -72,6 +72,52 @@ interface ResolvedCommand {
 
 const PROBE_TIMEOUT_MS = 120_000;
 
+/** The shared CLI process was restarted on purpose (to load MCP servers switched on), not a crash. */
+export class CopilotRestartError extends Error {
+  constructor() {
+    super('the Copilot CLI restarted to load the MCP servers switched on');
+    this.name = 'CopilotRestartError';
+  }
+}
+
+/**
+ * From `copilot mcp list --json`: the user's and plugins' servers that are switched on but defined `"disabled": true`,
+ * as definitions that start (`${VAR}` in the command, arguments and folder resolved from the entry's own environment).
+ */
+export function mcpOverrideServers(text: string): Record<string, Record<string, unknown>> {
+  const start = text.indexOf('{');
+  if (start < 0) return {};
+  let parsed: { mcpServers?: Record<string, Record<string, unknown>> };
+  try {
+    parsed = JSON.parse(text.slice(start)) as typeof parsed;
+  } catch {
+    return {};
+  }
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [name, entry] of Object.entries(parsed.mcpServers ?? {})) {
+    if (!entry || typeof entry !== 'object' || entry.disabled !== true || entry.enabled === false) continue;
+    if (entry.source !== 'plugin' && entry.source !== 'user') continue;
+    const env = entry.env && typeof entry.env === 'object' ? entry.env as Record<string, unknown> : {};
+    const expand = (value: unknown): unknown => typeof value === 'string'
+      ? value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (match, key: string) => {
+        const hit = env[key] ?? process.env[key];
+        return typeof hit === 'string' ? hit : match;
+      })
+      : value;
+    const server: Record<string, unknown> = {};
+    for (const field of ['type', 'command', 'url', 'headers', 'env', 'tools', 'timeout'] as const) {
+      if (entry[field] !== undefined) server[field] = expand(entry[field]);
+    }
+    if (Array.isArray(entry.args)) server.args = entry.args.map(expand);
+    if (entry.cwd !== undefined) server.cwd = expand(entry.cwd);
+    // `mcp list` leaves the transport out for a local server; the extra config needs it.
+    server.type ??= typeof entry.url === 'string' ? 'http' : 'stdio';
+    server.disabled = false;
+    out[name] = server;
+  }
+  return out;
+}
+
 export class CopilotHost {
   #settings: SettingsStore;
   #client: AcpClient | null = null;
@@ -86,6 +132,9 @@ export class CopilotHost {
   #defaultModelId: string | null = null;
   #resolved: ResolvedCommand | null = null;
   #commands: Array<{ name: string; description?: string }> = [];
+  /** The override file the running process was started with ('' for none). */
+  #clientOverride = '';
+  #restarting: Promise<void> | null = null;
 
   constructor(options: CopilotHostOptions) {
     this.#settings = options.settings;
@@ -228,9 +277,11 @@ export class CopilotHost {
       if (resolved.fake) {
         // tests spawn a script through stdin/stdout; the prompt text decides the scripted turn
       }
+      const override = resolved.fake ? null : await this.#mcpOverride();
+      this.#clientOverride = override?.key ?? '';
       const client = new AcpClient({
         command: resolved.command,
-        args: resolved.args,
+        args: override ? [...resolved.args, '--additional-mcp-config', `@${override.file}`] : resolved.args,
         onNotification: (params) => this.#onNotification(params),
         onRequest: (method, params) => this.#onRequest(method, params),
         onExit: (error) => this.#onServerExit(error),
@@ -272,6 +323,60 @@ export class CopilotHost {
         // one bad session handler must not hide the others
       }
     }
+  }
+
+  /**
+   * The servers to start that the CLI on its own would not: switched on in the CLI (`copilot mcp enable`), but defined
+   * with `"disabled": true` (a plugin shipping them off). The CLI lists such a server as enabled and still never starts
+   * it, and neither its switch nor `--enable-mcp-server` changes that; a definition passed with
+   * `--additional-mcp-config` does. The file holds resolved commands and environment (tokens included), so it lives in
+   * howlness's data folder and is never logged.
+   */
+  async #mcpOverride(): Promise<{ file: string; key: string } | null> {
+    const file = path.join(paths.root(), 'copilot-mcp-override.json');
+    let servers: Record<string, Record<string, unknown>> = {};
+    try {
+      const listed = await this.runCli(['mcp', 'list', '--json'], os.homedir(), 20_000);
+      if (listed && listed.code === 0) servers = mcpOverrideServers(listed.stdout);
+    } catch {
+      servers = {};
+    }
+    if (Object.keys(servers).length === 0) {
+      fs.rmSync(file, { force: true });
+      return null;
+    }
+    const content = `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
+    ensureDir(path.dirname(file));
+    fs.writeFileSync(file, content, { mode: 0o600 });
+    return { file, key: content };
+  }
+
+  /**
+   * After a server's switch changed in the CLI: when the set of overridden servers differs from the one the running
+   * process loaded, restart it once no turn is running (the CLI reads that file only at start). Sessions reopen on
+   * their next message.
+   */
+  async refreshMcpOverride(): Promise<void> {
+    if (this.#restarting) return this.#restarting;
+    this.#restarting = (async () => {
+      const client = this.#client;
+      if (!client || client.closed) return;
+      const resolved = await this.#resolve();
+      if (!resolved || resolved.fake) return;
+      const next = await this.#mcpOverride();
+      if ((next?.key ?? '') === this.#clientOverride) return;
+      // Wait out running turns (a question to the user keeps a turn running); give up after an hour.
+      for (let tries = 0; tries < 60 && [...this.#sessions.values()].some((session) => session.running); tries += 1) {
+        await Promise.all([...this.#sessions.values()].map((session) => session.whenIdle(60_000)));
+      }
+      if (this.#client !== client || [...this.#sessions.values()].some((session) => session.running)) return;
+      this.#client = null;
+      this.#onServerExit(new CopilotRestartError());
+      await client.close();
+    })().finally(() => {
+      this.#restarting = null;
+    });
+    return this.#restarting;
   }
 
   #onNotification(params: Record<string, unknown>): void {

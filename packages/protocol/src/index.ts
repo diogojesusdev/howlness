@@ -1582,13 +1582,13 @@ export interface CopilotCliResource {
   group: string;
   /** Skill folder, or the MCP server's command or URL. */
   detail: string | null;
-  /** Whether it is really on: the CLI's own switch and no plugin block. A blocked entry is never on. */
+  /** The CLI's own switch. For a `definedOff` server, on means howlness sessions start it. */
   enabled: boolean;
   /**
-   * Why switching it on here does nothing: its plugin sets `"disabled": true` in its own `.mcp.json`, which the CLI
-   * lets win over every toggle. Present only for such an entry.
+   * Its definition (usually a plugin's `.mcp.json`) sets `"disabled": true`: plain Copilot CLI and app sessions never
+   * start it, but howlness sessions do when the switch is on. A short note for the user; present only then.
    */
-  blockedBy?: string;
+  definedOff?: string;
 }
 
 /** `GET /api/copilot/cli-resources`: the Copilot CLI's own inventory. */

@@ -319,12 +319,12 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           {@const on = row.enabled && !here}
           <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!on} changed={here}>
             {#snippet badges()}
-              {#if here}<span class="ri-badge edited" title="Overrides global (Copilot CLI: on)">overrides global</span>{:else if row.blockedBy}<span class="ri-badge warn" title={row.blockedBy}>blocked by plugin</span>{:else if !row.enabled}<span class="ri-badge warn" title="Off in the Copilot CLI, for every workspace">off app-wide</span>{/if}
+              {#if here}<span class="ri-badge edited" title="Overrides global (Copilot CLI: on)">overrides global</span>{:else if !row.enabled}<span class="ri-badge warn" title="Off in the Copilot CLI, for every workspace">off app-wide</span>{/if}
             {/snippet}
             {#snippet actions()}
               <div class="caps-seg" role="radiogroup" aria-label={`${row.name} in this workspace`} data-testid={`cap-cli-${section}-${row.name}`}>
                 <Button size="sm" variant={on ? 'primary' : 'default'} class="caps-choice" pressed={on} disabled={!row.enabled} role="radio" aria-checked={on}
-                  title={row.blockedBy ?? (row.enabled ? 'Follow the Copilot CLI: on' : 'Off in the Copilot CLI: switch it on app-wide in Configure → Copilot CLI')}
+                  title={row.enabled ? 'Follow the Copilot CLI: on' : 'Off in the Copilot CLI: switch it on app-wide in Configure → Copilot CLI'}
                   onclick={() => void setCliRow(row.name, null)}>On</Button>
                 <Button size="sm" variant={!on ? 'primary' : 'default'} class="caps-choice" pressed={!on} disabled={!row.enabled} role="radio" aria-checked={!on}
                   title={section === 'mcp' ? 'Refuse its tools in this workspace' : 'Tell this workspace\'s sessions not to use it'}

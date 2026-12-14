@@ -44,9 +44,60 @@ export function copilotMcpFile(): string {
   return path.join(copilotHome(), 'mcp-config.json');
 }
 
-/** The CLI's own settings: `disabledSkills` and `disabledMcpServers` live here. Read only. */
+/** The CLI's own settings: `disabledSkills`, `disabledMcpServers` and `subagents.disabledSubagents` live here. */
 export function copilotSettingsFile(): string {
   return path.join(copilotHome(), 'settings.json');
+}
+
+function readCopilotSettings(): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(copilotSettingsFile(), 'utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The agents the Copilot CLI keeps from delegation (`subagents.disabledSubagents`), by the name the CLI shows. */
+export function copilotDisabledSubagents(): string[] {
+  const subagents = readCopilotSettings()?.subagents as Record<string, unknown> | undefined;
+  const list = subagents && typeof subagents === 'object' ? subagents.disabledSubagents : undefined;
+  return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0) : [];
+}
+
+/**
+ * Add or remove agents in the CLI's `subagents.disabledSubagents`. `copilot config` refuses this key, so the file is
+ * edited in place: every other setting is kept, and the new file replaces the old one in a single rename. Returns the
+ * names that changed; throws when the settings cannot be read as JSON, rather than overwriting what it cannot parse.
+ */
+export function setCopilotSubagentsDisabled(names: string[], disabled: boolean): string[] {
+  const file = copilotSettingsFile();
+  let settings: Record<string, unknown> = {};
+  if (fs.existsSync(file)) {
+    const read = readCopilotSettings();
+    if (!read) throw new Error(`Could not read ${file} as JSON; left it unchanged.`);
+    settings = read;
+  }
+  const subagents = settings.subagents && typeof settings.subagents === 'object' && !Array.isArray(settings.subagents)
+    ? { ...(settings.subagents as Record<string, unknown>) }
+    : {};
+  const current = new Set(Array.isArray(subagents.disabledSubagents) ? subagents.disabledSubagents.filter((entry): entry is string => typeof entry === 'string') : []);
+  const changed = names.filter((name) => (disabled ? !current.has(name) && Boolean(current.add(name)) : current.delete(name)));
+  if (changed.length === 0) return [];
+  if (current.size) subagents.disabledSubagents = [...current];
+  else delete subagents.disabledSubagents;
+  settings.subagents = subagents;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.howlness-${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`);
+  try {
+    fs.renameSync(temp, file);
+  } catch {
+    // Windows refuses a rename over a file another process holds open; write it in place instead.
+    fs.rmSync(temp, { force: true });
+    fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  }
+  return changed;
 }
 
 /** True for a skill folder entry we should look into (not a hidden or tooling folder). */
