@@ -29,6 +29,11 @@ const where = (item: { path: string | null; line: number | null; kind: string })
         <Icon name="message-square" size={10} />{attention.open} open
       </button>
     {/if}
+    {#if attention.unresolved > attention.open}
+      <span class="os-pr-flag warn" title="Review threads not resolved on GitHub yet, including the ones already answered">
+        <Icon name="message-square" size={10} />{attention.unresolved} unresolved
+      </span>
+    {/if}
     {#if attention.failing > 0}
       <span class="os-pr-flag err" title="Checks failing on the pull request (details in the Source control tab or on GitHub)">
         <Icon name="circle-x" size={10} />{attention.failing} failing

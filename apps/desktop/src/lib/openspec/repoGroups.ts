@@ -110,6 +110,8 @@ export function prEntryOf(target: TargetRepo, entries: ChangePrCommentsEntry[]):
 export interface PrAttention {
   /** Review comments not handled on GitHub yet. */
   open: number;
+  /** Threads still not resolved on GitHub, answered or not. */
+  unresolved: number;
   failing: number;
   changesRequested: boolean;
 }
@@ -120,7 +122,8 @@ export function prAttention(pr: PullRequest | null, entry: ChangePrCommentsEntry
   const state = source?.state.toLowerCase();
   if (state === 'merged' || state === 'closed') return null;
   const open = entry?.comments ? entry.open : 0;
+  const unresolved = entry?.comments?.items.filter((item) => item.kind === 'thread' && !item.resolved).length ?? 0;
   const failing = source?.checks?.failing ?? 0;
   const changesRequested = source?.review === 'changes_requested';
-  return open > 0 || failing > 0 || changesRequested ? { open, failing, changesRequested } : null;
+  return open > 0 || unresolved > 0 || failing > 0 || changesRequested ? { open, unresolved, failing, changesRequested } : null;
 }

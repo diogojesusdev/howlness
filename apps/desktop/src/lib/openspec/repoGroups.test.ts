@@ -93,9 +93,15 @@ describe('prEntryOf and prAttention', () => {
   });
 
   it('counts open comments, failing checks and a change request', () => {
-    expect(prAttention(pr({ checks: { passing: 3, failing: 2, pending: 0 } }), null)).toEqual({ open: 0, failing: 2, changesRequested: false });
+    expect(prAttention(pr({ checks: { passing: 3, failing: 2, pending: 0 } }), null)).toEqual({ open: 0, unresolved: 0, failing: 2, changesRequested: false });
     expect(prAttention(pr({ review: 'changes_requested' }), entry('a', { comments: { items: [], complete: true } as never, open: 3 })))
-      .toEqual({ open: 3, failing: 0, changesRequested: true });
+      .toEqual({ open: 3, unresolved: 0, failing: 0, changesRequested: true });
+  });
+
+  it('counts answered threads that are not resolved yet', () => {
+    const items = [{ kind: 'thread', resolved: false, handledBy: 'author-reply' }, { kind: 'thread', resolved: true, handledBy: 'resolved' }, { kind: 'general', resolved: false, handledBy: null }];
+    expect(prAttention(pr(), entry('a', { comments: { items, complete: true } as never, open: 0 })))
+      .toEqual({ open: 0, unresolved: 1, failing: 0, changesRequested: false });
   });
 
   it('says nothing for a merged or closed pull request', () => {
