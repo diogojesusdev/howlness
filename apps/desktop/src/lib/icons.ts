@@ -115,6 +115,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from '@lucide/svelte';
+import GithubMark from './components/GithubMark.svelte';
 
 export const ICONS = {
   activity: Activity,
@@ -171,6 +172,8 @@ export const ICONS = {
   'git-pull-request': GitPullRequest,
   'git-pull-request-closed': GitPullRequestClosed,
   'git-pull-request-draft': GitPullRequestDraft,
+  /** Open something on GitHub (the pull request of a repo). */
+  github: GithubMark,
   globe: Globe,
   /** The handle that drags a row into another place in its list (a queued prompt). */
   grip: GripVertical,

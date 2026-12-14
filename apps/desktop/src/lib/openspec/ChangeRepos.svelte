@@ -8,6 +8,7 @@ import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import RepoPicker from '../components/RepoPicker.svelte';
 import { api } from '../api';
+import { openExternal } from '../shell';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
@@ -277,6 +278,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <span class="ws-env-repo-actions">
             <IconButton icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
             <IconButton icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
+            {#if target.pr}
+              <IconButton icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+            {/if}
             {#if !target.self && !repos?.single}
               <IconButton icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
             {/if}
