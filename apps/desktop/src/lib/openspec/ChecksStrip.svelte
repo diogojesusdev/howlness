@@ -79,9 +79,10 @@ const picked = $derived(report ? report.checks.filter((check) => ticked[check.na
 const outdated = $derived(report ? report.checks.filter(due).map((check) => check.name) : []);
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
 const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
-/** Checks are hidden until Apply has completed at least one run. */
+/** Checks are hidden until Apply has completed at least one run, or the tasks are all done (Apply may have run outside howlness). */
 const applyRan = $derived(
-  detail.sessions.some((session) => session.openspec?.stage === 'Apply' && !liveState(session))
+  (!!detail.tasks && detail.tasks.total > 0 && detail.tasks.done >= detail.tasks.total)
+  || detail.sessions.some((session) => session.openspec?.stage === 'Apply' && !liveState(session))
   || (!!applyAction?.lastRun && !applyAction.running)
   || (report?.checks.some((check) => !!check.running || check.run.kind !== 'never') ?? false),
 );
