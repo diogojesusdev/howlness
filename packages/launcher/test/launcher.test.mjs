@@ -253,10 +253,14 @@ describe('start-menu shortcut', { skip: process.platform !== 'win32' }, () => {
     const file = path.join(env.HOWLNESS_START_MENU, 'howlness.lnk');
     const script = '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK_FILE); ConvertTo-Json @{ t = $s.TargetPath; a = $s.Arguments; w = $s.WorkingDirectory; s = $s.WindowStyle } -Compress';
     const read = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, LNK_FILE: file } }));
+    // The shell hands paths back in their long form while a temp folder can be an 8.3 short one
+    // (CI's is C:\Users\RUNNER~1\...), so compare the files the paths name, not their spelling.
+    const real = (p) => fs.realpathSync.native(p).toLowerCase();
     // The window-less copy of node: no console opens when the shortcut is used.
-    assert.equal(read.t.toLowerCase(), path.join(env.HOWLNESS_HOME, 'bin', 'howlnessw.exe').toLowerCase());
-    assert.equal(read.a.toLowerCase(), `"${path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')}"`.toLowerCase());
-    assert.equal(read.w.toLowerCase(), env.HOWLNESS_HOME.toLowerCase());
+    assert.equal(real(read.t), real(path.join(env.HOWLNESS_HOME, 'bin', 'howlnessw.exe')));
+    assert.match(read.a, /^".*"$/);
+    assert.equal(real(read.a.slice(1, -1)), real(path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')));
+    assert.equal(real(read.w), real(env.HOWLNESS_HOME));
     assert.equal(read.s, 7);
   });
 });
