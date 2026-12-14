@@ -63,7 +63,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: name }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
 test('the Code row lists the env services and the PR comments under their repo, with Start/Stop and Triage', async ({ page }) => {
@@ -103,26 +103,33 @@ test('the Code row lists the env services and the PR comments under their repo, 
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
-  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   await pickChange(page, 'harden-auth');
 
   // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.
   const repos = panel.getByRole('region', { name: 'Repos' });
   const services = repos.getByRole('list', { name: 'Environment' });
   const row = services.locator('[data-service="api"]');
+  // Start and Stop are the row's icon buttons, labelled by what they run (EnvLines).
+  const start = row.getByRole('button', { name: /^Run its start command/ });
+  const stop = row.getByRole('button', { name: /^(Run its stop command|Stop what listens on port)/ });
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
-  await services.getByRole('button', { name: 'Start api' }).click();
+  // Start and Stop ask before they run a command from env.json (an agent may have written it): the test says yes.
+  const confirms: string[] = [];
+  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+  await start.click();
   await expect(row.locator('.os-env-state')).toHaveText('running', { timeout: 60_000 });
+  expect(confirms[0]).toContain('server.cjs');
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
-  await expect(services.getByRole('button', { name: 'Stop api' })).toBeVisible();
+  await expect(stop).toBeVisible();
   const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
   await envBar.getByRole('button', { name: /Runbook/ }).click();
   const runbook = page.getByRole('dialog', { name: 'RUNBOOK.md' });
   await expect(runbook).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
-  await services.getByRole('button', { name: 'Stop api' }).click();
+  await stop.click();
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
-  await expect(services.getByRole('button', { name: 'Start api' })).toBeVisible();
+  await expect(start).toBeVisible();
 
   // The feature deployment and the cluster link match no repo: they are under Other services, the link read live by its check script.
   await envBar.getByRole('tab', { name: /Feature env/ }).click();
@@ -137,15 +144,19 @@ test('the Code row lists the env services and the PR comments under their repo, 
 
   // The pull request (#5) has open comments: one compact line under its repo (the resolved thread is not counted), and Triage.
   const prLine = repos.getByRole('group', { name: 'Pull request of this folder' });
+  // The count opens every comment in a modal (48d9ee7): the two open ones first, the resolved one dimmed.
   await prLine.getByRole('button', { name: /2 open/ }).click();
-  await expect(repos.locator('.os-prc-item')).toHaveCount(2);
-  await expect(repos.locator('.os-prc-item').first()).toContainText('Please rename b to something clearer');
+  const all = page.getByRole('dialog', { name: 'Review comments of this folder' });
+  await expect(all.locator('.pcm-item:not(.dim)')).toHaveCount(2);
+  await expect(all.locator('.pcm-item').first()).toContainText('Please rename b to something clearer');
+  await all.getByRole('button', { name: 'Close' }).first().click();
+  await expect(all).toHaveCount(0);
   await prLine.getByRole('button', { name: 'Triage the comments of this folder' }).click();
   // Triage opens the picker: the open comments are picked, and the picked ones go to the session.
   const picker = page.getByRole('dialog', { name: /Triage the comments of/ });
   await expect(picker.getByRole('heading', { name: /Open/ })).toBeVisible();
   await expect(picker).toContainText('2 of 2 comments selected');
   await picker.getByRole('button', { name: /^Triage 2 comments$/ }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 · harden-auth', { timeout: 30_000 });
+  await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5', { timeout: 30_000 });
   await expect(page.getByText(/Triage the review comments of pull request #5/).first()).toBeVisible({ timeout: 30_000 });
 });

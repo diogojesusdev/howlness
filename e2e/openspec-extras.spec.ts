@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { pickChange } from './change-picker';
+import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
  * OpenSpec Phase 4 extras in the Sessions tab's panel: a custom stage shows
@@ -35,7 +36,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: name }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
 test('the OpenSpec progress column shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
@@ -46,10 +47,13 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await api('PUT', `${base}/settings`, {
     customStages: [{ name: 'Lint check', step: 'Apply', task: 'Lint the code of {change}.', check: true, icon: '🧹' }],
   });
+  // The Checks row shows once Apply has run (12d2e19), and Apply needs the change's code repo picked (5024747).
+  await pickCodeRepo(scope.id, 'harden-auth', storeDir);
+  await finishApply(scope.id, 'harden-auth');
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-extras-store');
-  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   await pickChange(page, 'harden-auth');
 
   // The custom stage is a check of the Checks row, not an entry of its step's menu.
@@ -73,7 +77,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await checks.getByRole('button', { name: /Start 1 session/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Lint check · harden-auth', { timeout: 30_000 });
   await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which linter?');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 60_000 });
   await page.getByRole('radio', { name: /The focused change/ }).click();

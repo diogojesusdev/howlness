@@ -193,7 +193,7 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.route('**/api/agents?*', (route) => route.fulfill({ json: {
+  await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: {
     agents: ['project', 'copilot'].map((origin) => ({
       id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null,
     })),
@@ -326,11 +326,12 @@ test('shows the workspace path on the Explorer button instead of in the header',
   const row = page.locator('.hz-scope', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
-  const header = page.locator('.hz-id');
+  // One header row (6dff59f): the name, and the path only in tooltips and the icon buttons' labels.
+  const header = page.locator('.hz-head');
   await expect(header.getByRole('heading', { name: scopeName })).toBeVisible();
   await expect(header).not.toContainText(workspace);
-  const explorer = header.getByRole('button', { name: 'Explorer' });
-  await expect(explorer).toHaveAttribute('title', `Open ${workspace} in the file explorer`);
+  const explorer = header.getByRole('button', { name: `Open ${workspace} in the file explorer` });
+  await expect(explorer).toBeVisible();
   await explorer.hover();
   await page.screenshot({ path: testInfo.outputPath('workspace-header.png') });
 });
@@ -376,7 +377,7 @@ test('a session on the shell-started engine shows compact Markdown questions and
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.locator('.hz-scope-new').click();
   await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which approach should I take?');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
 
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
@@ -399,15 +400,17 @@ test('a session on the shell-started engine shows compact Markdown questions and
   const accentWidth = await card.locator('.hl-ask-q').evaluate((element) => parseFloat(getComputedStyle(element).borderLeftWidth));
   expect(accentWidth).toBeGreaterThan(1);
   expect(accentWidth).toBeLessThanOrEqual(2);
-  await expect(card).toHaveCSS('padding', '6px 8px');
-  await expect(card).toHaveCSS('row-gap', '5px');
-  await expect(card.locator('.hl-ask-choice').first()).toHaveCSS('padding', '5px 8px');
+  // Question cards were drawn smaller (1d1b5b3, fb37702).
+  await expect(card).toHaveCSS('padding', '5px 7px');
+  await expect(card).toHaveCSS('row-gap', '4px');
+  await expect(card.locator('.hl-ask-choice').first()).toHaveCSS('padding', '3px 4px 3px 7px');
   await page.screenshot({ path: testInfo.outputPath('compact-markdown-question.png') });
   await card.evaluate((element) => { element.style.maxWidth = '560px'; });
   const overflow = await card.evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(overflow).toBe(false);
   await page.getByRole('radio', { name: /The focused change/ }).click();
-  await expect(card.locator('textarea')).toHaveValue('The focused change (recommended)');
+  // A picked choice is ticked; the answer box (the prompt editor) stays for a note of the reader's own.
+  await expect(page.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('The focused change');
   expect(errors).toEqual([]);
@@ -428,13 +431,14 @@ test('renders compact prompts and readable responses in the desktop window', asy
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.locator('.hz-scope-new').click();
   await page.getByRole('textbox', { name: 'Message' }).fill('Summarise this project.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
   const prompt = page.locator('.ws-bubble').first();
   const spacing = await prompt.evaluate((bubble) =>
     bubble.getBoundingClientRect().height - bubble.querySelector('.hl-user-text')!.getBoundingClientRect().height);
   expect(spacing).toBeLessThanOrEqual(12);
-  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '15px');
+  // Chat text was bumped to 16.5px (2a39b66).
+  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '16.5px');
   await prompt.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('chat-readability.png') });
 });
@@ -471,7 +475,7 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await page.getByRole('menuitem', { name: '32k tokens', exact: true }).click();
   await expect(context).toContainText('32k');
   await page.getByRole('textbox', { name: 'Message' }).fill('Use the smaller PI window.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
   let sessions = (await api(`scopes/${scope.id}/sessions`)).sessions;
   expect(sessions[0].contextLimit).toBe(32_000);
@@ -491,7 +495,7 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await context.click();
   await page.getByRole('menuitem', { name: /^Long/ }).click();
   await page.getByRole('textbox', { name: 'Message' }).fill('[model] Report the selected context.');
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('context=long_context', { timeout: 45_000 });
   sessions = (await api(`scopes/${scope.id}/sessions`)).sessions;
   const copilotSession = sessions.find((session: { backend: string }) => session.backend === 'copilot');
@@ -526,13 +530,15 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await expect(row).toBeVisible();
   await row.locator('.hz-scope-new').click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'OpenSpec' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true })).toBeVisible();
   await expect(changeRow(page).locator('.hz-change-btn')).toBeVisible();
   await expect(page.locator('.os-change-title')).toBeVisible();
-  const openspec = page.getByRole('complementary', { name: 'OpenSpec' });
-  await openspec.locator('.ws-panel-title').click();
-  await expect(page.getByRole('button', { name: 'Show the OpenSpec progress' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show the OpenSpec progress' }).click();
+  const openspec = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
+  // A dock panel collapses from its arrow (or title) to a header row, and expands from that row (6c8205b).
+  await openspec.getByRole('button', { name: 'Collapse the OpenSpec progress panel' }).click();
+  const expand = page.getByRole('button', { name: 'Expand the OpenSpec progress panel' });
+  await expect(expand).toBeVisible();
+  await expand.click();
   await expect(page.locator('.os-change-title')).toBeVisible();
 
   for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
@@ -547,7 +553,8 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
         tabs: height('.hz-main > .ws-tabs'),
         composer: height('.ws-composer'),
         conversation: height('.ws-messages'),
-        sidebar: height('.os-progress-col'),
+        // The OpenSpec column is one panel of the side dock (6c8205b): the dock is what spans the chat's height.
+        sidebar: height('[role="group"][aria-label="Side panels"]'),
         chat: height('.ws-chat'),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         bottom: window.innerHeight - document.querySelector('.ws-chat')!.getBoundingClientRect().bottom,
@@ -555,7 +562,9 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
     });
     expect(layout.top).toBeLessThanOrEqual(44);
     expect(layout.tabs).toBeLessThanOrEqual(32);
-    expect(layout.composer).toBeLessThanOrEqual(72);
+    // The composer now holds the suggestions, the prompt and its row of pickers (9a14031, 9568fd7, cc1670e): about 165px.
+    // The room left for the conversation is what matters, checked on the next line.
+    expect(layout.composer).toBeLessThanOrEqual(180);
     expect(layout.conversation).toBeGreaterThan(size.height * (size.width > 1100 ? 0.45 : 0.3));
     expect(Math.abs(layout.sidebar - layout.chat)).toBeLessThanOrEqual(2);
     expect(layout.overflow).toBeLessThanOrEqual(1);

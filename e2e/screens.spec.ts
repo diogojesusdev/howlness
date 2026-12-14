@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { changeRow, pickChange } from './change-picker';
+import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
  * A walk over every screen: the top-bar sections, every scope view of a plain folder and of an OpenSpec store, every
@@ -43,20 +44,21 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function addScope(dir: string): Promise<void> {
+async function addScope(dir: string): Promise<string> {
   const response = await fetch(`${ENGINE}/api/scopes`, {
     method: 'POST',
     headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
     body: JSON.stringify({ kind: 'folder', path: dir }),
   });
   expect(response.ok).toBe(true);
+  return ((await response.json()) as { id: string }).id;
 }
 
 async function openScope(page: Page, name: string): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: name }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
 let shots = 0;
@@ -116,7 +118,10 @@ test('every screen of the app renders without errors, overflow or placeholder te
   test.setTimeout(420_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
   await addScope(workspace);
-  await addScope(storeDir);
+  // The Checks row shows once Apply has run (12d2e19), and Apply needs the change's code repo picked (5024747).
+  const storeId = await addScope(storeDir);
+  await pickCodeRepo(storeId, 'harden-auth', storeDir);
+  await finishApply(storeId, 'harden-auth');
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   await sane(page, 'home');
@@ -127,10 +132,15 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'PR Reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  for (const group of ['Agent backend', 'OpenRouter', 'Defaults', 'Approvals', 'Hosts', 'About']) {
-    await expect(page.getByRole('region', { name: group }).first(), `Settings has ${group}`).toBeVisible();
+  // Settings has two tabs: Setup (backend with the OpenRouter key, hosts, Jira) and General (defaults, approvals, about).
+  const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
+  for (const [tab, groups] of [['Setup', ['Agent backend', 'Hosts', 'Jira']], ['General', ['Defaults', 'Approvals', 'About']]] as const) {
+    await settingsTabs.getByRole('tab', { name: tab }).click();
+    for (const group of groups) {
+      await expect(page.getByRole('region', { name: group }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
+    }
+    await sane(page, `Settings > ${tab}`);
   }
-  await sane(page, 'Settings');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
@@ -149,7 +159,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
 
   // The OpenSpec progress column: every change (archived ones too) and every file of each.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   const row = changeRow(page);
   // The rail fills its selector once it has read openspec/; wait for that instead of reading it mid-load.
@@ -219,7 +229,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   await sane(page, 'small · home');
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
   for (const name of ['OpenSpec artifacts', 'Retro']) {

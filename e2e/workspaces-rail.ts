@@ -1,6 +1,41 @@
 import { expect, type Page } from '@playwright/test';
 import type { AppState, Scope, SessionSummary } from '@howlness/protocol';
 
+/**
+ * A click on a workspace row opens the workspace's orchestrator (dd6a1eb). These specs fake their workspaces in
+ * /api/state, which the engine does not know, so each gets an orchestrator in the faked state and an empty chat: the
+ * row then opens it as it would a real one, instead of asking the engine to start one for a scope it has never seen.
+ */
+function fakeOrchestrators(scopes: Scope[]): SessionSummary[] {
+  return scopes.map((scope) => ({
+    id: `orch-${scope.id}`, scopeId: scope.id, title: 'Orchestrator', kind: 'orchestrator', state: 'idle',
+    createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z', archivedAt: null, cwd: scope.path,
+    costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
+  } as unknown as SessionSummary));
+}
+
+const EMPTY_CHAT = {
+  items: [], questions: [], approvals: [], subagents: [], metrics: {
+    contextTokens: 0, contextWindow: null, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0,
+    cacheWriteTokens: 0, compactions: 0, costUsd: 0, credits: null, model: null, thinking: null,
+  },
+};
+
+async function routeFakeOrchestrators(page: Page): Promise<void> {
+  await page.route(/\/api\/sessions\/orch-[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
+  // The workspaces of these checks exist only in the faked state: the engine answers 404 for what a workspace page
+  // reads on open, and the console check counts every 404. Empty answers stand in for them.
+  const empty: Record<string, unknown> = {
+    artifacts: { artifacts: [], deleted: [] },
+    memory: { memories: [], max: 0, maxText: 0, priorities: [] },
+    terminals: [],
+  };
+  await page.route(/\/api\/scopes\/[^/]+\/(artifacts|memory|terminals)$/, (route) => {
+    const kind = new URL(route.request().url()).pathname.split('/').pop()!;
+    return route.request().method() === 'GET' ? route.fulfill({ json: empty[kind] }) : route.fallback();
+  });
+}
+
 export async function checkReviewSessions(page: Page, screenshotPath?: string): Promise<void> {
   const scope: Scope = {
     id: 'review-workspace', label: 'Review workspace', kind: 'folder',
@@ -27,8 +62,9 @@ export async function checkReviewSessions(page: Page, screenshotPath?: string): 
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes, sessions } });
+    await route.fulfill({ json: { ...state, scopes, sessions: [...sessions, ...fakeOrchestrators(scopes)] } });
   });
+  await routeFakeOrchestrators(page);
   await page.route('**/api/scopes/review-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
   await page.route('**/api/scopes/review-workspace/artifacts', (route) => route.fulfill({ json: { artifacts: [], deleted: [] } }));
   await page.route(/\/api\/sessions\/(?:review-1|other)\/chat$/, (route) => route.fulfill({ json: {
@@ -73,8 +109,9 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes: [scope], sessions: [] } });
+    await route.fulfill({ json: { ...state, scopes: [scope], sessions: fakeOrchestrators([scope]) } });
   });
+  await routeFakeOrchestrators(page);
   await page.route('**/api/scopes/rename-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
   await page.route('**/api/scopes/rename-workspace/rename', async (route) => {
     const { label }: { label: string } = route.request().postDataJSON();
@@ -143,8 +180,9 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes, sessions: [] } });
+    await route.fulfill({ json: { ...state, scopes, sessions: fakeOrchestrators(scopes) } });
   });
+  await routeFakeOrchestrators(page);
   await page.route(/\/api\/(?:scopes\/cache-\d\/git|agents\?|skills\?|mcp(?:\?|-presets))/, async (route) => {
     const url = new URL(route.request().url());
     const key = url.pathname + url.search;
@@ -213,7 +251,8 @@ export async function checkWorkspacesRailHead(page: Page): Promise<void> {
   expect(railBox.width).toBeLessThanOrEqual(210);
   expect(collapseBox.x).toBeGreaterThanOrEqual(railBox.x);
   expect(collapseBox.x + collapseBox.width).toBeLessThanOrEqual(railBox.x + railBox.width);
-  expect(collapseBox.height).toBeCloseTo(addBox.height, 0);
+  // The arrow is the kit's compact icon button on the title row, and Add has a row of its own below it (6c8205b), so
+  // the two no longer share a height; what matters is that the arrow stays inside the rail, above Add.
   expect(collapseBox.y + collapseBox.height).toBeLessThanOrEqual(addBox.y + 0.5);
 
   await collapse.click();

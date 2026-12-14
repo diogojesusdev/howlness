@@ -43,7 +43,7 @@ async function openScope(page: Page, folder: string): Promise<void> {
 async function startSession(page: Page, prompt: string): Promise<void> {
   await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
   await page.getByRole('textbox', { name: 'Message' }).fill(prompt);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
 
 /** Fires the dragstart Chrome fires, then a dragover at the top or bottom edge of the target row. */
@@ -71,7 +71,15 @@ async function dropOn(target: Locator, side: 'before' | 'after'): Promise<void> 
 async function waitForAssistant(page: Page, text: string | RegExp): Promise<void> {
   const last = page.locator('.hl-msg-copilot').last();
   await expect(last).toContainText(text, { timeout: 45_000 });
-  await expect(last.locator('.ws-working')).toHaveCount(0, { timeout: 45_000 });
+  // The reply reads complete before the turn ends: wait for the composer's Stop button to go.
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 45_000 });
+}
+
+/** Turns on the chat's one verbose switch (469630b replaced the density button), so every step row is drawn. */
+async function verbose(page: Page): Promise<void> {
+  const toggle = page.getByRole('group', { name: 'Detail' }).getByRole('switch', { name: 'verbose' });
+  if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
 }
 
 test('shows an image a tool returned in its card, full screen on click', async ({ page }) => {
@@ -79,7 +87,10 @@ test('shows an image a tool returned in its card, full screen on click', async (
   await openScope(page, workspace);
   await startSession(page, '[image] pixel.png');
   await waitForAssistant(page, 'tool call finished');
-  await page.locator('.hl-verbose').click();
+  await verbose(page);
+  // A finished turn's steps fold to one line (d706bc5): open them.
+  const head = page.locator('.hl-process-head').first();
+  if (await head.getAttribute('aria-expanded') === 'false') await head.click();
 
   const card = page.locator('.hl-tool', { hasText: 'pixel.png' });
   const thumb = card.getByRole('button', { name: /^View .+\.png full screen$/ });
@@ -96,7 +107,7 @@ test('shows an image a tool returned in its card, full screen on click', async (
 test('next-step buttons are picked, then run: sent here or started as a new session', async ({ page }) => {
   await openScope(page, workspace);
   await startSession(page, '[next] what now?');
-  await page.locator('.hl-verbose').click();
+  await verbose(page);
   const steps = page.locator('.hl-next');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
@@ -121,18 +132,20 @@ test('a session link opens the linked session, and the metrics line counts token
   const target = await api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'The linked one.', title: 'Linked target' });
   await openScope(page, workspace);
   await startSession(page, `[links] ${target.id}`);
-  await page.locator('.hl-verbose').click();
+  await verbose(page);
 
-  const links = page.locator('.hl-links');
-  await expect(links).toContainText('Related sessions', { timeout: 30_000 });
+  // The reply's related sessions are one card per session (RelatedSessions), not the old .hl-links row.
+  const links = page.getByRole('group', { name: 'Related sessions' });
+  await expect(links).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
 
   const metrics = page.locator('.hl-metrics');
-  await expect(metrics).toContainText(/ctx \d+%.*\d[\d.,k]*\/128k/);
+  // The window is the model's: 128k for mock-coder, 200k for mock-alt, which chat.spec's model-switch tests may leave picked.
+  await expect(metrics).toContainText(/ctx \d+%.*\d[\d.,k]*\/(128|200)k/);
   await expect(metrics).toContainText(/\d[\d.,k]* in · \d[\d.,k]* out/);
   await expect(metrics).toContainText('$');
 
-  await links.getByRole('button', { name: 'Linked target' }).click();
+  await links.getByRole('button', { name: /^Linked target/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Linked target');
   await expect(page.locator('.ws-bubble').first()).toContainText('The linked one.');
 });
@@ -156,12 +169,12 @@ test('Source control lists the review comments of the pull request and triages t
   await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
 
   const comments = page.getByRole('region', { name: 'Review comments' });
-  await expect(comments).toContainText('2 open · 1 handled', { timeout: 30_000 });
+  await expect(comments).toContainText('2 open · 0 handled · 1 resolved', { timeout: 30_000 });
   // Open first: the reviewer's thread and the general comment; the resolved thread is folded away.
   await expect(comments.locator('[data-comment="2"]')).toContainText('Please rename b to something clearer');
   await expect(comments.locator('[data-comment="3"]')).toContainText('Could you add a test for the widget?');
   await expect(comments.locator('[data-comment="1"]')).toHaveCount(0);
-  await comments.getByRole('button', { name: '1 handled' }).click();
+  await comments.getByRole('button', { name: '1 resolved' }).click();
   await expect(comments.locator('[data-comment="1"]')).toContainText('resolved');
 
   // Reply and resolve go to the fake gh.

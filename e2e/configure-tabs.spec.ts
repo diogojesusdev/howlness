@@ -19,13 +19,17 @@ test('configuration source tabs look interactive and switch sources', async ({ p
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
 
   const origins = ['project', 'copilot'];
-  await page.route('**/api/skills?*', (route) => route.fulfill({ json: {
+  await page.route((url) => url.pathname === '/api/skills', (route) => route.fulfill({ json: {
     skills: origins.map((origin) => ({ name: `${origin}-skill`, description: 'Skill', origin, source: origin, path: null })),
   } }));
-  await page.route('**/api/agents?*', (route) => route.fulfill({ json: {
-    agents: origins.map((origin) => ({ id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null })),
-  } }));
-  await page.route('**/api/mcp?*', (route) => route.fulfill({ json: {
+  const agents = origins.map((origin) => ({ id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null }));
+  await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: { agents } }));
+  // With no workspace picked, the agent list is the one /api/state carries.
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), presets: agents } });
+  });
+  await page.route((url) => url.pathname === '/api/mcp', (route) => route.fulfill({ json: {
     servers: origins.map((origin) => ({ name: `${origin}-server`, origin, transport: 'stdio', enabled: true, trusted: true, summary: 'Server', tools: ['*'], exposure: 'direct' })),
     errors: [],
   } }));

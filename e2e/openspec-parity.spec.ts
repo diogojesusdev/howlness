@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { changeRow, pickChange } from './change-picker';
+import { pickCodeRepo } from './openspec-repos';
 
 /**
  * OpenSpec Phase 5 parity in the Sessions tab's panel: the folder's Memory
@@ -41,7 +42,13 @@ async function openScope(page: Page, name: string): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: name }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  await expect(page.locator('h2.hz-name')).toHaveText(name);
+}
+
+/** The UI kit's Select (a button named "<label>: <value>" and a list of options), not a native <select>. */
+async function pick(select: Locator, value: string): Promise<void> {
+  await select.click();
+  await select.page().getByRole('option', { name: value, exact: true }).click();
 }
 
 test('the Memory section lists a saved note, adds one and deletes it', async ({ page }) => {
@@ -55,17 +62,17 @@ test('the Memory section lists a saved note, adds one and deletes it', async ({ 
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Memory' }).click();
   const list = page.getByRole('list', { name: 'Memories' });
   await expect(list).toContainText('The API listens on port 4777');
-  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
+  await expect(list.getByRole('button', { name: /^Priority: / })).toHaveAccessibleName(/: high$/);
 
   const add = page.getByRole('group', { name: 'Add a memory' });
   await add.getByRole('textbox', { name: 'New memory' }).fill('Prefer small pull requests');
   await add.getByRole('button', { name: 'Add' }).click();
   await expect(list).toContainText('Prefer small pull requests');
-  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(2);
+  await expect(list.getByRole('button', { name: /^Priority: / })).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Delete memory: The API listens on port 4777' }).click();
+  await list.locator('li', { hasText: 'The API listens on port 4777' }).getByRole('button', { name: 'Delete this memory' }).click();
   await expect(list).not.toContainText('The API listens on port 4777');
-  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(1);
+  await expect(list.getByRole('button', { name: /^Priority: / })).toHaveCount(1);
   const saved = await api<{ memories: Array<{ text: string; by: string }> }>('GET', `/api/scopes/${scope.id}/openspec/memory`);
   expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small pull requests', by: 'user' })]);
 });
@@ -86,14 +93,14 @@ test('the Memory tab of a plain folder adds, re-prioritises and deletes a note',
 
   const list = page.getByRole('list', { name: 'Memories' });
   await expect(list).toContainText('The API listens on port 4777');
-  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
+  await expect(list.getByRole('button', { name: /^Priority: / })).toHaveAccessibleName(/: high$/);
 
   const add = page.getByRole('group', { name: 'Add a memory' });
   await add.getByRole('textbox', { name: 'New memory' }).fill('Prefer small pull requests');
-  await add.getByRole('combobox', { name: 'New memory priority' }).selectOption('low');
+  await pick(add.getByRole('button', { name: /^New memory priority: / }), 'low');
   await add.getByRole('button', { name: 'Add' }).click();
   await expect(list).toContainText('Prefer small pull requests');
-  await expect(list.getByRole('combobox', { name: 'Priority' })).toHaveCount(2);
+  await expect(list.getByRole('button', { name: /^Priority: / })).toHaveCount(2);
 
   // Editing a note in place, then re-prioritising it from the row.
   await list.getByRole('button', { name: 'Prefer small pull requests', exact: true }).click();
@@ -102,10 +109,10 @@ test('the Memory tab of a plain folder adds, re-prioritises and deletes a note',
   await editing.press('Control+Enter');
   await expect(list).toContainText('Prefer small, focused pull requests');
   const row = list.locator('li', { hasText: 'Prefer small, focused pull requests' });
-  await row.getByRole('combobox', { name: 'Priority' }).selectOption('normal');
-  await expect(row.getByRole('combobox', { name: 'Priority' })).toHaveValue('normal');
+  await pick(row.getByRole('button', { name: /^Priority: / }), 'normal');
+  await expect(row.getByRole('button', { name: /^Priority: / })).toHaveAccessibleName(/: normal$/);
 
-  await page.getByRole('button', { name: 'Delete memory: The API listens on port 4777' }).click();
+  await list.locator('li', { hasText: 'The API listens on port 4777' }).getByRole('button', { name: 'Delete this memory' }).click();
   await expect(list).not.toContainText('The API listens on port 4777');
   const saved = await api<{ memories: Array<{ text: string; priority: string; by: string }> }>('GET', `/api/scopes/${scope.id}/memory`);
   expect(saved.memories).toEqual([expect.objectContaining({ text: 'Prefer small, focused pull requests', priority: 'normal', by: 'user' })]);
@@ -118,11 +125,12 @@ test('the change picker says "needs you" when a session of the change asks a que
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-needs-store');
-  const panel = page.getByRole('complementary', { name: 'OpenSpec' });
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   await pickChange(page, 'add-dark-mode');
   await expect(panel.locator('.os-needs-badge')).toHaveCount(0);
 
   // A stage session of harden-auth asks a question while add-dark-mode is shown.
+  await pickCodeRepo(scope.id, 'harden-auth', path.join(path.dirname(workspace), 'openspec-needs-store'));
   await api('POST', `${base}/changes/harden-auth/stages/Code%20quality`, { notes: '[ask]' });
   const other = panel.getByRole('group', { name: 'Other changes that need you' }).getByRole('button', { name: 'harden-auth needs you' });
   await expect(other).toBeVisible({ timeout: 60_000 });

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
  * The session list of an OpenSpec folder follows MAI Workstation's rules: a session is a card (status dot, stage tag,
@@ -25,18 +26,19 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
     headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  expect(response.ok, `${method} ${url}`).toBe(true);
-  return (await response.json()) as T;
+  const text = await response.text();
+  expect(response.ok, `${method} ${url} → ${response.status}: ${text}`).toBe(true);
+  return JSON.parse(text) as T;
 }
 
 async function openScope(page: Page, name: string): Promise<void> {
   const scope = page.locator('.hz-scope', { hasText: name }).first();
   await expect(scope).toBeVisible({ timeout: 20_000 });
   await scope.click();
-  await expect(page.locator('.hz-id h2').first()).toHaveText(name);
+  await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
-test('the rail lists a change\'s sessions as cards: iterations, one-line jobs, a per-change Archived with Restore, rename', async ({ page }) => {
+test('the rail lists a change\'s sessions as rows: stage tags, a per-change Archived with Restore, rename', async ({ page }) => {
   test.setTimeout(240_000);
   // Each attempt gets its own folder: the engine keeps the sessions of the one before.
   const storeDir = path.join(path.dirname(workspace), `openspec-cards-store-${test.info().retry}`);
@@ -56,10 +58,11 @@ test('the rail lists a change\'s sessions as cards: iterations, one-line jobs, a
 async function walk(page: Page, scopeId: string, storeDir: string): Promise<void> {
   const stage = (name: string) => `/api/scopes/${scopeId}/openspec/changes/harden-auth/stages/${encodeURIComponent(name)}`;
 
-  // Two Code quality sessions: the first one finishes, then the second one supersedes it.
-  const first = await api<{ session: { id: string } }>('POST', stage('Code quality'), { notes: 'first' });
-  await expect.poll(async () => (await api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state')).sessions.find((item) => item.id === first.session.id)?.state, { timeout: 60_000 }).toBe('idle');
-  await api('POST', stage('Code quality'), { notes: 'second' });
+  await pickCodeRepo(scopeId, 'harden-auth', storeDir);
+  // Two Apply sessions: the first one finishes, then the second one supersedes it. (Check stages such as Code quality
+  // are never put away since c858535: their findings are what the user reads.)
+  await finishApply(scopeId, 'harden-auth');
+  await api('POST', stage('Apply'), { notes: 'second' });
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, path.basename(storeDir));
@@ -69,30 +72,30 @@ async function walk(page: Page, scopeId: string, storeDir: string): Promise<void
   const group = page.getByRole('list', { name: `Sessions in ${name}` })
     .locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
 
-  // The open or newest session is a card with the stage tag; the superseded one is put away under the change's own Archived.
-  const cards = group.locator('.hz-card');
-  await expect(cards).toHaveCount(1, { timeout: 60_000 });
-  await expect(cards.first().locator('.ws-stage-tag')).toContainText('Code quality');
-  await expect(cards.first().locator('.ws-card-title')).toContainText('2nd Iteration');
-  await expect(cards.first()).toHaveClass(/compact/);
+  // The sessions of a change are compact rows (49e7e5b): their title and stage tag. The superseded one is put away
+  // under the change's own Archived.
+  const rows = group.locator('.hz-group-list > .hz-sess:not(.hz-sess-archived-row)');
+  await expect(rows).toHaveCount(1, { timeout: 60_000 });
+  await expect(rows.first().locator('.hz-sess-stage')).toHaveText('Apply');
+  await expect(rows.first().locator('.hz-sess-name')).toHaveText('Apply · harden-auth');
   const archived = group.locator('.hz-sess-archived');
   await expect(archived.locator('.hz-sess-count')).toHaveText('1');
   await expect(group.locator('.hz-group-empty')).toHaveCount(0);
 
-  // Archived: the session keeps its iteration number; Restore brings it back, opens it, and it is not put away again.
+  // Restore (from the archived row's menu) brings it back to the list, and it is not put away again.
   await archived.locator('.hz-archived-toggle').click();
-  const gone = group.locator('.hz-card.dim');
-  await expect(gone.locator('.ws-card-title')).toContainText('1st Iteration');
-  await gone.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(group.locator('.hz-card.selected .ws-card-title')).toContainText('1st Iteration');
-  await expect(group.locator('.hz-card')).toHaveCount(2);
+  const gone = group.locator('.hz-sess-archived-row');
+  await expect(gone).toHaveCount(1);
+  await gone.getByRole('button', { name: /^Actions for / }).click();
+  await page.getByRole('menuitem', { name: 'Restore' }).click();
+  await expect(rows).toHaveCount(2);
   await expect(archived).toHaveCount(0);
 
-  // A name of the user's own replaces the iteration, and the others are renumbered without it.
-  const selected = group.locator('.hz-card.selected');
-  await selected.locator('.ws-card-title').dblclick();
-  await selected.getByRole('textbox', { name: 'Session name' }).fill('Fix the lint errors');
+  // A name of the user's own replaces the default title.
+  const top = rows.first();
+  await top.getByRole('button', { name: 'Rename this session' }).click();
+  await group.getByRole('textbox', { name: 'Session name' }).fill('Fix the lint errors');
   await page.keyboard.press('Enter');
-  await expect(selected.locator('.ws-card-title')).toContainText('Fix the lint errors');
-  await expect(group.locator('.hz-card .ws-card-title', { hasText: 'Iteration' })).toContainText('1st Iteration');
+  await expect(rows.locator('.hz-sess-name', { hasText: 'Fix the lint errors' })).toHaveCount(1);
+  await expect(rows.locator('.hz-sess-name', { hasText: 'Apply · harden-auth' })).toHaveCount(1);
 }

@@ -65,23 +65,27 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   // What it launched is shown there and not again in the flat list.
   await expect(scopeNode.locator('.hz-sess', { hasText: 'Release notes' })).toHaveCount(0);
   await orchestratorCard.click();
-  await expect(page.locator('h2.hl-session-title')).toHaveText('Orchestrator');
+  // A lead is known by its role, not by a title: the header shows its badge and no session name.
+  const badge = page.locator('.hl-lead-badge');
+  await expect(badge).toContainText('orchestrator');
+  await expect(page.locator('h2.hl-session-title')).toHaveCount(0);
 
-  const launched = page.locator('.hl-launched[role="group"]');
-  await expect(launched.getByRole('status')).toContainText('Orchestrating… waiting for Helper (needs you)', { timeout: 30_000 });
+  // What it started or messaged sits in a folded header strip (e25d2a6 dropped the waiting line above it).
+  const launched = page.getByRole('group', { name: 'Sessions launched by this orchestrator' });
+  await launched.getByRole('button', { name: /^Launched by this orchestrator/ }).click();
   const notesRow = launched.locator('.hl-launched-row', { hasText: 'Release notes' });
-  await expect(notesRow).toContainText('Finished · “You said: “Write the release notes”');
+  await expect(notesRow).toContainText('Finished · “You said: “Write the release notes”', { timeout: 30_000 });
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');
   await expect(launched.locator('.hl-launched-row.needs')).toHaveCount(1);
 
   // A click opens the session; Back returns to the orchestrator.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  await page.getByRole('button', { name: 'Back to orchestrator', exact: true }).click();
-  await expect(page.locator('h2.hl-session-title')).toHaveText('Orchestrator');
+  await page.getByRole('button', { name: /Back to orchestrator/ }).click();
+  await expect(badge).toContainText('orchestrator');
 
-  // A lead cannot be deleted or archived, only cleared.
-  await page.getByRole('button', { name: 'Session menu' }).click();
+  // A lead cannot be deleted or archived, only cleared: its menu button says so.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: /^Clear/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /^Delete/ })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: /^Archive/ })).toHaveCount(0);
