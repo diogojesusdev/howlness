@@ -29,9 +29,25 @@ const READ_ONLY = /^(read|grep|find|ls|glob)|_read|_search|_list/;
 
 const isPending = (item: ToolItem) => item.ok === undefined && !item.resultText;
 
+/** The kinds of tool call that merge with their neighbours of the same kind. */
+export type MergeGroup = 'read' | 'run' | 'edit';
+
+const RUNS = /^(bash|shell|power|run|exec)/;
+const EDITS = /^(edit|write|apply_patch|multiedit|str_replace|create)/;
+
+/** Which merge group a finished, successful tool call that opens no session card belongs to, if any. */
+export function mergeGroup(item: TimelineItem): MergeGroup | null {
+  if (item.kind !== 'tool' || item.ok !== true || isPending(item) || toolSessions(item)) return null;
+  const name = item.name.toLowerCase();
+  if (READ_ONLY.test(name)) return 'read';
+  if (RUNS.test(name)) return 'run';
+  if (EDITS.test(name)) return 'edit';
+  return null;
+}
+
 /** A tool call that can be merged with its neighbours: a finished, successful read-only lookup that opens no session card. */
 export function isMergeableRead(item: TimelineItem): item is ToolItem {
-  return item.kind === 'tool' && item.ok === true && !isPending(item) && READ_ONLY.test(item.name) && !toolSessions(item);
+  return mergeGroup(item) === 'read';
 }
 
 /**
@@ -43,22 +59,30 @@ export function isQuietItem(item: TimelineItem, density: Density): boolean {
   return item.kind === 'thinking' || item.kind === 'compaction';
 }
 
-/** One row of a step group as drawn: a plain item, or a run of consecutive successful reads shown as one line. */
+/** One row of a step group as drawn: a plain item, or a run of consecutive successful calls of one kind shown as one line. */
 export type StepRow =
   | { kind: 'item'; item: TimelineItem }
-  | { kind: 'reads'; id: string; tools: ToolItem[] };
+  | { kind: 'reads'; id: string; group: MergeGroup; tools: ToolItem[] };
 
-/** Merges runs of two or more successful reads into one row, unless the mode is `full`. */
+/** Merges runs of two or more successful calls of the same kind (reads, commands, edits) into one row, unless the mode is `full`. */
 export function stepRows(items: readonly TimelineItem[], density: Density): StepRow[] {
   const rows: StepRow[] = [];
   let run: ToolItem[] = [];
+  let group: MergeGroup | null = null;
   const flush = () => {
-    if (run.length >= 2) rows.push({ kind: 'reads', id: `reads:${run[0].id}`, tools: run });
+    if (group && run.length >= 2) rows.push({ kind: 'reads', id: `${group}s:${run[0].id}`, group, tools: run });
     else for (const tool of run) rows.push({ kind: 'item', item: tool });
     run = [];
+    group = null;
   };
   for (const item of items) {
-    if (density !== 'full' && isMergeableRead(item)) { run.push(item); continue; }
+    const kind = density === 'full' ? null : mergeGroup(item);
+    if (kind && item.kind === 'tool') {
+      if (group !== kind) flush();
+      group = kind;
+      run.push(item);
+      continue;
+    }
     flush();
     rows.push({ kind: 'item', item });
   }
@@ -113,8 +137,10 @@ export function liveActivity(timeline: readonly TimelineItem[], opts: { running:
   return { label: 'Working' };
 }
 
-/** "Read 4 files": the one-line label of a merged read run. */
-export function readsLabel(tools: readonly ToolItem[]): string {
+/** "Read 4 files", "Ran 3 commands", "Edited 2 files": the one-line label of a merged run. */
+export function readsLabel(tools: readonly ToolItem[], group: MergeGroup = 'read'): string {
+  if (group === 'run') return `Ran ${tools.length} commands`;
+  if (group === 'edit') return `Edited ${tools.length} files`;
   const files = tools.filter((tool) => /^read|^ls/.test(tool.name.toLowerCase())).length;
   const searches = tools.length - files;
   const parts: string[] = [];
@@ -124,8 +150,10 @@ export function readsLabel(tools: readonly ToolItem[]): string {
 }
 
 /** The first few targets of a merged run: "density.ts, processGroups.ts, +2". */
-export function readsPreview(tools: readonly ToolItem[], limit = 3): string {
-  const names = tools.map((tool) => baseName(toolTarget(tool))).filter(Boolean);
+export function readsPreview(tools: readonly ToolItem[], limit = 3, group: MergeGroup = 'read'): string {
+  const names = tools
+    .map((tool) => (group === 'run' ? toolTarget(tool).slice(0, 40) : baseName(toolTarget(tool))))
+    .filter(Boolean);
   const shown = [...new Set(names)].slice(0, limit).join(', ');
   return names.length > limit ? `${shown}, +${names.length - limit}` : shown;
 }

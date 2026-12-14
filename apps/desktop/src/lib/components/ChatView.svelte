@@ -1560,8 +1560,8 @@ const kindLabel = $derived(session && !lead
                     {:else}
                       <details class="hl-tool hl-reads">
                         <summary>
-                          <span class="hl-tool-name"><Icon name="file-text" size={13} /> {readsLabel(row.tools)}</span>
-                          <span class="hl-tool-title">{readsPreview(row.tools)}</span>
+                          <span class="hl-tool-name"><Icon name={row.group === 'run' ? 'terminal' : row.group === 'edit' ? 'pencil' : 'file-text'} size={13} /> {readsLabel(row.tools, row.group)}</span>
+                          <span class="hl-tool-title">{readsPreview(row.tools, 3, row.group)}</span>
                           <span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
                         </summary>
                         <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<div class="hl-find-item" data-find-id={tool.id}><ToolCard item={tool} root={toolRoot} /></div>{/each}</div>

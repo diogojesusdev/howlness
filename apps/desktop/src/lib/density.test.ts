@@ -49,7 +49,15 @@ describe('stepRows', () => {
     expect(rows([tool('read'), tool('read')], 'full')).toEqual(['tool', 'tool']);
   });
 
+  it('merges consecutive calls of the same kind (commands, edits), and never mixes kinds', () => {
+    expect(rows([tool('bash'), tool('bash'), tool('bash'), tool('edit'), tool('apply_patch'), tool('bash')], 'focus')).toEqual(['reads:3', 'reads:2', 'tool']);
+    expect(rows([tool('bash'), tool('read'), tool('bash')], 'focus')).toEqual(['tool', 'tool', 'tool']);
+    expect(rows([tool('bash'), tool('bash')], 'full')).toEqual(['tool', 'tool']);
+  });
+
   it('labels a merged run', () => {
+    expect(readsLabel([tool('bash'), tool('bash')], 'run')).toBe('Ran 2 commands');
+    expect(readsLabel([tool('edit'), tool('edit'), tool('edit')], 'edit')).toBe('Edited 3 files');
     const run = [tool('read', { path: 'a/b/one.ts' }), tool('read', { path: 'two.ts' }), tool('grep', { pattern: 'x' }), tool('read', { path: 'three.ts' })];
     expect(readsLabel(run)).toBe('Read 3 files, ran 1 search');
     expect(readsPreview(run, 2)).toBe('one.ts, two.ts, +2');
