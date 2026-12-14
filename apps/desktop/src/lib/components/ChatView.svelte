@@ -103,6 +103,17 @@ let detailsId = $state<string | null>(null);
 /** Which action row opened it: the panel hangs off that side, so it stays beside the button that was pressed. */
 let detailsFrom = $state<'top' | 'bottom'>('top');
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** Replies to a message another session or the app sent: relays of a report, folded to one line until opened. */
+const relayReplyIds = $derived.by(() => {
+  const ids = new Set<string>();
+  let relayed = false;
+  for (const item of store.timeline) {
+    if (item.kind === 'user') relayed = item.from === 'app' || item.from === 'session' || item.from === 'orchestrator';
+    else if (item.kind === 'assistant' && relayed) ids.add(item.id);
+  }
+  return ids;
+});
 /** The queued message being edited inline, and the one the engine is acting on. */
 let editingId = $state<string | null>(null);
 let editingText = $state('');
@@ -1479,7 +1490,20 @@ const kindLabel = $derived(session && !lead
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
             {/snippet}
+            {#if relayReplyIds.has(item.id) && !openedMsgs[item.id]}
+              <div class="hl-fold-head hl-relay-fold">
+                <button type="button" class="hl-fold-toggle" aria-expanded="false" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>
+                  <Icon name="chevron-right" size={12} />
+                </button>
+                <button type="button" class="hl-fold-preview" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>{preview(stripLeakedToolCalls(item.text))}</button>
+              </div>
+            {:else}
             <div class="hl-msg hl-msg-copilot hl-has-actions">
+              {#if relayReplyIds.has(item.id)}
+                <button type="button" class="hl-fold-toggle" aria-expanded="true" title="Fold the reply" onclick={() => toggleMsg(item.id)}>
+                  <Icon name="chevron-down" size={12} />
+                </button>
+              {/if}
               <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
               <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} />
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
@@ -1491,6 +1515,7 @@ const kindLabel = $derived(session && !lead
                 {#if detailsOpen && detailsFrom === 'bottom'}<MessageDetails {item} from="bottom" />{/if}
               </div>
             </div>
+            {/if}
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
             <Thinking id={item.id} text={item.text} />
