@@ -460,9 +460,10 @@ function keydown(event: KeyboardEvent) {
   if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !mod && !event.altKey && !event.shiftKey && history.length > 0) {
     const range = selectionOffsets();
     const up = event.key === 'ArrowUp';
-    // Only from the edge line, so the arrows still move the caret inside a prompt of several lines.
-    const atEdge = range !== null && range.start === range.end
-      && !(up ? lastValue.slice(0, range.start) : lastValue.slice(range.end)).includes('\n');
+    // History is only reached from the very start of the prompt (Up) while writing; the arrows otherwise move the caret.
+    // Once a past prompt is on screen (nothing typed since), they keep stepping through the history from wherever the caret is.
+    const collapsed = range !== null && range.start === range.end;
+    const atEdge = collapsed && (recall !== -1 || (up && range.start === 0));
     if (atEdge && (up || recall !== -1)) {
       event.preventDefault();
       step(up);
