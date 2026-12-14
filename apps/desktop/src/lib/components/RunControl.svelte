@@ -57,7 +57,7 @@ const phase = $derived(run?.state ?? 'stopped');
 
   {#if phase === 'starting' || phase === 'running'}
     <IconButton size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
-    <Button class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the services env.json describes and remove the temporary session">
+    <Button size="sm" class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the services env.json describes and remove the temporary session">
       {#if busy}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
       Stop
     </Button>
@@ -68,8 +68,8 @@ const phase = $derived(run?.state ?? 'stopped');
     {#if run?.sessionId}
       <IconButton size="sm" icon="message-square" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
     {/if}
-    <Button class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
-      <Icon name="play" size={12} />Run
+    <Button size="sm" class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
+      <Icon name="play" size={12} />Runbook
     </Button>
   {/if}
 </span>
