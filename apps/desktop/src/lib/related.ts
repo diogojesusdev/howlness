@@ -188,6 +188,8 @@ export interface RelatedInfo {
   stateLabel: string;
   /** The OpenSpec change and stage, when the session works on one. */
   where: string;
+  /** The OpenSpec stage, shown as a tag on the button. */
+  stage: string;
   progress: string;
   /** When it last did something (the caller formats it). */
   activityAt: string;
@@ -203,6 +205,7 @@ export function relatedInfo(session: SessionSummary): RelatedInfo {
     state,
     stateLabel: session.state === 'interrupted' ? 'Stopped' : STATE_LABEL[state],
     where,
+    stage: change?.stage ?? '',
     progress: total > 0 ? `${session.todosDone ?? 0}/${total} todos` : '',
     activityAt: session.lastTurnEndedAt ?? session.updatedAt,
   };

@@ -30,6 +30,7 @@ const rows = $derived(refs.map((ref) => {
             <StateMark state={stateMark(session)} seed={session.id} />
             {#if session.emoji}<span aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hl-rel-title">{session.title || 'Untitled session'}</span>
+            {#if info.stage}<span class="hl-rel-stage" title={`OpenSpec stage ${info.stage}`}>{info.stage}</span>{/if}
             <Icon name="arrow-up-right" size={12} />
           </span>
           <span class="hl-rel-meta">
@@ -61,6 +62,7 @@ const rows = $derived(refs.map((ref) => {
   .hl-rel-card:disabled { opacity: .6; cursor: default; }
   .hl-rel-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hl-rel-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .hl-rel-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; text-transform: uppercase; white-space: nowrap; }
   .hl-rel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted); font-size: 11px; }
   .hl-rel-meta > span + span::before { content: none; }
   .hl-rel-state.running { color: #a4c04a; }
