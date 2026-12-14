@@ -5,7 +5,7 @@ import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangePrs } from './codeState.svelte';
 import { prAttention } from './repoGroups';
-import { userLabel } from '../sourceControl';
+import PrCommentsModal from './PrCommentsModal.svelte';
 
 /**
  * One repo's pull request in a single line, only when it asks for something:
@@ -15,24 +15,23 @@ import { userLabel } from '../sourceControl';
  */
 let { pr, entry, prs, label }: { pr: PullRequest | null; entry: ChangePrCommentsEntry | null; prs: ChangePrs; label: string } = $props();
 
-let expanded = $state(false);
+let showAll = $state(false);
 
 const attention = $derived(prAttention(pr, entry));
-const items = $derived(entry?.comments?.items.filter((item) => !item.handledBy) ?? []);
-const where = (item: { path: string | null; line: number | null; kind: string }) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'conversation');
+const allItems = $derived(entry?.comments?.items ?? []);
 </script>
 
 {#if attention}
   <div class="os-pr-line" role="group" aria-label={`Pull request of ${label}`}>
     {#if attention.open > 0}
-      <button type="button" class="os-pr-count" aria-expanded={expanded} title="Show the comments not handled on GitHub yet" onclick={() => (expanded = !expanded)}>
+      <button type="button" class="os-pr-count" title="Show all the comments of this pull request" onclick={() => (showAll = true)}>
         <Icon name="message-square" size={10} />{attention.open} open
       </button>
     {/if}
     {#if attention.unresolved > attention.open}
-      <span class="os-pr-flag warn" title="Review threads not resolved on GitHub yet, including the ones already answered">
+      <button type="button" class="os-pr-count os-pr-flag warn" title="Review threads not resolved on GitHub yet, including the ones already answered. Click to read them" onclick={() => (showAll = true)}>
         <Icon name="message-square" size={10} />{attention.unresolved} unresolved
-      </span>
+      </button>
     {/if}
     {#if attention.failing > 0}
       <span class="os-pr-flag err" title="Checks failing on the pull request (details in the Source control tab or on GitHub)">
@@ -49,14 +48,5 @@ const where = (item: { path: string | null; line: number | null; kind: string })
       </Button>
     {/if}
   </div>
-  {#if expanded && items.length}
-    <ul class="os-prc-list">
-      {#each items as item (item.id)}
-        <li class="os-prc-item">
-          <span class="os-prc-where">{where(item)}{item.outdated ? ' · outdated' : ''} · {userLabel(item.author, item.authorName)}</span>
-          <span class="os-prc-body">{item.body.length > 160 ? `${item.body.slice(0, 160)}…` : item.body}</span>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  {#if showAll}<PrCommentsModal {label} items={allItems} onClose={() => (showAll = false)} />{/if}
 {/if}
