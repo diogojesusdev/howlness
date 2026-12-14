@@ -2,23 +2,25 @@
 import Button from '../ui/Button.svelte';
 import type { ChangePrCommentsEntry, PullRequest } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
-import Spinner from '../components/Spinner.svelte';
 import type { ChangePrs } from './codeState.svelte';
 import { prAttention } from './repoGroups';
 import PrCommentsModal from './PrCommentsModal.svelte';
 
 /**
  * One repo's pull request in a single line, only when it asks for something:
- * open review comments (click to peek, Triage starts the read-only session),
+ * open review comments (click to peek, Triage opens a picker of the comments
+ * to send to the read-only triage session),
  * failing checks, a change request. Replies, resolving and the full list stay
  * in the Source control tab.
  */
 let { pr, entry, prs, label }: { pr: PullRequest | null; entry: ChangePrCommentsEntry | null; prs: ChangePrs; label: string } = $props();
 
 let showAll = $state(false);
+let showTriage = $state(false);
 
 const attention = $derived(prAttention(pr, entry));
 const allItems = $derived(entry?.comments?.items ?? []);
+const code = $derived(entry ? (file: string, from: number, to: number) => prs.code(entry.name, file, from, to) : null);
 </script>
 
 {#if attention}
@@ -42,11 +44,14 @@ const allItems = $derived(entry?.comments?.items ?? []);
       <span class="os-pr-flag warn" title="A reviewer requested changes">changes requested</span>
     {/if}
     <span class="grow"></span>
-    {#if entry && attention.open > 0}
-      <Button size="sm" disabled={!!prs.busy} aria-label={`Triage the comments of ${label}`} title="Start a read-only session that triages the open comments with the pr-comment-triage skill" onclick={() => void prs.triage(entry)}>
-        {#if prs.busy === entry.name}<Spinner size={10} />{/if}Triage
+    {#if entry && (attention.open > 0 || attention.unresolved > 0)}
+      <Button size="sm" disabled={!!prs.busy} aria-label={`Triage the comments of ${label}`} title="Pick the open and unresolved comments a read-only session should triage with the pr-comment-triage skill" onclick={() => (showTriage = true)}>
+        Triage
       </Button>
     {/if}
   </div>
-  {#if showAll}<PrCommentsModal {label} items={allItems} loadCode={entry ? (file, from, to) => prs.code(entry.name, file, from, to) : null} onClose={() => (showAll = false)} />{/if}
+  {#if showAll}<PrCommentsModal {label} items={allItems} loadCode={code} onClose={() => (showAll = false)} />{/if}
+  {#if showTriage && entry}
+    <PrCommentsModal {label} items={allItems} loadCode={code} triage={{ busy: prs.busy === entry.name, onRun: (ids) => void prs.triage(entry, ids).then((started) => { if (started) showTriage = false; }) }} onClose={() => (showTriage = false)} />
+  {/if}
 {/if}

@@ -199,17 +199,19 @@ export class ChangePrs {
     return fetchPrCode(this.#scopeId, this.#change, name, file, from, to);
   }
 
-  /** The read-only `pr-comment-triage` session of one pull request, tagged with the change. */
-  async triage(entry: ChangePrCommentsEntry): Promise<void> {
+  /** The read-only `pr-comment-triage` session of one pull request (the picked comments, else the open ones), tagged with the change. True once it started. */
+  async triage(entry: ChangePrCommentsEntry, ids?: string[]): Promise<boolean> {
     const change = this.#change;
-    if (this.busy || !change) return;
+    if (this.busy || !change) return false;
     this.busy = entry.name;
     try {
-      const session = await triagePrComments(this.#scopeId, change, entry.name);
+      const session = await triagePrComments(this.#scopeId, change, entry.name, ids);
       store.upsertSession(session);
       await store.openSession(this.#scopeId, session.id);
+      return true;
     } catch (failure) {
       store.toast('error', message(failure));
+      return false;
     } finally {
       this.busy = null;
     }

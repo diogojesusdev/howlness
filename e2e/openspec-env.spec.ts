@@ -141,6 +141,11 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(repos.locator('.os-prc-item')).toHaveCount(2);
   await expect(repos.locator('.os-prc-item').first()).toContainText('Please rename b to something clearer');
   await prLine.getByRole('button', { name: 'Triage the comments of this folder' }).click();
+  // Triage opens the picker: the open comments are picked, and the picked ones go to the session.
+  const picker = page.getByRole('dialog', { name: /Triage the comments of/ });
+  await expect(picker.getByRole('heading', { name: /Open/ })).toBeVisible();
+  await expect(picker).toContainText('2 of 2 comments selected');
+  await picker.getByRole('button', { name: /^Triage 2 comments$/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 · harden-auth', { timeout: 30_000 });
   await expect(page.getByText(/Triage the review comments of pull request #5/).first()).toBeVisible({ timeout: 30_000 });
 });
