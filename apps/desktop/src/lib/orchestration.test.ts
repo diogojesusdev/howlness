@@ -224,6 +224,14 @@ describe('subagentsOf (the header\'s sub-agents group)', () => {
 });
 
 describe('leadBlockRows (the block under a lead\'s card)', () => {
+  it('indents follow-up stages under the stage they follow, only when that stage has a session', () => {
+    const master = session('m', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
+    const tagged = (id: string, stage: string, minute: number) => session(id, { launchedBy: 'm', createdAt: at(minute), openspec: { change: 'c', stage } });
+    const depths = (items: SessionSummary[]) => leadBlockRows(master, [master, ...items]).map((row) => `${row.session.id}:${row.depth}`);
+    expect(depths([tagged('cr', 'Code review', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)])).toEqual(['rev:0', 'apply:0', 'cr:1']);
+    expect(depths([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop:0', 'rev:1']);
+  });
+
   const lead = session('orch', { kind: 'orchestrator', requestAt: at(30) });
   const stage = session('stage', { launchedBy: 'orch', createdAt: at(10) });
   const ownWorker = session('own', { parentId: 'orch', createdAt: at(12) });

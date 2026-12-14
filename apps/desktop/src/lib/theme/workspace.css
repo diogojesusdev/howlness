@@ -496,6 +496,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* A sub-agent inside the block: a worker of the row above it (one indent step deeper, `--ws-depth`), quieter than a
    launched session and with a fork instead of a stage tag, so it never reads as another launch of the lead. */
 .ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 12px); background: #191614; }
+/* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
+.ws-launched-row.nested:not(.worker) { padding-left: calc(6px + var(--ws-depth, 0) * 14px); }
+.ws-launched-row.nested:not(.worker) .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 14px); }
 .ws-launched-row.worker:hover { background: #201c19; }
 .ws-launched-row.worker .ws-launched-title { color: var(--muted); font-size: 11.5px; font-weight: 500; }
 .ws-launched-row.worker.selected .ws-launched-title { color: var(--accent); }

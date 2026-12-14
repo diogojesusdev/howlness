@@ -104,7 +104,7 @@ const activate = (item: SessionSummary) => {
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:worker={row.worker} class:selecting class:checked={checked}
+      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}

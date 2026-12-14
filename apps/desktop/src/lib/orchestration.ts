@@ -198,6 +198,11 @@ export function subagentsOf(id: string, sessions: SessionSummary[]): SessionSumm
  */
 /** The OpenSpec stages in the order a change goes through them (the engine's STAGES): Propose first, Archive last. */
 const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
+/** The stage each follow-up stage is drawn under (lower case). */
+const STAGE_PARENT: Record<string, string> = {
+  'review': 'propose', 'open pr': 'propose',
+  'update change': 'apply', 'code review': 'apply', 'code quality': 'apply',
+};
 const stageRank = (session: SessionSummary): number => {
   const stage = session.openspec?.stage;
   if (!stage) return STAGE_ORDER.length + 1;
@@ -223,9 +228,15 @@ export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]):
   };
   addWorkers(lead.id, 0);
   const launchedList = launchedSessions(lead, sessions);
-  for (const launched of leadRole(lead) === 'change master' ? inStageOrder(launchedList) : launchedList) {
-    rows.push({ session: launched, depth: 0, worker: false });
-    addWorkers(launched.id, 1);
+  const master = leadRole(lead) === 'change master';
+  const ordered = master ? inStageOrder(launchedList) : launchedList;
+  const present = new Set(ordered.map((item) => item.openspec?.stage?.toLowerCase()));
+  for (const launched of ordered) {
+    // A follow-up stage sits one step in under the stage it follows, when that stage has a session.
+    const parent = master ? STAGE_PARENT[launched.openspec?.stage?.toLowerCase() ?? ''] : undefined;
+    const indent = parent && present.has(parent) ? 1 : 0;
+    rows.push({ session: launched, depth: indent, worker: false });
+    addWorkers(launched.id, indent + 1);
   }
   return rows;
 }
