@@ -18,6 +18,8 @@ import {
   noChange,
   normalizeStageDefaults,
   resolveStageSkill,
+  sanitizeStageSettings,
+  stageChoice,
   reviewGate,
   stageByName,
   stageDefaults,
@@ -394,5 +396,27 @@ describe('stageView', () => {
     expect(view.next).toMatchObject({ name: 'Apply', enabled: false });
     expect(view.next?.waitText).toMatch(/REVISE/);
     expect(view.reviewGate).toMatch(/REVISE/);
+  });
+});
+
+describe('stage settings', () => {
+  it('keeps only valid fields of a stage choice', () => {
+    expect(sanitizeStageSettings({
+      Review: { model: ' openai/gpt-5 ', thinking: 'high', contextTier: 'long_context', contextLimit: -3, junk: 1 },
+      Empty: { model: '' },
+      Max: { contextLimit: null },
+    })).toEqual({
+      Review: { model: 'openai/gpt-5', thinking: 'high', contextTier: 'long_context' },
+      Max: { contextLimit: null },
+    });
+    expect(sanitizeStageSettings([1, 2])).toEqual({});
+  });
+
+  it('lets the workspace win per field over the global choice', () => {
+    const global = { Review: { model: 'a/m1', thinking: 'low' } };
+    const scope = { Review: { model: 'b/m2' } };
+    expect(stageChoice('Review', global, scope)).toEqual({ model: 'b/m2', thinking: 'low' });
+    expect(stageChoice('Review', global, null)).toEqual({ model: 'a/m1', thinking: 'low' });
+    expect(stageChoice('Apply', global, scope)).toEqual({});
   });
 });

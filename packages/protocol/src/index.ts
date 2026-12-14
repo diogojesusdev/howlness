@@ -338,6 +338,10 @@ export interface StagePreview {
   presetId: string;
   model: string | null;
   thinking: string;
+  /** Copilot only; absent = the last used one. */
+  contextTier?: ContextTier | null;
+  /** PI only; absent = the last used one, null = the model's maximum. */
+  contextLimit?: number | null;
   tier: 'strong' | 'normal';
   enabled: boolean;
   waitText: string | null;
@@ -350,6 +354,8 @@ export interface StageStartInput {
   presetId?: string | null;
   model?: string | null;
   thinking?: string | null;
+  contextTier?: ContextTier | null;
+  contextLimit?: number | null;
   /** A skill name, or '' for a plain session; absent = the resolved skill. */
   skill?: string | null;
   /** false: send the full prompt even when the stage already ran. */
@@ -379,6 +385,24 @@ export interface OpenSpecStageDefaults {
   normal: OpenSpecStageTier;
 }
 
+/**
+ * What one OpenSpec stage (or action, like Code review) starts its session with. A field left out
+ * inherits: the workspace's choice falls back to the global one, which falls back to the tier.
+ */
+export interface OpenSpecStageChoice {
+  presetId?: string;
+  /** `provider/id`. */
+  model?: string;
+  thinking?: string;
+  /** Copilot: the context tier. */
+  contextTier?: ContextTier;
+  /** PI: a token limit; null is the model's maximum. */
+  contextLimit?: number | null;
+}
+
+/** Stage name to its choice; a stage without an entry inherits everything. */
+export type OpenSpecStageSettings = Record<string, OpenSpecStageChoice>;
+
 /** Per-scope OpenSpec choices (`<dataDir>/openspec/<scopeId>.json`). */
 export interface OpenSpecScopeSettings {
   /** Skill per stage; '' means a plain session. */
@@ -395,6 +419,8 @@ export interface OpenSpecScopeSettings {
   customStages: CustomStage[];
   /** Shipped stages turned on (true) or off (false) here; a missing name keeps its default. */
   shippedStages?: Record<string, boolean>;
+  /** This workspace's model, effort and context per stage; each field overrides the global choice. */
+  stageSettings?: OpenSpecStageSettings;
   /**
    * The code repos this store's changes may target, in the order the user set them up (the workspace setup step).
    * A plain OpenSpec root inside a code repo keeps this empty: the folder is its own target.
@@ -629,9 +655,17 @@ export interface ChecksRunResult {
   refused: Array<{ name: string; reason: string }>;
 }
 
+/** The global per-stage choices and the stages they can be set for (Settings page). */
+export interface OpenSpecGlobalStageSettings {
+  stages: StageInfo[];
+  stageSettings: OpenSpecStageSettings;
+}
+
 export interface OpenSpecSettingsPayload {
   scope: OpenSpecScopeSettings;
   stageDefaults: OpenSpecStageDefaults;
+  /** The global per-stage choices (`settings.openspec.stageSettings`), which `scope.stageSettings` overrides. */
+  stageSettings: OpenSpecStageSettings;
   stages: StageInfo[];
   variables: string[];
   /** Skills that can run a stage, for the per-stage picker. */
@@ -2302,7 +2336,7 @@ export interface Settings {
   /** GitHub Copilot CLI options. */
   copilot?: CopilotSettings;
   /** OpenSpec feature options. */
-  openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; customStages?: CustomStage[] };
+  openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; stageSettings?: OpenSpecStageSettings; customStages?: CustomStage[] };
   /** Web address of the Jira site (`https://jira.example.com`): lets a bare key in a message link to `/browse/KEY`. */
   jiraBaseUrl?: string | null;
   /** How the engine copes with failures; every field falls back to its default when missing. */

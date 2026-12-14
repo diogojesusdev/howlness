@@ -74,7 +74,7 @@ import { messageDraft } from './drafts.svelte';
 import { changeOf } from './openspec/changeOf';
 
 /** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'reviews' | 'retro' | 'repos';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'settings' | 'reviews' | 'retro' | 'repos';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;
@@ -135,6 +135,8 @@ class Store {
     this.tab = 'configure';
   }
   scopeView = $state<Tab>('sessions');
+  /** The Workspace settings tab's subtab. */
+  scopeSettingsSub = $state<'stages' | 'capabilities'>('stages');
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
   pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);
   scopeId = $state<string | null>(null);

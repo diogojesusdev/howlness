@@ -37,6 +37,7 @@ import {
   normalizeStageDefaults,
   resolveStageSkill,
   stageByName,
+  stageChoice,
   stageDefaults,
   stageFollowUp,
   stageNeedsRepos,
@@ -276,6 +277,11 @@ export class StageRunner {
     const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
     const settings = this.#deps.settings.get();
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
+    const picks = stageChoice(stage.name, settings.openspec?.stageSettings, saved.stageSettings);
+    // A session has one context kind: Copilot a tier, PI a token limit. The other one is dropped, not an error.
+    const copilot = settings.backend === 'copilot';
+    const contextTier = copilot ? (input.contextTier ?? picks.contextTier) : undefined;
+    const contextLimit = copilot ? undefined : (input.contextLimit !== undefined ? input.contextLimit : picks.contextLimit);
     let refusal = this.refusal(stage, change, sessions, false, scope);
     if (!refusal && stage.name === OPEN_PR) {
       const gate = await this.#openPrGate(scope, root);
@@ -290,9 +296,11 @@ export class StageRunner {
       skill: resolved.skill?.name ?? null,
       skillMatchedBy: resolved.matchedBy,
       skillOptions: stageSkillCandidates(skills).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
-      presetId: input.presetId || defaults.presetId || settings.defaultPresetId || 'default',
-      model: input.model || defaults.model,
-      thinking: input.thinking || defaults.thinking,
+      presetId: input.presetId || picks.presetId || defaults.presetId || settings.defaultPresetId || 'default',
+      model: input.model || picks.model || defaults.model,
+      thinking: input.thinking || picks.thinking || defaults.thinking,
+      ...(contextTier !== undefined ? { contextTier } : {}),
+      ...(contextLimit !== undefined ? { contextLimit } : {}),
       tier: defaults.tier,
       enabled: !refusal,
       waitText: refusal,
@@ -344,6 +352,8 @@ export class StageRunner {
       presetId: plan.presetId,
       model: plan.model,
       thinking: plan.thinking,
+      ...(plan.contextTier !== undefined ? { contextTier: plan.contextTier } : {}),
+      ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit } : {}),
       skills: plan.skill ? [plan.skill] : [],
       openspec: { change: plan.change, stage: stage.name },
       launchedBy: input.launchedBy ?? null,

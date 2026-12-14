@@ -19,6 +19,7 @@ export type CanvasTab =
   | 'notes'
   | 'memory'
   | 'capabilities'
+  | 'settings'
   | 'reviews'
   | 'retro'
   | 'repos';
@@ -102,6 +103,7 @@ const VALID_TABS = new Set<CanvasTab>([
   'notes',
   'memory',
   'capabilities',
+  'settings',
   'reviews',
   'retro',
   'repos',

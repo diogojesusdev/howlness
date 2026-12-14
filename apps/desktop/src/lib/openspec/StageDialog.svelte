@@ -11,6 +11,7 @@ import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { previewStage, startStage } from './openspec.svelte';
+import { contextSelectFields, contextSelectName, contextSelectValue, contextSelectValues } from './stageContext';
 
 /**
  * Start a stage of a change: the composed prompt (editable), notes, and the
@@ -20,6 +21,7 @@ import { previewStage, startStage } from './openspec.svelte';
  */
 let { scopeId, change, stage, onClose }: { scopeId: string; change: string; stage: string; onClose: () => void } = $props();
 
+const copilot = $derived(store.backend === 'copilot');
 const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 let preview = $state<StagePreview | null>(null);
@@ -30,6 +32,8 @@ let notes = $state('');
 let presetId = $state('');
 let model = $state('');
 let thinking = $state('');
+/** The context: '' = the model's own default, a tier on Copilot, 'max' or a token cap on PI. */
+let context = $state('');
 /** '__auto' = the resolved skill, '' = plain session, else a skill name. */
 let skill = $state('__auto');
 let full = $state(false);
@@ -48,6 +52,7 @@ async function load(initial: boolean) {
       presetId = next.presetId;
       model = next.model ?? '';
       thinking = next.thinking;
+      context = contextSelectValue(next, copilot);
     }
   } catch (err) {
     loadError = err instanceof Error ? err.message : String(err);
@@ -70,6 +75,7 @@ async function start() {
       presetId: presetId || null,
       model: model || null,
       thinking: thinking || null,
+      ...contextSelectFields(context, copilot),
     });
     onClose();
   } catch (err) {
@@ -83,6 +89,8 @@ async function start() {
 const defaultModel = $derived(resolveModel({ settings: store.app?.settings, backend: store.backend, catalog: store.models }));
 /** The exact model the session will start on. */
 const effectiveModel = $derived(model || preview?.model || defaultModel);
+
+const contextOptions = $derived(contextSelectValues(copilot, store.models.find((item) => `${item.provider}/${item.id}` === effectiveModel)?.contextWindow));
 
 function resetPrompt() {
   edited = false;
@@ -135,6 +143,9 @@ function resetPrompt() {
           </Field>
           <Field label="Effort" variant="os">
             <Select options={[...THINKING.map((level) => ({ value: level, label: level }))]} value={thinking} onchange={(next) => { thinking = next as typeof thinking; }} ariaLabel="Effort" />
+          </Field>
+          <Field label="Context" variant="os">
+            <Select options={[{ value: '', label: 'Default for the model' }, ...contextOptions.map((value) => ({ value, label: contextSelectName(value) })), ...(context && !contextOptions.includes(context) ? [{ value: context, label: contextSelectName(context) }] : [])]} value={context} onchange={(next) => { context = next; }} ariaLabel="Context" />
           </Field>
           <Field variant="os">
 {#snippet caption()}Skill <small class="ws-faint">{preview!.skillMatchedBy ?? ''}</small>{/snippet}

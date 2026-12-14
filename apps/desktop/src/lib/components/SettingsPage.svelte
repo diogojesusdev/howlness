@@ -16,6 +16,7 @@ import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
+import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -46,7 +47,7 @@ const copilotSummary = $derived.by(() => {
 });
 const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
 const modelOptions = $derived([
-  { value: '', label: 'Automatic (best available)' },
+  { value: '', label: 'Last used model' },
   ...store.models.map((model) => ({
     value: `${model.provider}/${model.id}`,
     label: model.name,
@@ -370,6 +371,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {#if store.app?.settings.defaultModel}
       <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
     {/if}
+  </Card>
+
+  <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="OpenSpec stages">
+    <GlobalStageSettings />
   </Card>
 
   <Card as="section" aria-label="Approvals" icon="shield-check" title="Tool permissions">

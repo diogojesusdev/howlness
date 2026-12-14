@@ -7,11 +7,13 @@ import type {
   ChecksRunResult,
   EngineEvent,
   OpenSpecDoctorReport,
+  OpenSpecGlobalStageSettings,
   OpenSpecOverview,
   OpenSpecPrs,
   OpenSpecSaveResult,
   OpenSpecScopeSettings,
   OpenSpecSettingsPayload,
+  OpenSpecStageChoice,
   OpenSpecStageDefaults,
   OpenSpecUpdateCheck,
   OpenSpecUpdateResult,
@@ -53,6 +55,26 @@ export async function startStage(scopeId: string, change: string, stage: string,
   const { session } = await api.post<{ session: SessionSummary }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}`, input);
   await landOn(scopeId, session);
   return session;
+}
+
+/** The global per-stage model, effort and context, and the stages they can be set for. */
+export async function fetchGlobalStageSettings(): Promise<OpenSpecGlobalStageSettings> {
+  return api.get<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings');
+}
+
+/** Sets (or, with null, clears) the global choice of some stages. */
+export async function saveGlobalStageSettings(stageSettings: Record<string, OpenSpecStageChoice | null>): Promise<OpenSpecGlobalStageSettings> {
+  return api.put<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings', { stageSettings });
+}
+
+/** One workspace's settings (its stage choices, and the global ones they fall back to). */
+export async function fetchScopeSettings(scopeId: string): Promise<OpenSpecSettingsPayload> {
+  return api.get<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`);
+}
+
+/** Sets (or, with null, clears) the choice of some stages for one workspace. */
+export async function saveScopeStageSettings(scopeId: string, stageSettings: Record<string, OpenSpecStageChoice | null>): Promise<OpenSpecSettingsPayload> {
+  return api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, { stageSettings });
 }
 
 /** "Apply anyway": stored per change, so the review gate stays open for it. */

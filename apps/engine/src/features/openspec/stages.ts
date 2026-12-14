@@ -1,6 +1,8 @@
 import type {
   AssetOrigin,
+  OpenSpecStageChoice,
   OpenSpecStageDefaults,
+  OpenSpecStageSettings,
   OpenSpecStageTier,
   OpenSpecStep,
   ReviewVerdict,
@@ -446,6 +448,44 @@ export function stageDefaults(name: string, defaults: OpenSpecStageDefaults = DE
   const stage = stageByName(name, stages);
   const tier = stage?.tier ?? 'normal';
   return { presetId: stage?.preset ?? null, model: defaults[tier].model, thinking: defaults[tier].thinking, tier };
+}
+
+const cleanText = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+
+/** One stage's choice, valid fields only; undefined when nothing is chosen. */
+export function sanitizeStageChoice(value: unknown): OpenSpecStageChoice | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const choice: OpenSpecStageChoice = {};
+  const presetId = cleanText(raw.presetId);
+  const model = cleanText(raw.model);
+  const thinking = cleanText(raw.thinking);
+  if (presetId) choice.presetId = presetId;
+  if (model) choice.model = model;
+  if (thinking) choice.thinking = thinking;
+  if (raw.contextTier === 'default' || raw.contextTier === 'long_context') choice.contextTier = raw.contextTier;
+  if (raw.contextLimit === null) choice.contextLimit = null;
+  else if (typeof raw.contextLimit === 'number' && Number.isSafeInteger(raw.contextLimit) && raw.contextLimit > 0) choice.contextLimit = raw.contextLimit;
+  return Object.keys(choice).length ? choice : undefined;
+}
+
+/**
+ * Cleans a saved `stageSettings` map. Names are not checked against the stages that exist now: a custom
+ * stage may be removed and come back, and a stage nobody runs does no harm.
+ */
+export function sanitizeStageSettings(value: unknown): OpenSpecStageSettings {
+  const out: OpenSpecStageSettings = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [name, item] of Object.entries(value as Record<string, unknown>)) {
+    const choice = name.length <= 120 ? sanitizeStageChoice(item) : undefined;
+    if (choice) out[name] = choice;
+  }
+  return out;
+}
+
+/** The workspace's field wins over the global one; a field neither sets stays absent. */
+export function stageChoice(name: string, global: OpenSpecStageSettings | null | undefined, scope: OpenSpecStageSettings | null | undefined): OpenSpecStageChoice {
+  return { ...sanitizeStageChoice(global?.[name]), ...sanitizeStageChoice(scope?.[name]) };
 }
 
 export interface SkillLike {

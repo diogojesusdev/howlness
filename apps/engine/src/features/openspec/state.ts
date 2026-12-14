@@ -6,7 +6,7 @@ import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
 import { sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
-import { STAGES, stageByName, type StageDef } from './stages.js';
+import { sanitizeStageChoice, sanitizeStageSettings, STAGES, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
 
 /**
@@ -49,6 +49,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
   const known = new Set([...STAGES.map((stage) => stage.name), SUMMARY_STAGE.name, ...SHIPPED_STAGE_NAMES, ...library, ...customStages.map((stage) => stage.name)]);
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
   const shipped = sanitizeShipped(raw.shippedStages);
+  const stageSettings = sanitizeStageSettings(raw.stageSettings);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
   return {
@@ -62,6 +63,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
     ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
+    ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
   };
 }
 
@@ -91,6 +93,14 @@ export class OpenSpecState {
     const library = this.library();
     const shipped = shippedStageDefs(settings, [...library, ...settings.customStages].map((stage) => stage.name));
     return mergeStages(library, settings.customStages, [SUMMARY_STAGE, ...shipped]);
+  }
+
+  /** Every stage any folder may run, shipped ones included: what the global stage settings list. */
+  globalStages(): StageDef[] {
+    const library = this.library();
+    const all = Object.fromEntries(SHIPPED_STAGE_NAMES.map((name) => [name, true]));
+    const shipped = shippedStageDefs({ ...emptyScopeSettings(), shippedStages: all }, library.map((stage) => stage.name));
+    return mergeStages(library, [], [SUMMARY_STAGE, ...shipped]);
   }
 
   /** The shipped stages (SonarQube) with their state in this folder. */
@@ -140,6 +150,21 @@ export class OpenSpecState {
     if (skill === null) delete skills[stage];
     else skills[stage] = skill.trim();
     return this.#save(scopeId, { ...current, skills });
+  }
+
+  /** A stage's own model, effort and context for this workspace, or null to inherit the global choice again. */
+  setStageSettings(scopeId: string, changes: Record<string, unknown>): OpenSpecScopeSettings {
+    const current = this.get(scopeId);
+    const next = { ...current.stageSettings };
+    for (const [stage, value] of Object.entries(changes)) {
+      const choice = sanitizeStageChoice(value);
+      if (choice) {
+        requireStage(stage, this.stages(scopeId));
+        next[stage] = choice;
+      } else delete next[stage];
+    }
+    const { stageSettings: _old, ...rest } = current;
+    return this.#save(scopeId, { ...rest, ...(Object.keys(next).length ? { stageSettings: next } : {}) });
   }
 
   /** An edited prompt template, or null to reset to the default. */
@@ -206,9 +231,13 @@ export class OpenSpecState {
     checkOrder?: unknown;
     checkSequential?: unknown;
     customStages?: unknown;
+    stageSettings?: unknown;
   }): OpenSpecScopeSettings {
     // Custom stages first: a template or skill in the same patch may be for a stage it adds.
     if (patch.customStages !== undefined) this.setCustomStages(scopeId, patch.customStages);
+    if (patch.stageSettings && typeof patch.stageSettings === 'object' && !Array.isArray(patch.stageSettings)) {
+      this.setStageSettings(scopeId, patch.stageSettings as Record<string, unknown>);
+    }
     for (const [stage, skill] of Object.entries(patch.skills ?? {})) this.setSkill(scopeId, stage, typeof skill === 'string' ? skill : null);
     for (const [stage, template] of Object.entries(patch.templates ?? {})) this.setTemplate(scopeId, stage, typeof template === 'string' ? template : null);
     if (patch.checkOrder !== undefined || patch.checkSequential !== undefined) {

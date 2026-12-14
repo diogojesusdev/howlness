@@ -514,7 +514,7 @@ const CLASSIFIERS: Record<string, (args: string[]) => Verdict> = { kubectl, aws,
 const SHELL_TOOLS = new Set(['bash', 'powershell']);
 
 /** What a refusal tells the agent to do instead of retrying another way. */
-const HOW_TO_ENABLE = 'Do not try to get around this (another tool, another spelling of the command). Tell the user what you need and why; they can change it in Configure → CLI tools, or for this workspace only in its Capabilities tab.';
+const HOW_TO_ENABLE = 'Do not try to get around this (another tool, another spelling of the command). Tell the user what you need and why; they can change it in Configure → CLI tools, or for this workspace only in its Workspace settings → Capabilities.';
 
 /**
  * Why this shell call may not run under the user's CLI tool settings, or null when it may. `read-write` tools pass

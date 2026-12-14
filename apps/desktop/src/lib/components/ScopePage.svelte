@@ -26,6 +26,7 @@ import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
+import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { terminals } from '../terminals.svelte';
 
@@ -260,9 +261,16 @@ $effect(() => {
 });
 // "No workspace" has no capabilities of its own: its sessions follow Configure.
 $effect(() => {
-  if (tab === 'capabilities' && scope?.internal) store.scopeView = 'sessions';
+  if ((tab === 'capabilities' || tab === 'settings') && scope?.internal) store.scopeView = 'sessions';
+  // Capabilities moved into Workspace settings; the old tab name (a canvas link, a saved view) lands there.
+  if (tab === 'capabilities' && scope && !scope.internal) {
+    store.scopeSettingsSub = 'capabilities';
+    store.scopeView = 'settings';
+  }
 });
 /** How many capabilities this workspace switched for itself: the Capabilities tab's badge. */
+/** The subtab Workspace settings shows: a workspace without OpenSpec has only Capabilities. */
+const settingsSub = $derived(scope?.openspec ? store.scopeSettingsSub : 'capabilities');
 const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.id] ?? 0 : 0);
 </script>
 
@@ -394,9 +402,9 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       {#if memoryCount > 0}<span class="ws-tab-badge">{memoryCount}</span>{/if}
     </Tab>
     {#if !scope?.internal}
-      <Tab selected={tab === 'capabilities'} title="What sessions in this workspace may use, and what it switched for itself against Configure" onclick={() => (store.scopeView = 'capabilities')}>
-        <Icon name="shield-check" size={14} />Capabilities
-        {#if capabilityBadge > 0}<span class="ws-tab-badge">{capabilityBadge}</span>{/if}
+      <Tab selected={tab === 'settings'} title={scope?.openspec ? 'Per-stage models of this workspace, and the capabilities its sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against Configure'} onclick={() => (store.scopeView = 'settings')}>
+        <Icon name="sliders" size={14} />Workspace settings
+        {#if capabilityBadge > 0}<span class="ws-tab-badge" title="Capabilities this workspace switched for itself">{capabilityBadge}</span>{/if}
       </Tab>
     {/if}
   </nav>
@@ -454,8 +462,20 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       <Lazy load={screens.notes} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'memory'}
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
-    {:else if tab === 'capabilities'}
-      <Lazy load={screens.capabilities} props={{ scopeId: scope?.id ?? '' }} />
+    {:else if tab === 'settings' && !scope?.internal}
+      <div class="hz-settings">
+        {#if scope?.openspec}
+          <div class="ws-seg hz-settings-nav" role="group" aria-label="Workspace settings sections">
+            <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
+            <button type="button" aria-pressed={settingsSub === 'capabilities'} onclick={() => (store.scopeSettingsSub = 'capabilities')}>Capabilities{#if capabilityBadge > 0} <span class="ws-tab-badge">{capabilityBadge}</span>{/if}</button>
+          </div>
+        {/if}
+        {#if scope?.openspec && settingsSub === 'stages'}
+          <div class="hz-settings-body"><WorkspaceStageSettings scopeId={scope.id} /></div>
+        {:else}
+          <Lazy load={screens.capabilities} props={{ scopeId: scope?.id ?? '' }} />
+        {/if}
+      </div>
     {:else}
       <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,
         onOpenChange: (id: string) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; } }} />
@@ -475,6 +495,10 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
   .hz-kind { padding: 3px 5px; }
   .hz-branch-text { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-main { height: 100%; }
+  /* Workspace settings: a subtab row over the active section. */
+  .hz-settings { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .hz-settings-nav { align-self: flex-start; margin: 12px 16px 0; }
+  .hz-settings-body { padding: 12px 16px; overflow: auto; min-height: 0; }
   .ws-panes { min-height: 0; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }

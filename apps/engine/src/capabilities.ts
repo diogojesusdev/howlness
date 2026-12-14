@@ -37,7 +37,7 @@ import { invalidateSkills, listSkills } from './skills.js';
 
 /**
  * What a session can lean on and whether it is on: the skills, MCP servers, agents and CLI tools the user switches in
- * Configure (app-wide) and, for anything a workspace overrides, in that workspace's Capabilities tab. `scopeId` is the
+ * Configure (app-wide) and, for anything a workspace overrides, in that workspace's Workspace settings → Capabilities. `scopeId` is the
  * session's own scope, never its folder: a session works in a worktree, so only the scope can answer this.
  * Names, states and modes only: never an environment value, a header, a token or a path into a credential.
  */
@@ -147,7 +147,7 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   const on = snapshot.skills.length - off.length;
   const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
   const where = snapshot.scopeId
-    ? 'the user can change them in Configure (app-wide) or in this workspace\'s Capabilities tab at any time'
+    ? 'the user can change them in Configure (app-wide) or in this workspace\'s Workspace settings → Capabilities at any time'
     : 'the user can change them in Configure at any time';
   return [
     `Capabilities when this session started (call list_capabilities for the current state; ${where}):`,
