@@ -3230,7 +3230,26 @@ export class SessionHost {
         .map((item) => ({ id: item.id, title: item.title, state: this.#live.get(item.id)?.running ? 'running' : item.state, scope: scope?.label ?? scopeId })),
       workspaces: () => this.#scopes.list().map((item) => ({ id: item.id, label: item.label, path: item.path })),
       artifacts: () => this.#artifacts.list(scopeId).artifacts.map((item) => ({ id: item.id, title: item.title, kind: item.kind, size: item.size })),
+      agents: () => listAgents(cwd || scope?.path || '', scopeId)
+        .filter((item) => !item.hidden && !item.disabled)
+        .map((item) => ({ id: item.id, name: item.name, description: item.description })),
+      skills: () => listSkills(cwd || scope?.path || '', scopeId)
+        .filter((skill) => !skill.disabled)
+        .map((skill) => ({ name: skill.name, description: skill.description })),
+      models: () => this.#refModels(),
     }, [cwd, scope?.path].filter((item): item is string => !!item));
+  }
+
+  /** Every model a prompt can name, by the reference `start_session` takes, with what tells them apart. */
+  #refModels(): Array<{ id: string; name: string; detail?: string }> {
+    const detail = (model: ModelInfo, ...extra: Array<string | null | undefined>): string => [
+      ...extra,
+      model.reasoning ? 'reasoning' : null,
+      model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : null,
+    ].filter(Boolean).join(' · ');
+    const pi = this.#models.cached().map((model) => ({ id: `${model.provider}/${model.id}`, name: model.name || model.id, detail: detail(model, model.provider) }));
+    const copilot = this.#copilot.cachedModels().map((model) => ({ id: `copilot/${model.id}`, name: model.name || model.id, detail: detail(model, 'Copilot', model.copilotUsage) }));
+    return [...pi, ...copilot];
   }
 
   /** What the references of a prompt point at now (the composer's chips and hover cards). */
@@ -4063,12 +4082,18 @@ export class SessionHost {
     const first = given.get(batch[0]!.id);
     const text = (first?.answer ?? '').trim();
     if (batch.length === 1 && !pending.raw && !text && !first?.attachments?.length) throw fail('the answer is empty', 400);
+    // The agent reads references in the answers as it does in a prompt: with the table of what they mean. The thread keeps the raw text.
+    const sources = this.refSources(live.record.scopeId, live.record.cwd, live.record.id);
+    const forAgent = new Map<string, QuestionAnswer>();
+    for (const [id, item] of given) forAgent.set(id, { ...item, answer: await withReferenceTable(item.answer ?? '', sources) });
+    const agentFirst = forAgent.get(batch[0]!.id);
+    const agentText = (agentFirst?.answer ?? '').trim();
     // One unanswered question keeps exactly the tool result it always had; a batch gets one summary.
     const reply = pending.raw
       ? { text, images: [] as AskUserReply['images'] }
       : batch.length === 1
-        ? await this.#answerReply(text, first?.attachments ?? [])
-        : await this.#batchReply(batch, given);
+        ? await this.#answerReply(agentText, agentFirst?.attachments ?? [])
+        : await this.#batchReply(batch, forAgent);
     const at = nowIso();
     for (const question of batch) {
       const answer = given.get(question.id);

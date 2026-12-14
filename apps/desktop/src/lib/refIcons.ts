@@ -15,6 +15,9 @@ export const REF_ICONS: Record<RefKind, IconName> = {
   change: 'blocks',
   spec: 'file-text',
   step: 'list-checks',
+  agent: 'bot',
+  skill: 'sparkles',
+  model: 'cpu',
   quote: 'quote',
 };
 
@@ -26,6 +29,9 @@ export const GROUP_ICONS: Record<RefGroupId, IconName> = {
   sessions: 'message-square',
   workspaces: 'folder-open',
   attachments: 'paperclip',
+  agents: 'bot',
+  skills: 'sparkles',
+  models: 'cpu',
 };
 
 /** An attachment chip shows a picture icon for pictures. */

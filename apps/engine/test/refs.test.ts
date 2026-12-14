@@ -120,6 +120,9 @@ function fake(cwd: string, over: Partial<RefSources> = {}): RefSources {
     sessions: () => [{ id: 's1', title: 'Fix the parser', state: 'idle', scope: 'howlness' }],
     workspaces: () => [{ id: 'f-1', label: 'howlness', path: '/repo' }],
     artifacts: () => [{ id: 'ar1', title: 'Migration plan', kind: 'markdown', size: 100 }],
+    agents: () => [{ id: 'reviewer', name: 'Reviewer', description: 'Reviews a change' }],
+    skills: () => [{ name: 'playwright', description: 'Drives a browser' }],
+    models: () => [{ id: 'openrouter/gpt-x', name: 'GPT X', detail: 'reasoning · 200k context' }],
     searchFiles: (query) => (query.includes('app') ? [{ path: 'src/app.ts', dir: false, size: 10 }, { path: 'src/apps', dir: true, size: 0 }] : []),
     git: {
       branches: async () => ['main', 'feat/login'],
@@ -177,6 +180,20 @@ describe('resolving references', () => {
     expect(infos[18]!.label).toBe('2.1 Wire the API');
   });
 
+  it('resolves agents, skills and models, and tells the agent how to use them', async () => {
+    const sources = fake(tmp());
+    const infos = await resolveRefs([
+      { kind: 'agent', id: 'reviewer' }, { kind: 'agent', id: 'ghost' }, { kind: 'skill', id: 'playwright' }, { kind: 'skill', id: 'ghost' },
+      { kind: 'model', id: 'openrouter/gpt-x' }, { kind: 'model', id: 'nope/none' },
+    ], sources);
+    expect(infos.map((info) => info.ok)).toEqual([true, false, true, false, true, false]);
+    expect(infos[0]!.detail).toContain('preset');
+    expect(infos[2]!.detail).toContain('skills');
+    expect(infos[4]!.detail).toContain('model');
+    const out = await withReferenceTable('delegate to ' + refToken({ kind: 'agent', id: 'reviewer' }), sources);
+    expect(out).toContain('An agent, skill or model reference does not start anything');
+  });
+
   it('keeps a path inside the folder', () => {
     const cwd = tmp();
     expect(insideFolder(cwd, 'a/b.ts')).toBe(path.join(cwd, 'a', 'b.ts'));
@@ -221,6 +238,12 @@ describe('the reference menu', () => {
     expect(groups).toEqual(expect.arrayContaining(['openspec', 'scm', 'artifacts', 'attachments']));
     expect(found.find((item) => item.ref.kind === 'att' && item.ref.id === '1')).toMatchObject({ group: 'attachments', label: 'image #1', detail: 'shot.png' });
     expect(found.find((item) => item.ref.kind === 'step')).toMatchObject({ ref: { kind: 'step', id: 'add-login/2.1' } });
+  });
+
+  it('offers agents, skills and models, found by their group word or by name', async () => {
+    expect((await suggestRefs(sources, '', { groups: ['agents'] })).map((item) => item.ref)).toEqual([{ kind: 'agent', id: 'reviewer' }]);
+    expect((await suggestRefs(sources, 'play', { groups: ['skills'] })).map((item) => item.ref)).toEqual([{ kind: 'skill', id: 'playwright' }]);
+    expect((await suggestRefs(sources, 'gpt', { groups: ['models'] })).map((item) => item.ref)).toEqual([{ kind: 'model', id: 'openrouter/gpt-x' }]);
   });
 
   it('keeps the attachments group for a draft attachment only', async () => {

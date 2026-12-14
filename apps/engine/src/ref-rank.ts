@@ -65,7 +65,7 @@ export const RANK_WEIGHTS = {
   /** Source control context, when the reader did type something. */
   scm: { currentBranch: 120, workingDiff: 80, branchDiff: 60 },
   /** Group priors: a tie-break only (tens of points, against hundreds between match classes). */
-  group: { openspec: 6, scm: 4, files: 20, artifacts: 8, sessions: 0, workspaces: -8, attachments: 0 } as Record<RefGroupId, number>,
+  group: { openspec: 6, scm: 4, files: 20, artifacts: 8, sessions: 0, workspaces: -8, attachments: 0, agents: 10, skills: 4, models: 2 } as Record<RefGroupId, number>,
 } as const;
 
 /** A candidate with the signals its source knows, before it is scored. */

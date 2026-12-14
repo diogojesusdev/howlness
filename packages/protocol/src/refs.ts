@@ -12,7 +12,7 @@
  * A reference is never a command: nothing is executed because a token is in a prompt.
  */
 
-export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step', 'quote'] as const;
+export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step', 'quote', 'agent', 'skill', 'model'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 
 /** What a reference points at: its kind, and an id that is meaningful for that kind (see `REF_KIND_INFO`). */
@@ -21,7 +21,7 @@ export interface PromptRef {
   id: string;
 }
 
-export type RefGroupId = 'openspec' | 'scm' | 'files' | 'artifacts' | 'sessions' | 'workspaces' | 'attachments';
+export type RefGroupId = 'openspec' | 'scm' | 'files' | 'artifacts' | 'sessions' | 'workspaces' | 'attachments' | 'agents' | 'skills' | 'models';
 
 export interface RefKindInfo {
   /** The menu group that offers it; null for a kind the menu never lists (a quote is made by the quote action). */
@@ -45,6 +45,9 @@ export const REF_KIND_INFO: Record<RefKind, RefKindInfo> = {
   change: { group: 'openspec', noun: 'OpenSpec change', id: 'change name' },
   spec: { group: 'openspec', noun: 'OpenSpec spec', id: 'capability name' },
   step: { group: 'openspec', noun: 'OpenSpec step', id: '`change/step` (for example `add-login/2.1`)' },
+  agent: { group: 'agents', noun: 'agent', id: 'agent id, the `preset` value of start_session (for example `developer` or `project:reviewer`)' },
+  skill: { group: 'skills', noun: 'skill', id: 'skill name, an entry of the `skills` value of start_session' },
+  model: { group: 'models', noun: 'model', id: 'model reference, the `model` value of start_session (`provider/model` or `copilot/model`)' },
   quote: { group: null, noun: 'quote', id: '`author|text` or `author#message|text`: who said it and the quoted text' },
 };
 
@@ -57,6 +60,9 @@ export const REF_GROUPS: Array<{ id: RefGroupId; label: string; /** Words that n
   { id: 'sessions', label: 'Sessions', words: ['session', 'sessions', 'chat', 'chats'] },
   { id: 'workspaces', label: 'Workspaces', words: ['workspace', 'workspaces', 'repo', 'repos'] },
   { id: 'attachments', label: 'Attachments', words: ['att', 'attachment', 'attachments', 'image', 'images', 'paste'] },
+  { id: 'agents', label: 'Agents', words: ['agent', 'agents', 'preset', 'presets'] },
+  { id: 'skills', label: 'Skills', words: ['skill', 'skills'] },
+  { id: 'models', label: 'Models', words: ['model', 'models', 'llm', 'llms'] },
 ];
 
 export const REF_OPEN = '⟦';

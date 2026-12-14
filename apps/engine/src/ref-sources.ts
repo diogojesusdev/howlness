@@ -9,7 +9,7 @@ import { searchFiles } from './files.js';
 import { commitInfo, detectDefaultBranchCached, listBranches, recentCommits, repoStatus } from './git.js';
 import type { RefSources } from './references.js';
 
-type Own = Pick<RefSources, 'attachments' | 'sessions' | 'workspaces' | 'artifacts'>;
+type Own = Pick<RefSources, 'attachments' | 'sessions' | 'workspaces' | 'artifacts' | 'agents' | 'skills' | 'models'>;
 
 function dirs(folder: string): string[] {
   try {

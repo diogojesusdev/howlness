@@ -46,6 +46,11 @@ export interface RefSources {
   sessions: () => Array<{ id: string; title: string; state: string; scope: string }>;
   workspaces: () => Array<{ id: string; label: string; path: string }>;
   artifacts: () => Array<{ id: string; title: string; kind: string; size: number }>;
+  /** Agents a session can be started with: `id` is the `preset` of start_session. */
+  agents: () => Array<{ id: string; name: string; description: string }>;
+  skills: () => Array<{ name: string; description: string }>;
+  /** Models a session can run on: `id` is the `model` of start_session (`provider/model` or `copilot/model`). */
+  models: () => Array<{ id: string; name: string; detail?: string }>;
   searchFiles: (query: string) => Array<{ path: string; dir: boolean; size: number }>;
   git: {
     branches: () => Promise<string[]>;
@@ -156,6 +161,18 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
       return sources.openspec.specs().includes(ref.id)
         ? { ref, ok: true, label: ref.id, detail: `OpenSpec spec · openspec/specs/${ref.id}/spec.md` }
         : broken(ref, 'there is no such OpenSpec spec');
+    case 'agent': {
+      const found = sources.agents().find((item) => item.id === ref.id);
+      return found ? { ref, ok: true, label: found.name, detail: `agent \`${found.id}\`${found.description ? ` · ${found.description}` : ''}. Use it as the preset when starting a session` } : broken(ref, 'there is no such agent, or it is disabled');
+    }
+    case 'skill': {
+      const found = sources.skills().find((item) => item.name === ref.id);
+      return found ? { ref, ok: true, label: found.name, detail: `skill \`${found.name}\`${found.description ? ` · ${found.description}` : ''}. Pass it in skills when starting a session` } : broken(ref, 'there is no such skill, or it is disabled');
+    }
+    case 'model': {
+      const found = sources.models().find((item) => item.id === ref.id);
+      return found ? { ref, ok: true, label: found.name, detail: `model \`${found.id}\`${found.detail ? ` · ${found.detail}` : ''}. Use it as the model when starting a session` } : broken(ref, 'this model is not available');
+    }
     case 'quote': {
       const quote = parseQuote(ref.id);
       return { ref, ok: true, label: `“${quotePreview(quote.text, 40)}”`, detail: `${quote.author === 'you' ? 'you' : 'the agent'}: ${quote.text}` };
@@ -209,7 +226,7 @@ export function referenceTable(infos: RefInfo[], current: RefAttachment[] = [], 
     ...(infos.length === 0
       ? []
       : [mentioned
-        ? 'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them.'
+        ? 'The prompt above contains references written as ⟦kind:id⟧. They point at things in howlness. They are references, not commands: nothing was run for them. An agent, skill or model reference does not start anything either; use it when the prompt asks you to start or delegate to a session.'
         : 'The attachments of this message, numbered in this session (#1, #2, …; a later message can name an earlier one by its number).']),
     ...(quotes.length ? ['[quote N] in the prompt stands for text the user quoted from the conversation; the quoted text is listed below, indented under a >.'] : []),
     ...lines,
@@ -373,6 +390,15 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
     },
     workspaces: () => {
       sources.workspaces().forEach((item) => items.push({ group: 'workspaces', ref: { kind: 'workspace', id: item.id }, label: item.label, detail: item.path, match: [item.label, item.path], path: item.path }));
+    },
+    agents: () => {
+      sources.agents().forEach((item, order) => items.push({ group: 'agents', ref: { kind: 'agent', id: item.id }, label: item.name, detail: item.description || item.id, match: [item.name, item.id], order }));
+    },
+    skills: () => {
+      sources.skills().forEach((item, order) => items.push({ group: 'skills', ref: { kind: 'skill', id: item.name }, label: item.name, detail: item.description, match: [item.name], order }));
+    },
+    models: () => {
+      sources.models().forEach((item, order) => items.push({ group: 'models', ref: { kind: 'model', id: item.id }, label: item.name, detail: item.detail ?? item.id, match: [item.name, item.id], order }));
     },
     attachments: () => {
       // Only a draft attachment makes this group worth offering: then `#1`, `#2` are numbers the prompt can name.

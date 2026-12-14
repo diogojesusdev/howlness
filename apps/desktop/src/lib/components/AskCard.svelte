@@ -1,5 +1,6 @@
 <script lang="ts">
-import Textarea from '../ui/Textarea.svelte';
+import PromptEditor from './PromptEditor.svelte';
+import type { RefScope } from '../refInfo.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
@@ -10,6 +11,7 @@ import { findSecret } from '../secretDetect';
 import { splitQuestionBody } from '../questionBody';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
+import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import Pickers from './Pickers.svelte';
@@ -45,6 +47,12 @@ const wizard = $derived(questionWizard(sessionId, batchKey));
 const step = $derived(Math.max(0, Math.min(wizard.step, total - 1)));
 const current = $derived(questions[step]);
 const draft = $derived(answerDraft(sessionId, current.id));
+/** Where references in an answer are looked up: this session's workspace. Answers carry no numbered attachments to name. */
+const refScope: RefScope = {
+  get scopeId() { return store.scopeId; },
+  get sessionId() { return sessionId; },
+  get attachments() { return []; },
+};
 const content = $derived(splitQuestionBody(current.question));
 // An answer can be attachments with no text, so the timestamp is the reliable flag.
 const answered = $derived(!!current.answeredAt);
@@ -105,7 +113,7 @@ $effect(() => {
   const root = card;
   const frame = requestAnimationFrame(() => {
     root.scrollIntoView({ block: 'nearest' });
-    root.querySelector<HTMLElement>('.hl-ask-choice, textarea')?.focus({ preventScroll: true });
+    root.querySelector<HTMLElement>('.hl-ask-choice, [data-prompt-editor]')?.focus({ preventScroll: true });
   });
   return () => cancelAnimationFrame(frame);
 });
@@ -234,7 +242,7 @@ async function dismiss() {
   {#if settled}
     {#if single}
       {#if answered}
-        <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>{current.answeredBy ? `${current.answeredBy.title} answered:` : 'Answer:'}</strong> {current.answer || 'Attachments only'}</div>
+        <div class="hl-ask-context"><Icon name="check" size={13} /> <strong>{current.answeredBy ? `${current.answeredBy.title} answered:` : 'Answer:'}</strong> {#if current.answer}<PromptText text={current.answer} />{:else}Attachments only{/if}</div>
         {#if current.answerAttachments?.length}
           <div class="hl-chips">
             <AttachmentChips files={current.answerAttachments} />
@@ -248,7 +256,7 @@ async function dismiss() {
         {#each questions as item}
           <li>
             <span class="hl-ask-results-q"><Markdown text={item.question} /></span>
-            <span class="hl-ask-results-a"><Icon name="check" size={12} /> {item.answer || (item.answerAttachments?.length ? 'Attachments only' : 'Left blank')}</span>
+            <span class="hl-ask-results-a"><Icon name="check" size={12} /> {#if item.answer}<PromptText text={item.answer} />{:else}{item.answerAttachments?.length ? 'Attachments only' : 'Left blank'}{/if}</span>
           </li>
         {/each}
       </ol>
@@ -296,13 +304,10 @@ async function dismiss() {
     {#if settingsOpen}<div class="hl-ask-pickers"><Pickers compact answer /></div>{/if}
 
     <div class="hl-ask-row">
-      <Textarea rows={2} disabled={busy !== null} placeholder={current.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} bind:value={draft.text}
-        onkeydown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey) return;
-          event.preventDefault();
-          if (single || step === total - 1) void submit();
-          else void go(step + 1);
-        }} class="ws-setup-input" />
+      <div class="hl-ask-editor ws-setup-input" class:is-busy={busy !== null}>
+        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? 'Pick a suggestion to edit it, or type your own answer…' : 'Type an answer…'} label="Answer"
+          onsubmit={() => { if (single || step === total - 1) void submit(); else void go(step + 1); }} />
+      </div>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <IconButton icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
