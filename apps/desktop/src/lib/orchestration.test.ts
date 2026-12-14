@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, inStageOrder } from './orchestration';
+import { findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -133,6 +133,16 @@ describe('leads: the workspace orchestrator and a change\'s change master', () =
     expect(findChangeMaster(list, 'scope', 'c1')?.id).toBe('master');
     expect(findChangeMaster(list, 'scope', 'c2')?.id).toBe('master2');
     expect(findChangeMaster(list, 'scope', 'c3')).toBeNull();
+  });
+
+  it('calls a lead empty until the user wrote to it, and again once the view was cleared past that prompt', () => {
+    expect(leadIsEmpty(null)).toBe(true);
+    expect(leadIsEmpty(session('fresh', { kind: 'orchestrator' }))).toBe(true);
+    const asked = session('asked', { kind: 'orchestrator', requestAt: at(30) });
+    expect(leadIsEmpty(asked)).toBe(false);
+    expect(leadIsEmpty(asked, null)).toBe(false);
+    expect(leadIsEmpty(asked, at(40))).toBe(true);
+    expect(leadIsEmpty(asked, at(20))).toBe(false);
   });
 
 });

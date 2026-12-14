@@ -2,9 +2,10 @@
 import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, stageSessionTitle, waitingFor, workerTitle, type LeadRole } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, stageSessionTitle, waitingFor, workerTitle, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
+import { clearedAt } from '../clearedView.svelte';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
 import { stageClass, stageIcon } from '../openspec/stageStyle';
@@ -50,6 +51,11 @@ const launched = $derived(session ? launchedSessions(session, everySession) : []
 /** The block's rows: the lead's own sub-agents first, then each session it launched with its sub-agents under it. */
 const block = $derived(session ? leadBlockRows(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');
+/** No prompt yet, or all of them hidden by "Clear visually": the card says so, so an unused lead is told from a used one. */
+const empty = $derived(leadIsEmpty(session, clearedAt(session?.id)));
+const emptyHint = $derived(!session || !session.requestAt
+  ? `Empty: nothing was asked of the ${label.toLowerCase()} yet`
+  : `Empty: the view was cleared (the ${label.toLowerCase()} still remembers the conversation; "Show them" in the chat brings it back)`);
 const about = $derived(master
   ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the orchestrator`
   : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the change masters and to ' : ''}new sessions`);
@@ -75,14 +81,19 @@ const activate = (item: SessionSummary) => {
 };
 </script>
 
-<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'}
+<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty
   role="button" tabindex="0"
-  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}`}
-  title={[line.text, about].filter(Boolean).join('\n')}
+  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}`}
+  title={[empty ? emptyHint : '', line.text, about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
   <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} seed={session?.id ?? ''} />{/if}</span>
   <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
+  {#if empty}
+    <span class="os-lead-empty">empty</span>
+  {:else}
+    <span class="os-lead-used" title="Has a conversation"><Icon name="message-square" size={11} /></span>
+  {/if}
   {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
   {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
 </div>
@@ -165,4 +176,10 @@ const activate = (item: SessionSummary) => {
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 10px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+  /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */
+  .os-lead-empty { flex: none; font-size: 10px; letter-spacing: 0.04em; color: var(--faint); font-style: italic; }
+  .os-lead-used { flex: none; display: inline-flex; color: var(--lead-text); opacity: 0.8; }
+  .os-lead-card.empty { border-style: dashed; background: color-mix(in srgb, var(--lead) 6%, #1b1714); box-shadow: none; }
+  .os-lead-card.empty :global(.ws-lead-name) { opacity: 0.6; }
+  .os-lead-card.empty.selected { background: color-mix(in srgb, var(--lead) 16%, #2a241f); }
 </style>

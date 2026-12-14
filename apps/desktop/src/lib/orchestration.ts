@@ -28,6 +28,17 @@ export const findChangeMaster = (sessions: SessionSummary[], scopeId: string, ch
   sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && session.openspec?.change === change
     && leadRole(session) === 'change master') ?? null;
 
+/**
+ * Whether a lead's conversation is empty: it has no session yet, the user never wrote to it, or everything they wrote
+ * is hidden by "Clear visually" (`clearedAt`, the stamp of the newest item the clear hid).
+ */
+export function leadIsEmpty(session: Pick<SessionSummary, 'requestAt'> | null, clearedAt: string | null = null): boolean {
+  const lastPrompt = Date.parse(session?.requestAt ?? '');
+  if (!Number.isFinite(lastPrompt)) return true;
+  const cutoff = Date.parse(clearedAt ?? '');
+  return Number.isFinite(cutoff) && lastPrompt <= cutoff;
+}
+
 export type LaunchedState = 'needs' | 'running' | 'error' | 'idle';
 
 /** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */

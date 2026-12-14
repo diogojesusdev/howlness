@@ -18,6 +18,7 @@ import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary,
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow, rememberTop, savedTop } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
+import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
@@ -142,12 +143,7 @@ const streaming = $derived(store.streaming);
 
 // "Clear visually" (MAI's Clear): the chat hides everything up to the moment of the click and the session's history
 // stays untouched. Kept per session in this browser; a question or approval that still waits is never hidden.
-const clearKey = (id: string) => `howlness.cleared.${id}`;
-let clearedAt = $state<string | null>(null);
-$effect(() => {
-  const id = session?.id;
-  clearedAt = id ? localStorage.getItem(clearKey(id)) : null;
-});
+const clearedAt = $derived(readClearedAt(session?.id));
 /**
  * Output mode, one reading preference with two levels (the "verbose" toggle in the metrics footer). Every mode keeps
  * the whole history of tool calls; they differ in how densely it is drawn:
@@ -1050,14 +1046,12 @@ function clearVisually() {
   if (!session) return;
   const stamps = store.timeline.map((item) => item.at).filter((at) => typeof at === 'string');
   const newest = stamps.length ? stamps.reduce((a, b) => (a > b ? a : b)) : new Date().toISOString();
-  localStorage.setItem(clearKey(session.id), newest);
-  clearedAt = newest;
+  setClearedAt(session.id, newest);
 }
 
 function showCleared() {
   if (!session) return;
-  localStorage.removeItem(clearKey(session.id));
-  clearedAt = null;
+  setClearedAt(session.id, null);
 }
 
 /** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
