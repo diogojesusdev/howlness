@@ -51,10 +51,10 @@ export function actionRunState(name: string, last: { at: number; sessionId: stri
   return { kind: 'stale', at, sessionId: last.sessionId, changedAt: new Date(newest).toISOString(), sources: later.map((change) => change.name) };
 }
 
-/** A session that is not working or waiting for the user has finished (its last turn ended then). */
+/** A run counts only when it ended well: a failed or stopped session did not finish its check. */
 const finished = (session: SessionSummary) => {
   const kind = stateKind(session);
-  return kind !== 'running' && kind !== 'needs';
+  return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
 };
 
 /**

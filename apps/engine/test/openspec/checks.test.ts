@@ -77,6 +77,14 @@ describe('lastFinishedRuns', () => {
     expect(runs.size).toBe(1);
   });
 
+  it('does not count a failed or stopped run', () => {
+    const runs = lastFinishedRuns([
+      session('failed', 'Code review', 'error', T0),
+      session('stopped', 'Code quality', 'interrupted', T0),
+    ]);
+    expect(runs.size).toBe(0);
+  });
+
   it('times a run by when its last turn ended, not by a later rename or archive', () => {
     const renamed = session('cr', 'Code review', 'idle', T0 + 600_000, { lastTurnEndedAt: new Date(T0).toISOString(), archivedAt: new Date(T0 + 600_000).toISOString() });
     const run = lastFinishedRuns([renamed]).get('Code review')!;
