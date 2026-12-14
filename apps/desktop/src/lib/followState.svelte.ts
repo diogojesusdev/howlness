@@ -11,7 +11,15 @@ export function followsSession(sessionId: string | null): boolean {
   return followFor(flags, sessionId);
 }
 
-/** Records what the reader did to this thread's follow flag, for when they come back to it. */
+/** Where each thread was scrolled to, for when the reader comes back and it is not following. */
+const tops = new Map<string, number>();
+
+export const savedTop = (sessionId: string | null): number | null => (sessionId ? tops.get(sessionId) ?? null : null);
+
+export function rememberTop(sessionId: string | null, top: number): void {
+  if (sessionId) tops.set(sessionId, top);
+}
+ did to this thread's follow flag, for when they come back to it. */
 export function rememberFollow(sessionId: string | null, follow: boolean): void {
   if (!sessionId) return;
   flags = withFollow(flags, sessionId, follow);

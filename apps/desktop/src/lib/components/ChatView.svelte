@@ -16,7 +16,7 @@ import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
-import { followsSession, rememberFollow } from '../followState.svelte';
+import { followsSession, rememberFollow, rememberTop, savedTop } from '../followState.svelte';
 import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
@@ -454,13 +454,39 @@ $effect(() => {
   return () => { observer.disconnect(); cancelAnimationFrame(frame); };
 });
 
+/** Coming back to a thread the reader had scrolled away from the end: put it where they left it once it has laid out. */
+$effect(() => {
+  const id = store.sessionId;
+  positionOwner = null;
+  const wanted = untrack(() => (followsSession(id) ? null : savedTop(id)));
+  let tries = 0;
+  let frame = 0;
+  const place = () => {
+    const box = scroller;
+    if (box && wanted !== null && box.scrollHeight - box.clientHeight < wanted && tries++ < 30) {
+      frame = requestAnimationFrame(place);
+      return;
+    }
+    if (box && wanted !== null) {
+      box.scrollTop = wanted;
+      lastTop = box.scrollTop;
+    }
+    positionOwner = id;
+  };
+  frame = requestAnimationFrame(() => { frame = requestAnimationFrame(place); });
+  return () => cancelAnimationFrame(frame);
+});
+
 let lastTop = 0;
+// The session whose scroll position is being saved: not set while a switched-to thread is still being put back.
+let positionOwner: string | null = null;
 function onScroll() {
   if (!scroller) return;
   const distance = endDistance(scroller);
   distanceFromEnd = distance;
   setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
   lastTop = scroller.scrollTop;
+  if (positionOwner === store.sessionId) rememberTop(store.sessionId, scroller.scrollTop);
   scrollTop = scroller.scrollTop;
   atBottom = distance <= BOTTOM_SLACK;
 }
