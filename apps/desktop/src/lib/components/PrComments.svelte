@@ -40,6 +40,7 @@ let loading = $state(false);
 let error = $state<string | null>(null);
 let picked = $state<string[]>([]);
 let showHandled = $state(false);
+let showResolved = $state(false);
 let busy = $state<string | null>(null);
 let replyingTo = $state<string | null>(null);
 let replyText = $state('');
@@ -48,7 +49,8 @@ const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
 const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
 const open = $derived(sorted.filter((item) => !item.handledBy));
-const handled = $derived(sorted.filter((item) => item.handledBy));
+const handled = $derived(sorted.filter((item) => item.handledBy && !item.resolved));
+const resolved = $derived(sorted.filter((item) => item.resolved));
 $effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
 
@@ -215,7 +217,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
 <section class="hl-prc" aria-label="Review comments">
   <div class="hl-prc-top">
     <h3>{data ? `Review comments · PR #${data.pr.number}` : 'Review comments'}</h3>
-    {#if data}<span class="ws-faint small">{open.length} open · {handled.length} handled{data.complete ? '' : ' · more on GitHub'}</span>{/if}
+    {#if data}<span class="ws-faint small">{open.length} open · {handled.length} handled · {resolved.length} resolved{data.complete ? '' : ' · more on GitHub'}</span>{/if}
     <span class="grow"></span>
     <IconButton icon="rotate-cw" label="Refresh the review comments" disabled={loading} onclick={() => void load()} busy={loading} />
   </div>
@@ -254,6 +256,16 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
       {#if showHandled}
         <ul class="hl-prc-list">
           {#each handled as item (item.id)}{@render comment(item)}{/each}
+        </ul>
+      {/if}
+    {/if}
+    {#if resolved.length}
+      <Button size="sm" onclick={() => (showResolved = !showResolved)} aria-expanded={showResolved}>
+        <Icon name={showResolved ? 'chevron-up' : 'chevron-down'} size={12} />{resolved.length} resolved
+      </Button>
+      {#if showResolved}
+        <ul class="hl-prc-list">
+          {#each resolved as item (item.id)}{@render comment(item)}{/each}
         </ul>
       {/if}
     {/if}
