@@ -41,4 +41,6 @@ jobs:
         with:
           name: e2e-artifacts-${{ matrix.shard }}
           path: .e2e-runs/**/artifacts
+          # .e2e-runs is a dot-folder, which upload-artifact skips unless told otherwise.
+          include-hidden-files: true
           retention-days: 7
