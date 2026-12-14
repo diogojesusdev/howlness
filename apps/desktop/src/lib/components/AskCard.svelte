@@ -4,6 +4,7 @@ import type { RefScope } from '../refInfo.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
+import Input from '../ui/Input.svelte';
 import type { AttachmentRef, Question, QuestionAnswer } from '@howlness/protocol';
 import { MAX_ATTACHMENTS } from '../attachments';
 import { answerDraft, questionWizard, type InputDraft } from '../drafts.svelte';
@@ -345,7 +346,7 @@ async function dismiss() {
             {#if editing === index}
               <span class="hl-ask-choice-main hl-ask-choice-editrow">
                 <span class="hl-ask-choice-mark"><Icon name="pencil" size={14} /></span>
-                <input class="hl-ask-choice-edit" bind:this={editInput} bind:value={editValue} aria-label="Your wording of this choice" placeholder={item.label}
+                <Input class="hl-ask-choice-edit" bind:el={editInput} bind:value={editValue} aria-label="Your wording of this choice" placeholder={item.label}
                   onkeydown={(event) => {
                     if (event.key === 'Enter') { event.preventDefault(); commitEdit(); }
                     else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null; }
