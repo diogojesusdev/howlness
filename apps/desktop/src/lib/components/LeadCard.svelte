@@ -6,6 +6,7 @@ import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, le
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
+import { isUnread } from '../sessionsSeen';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
 import { stageClass, stageIcon } from '../openspec/stageStyle';
@@ -51,6 +52,8 @@ const launched = $derived(session ? launchedSessions(session, everySession) : []
 /** The block's rows: the lead's own sub-agents first, then each session it launched with its sub-agents under it. */
 const block = $derived(session ? leadBlockRows(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');
+/** It finished a turn the user has not read: the card is louder, as an ordinary session row is. */
+const unread = $derived(!!session && isUnread(session, store.seenSessions(session.scopeId)));
 /** No prompt yet, or all of them hidden by "Clear visually": the card says so, so an unused lead is told from a used one. */
 const empty = $derived(leadIsEmpty(session, clearedAt(session?.id)));
 const emptyHint = $derived(!session || !session.requestAt
@@ -64,7 +67,10 @@ async function open() {
   if (busy) return;
   busy = true;
   try {
-    if (session) await store.openSession(scope.id, session.id);
+    if (session) {
+      if (unread) store.markSessionSeen(session);
+      await store.openSession(scope.id, session.id);
+    }
     else if (group) await openChangeMaster(scope.id, group.key);
     else await store.openOrchestrator(scope.id);
   } catch (error) {
@@ -81,13 +87,13 @@ const activate = (item: SessionSummary) => {
 };
 </script>
 
-<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty
+<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread
   role="button" tabindex="0"
-  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}`}
+  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
   title={[empty ? emptyHint : '', line.text, about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
-  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} seed={session?.id ?? ''} />{/if}</span>
+  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && unread} seed={session?.id ?? ''} />{/if}</span>
   <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
   {#if empty}
     <span class="os-lead-empty">empty</span>
@@ -95,7 +101,15 @@ const activate = (item: SessionSummary) => {
     <span class="os-lead-used" title="Has a conversation"><Icon name="message-square" size={11} /></span>
   {/if}
   {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
-  {#if session}<span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>{/if}
+  {#if session}
+    <!-- The new tag, the age and the ⋯ share one slot, so the card keeps its height. The menu is a control of its own:
+         its clicks and keys must not open the card. Only an existing session has anything to act on. -->
+    <span class="os-lead-right" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+      {#if unread}<span class="os-lead-new" title="New answer you have not read">new</span>{/if}
+      <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
+      {#if rowMenu}<span class="os-lead-menu">{@render rowMenu(session)}</span>{/if}
+    </span>
+  {/if}
 </div>
 
 {#if block.length > 0}
@@ -182,4 +196,23 @@ const activate = (item: SessionSummary) => {
   .os-lead-card.empty { border-style: dashed; background: color-mix(in srgb, var(--lead) 6%, #1b1714); box-shadow: none; }
   .os-lead-card.empty :global(.ws-lead-name) { opacity: 0.6; }
   .os-lead-card.empty.selected { background: color-mix(in srgb, var(--lead) 16%, #2a241f); }
+  /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
+  .os-lead-card.unread:not(.selected) { border-style: solid; box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: os-lead-unread-in 1.6s ease-out 1; }
+  .os-lead-card.unread :global(.ws-lead-name) { color: #fff6e6; font-weight: 700; opacity: 1; }
+  .os-lead-new { flex: none; padding: 0 5px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  @keyframes os-lead-unread-in {
+    0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+    100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .os-lead-card.unread { animation: none !important; } }
+  /* The tag, the age and the ⋯ menu share one slot (no extra height). The menu replaces the age and the tag when the
+     card is hovered, focused or has its menu open, and is always in the tab order. */
+  .os-lead-right { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; justify-items: end; column-gap: 4px; }
+  .os-lead-right > .os-lead-new { grid-area: 1 / 1; }
+  .os-lead-right > .ws-card-time { grid-area: 1 / 2; white-space: nowrap; }
+  .os-lead-right > .os-lead-menu { grid-area: 1 / 1 / 1 / 3; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; }
+  .os-lead-card:hover .os-lead-menu, .os-lead-card:focus-within .os-lead-menu, .os-lead-card:has(:global(.ws-menu)) .os-lead-menu { opacity: 1; pointer-events: auto; }
+  .os-lead-card:hover .os-lead-right > :not(.os-lead-menu), .os-lead-card:focus-within .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.ws-menu)) .os-lead-right > :not(.os-lead-menu) { visibility: hidden; }
+  .os-lead-menu :global(.hz-sess-more) { opacity: 1; width: 20px; }
+  .os-lead-card:has(:global(.ws-menu)) { position: relative; z-index: 25; }
 </style>

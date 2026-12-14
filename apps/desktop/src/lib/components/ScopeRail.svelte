@@ -424,6 +424,8 @@ async function openSession(scopeId: string, session: SessionSummary) {
 
 async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore' | 'delete') {
   menu = null;
+  // The orchestrator and the change masters are permanent: the menu does not offer these, and nothing else may do it either.
+  if (kind !== 'restore' && leadRole(session)) return;
   if (kind === 'delete' && !window.confirm(`Delete ${session.title}?`)) return;
   busyId = session.id;
   try {
@@ -608,7 +610,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
-      title={kind === 'archived' ? 'Restore, copy id or delete' : 'Open, copy id, rename, archive or delete'}
+      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id or mark as read' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
@@ -636,13 +638,17 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <Icon name="pencil" size={14} />Rename…
             </MenuItem>
           {/if}
-          <MenuItem onclick={() => sessionAction(session, 'archive')}>
-            <Icon name="archive" size={14} />Archive
+          {#if !leadRole(session)}
+            <MenuItem onclick={() => sessionAction(session, 'archive')}>
+              <Icon name="archive" size={14} />Archive
+            </MenuItem>
+          {/if}
+        {/if}
+        {#if !leadRole(session)}
+          <MenuItem danger onclick={() => sessionAction(session, 'delete')}>
+            <Icon name="trash" size={14} />Delete…
           </MenuItem>
         {/if}
-        <MenuItem danger onclick={() => sessionAction(session, 'delete')}>
-          <Icon name="trash" size={14} />Delete…
-        </MenuItem>
       </Menu>
     {/if}
   </span>
@@ -1292,6 +1298,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-list > li:not(.hz-group-lead):not(.hz-group-empty) { margin-left: 8px; }
   /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 4px; min-width: 0; }
+  /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
+  .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
   .hz-group-list.hz-cards { gap: 4px; padding: 2px 0 4px; }
   .hz-card-item { position: relative; list-style: none; min-width: 0; }
