@@ -1,5 +1,25 @@
-import { describe, expect, it } from 'vitest';
-import { clampRange, splitHighlighted, textLines } from './fileSnippet';
+import { describe, expect, it, vi } from 'vitest';
+
+const get = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ api: { get } }));
+
+import { clampRange, readSnippet, splitHighlighted, textLines } from './fileSnippet';
+
+describe('readSnippet', () => {
+  it('shows a file a session linked from its own state folder as an artifact', async () => {
+    get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/sessions/s1/linked-file')) return { content: '# Summary\nbody', binary: false, title: 'OPENSPEC SUMMARY', artifact: { id: 'a1' } };
+      throw new Error('file not found');
+    });
+    const read = await readSnippet('/api/scopes/sc1', 'files/OPENSPEC_SUMMARY.md', null, null, null, '/api/sessions/s1/linked-file');
+    expect(read).toMatchObject({ status: 'ok', lines: ['# Summary', 'body'], artifact: { title: 'OPENSPEC SUMMARY', id: 'a1' } });
+  });
+  it('still says not found when nothing has the file', async () => {
+    get.mockRejectedValue(new Error('file not found'));
+    const read = await readSnippet('/api/scopes/sc1', 'files/gone.md', null, null, null, '/api/sessions/s1/linked-file');
+    expect(read).toMatchObject({ status: 'error', message: 'File not found.' });
+  });
+});
 
 describe('clampRange', () => {
   it('takes the whole file without a range and one line without an end', () => {

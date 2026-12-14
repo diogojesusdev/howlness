@@ -57,30 +57,46 @@ export function highlightLines(lines: string[], path: string): string[] {
 }
 
 export type Snippet =
-  | { status: 'ok'; path: string; from: number; to: number; total: number; clamped: boolean; lines: string[] }
+  | { status: 'ok'; path: string; from: number; to: number; total: number; clamped: boolean; lines: string[]; artifact?: { title: string; id: string | null } }
   | { status: 'error'; path: string; message: string };
 
 const TTL_MS = 10_000;
-const cache = new Map<string, { at: number; etag: string; content: string }>();
+const cache = new Map<string, { at: number; etag: string; content: string; artifact?: { title: string; id: string | null } }>();
 
 const NOT_FOUND = /not found|ENOENT|no such|404/i;
+
+type Read = { content: string; binary: boolean; etag?: string };
 
 /**
  * Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten
  * seconds. A file that is not there is looked for in the code repos of the workspace's change (`codeFileUrl`, the
- * OpenSpec `code-file` route): a store session cites files of the repos it works on.
+ * OpenSpec `code-file` route): a store session cites files of the repos it works on. Then it is looked for among the
+ * files a session linked from its own state folder (`linkedUrl`, `/api/sessions/<id>/linked-file`): those are artifacts.
  */
-export async function readSnippet(base: string, path: string, from: number | null, to: number | null, codeFileUrl: string | null = null): Promise<Snippet> {
-  const key = `${base}\n${path}`;
+export async function readSnippet(base: string, path: string, from: number | null, to: number | null, codeFileUrl: string | null = null, linkedUrl: string | null = null): Promise<Snippet> {
+  const key = `${base}\n${path}\n${linkedUrl ?? ''}`;
   let hit = cache.get(key);
   if (!hit || Date.now() - hit.at > TTL_MS) {
+    const notFound = (error: unknown) => NOT_FOUND.test(error instanceof Error ? error.message : String(error));
     try {
-      const file = await api.get<{ content: string; binary: boolean; etag?: string }>(`${base}/file?path=${encodeURIComponent(path)}`).catch(async (error) => {
-        if (!codeFileUrl || !NOT_FOUND.test(error instanceof Error ? error.message : String(error))) throw error;
-        return api.get<{ content: string; binary: boolean; etag?: string }>(`${codeFileUrl}${codeFileUrl.includes('?') ? '&' : '?'}path=${encodeURIComponent(path)}`);
-      });
+      let artifact: { title: string; id: string | null } | undefined;
+      const file = await api.get<Read>(`${base}/file?path=${encodeURIComponent(path)}`)
+        .catch(async (error): Promise<Read> => {
+          if (!notFound(error)) throw error;
+          if (codeFileUrl) {
+            try {
+              return await api.get<Read>(`${codeFileUrl}${codeFileUrl.includes('?') ? '&' : '?'}path=${encodeURIComponent(path)}`);
+            } catch (inner) {
+              if (!notFound(inner)) throw inner;
+            }
+          }
+          if (!linkedUrl) throw error;
+          const linked = await api.get<Read & { title: string; artifact: { id: string } | null }>(`${linkedUrl}?path=${encodeURIComponent(path)}`);
+          artifact = { title: linked.title, id: linked.artifact?.id ?? null };
+          return linked;
+        });
       if (file.binary) return { status: 'error', path, message: 'Binary file: it cannot be shown.' };
-      hit = { at: Date.now(), etag: file.etag ?? '', content: file.content };
+      hit = { at: Date.now(), etag: file.etag ?? '', content: file.content, artifact };
       cache.set(key, hit);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -90,5 +106,5 @@ export async function readSnippet(base: string, path: string, from: number | nul
   const all = textLines(hit.content);
   const range = clampRange(all.length, from, to);
   if (!range) return { status: 'error', path, message: `Range past the end: the file has ${all.length} line${all.length === 1 ? '' : 's'}.` };
-  return { status: 'ok', path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to) };
+  return { status: 'ok', path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to), ...(hit.artifact ? { artifact: hit.artifact } : {}) };
 }

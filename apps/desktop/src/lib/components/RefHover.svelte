@@ -64,7 +64,7 @@
       const target = parseInternalHref(card.data.hl ?? '');
       snippet = null;
       const seq = ++snippetSeq;
-      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId)).then((read) => { if (seq === snippetSeq) snippet = read; });
+      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId), store.sessionId ? `/api/sessions/${encodeURIComponent(store.sessionId)}/linked-file` : null).then((read) => { if (seq === snippetSeq) snippet = read; });
       return;
     }
     if (!scopeId) return;
@@ -178,17 +178,19 @@
         <p class="hl-refcard-note">Add your Jira address in Settings to make this a link.</p>
       {/if}
     {:else if card.kind === 'file' && fileTarget}
+      {@const artifact = snippet?.status === 'ok' ? snippet.artifact : undefined}
       <div class="hl-refcard-head">
-        <Icon name="file-code" size={13} />
-        <span class="hl-refcard-id">{fileTarget.path.split('/').pop()}</span>
-        {#if fileTarget.from}<span class="hl-refcard-state">{fileTarget.to ? `lines ${fileTarget.from}–${fileTarget.to}` : `line ${fileTarget.from}`}</span>{/if}
+        <Icon name={artifact ? 'artifact' : 'file-code'} size={13} />
+        <span class="hl-refcard-id">{artifact?.title ?? fileTarget.path.split('/').pop()}</span>
+        {#if artifact}<span class="hl-refcard-state">artifact of this session</span>
+        {:else if fileTarget.from}<span class="hl-refcard-state">{fileTarget.to ? `lines ${fileTarget.from}–${fileTarget.to}` : `line ${fileTarget.from}`}</span>{/if}
       </div>
       <p class="hl-refcard-note">{fileTarget.path}</p>
       {#if !snippet}
         <p class="hl-refcard-text ws-faint">Loading lines…</p>
       {:else if snippet.status === 'ok'}
         <div class="hl-refcard-code"><FileSnippet {snippet} limit={SNIPPET_LINES} /></div>
-        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="file-code" size={11} />Open in Files</button>
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name={artifact ? 'artifact' : 'file-code'} size={11} />{artifact ? 'Open in Artifacts' : 'Open in Files'}</button>
       {:else}
         <p class="hl-refcard-text ws-faint">{snippet.message}</p>
       {/if}

@@ -721,6 +721,11 @@ async function main(): Promise<void> {
     .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))
     .get('/api/sessions/:id/usage', ({ params }) => sessions.usage(params.id))
     .get('/api/sessions/:id/file', ({ params, url }) => sessions.readSessionFile(params.id, url.searchParams.get('path') ?? ''))
+    .get('/api/sessions/:id/linked-file', ({ params, url }) => {
+      const found = sessions.readLinkedFile(params.id!, url.searchParams.get('path') ?? '');
+      if (!found) throw new HttpError(404, 'file not found');
+      return found;
+    })
     .get('/api/sessions/:id/artifacts', ({ params }) => ({ artifacts: sessions.artifactsOf(params.id!) }))
     // A link a session wrote to a file that is not in its folder (a Copilot session's `files/...`): kept as an artifact.
     .post('/api/sessions/:id/artifacts/recover', ({ params, body }) => {

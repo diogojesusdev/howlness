@@ -2448,6 +2448,31 @@ export class SessionHost {
     return { content: buffer.subarray(0, 400_000).toString('utf8'), truncated, binary: false };
   }
 
+  /**
+   * A relative link that points into a Copilot session's own state folder (`files/summary.md`), read without
+   * publishing it: the hover card shows it as the artifact it becomes when opened. Null when it is not there.
+   */
+  readLinkedFile(sessionId: string, wanted: string): { content: string; truncated: boolean; binary: boolean; title: string; artifact: RepoArtifact | null } | null {
+    const record = this.#records.get(sessionId);
+    if (!record?.copilotSessionId) return null;
+    const relative = String(wanted ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    if (!relative) return null;
+    let file: string;
+    try {
+      file = safeJoin(path.join(copilotHome(), 'session-state', record.copilotSessionId), relative);
+      if (!fs.statSync(file).isFile()) return null;
+    } catch {
+      return null;
+    }
+    const filename = path.basename(file);
+    const artifact = this.#artifacts.list(record.scopeId).artifacts
+      .find((item) => item.sessionId === record.id && item.filename === storedFilename(filename, filename)) ?? null;
+    const title = artifact?.title ?? (filename.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || filename);
+    const buffer = fs.readFileSync(file);
+    if (buffer.subarray(0, 4000).includes(0)) return { content: '', truncated: false, binary: true, title, artifact };
+    return { content: buffer.subarray(0, 400_000).toString('utf8'), truncated: buffer.length > 400_000, binary: false, title, artifact };
+  }
+
   /** Claims the session synchronously, so a message arriving while this run is prepared queues instead of racing it. */
   async #startRun(
     live: LiveSession,
