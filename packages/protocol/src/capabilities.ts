@@ -23,6 +23,20 @@ export const CAPABILITY_STATES: Record<CapabilityTarget, readonly string[]> = {
 /** Where in Customize the setting lives. */
 export const CAPABILITY_SECTION: Record<CapabilityTarget, 'cli' | 'skills' | 'mcp'> = { cli: 'cli', skill: 'skills', mcp: 'mcp' };
 
+/** The sections an in-app settings link can open, and the two places a setting lives. */
+export const SETTINGS_SECTIONS = ['skills', 'agents', 'mcp', 'cli'] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+export type SettingsLevel = 'app' | 'workspace';
+
+/**
+ * The link that takes the user to a setting: `howlness:settings/app/mcp/kubernetes` opens Configure on that tab with
+ * the item searched for; `howlness:settings/workspace/mcp/kubernetes` opens this workspace's Capabilities the same way.
+ * The name is optional (the tab alone), and is escaped so a name with spaces or slashes still parses.
+ */
+export function settingsHref(level: SettingsLevel, section: SettingsSection, name?: string): string {
+  return `howlness:settings/${level}/${section}${name ? `/${encodeURIComponent(name)}` : ''}`;
+}
+
 export interface CapabilityChange {
   target: CapabilityTarget;
   name: string;

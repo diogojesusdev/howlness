@@ -48,6 +48,31 @@ describe('capability summary and detail', () => {
   });
 });
 
+describe('why something is off', () => {
+  const blocked: CapabilitySnapshot = {
+    ...snapshot,
+    scopeId: 'ws-1',
+    mcp: [
+      { name: 'kubernetes', origin: 'Plugin · token-core', enabled: false, overridden: false, transport: 'copilot cli', tools: 0, disabledTools: 0, onRequest: false, offBy: 'plugin', blockedBy: 'Its plugin sets "disabled": true.' },
+      { name: 'docs', origin: 'User', enabled: false, overridden: true, transport: 'copilot cli', tools: 0, disabledTools: 0, onRequest: false, offBy: 'workspace' },
+    ],
+  };
+
+  it('says which level switched a server off, with a link that opens that setting', () => {
+    const text = capabilityDetail(blocked, 'mcp');
+    expect(text).toContain('kubernetes (Plugin · token-core, copilot cli): OFF');
+    expect(text).toContain('Its plugin sets "disabled": true.');
+    expect(text).toContain('howlness:settings/workspace/mcp/docs');
+    expect(capabilitySummary(blocked)).toContain('kubernetes off (blocked by its plugin)');
+  });
+
+  it('refuses to make a card for a server a switch cannot fix, and links the setting', () => {
+    const result = capabilityRequest({ kind: 'mcp', name: 'kubernetes', state: 'on', reason: 'Need pods.' }, blocked);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain('howlness:settings/app/mcp/kubernetes');
+  });
+});
+
 describe('request_capability', () => {
   const ask = (input: Record<string, unknown>) => capabilityRequest({ reason: 'I need to read the pods.', ...input }, snapshot);
 

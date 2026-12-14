@@ -160,9 +160,9 @@ export type ArtifactBridge = ArtifactToolHost;
 /** The skills, MCP servers, agents and CLI tools the user switches in Customize: readable, and asked for through a card. Never writable. */
 export interface CapabilityBridge {
   /** The detail of one kind (cli, skills, mcp, agents) or of all. */
-  list(kind?: string): string;
+  list(kind?: string): string | Promise<string>;
   /** Shows the user a card for a change and returns what to tell the agent; the user's click applies it. */
-  request(input: unknown): string;
+  request(input: unknown): string | Promise<string>;
 }
 
 /** My Notes: the user's private document for this scope. Read-only to agents. */
@@ -548,7 +548,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptSnippet: 'list_capabilities: what skills, MCP servers, agents and CLI tools exist and which are on, now.',
         parameters: schema({ kind: { type: 'string', enum: ['all', 'cli', 'skills', 'mcp', 'agents'], description: 'Which kind to list; default all.' } }),
         async execute(_callId: string, params: any) {
-          return text(capabilities.list(typeof params?.kind === 'string' ? params.kind : undefined));
+          return text(await capabilities.list(typeof params?.kind === 'string' ? params.kind : undefined));
         },
       },
       {
@@ -567,7 +567,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           reason: { type: 'string', description: 'One sentence: what you need it for.' },
         }, ['kind', 'name', 'state', 'reason']),
         async execute(_callId: string, params: any) {
-          return text(capabilities.request(params));
+          return text(await capabilities.request(params));
         },
       },
     );

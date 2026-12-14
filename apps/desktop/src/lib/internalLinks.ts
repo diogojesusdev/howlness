@@ -9,7 +9,8 @@ export type InternalTarget =
   | { kind: 'artifact'; id: string }
   | { kind: 'pr'; host: string | null; repo: string; number: number }
   | { kind: 'jira'; key: string }
-  | { kind: 'task'; change: string | null; id: string };
+  | { kind: 'task'; change: string | null; id: string }
+  | { kind: 'settings'; level: 'app' | 'workspace'; section: 'skills' | 'agents' | 'mcp' | 'cli'; name: string | null };
 
 export interface RefItem {
   target: InternalTarget;
@@ -36,21 +37,41 @@ export function parsePrRef(value: string): Extract<InternalTarget, { kind: 'pr' 
   return null;
 }
 
-/** `[change/]10.3`: the change is optional; the session's own change fills it in. */
+/** [change/]10.3: the change is optional; the session's own change fills it in. */
 export function parseTaskRef(value: string): Extract<InternalTarget, { kind: 'task' }> | null {
   const match = /^(?:(.+?)\/)?(\d+(?:\.\d+)*)$/.exec(value.trim());
   return match ? { kind: 'task', change: match[1] ?? null, id: match[2]! } : null;
 }
 
+/** `<app|workspace>/<skills|agents|mcp|cli>[/<name>]`: the Capabilities list a link opens, and the entry it filters to. */
+export function parseSettingsRef(value: string): Extract<InternalTarget, { kind: 'settings' }> | null {
+  const [level, section, ...rest] = value.trim().replace(/^\/+/, '').split('/');
+  if (level !== 'app' && level !== 'workspace') return null;
+  if (section !== 'skills' && section !== 'agents' && section !== 'mcp' && section !== 'cli') return null;
+  const name = rest.join('/').trim();
+  return { kind: 'settings', level, section, name: name || null };
+}
+
 /**
  * `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`, `howlness:artifact/<id>`,
- * `howlness:pr/[host/]owner/repo/21`, `howlness:jira/SPRINT-123`, `howlness:task/[change/]10.3`.
+ * `howlness:pr/[host/]owner/repo/21`, `howlness:jira/SPRINT-123`, `howlness:task/[change/]10.3`,
+ * `howlness:settings/<app|workspace>/<skills|agents|mcp|cli>[/<name>]`.
  */
 export function parseInternalHref(href: string): InternalTarget | null {
-  const match = /^howlness:(file|session|change|artifact|pr|jira|task)\/(.+)$/i.exec(String(href ?? '').trim());
+  const match = /^howlness:(file|session|change|artifact|pr|jira|task|settings)\/(.+)$/i.exec(String(href ?? '').trim());
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   let rest = match[2]!;
+  if (kind === 'settings') {
+    const parts = rest.split('/').map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
+    return parseSettingsRef(parts.join('/'));
+  }
   try {
     rest = decodeURIComponent(rest);
   } catch {
@@ -124,14 +145,19 @@ export function fileCodeHref(text: string): string | null {
 
 /**
  * One line of a `howl-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
- * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`.
+ * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`,
+ * `settings: workspace/mcp/kubernetes | label`.
  */
 export function parseRefLine(line: string): RefItem | null {
-  const match = /^\s*[-*]?\s*(file|session|change|artifact|pr|jira|task)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
+  const match = /^\s*[-*]?\s*(file|session|change|artifact|pr|jira|task|settings)\s*:\s*([^|]+?)\s*(?:\|\s*(.+?))?\s*$/i.exec(String(line ?? ''));
   if (!match) return null;
   const kind = match[1]!.toLowerCase();
   const value = match[2]!.trim();
   const label = match[3]?.trim();
+  if (kind === 'settings') {
+    const target = parseSettingsRef(value);
+    return target ? { target, label: label ?? value } : null;
+  }
   if (kind === 'pr' || kind === 'task') {
     const target = kind === 'pr' ? parsePrRef(value) : parseTaskRef(value);
     return target ? { target, label: label ?? value } : null;

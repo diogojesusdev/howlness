@@ -50,7 +50,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { findLeakedToolCalls, leakedNextSteps, mapRefs } from '@howlness/protocol';
+import { findLeakedToolCalls, leakedNextSteps, mapRefs, settingsHref } from '@howlness/protocol';
 import { normalizeNextSteps } from './next-steps.js';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
@@ -136,7 +136,7 @@ import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGo
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
-import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary } from './capabilities.js';
+import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
 import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
@@ -2593,7 +2593,7 @@ export class SessionHost {
         nextSteps: mcp,
         lead: !!leadRole(record),
         untrusted: true,
-        capabilities: mcp ? capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId)) : undefined,
+        capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
       const offSkills = scopeCopilotOff('skill', record.scopeId);
@@ -3807,7 +3807,13 @@ export class SessionHost {
     const server = mcpServerOfTool(tool, listed?.mcp.length ? listed.mcp.map((row) => row.name) : off);
     if (!server || !off.some((name) => name.toLowerCase() === server.toLowerCase())) return null;
     return `The ${server} MCP server is switched off in this workspace (Workspace settings → Capabilities): its tools are refused here. `
-      + 'Do not retry it; tell the user if the task needs it.';
+      + `Do not retry it; tell the user if the task needs it, and link them to the switch: [${server} in this workspace](${settingsHref('workspace', 'mcp', server)}).`;
+  }
+
+  /** What this session can use and whether each is on; on the Copilot backend it reads the CLI's own list, plugin blocks included. */
+  async #capabilitySnapshot(record: SessionRecord): Promise<CapabilitySnapshot> {
+    const listed = record.backend === 'copilot' ? await listCopilotCli(this.#copilot, record.cwd).catch(() => null) : null;
+    return capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId, undefined, listed);
   }
 
   async #copilotApproval(
@@ -4940,9 +4946,9 @@ export class SessionHost {
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       capabilities: {
-        list: (kind) => capabilityDetail(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), kind),
-        request: (input) => {
-          const result = capabilityRequest(input, capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId));
+        list: async (kind) => capabilityDetail(await this.#capabilitySnapshot(record), kind),
+        request: async (input) => {
+          const result = capabilityRequest(input, await this.#capabilitySnapshot(record));
           if (!result.ok) return `Not requested: ${result.error}`;
           this.#showNextSteps(record.id, [result.step]);
           return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;

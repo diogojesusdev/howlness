@@ -66,6 +66,15 @@ describe('Copilot CLI inventory', () => {
     ]);
   });
 
+  it('treats a server its plugin disables as off and says why, whatever the switch says', () => {
+    const [row] = parseMcpList(JSON.stringify({
+      mcpServers: { kubernetes: { source: 'plugin', sourcePlugin: 'token-core', command: 'npx', enabled: true, disabled: true } },
+    }));
+    expect(row.enabled).toBe(false);
+    expect(row.blockedBy).toContain('"disabled": true');
+    expect(row.blockedBy).toContain('token-core');
+  });
+
   it('reads both lists through the CLI', async () => {
     const calls: string[][] = [];
     const result = await listCopilotCli(fakeHost(calls), '/work');
@@ -99,6 +108,21 @@ describe('toggleCopilotCli', () => {
     expect(result.changed).toEqual([]);
     expect(result.failed.map((f) => f.name)).toEqual(['mine', 'ghost']);
     expect(isDisabled('skill', 'copilot', 'mine')).toBe(false);
+  });
+
+  it('does not pretend to enable a server its plugin blocks', async () => {
+    const calls: string[][] = [];
+    const host = {
+      async runCli(args: string[]) {
+        calls.push(args);
+        if (args[1] === 'list') return { code: 0, stdout: JSON.stringify({ mcpServers: { k8s: { source: 'plugin', sourcePlugin: 'p', command: 'x', enabled: true, disabled: true } } }), stderr: '' };
+        return { code: 0, stdout: 'ok', stderr: '' };
+      },
+    } as unknown as CopilotHost;
+    const result = await toggleCopilotCli(host, { kind: 'mcp', names: ['k8s'], enabled: true });
+    expect(result.changed).toEqual([]);
+    expect(result.failed[0].error).toContain('Not switched on');
+    expect(calls).not.toContainEqual(['mcp', 'enable', 'k8s']);
   });
 
   it('switches MCP servers the same way', async () => {

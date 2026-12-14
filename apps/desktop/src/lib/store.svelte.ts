@@ -134,6 +134,24 @@ class Store {
     this.configureTarget = section;
     this.tab = 'configure';
   }
+  /**
+   * A `howlness:settings` link asking a Capabilities list to show one entry: the list applies it (its filter) and
+   * clears it. `nonce` makes two links to the same entry both count.
+   */
+  settingsFocus = $state<{ section: 'skills' | 'agents' | 'mcp' | 'cli'; name: string | null; level: 'app' | 'workspace' } | null>(null);
+  /** Opens the app-wide Customize page, or this workspace's Capabilities tab, on a section and optionally one entry. */
+  openSettings(level: 'app' | 'workspace', section: 'skills' | 'agents' | 'mcp' | 'cli', name: string | null): void {
+    const scope = this.scopeId ? this.scope(this.scopeId) : null;
+    if (level === 'workspace' && scope && !scope.internal) {
+      this.settingsFocus = { section, name, level };
+      this.tab = 'workspace';
+      this.scopeSettingsSub = 'capabilities';
+      this.scopeView = 'settings';
+      return;
+    }
+    this.settingsFocus = { section, name, level: 'app' };
+    this.openCustomize(section);
+  }
   scopeView = $state<Tab>('sessions');
   /** The Workspace settings tab's subtab. */
   scopeSettingsSub = $state<'stages' | 'capabilities'>('stages');

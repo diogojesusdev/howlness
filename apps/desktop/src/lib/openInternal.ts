@@ -15,6 +15,10 @@ export function openInternal(target: InternalTarget): void {
     void openReference(target);
     return;
   }
+  if (target.kind === 'settings') {
+    store.openSettings(target.level, target.section, target.name);
+    return;
+  }
   if (target.kind === 'file') {
     void openFile(target);
     return;

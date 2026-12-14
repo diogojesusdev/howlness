@@ -16,6 +16,7 @@ import Button from '../../ui/Button.svelte';
     if (target.kind === 'pr') return `${target.repo}#${target.number}`;
     if (target.kind === 'jira') return target.key;
     if (target.kind === 'task') return `task ${target.id}`;
+    if (target.kind === 'settings') return `${target.level === 'app' ? 'Configure' : 'Workspace settings'} → ${target.section}${target.name ? ` → ${target.name}` : ''}`;
     return `change ${target.id}`;
   }
 </script>
@@ -25,7 +26,7 @@ import Button from '../../ui/Button.svelte';
   <div class="rich-refs">
     {#each items as item, index (index)}
       <Button title={item.target.kind === 'file' ? undefined : hint(item)} data-hl={item.target.kind === 'file' ? `howlness:file/${encodeURIComponent(item.target.path)}${item.target.from ? `#L${item.target.from}${item.target.to ? `-${item.target.to}` : ''}` : ''}` : undefined} onclick={() => openInternal(item.target)}>
-        <Icon name={item.target.kind === 'file' ? 'file-code' : item.target.kind === 'session' ? 'bot' : item.target.kind === 'pr' ? 'git-pull-request' : item.target.kind === 'task' ? 'list-checks' : item.target.kind === 'jira' ? 'ticket' : 'workflow'} size={12} />
+        <Icon name={item.target.kind === 'file' ? 'file-code' : item.target.kind === 'session' ? 'bot' : item.target.kind === 'pr' ? 'git-pull-request' : item.target.kind === 'task' ? 'list-checks' : item.target.kind === 'jira' ? 'ticket' : item.target.kind === 'settings' ? 'sliders' : 'workflow'} size={12} />
         {item.label}
       </Button>
     {/each}

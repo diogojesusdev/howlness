@@ -1619,7 +1619,13 @@ export interface CopilotCliResource {
   group: string;
   /** Skill folder, or the MCP server's command or URL. */
   detail: string | null;
+  /** Whether it is really on: the CLI's own switch and no plugin block. A blocked entry is never on. */
   enabled: boolean;
+  /**
+   * Why switching it on here does nothing: its plugin sets `"disabled": true` in its own `.mcp.json`, which the CLI
+   * lets win over every toggle. Present only for such an entry.
+   */
+  blockedBy?: string;
 }
 
 /** `GET /api/copilot/cli-resources`: the Copilot CLI's own inventory. */

@@ -76,14 +76,23 @@ export function parseMcpList(text: string): CopilotCliResource[] {
     const source = str(entry.source) ?? 'other';
     const command = str(entry.command);
     const args = Array.isArray(entry.args) ? entry.args.filter((a): a is string => typeof a === 'string') : [];
+    const plugin = str(entry.sourcePlugin);
+    // The CLI reports `enabled` from its own switch, but a server its definition marks `"disabled": true` never starts.
+    const blocked = entry.disabled === true;
     return {
       name,
       source,
-      group: groupLabel(source, str(entry.sourcePlugin)),
+      group: groupLabel(source, plugin),
       detail: str(entry.url) ?? (command ? [command, ...args].join(' ') : null),
-      enabled: entry.enabled !== false,
+      enabled: entry.enabled !== false && !blocked,
+      ...(blocked ? { blockedBy: blockedReason(source, plugin) } : {}),
     };
   });
+}
+
+function blockedReason(source: string, plugin: string | null): string {
+  const where = source === 'plugin' ? `the ${plugin ? `${plugin} plugin's` : 'plugin\'s'} .mcp.json` : 'its definition';
+  return `${where} sets "disabled": true, which wins over the switch: the Copilot CLI never starts it. Set it to false there and start a new session.`;
 }
 
 async function runList(host: CopilotHost, args: string[], cwd: string, parse: (text: string) => CopilotCliResource[]): Promise<CopilotCliResource[]> {
@@ -118,12 +127,17 @@ export async function toggleCopilotCli(host: CopilotHost, input: CopilotCliToggl
   const names = [...new Set(Array.isArray(input.names) ? input.names.filter((n) => typeof n === 'string' && n) : [])];
   if (names.length === 0) throw new Error('Pick at least one resource.');
   const cwd = input.cwd ?? '';
-  const known = new Set((await listCopilotCli(host, cwd))[input.kind === 'skill' ? 'skills' : 'mcp'].map((r) => r.name));
+  const listed = new Map((await listCopilotCli(host, cwd))[input.kind === 'skill' ? 'skills' : 'mcp'].map((r) => [r.name, r]));
   const result: CopilotCliToggleResult = { kind: input.kind, changed: [], failed: [] };
   const verb = input.enabled ? 'enable' : 'disable';
   for (const name of names) {
-    if (!known.has(name)) {
+    const row = listed.get(name);
+    if (!row) {
       result.failed.push({ name, error: 'The Copilot CLI does not list it.' });
+      continue;
+    }
+    if (input.enabled && row.blockedBy) {
+      result.failed.push({ name, error: `Not switched on: ${row.blockedBy}` });
       continue;
     }
     const run = await host.runCli([input.kind, verb, name], cwd || undefined);

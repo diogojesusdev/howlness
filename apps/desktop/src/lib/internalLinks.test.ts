@@ -21,6 +21,15 @@ describe('parseInternalHref', () => {
 });
 
 describe('parseRefLine', () => {
+  it('reads settings links, which the engine builds with settingsHref', () => {
+    expect(parseInternalHref('howlness:settings/workspace/mcp/kubernetes')).toEqual({ kind: 'settings', level: 'workspace', section: 'mcp', name: 'kubernetes' });
+    expect(parseInternalHref('howlness:settings/app/cli')).toEqual({ kind: 'settings', level: 'app', section: 'cli', name: null });
+    expect(parseInternalHref('howlness:settings/app/skills/my%20skill')).toMatchObject({ name: 'my skill' });
+    expect(parseInternalHref('howlness:settings/team/mcp')).toBeNull();
+    expect(parseInternalHref('howlness:settings/app/themes')).toBeNull();
+    expect(parseRefLine('settings: app/mcp/docs | Docs MCP')?.target).toEqual({ kind: 'settings', level: 'app', section: 'mcp', name: 'docs' });
+  });
+
   it('parses kind, target and label', () => {
     expect(parseRefLine('file: src/a.ts:10-40 | The handler')).toEqual({
       target: { kind: 'file', path: 'src/a.ts', from: 10, to: 40 },

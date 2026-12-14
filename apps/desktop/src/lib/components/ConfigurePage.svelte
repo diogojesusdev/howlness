@@ -15,7 +15,11 @@ let section = $state<Section>('skills');
 $effect(() => {
   if (!store.configureTarget) return;
   section = store.configureTarget;
+  view = 'copilot';
   store.configureTarget = null;
+  // Only the Copilot CLI lists take a link's entry as their filter; drop it when none is shown, so it cannot linger.
+  const focus = store.settingsFocus;
+  if (focus && !(store.backend === 'copilot' && (section === 'skills' || section === 'mcp'))) store.settingsFocus = null;
 });
 /** On the Copilot backend, Skills and MCP show the CLI's own list first, and howlness's own library second. */
 let view = $state<'copilot' | 'howlness'>('copilot');

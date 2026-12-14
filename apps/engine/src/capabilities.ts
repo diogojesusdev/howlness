@@ -6,12 +6,15 @@ import {
   capabilityLiveNow,
   describeCapabilityChange,
   isCapabilityTarget,
+  settingsHref,
   type CapabilityChange,
   type CapabilityTarget,
   type CliToolMode,
   type CliToolStatus,
   type CopilotCliResources,
   type NextStepItem,
+  type SettingsLevel,
+  type SettingsSection,
   type ScopeCapabilities,
   type ScopeCapabilityRequest,
   type ScopeCapabilityResult,
@@ -59,65 +62,138 @@ export interface CapabilitySnapshot {
     identities: string[];
     /** The identities sessions may use: the user's ticks filtered to what exists, or every one when unticked. */
     allowed: string[];
+    /** Where the mode was set, when it is not read/write: this workspace's override or the app-wide setting. */
+    setBy?: SettingsLevel;
   }>;
-  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string }>;
-  mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean }>;
+  skills: Array<{ name: string; origin: string; enabled: boolean; optIn: boolean; overridden: boolean; description: string; path: string; offBy?: OffBy }>;
+  mcp: Array<{ name: string; origin: string; enabled: boolean; overridden: boolean; transport: string; tools: number; disabledTools: number; onRequest: boolean; offBy?: OffBy; blockedBy?: string }>;
   agents: Array<{ id: string; name: string; origin: string; description: string }>;
 }
+
+/** What switched an entry off: the app-wide setting, this workspace's override, or its plugin's own definition. */
+export type OffBy = SettingsLevel | 'plugin';
+
+/** Where an off entry was switched off; a workspace override only counts when the session has a workspace. */
+const offBy = (enabled: boolean, overridden: boolean, scope: string | null): OffBy | undefined =>
+  enabled ? undefined : scope && overridden ? 'workspace' : 'app';
 
 export function capabilitySnapshot(
   cwd: string,
   cliTools: Settings['cliTools'],
   scopeId?: string | null,
   detected: CliToolStatus[] = lastDetectedTools(),
+  /** The Copilot CLI's own list: given on the Copilot backend, where it replaces howlness's scan of ~/.copilot. */
+  copilot?: CopilotCliResources | null,
 ): CapabilitySnapshot {
   const scope = scopeId ?? null;
   const seen = new Map(detected.map((tool) => [tool.id, tool]));
+  const cli = copilot && !copilot.error ? copilot : null;
+  const offHere = (kind: 'skill' | 'mcp') => new Set(scopeCopilotOff(kind, scope).map((name) => name.toLowerCase()));
+  const offSkills = offHere('skill');
+  const offMcp = offHere('mcp');
   return {
     ...(scope ? { scopeId: scope } : {}),
     cli: CLI_TOOLS.map((tool) => {
       const found = seen.get(tool.id);
       const identities = found?.identities.map((item) => item.id) ?? [];
       const selected = found?.selected ?? cliTools?.[tool.id]?.selected ?? null;
+      const mode = cliToolMode(cliTools, tool.id, scope);
+      const overridden = scopeCliMode(scope, tool.id) !== null;
       return {
         id: tool.id,
         name: tool.name,
-        mode: cliToolMode(cliTools, tool.id, scope),
+        mode,
         defaultMode: tool.defaultMode,
         installed: findBinary(tool.binary) !== null,
         // What sessions are told to use: the user's pick when it still exists, else what the CLI itself uses now.
         selected,
         identityNoun: tool.identityNoun,
-        overridden: scopeCliMode(scope, tool.id) !== null,
+        overridden,
         identities,
         allowed: resolveAllowedIdentities(cliTools?.[tool.id]?.allowed, identities, usesDefaultIdentity(tool.identityNoun) ? selected : undefined),
+        ...(mode !== 'read-write' ? { setBy: scope && overridden ? 'workspace' as const : 'app' as const } : {}),
       };
     }),
-    skills: listSkills(cwd, scope).map((skill) => ({
-      name: skill.name,
-      origin: skill.origin,
-      enabled: !skill.disabled,
-      optIn: Boolean(skill.optIn),
-      overridden: scopeOverrideValue('skill', skill.origin, skill.name, scope) !== null,
-      description: skill.description,
-      path: skill.path,
-    })),
-    mcp: listMcpServers(cwd, scope).map((server) => ({
-      name: server.name,
-      origin: server.origin,
-      enabled: server.enabled,
-      overridden: scopeOverrideValue('mcp', server.origin, server.name, scope) !== null,
-      transport: server.transport,
-      tools: server.tools.length,
-      disabledTools: server.disabledTools?.length ?? 0,
-      onRequest: Boolean(server.onRequest),
-    })),
+    skills: [
+      ...listSkills(cwd, scope).filter((skill) => !cli || skill.origin !== 'copilot').map((skill) => {
+        const overridden = scopeOverrideValue('skill', skill.origin, skill.name, scope) !== null;
+        return {
+          name: skill.name,
+          origin: skill.origin,
+          enabled: !skill.disabled,
+          optIn: Boolean(skill.optIn),
+          overridden,
+          description: skill.description,
+          path: skill.path,
+          ...(skill.disabled ? { offBy: offBy(false, overridden, scope) } : {}),
+        };
+      }),
+      ...(cli?.skills ?? []).map((skill) => {
+        const here = offSkills.has(skill.name.toLowerCase());
+        const enabled = skill.enabled && !here;
+        return {
+          name: skill.name,
+          origin: skill.group,
+          enabled,
+          optIn: false,
+          overridden: here,
+          description: skill.group,
+          path: skill.detail ?? '',
+          ...(enabled ? {} : { offBy: skill.enabled ? 'workspace' as const : 'app' as const }),
+        };
+      }),
+    ],
+    mcp: [
+      ...listMcpServers(cwd, scope).filter((server) => !cli || server.origin !== 'copilot').map((server) => {
+        const overridden = scopeOverrideValue('mcp', server.origin, server.name, scope) !== null;
+        return {
+          name: server.name,
+          origin: server.origin,
+          enabled: server.enabled,
+          overridden,
+          transport: server.transport,
+          tools: server.tools.length,
+          disabledTools: server.disabledTools?.length ?? 0,
+          onRequest: Boolean(server.onRequest),
+          ...(server.enabled ? {} : { offBy: offBy(false, overridden, scope) }),
+        };
+      }),
+      ...(cli?.mcp ?? []).map((server) => {
+        const here = offMcp.has(server.name.toLowerCase());
+        const enabled = server.enabled && !here;
+        return {
+          name: server.name,
+          origin: server.group,
+          enabled,
+          overridden: here,
+          transport: 'copilot cli',
+          tools: 0,
+          disabledTools: 0,
+          onRequest: false,
+          ...(enabled ? {} : { offBy: server.blockedBy ? 'plugin' as const : server.enabled ? 'workspace' as const : 'app' as const }),
+          ...(server.blockedBy ? { blockedBy: server.blockedBy } : {}),
+        };
+      }),
+    ],
     agents: listAgents(cwd, scope).filter((agent) => !agent.hidden && !(agent as { disabled?: boolean }).disabled)
       .map((agent) => ({ id: agent.id, name: agent.name, origin: agent.origin ?? 'builtin', description: agent.description })),
   };
 }
 
 const modeWord = (mode: string): string => (mode === 'disabled' ? 'off' : mode === 'read-write' ? 'read/write' : mode);
+
+const SECTION_OF: Record<string, SettingsSection> = { skill: 'skills', mcp: 'mcp', cli: 'cli' };
+
+/** The link to the setting that holds an entry's state: the workspace's own when it overrode it, else Configure. */
+const linkTo = (by: OffBy | SettingsLevel | undefined, kind: 'skill' | 'mcp' | 'cli', name: string, label = 'open the setting'): string =>
+  `[${label}](${settingsHref(by === 'workspace' ? 'workspace' : 'app', SECTION_OF[kind]!, name)})`;
+
+/** Why an entry is off and where to switch it, in one clause the agent can pass on to the user. */
+function whyOff(by: OffBy | undefined, kind: 'skill' | 'mcp', name: string, blockedBy?: string): string {
+  if (by === 'plugin') return `blocked by its plugin: ${blockedBy ?? 'its definition says disabled'} (see ${linkTo('plugin', kind, name, 'where it is listed')})`;
+  if (by === 'workspace') return `switched off in this workspace; switch it on: ${linkTo(by, kind, name)}`;
+  return `switched off app-wide in Configure; switch it on: ${linkTo(by, kind, name)}`;
+}
 
 /** How a session moves between the identities it may use, per kind; said only when more than one is allowed. */
 const SWITCH_HINT: Record<string, string> = {
@@ -155,7 +231,7 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   }).join('; ');
   const off = snapshot.skills.filter((skill) => !skill.enabled).map((skill) => skill.name);
   const on = snapshot.skills.length - off.length;
-  const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
+  const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : server.offBy === 'plugin' ? 'off (blocked by its plugin)' : 'off'}`).join(', ');
   const where = snapshot.scopeId
     ? 'the user can change them in Configure (app-wide) or in this workspace\'s Workspace settings → Capabilities at any time'
     : 'the user can change them in Configure at any time';
@@ -166,8 +242,8 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
     `- MCP servers: ${mcp || 'none'}.`,
     `- Agents: ${snapshot.agents.length}.`,
     canRequest
-      ? 'You cannot change these yourself. When a task needs something that is off, call request_capability: the user gets a card with the exact switch and decides.'
-      : 'You cannot change these yourself: when a task needs something that is off, tell the user which setting in Configure to switch.',
+      ? 'You cannot change these yourself. When a task needs something that is off, call request_capability: the user gets a card with the exact switch and decides. When something fails because of one, say which setting caused it and give the link list_capabilities prints for it (a howlness:settings link opens that setting).'
+      : 'You cannot change these yourself: when a task needs something that is off, say which setting caused it and give the link list_capabilities prints for it (a howlness:settings link opens that setting).',
   ].join('\n');
 }
 
@@ -183,18 +259,19 @@ export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): s
       const accounts = accountNote(tool);
       if (accounts) parts.push(accounts);
       else if (tool.selected) parts.push(`${tool.identityNoun} ${tool.selected}`);
+      if (tool.setBy && tool.mode !== 'read-write') parts.push(`set ${tool.setBy === 'workspace' ? 'in this workspace' : 'app-wide'}; change it: ${linkTo(tool.setBy, 'cli', tool.id)}`);
       lines.push(`- ${parts.join(', ')}`);
     }
   }
   if (want('skills')) {
     lines.push('Skills (on = loaded into sessions; read a skill\'s SKILL.md to use it):');
-    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.overridden ? here : ''}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)}${skill.enabled ? '' : ` [file: ${skill.path}]`}`);
+    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.overridden ? here : ''}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)}${skill.enabled ? '' : ` [file: ${skill.path}] (${whyOff(skill.offBy, 'skill', skill.name)})`}`);
   }
   if (want('mcp')) {
     lines.push('MCP servers:');
     if (!snapshot.mcp.length) lines.push('- none configured');
     for (const server of snapshot.mcp) {
-      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}${server.overridden ? here : ''}, ${server.tools} tools${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}`);
+      lines.push(`- ${server.name} (${server.origin}, ${server.transport}): ${server.enabled ? 'on' : 'OFF'}${server.overridden ? here : ''}${server.tools ? `, ${server.tools} tools` : ''}${server.disabledTools ? `, ${server.disabledTools} of them switched off` : ''}${server.onRequest ? ', attached only to sessions that ask for it' : ''}${server.enabled ? '' : ` (${whyOff(server.offBy, 'mcp', server.name, server.blockedBy)})`}`);
     }
   }
   if (want('agents')) {
@@ -244,6 +321,7 @@ export function capabilityRequest(raw: unknown, snapshot: CapabilitySnapshot): C
   const server = snapshot.mcp.find((item) => item.name === name);
   if (!server) return { ok: false, error: `no MCP server called ${name}; call list_capabilities to see them.` };
   if (server.enabled) return { ok: false, error: `the ${name} MCP server is already on.` };
+  if (server.blockedBy) return { ok: false, error: `${name} is blocked, not just off: ${server.blockedBy} A switch cannot change that; tell the user, and link ${settingsHref('app', 'mcp', name)}.` };
   return card({ target, name, state }, reason, snapshot.scopeId);
 }
 
