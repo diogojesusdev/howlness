@@ -306,7 +306,7 @@ export function orchestratorSuggestions(input: {
       { label: 'Summarize workspace specs', prompt: 'Summarize the existing specs in openspec/specs/ and the current workspace setup.', icon: 'file-text' },
       archivedCount > 0
         ? { label: 'Review recent changes', prompt: 'Summarize the most recently archived changes in this workspace.', icon: 'clock' }
-        : { label: 'Check workspace repos', prompt: 'Check which code repos are configured for this OpenSpec workspace and whether they are ready.', icon: 'git-branch' },
+        : { label: 'Check code repos', prompt: 'Read REPOS.md and tell me which code repos this OpenSpec workspace works with, and whether each one has a checkout on this machine.', icon: 'git-branch' },
     ]);
   }
 

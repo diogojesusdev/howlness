@@ -672,32 +672,34 @@ templates; the custom-stage editor's "Open file" in WebView2.
 
 ### 4.11 Target repos, Open PR and staleness per repo (as built, Phase 4.1-4.3)
 
-**Which repos — the explicit setup (redone 14 December 2026, user-directed).** The MAI port guessed the repos from
-the planning files (`proposal.md`'s "Affected repos" section, `ROUTING.md`, `REPOS.md`), and the same store could
-give a different answer on a different day. That is gone: the repos are set up, stored, and read back.
+**Which repos — per change (redone 14 December 2026, user-directed; the workspace-wide list went the same day).** The MAI
+port guessed the repos from the planning files (`proposal.md`'s "Affected repos" section, `ROUTING.md`, `REPOS.md`), and
+the same store could give a different answer on a different day. That is gone: a change's repos are stored and read
+back. There is no workspace-level list and no **Code repos** tab; a change starts with none.
 
-- **The store's list** (`OpenSpecScopeSettings.repos`, in `<dataDir>/openspec/<scopeId>.json`): the repos its
-  changes may target. The user maintains it in the workspace setup — the **Code repos** section of the OpenSpec
-  artifacts tab, and the warning copy above the change in the progress column (`WorkspaceRepos.svelte`). Each
-  entry is a local folder or a remote repo (cloned on first use), added and removed with the same picker as the
-  rail's Add (`components/RepoPicker.svelte`). While an entry is not usable (its folder is gone, the repo is not a
-  howlness workspace any more, the clone failed) the warning stays, because a change that targets it is stuck.
-  Every entry is a howlness scope and its scope id is **derived from the target** (`scopeIdOfTarget`), so a repo
-  removed and added again is the same workspace and nothing is matched by name.
-- **A change's repos** (`OpenSpecScopeSettings.changeRepos[change]`): the subset it touches, picked in the
-  change's Code row or recorded by a stage session with the **`openspec_repos`** tool (`list`, `set`, `add`,
-  `remove`; a folder path or `host/owner/name`; a target the workspace list does not have is picked for the change
-  and becomes a workspace, which the prompt tells the agent to ask about first). **Nothing picked means nowhere**:
+- **A change's repos** (`OpenSpecScopeSettings.changeRepos[change]`, in `<dataDir>/openspec/<scopeId>.json`): the
+  repos it touches, each a local folder or a remote repo (cloned on first use) and a howlness scope whose id is
+  **derived from the target** (`scopeIdOfTarget`). The user picks them in the change's Code row of the progress
+  sidebar (the same picker as the rail's Add, `components/RepoPicker.svelte`). Agents keep them up to date with the
+  **`openspec_repos`** tool (`list`, `set`, `add`, `remove`; a folder path or `host/owner/name`; a target the app does
+  not know becomes a workspace): the Propose prompt records the repos once it knows them with confidence after
+  exploring the change with the user, taking candidates from `REPOS.md` (almost always a subset of it); Apply and
+  Update change add a repo the moment it turns out the change itself must edit it, and remove one they added when it
+  is clearly no longer needed. A repo that only blocks the change, relates to it or is read does not count.
+  **Who picked** is kept: `OpenSpecScopeSettings.agentRepos[change]` lists (by `repoTargetKey`) what an agent added.
+  An agent's `set`/`remove` never drops the user's picks (the tool says so in its result); the user can remove
+  anything. Rows an agent added show an "auto" tag in the Code row. **Nothing picked means nowhere**:
   the code stages are refused (`stageNeedsRepos`: the stage's prompt uses `{target repos}` — Apply, Update change,
   Code review, Code quality, SonarQube, Local env), and once `proposal.md` exists the change says so on its own
   row (`ChangeRepos.warning`). Propose, Review and Open PR work on the store's files instead and are not gated,
-  because Propose is where the repos are discovered. A change may pick more repos later (Apply often does).
+  because Propose is where the repos are discovered.
+- **Migration:** files written before carry a workspace-wide `repos` list. When the change list is read
+  (`pruneChangeRepos`) every change without picks of its own gets that list once, and it is then dropped
+  (`legacyRepos`); changes created afterwards start empty.
 - **A plain OpenSpec root** (no `.openspec-store/store.yaml`) is its own code repo: one target (`self`), no setup,
   no worktree, sessions work in the scope folder exactly as before.
-- **`REPOS.md` is read once, when asked.** The **Use REPOS.md** button (`POST …/openspec/repos/from-repos-md`)
-  offers what it lists — local paths as folder targets, remotes as repo targets, and the names with neither named
-  back as unresolved — and the user confirms by adding them. `REPOS.local.md` still overrides the paths (the
-  tdd-workflow schema's convention). Nothing parses these files behind the user's back any more.
+- **`REPOS.md` is only a hint for agents.** The app no longer parses it; `REPOS.local.md` still overrides the paths
+  (the tdd-workflow schema's convention) for whoever reads it.
 - **Proposal.md keeps its "Affected repos" section** as a human note the Propose prompt keeps in step with the
   tool, so the change reads on its own; it decides nothing.
 
@@ -736,15 +738,12 @@ has a checkout for the change (named `owner/name`), plus the store folder while 
 repo is checked out yet. `CheckRun.sources` already carried the names; the strip now says
 "out of date · `<repo>` changed · `<time>`" when there are several places, and the tooltip names them.
 
-**API:** `GET …/openspec/repos` → `WorkspaceRepos` (`single`, `repos: WorkspaceRepo[]` with `target`, `scopeId`,
-`state` `ready | missing | error`, `cloning`, `note`; `unset`); `PUT …/openspec/repos` (`{ repos: RepoTarget[] }`)
-saves the list and adds any workspace it needs → `WorkspaceRepos`; `POST …/openspec/repos/from-repos-md` →
-`ReposMdSuggestions` (nothing is saved). `GET …/changes/:change/repos` → `ChangeRepos` (`branch`, `branchSource`,
+**API:** `GET …/changes/:change/repos` → `ChangeRepos` (`branch`, `branchSource`,
 `single`, `hasProposal`, `warning`, `store { current, host, repo, pr }`, `repos: TargetRepo[]` with `target`,
-`state` `ready | missing | no-scope | error`, `dir`, `worktree`, `current`, `changed`, `suggest`, `pr`; `missing`);
+`state` `ready | missing | no-scope | error`, `dir`, `worktree`, `current`, `changed`, `suggest`, `pr`, `agent`; `missing`);
 `PUT …/changes/:change/repos` (`{ repos: RepoTarget[] }`) saves the picks → `ChangeRepos`;
 `POST …/changes/:change/repos/prepare` → `PrepareReposResult`; `GET …/openspec/prs` → `OpenSpecPrs`. Routes live in
-`repo-routes.ts`. Both saves validate first (a folder that is gone, or a target that is not a folder or
+`repo-routes.ts`. The save validates first (a folder that is gone, or a target that is not a folder or
 `host/owner/name`, is refused before anything is written), and a change's picks for a change that is gone are
 pruned when the change list is read.
 

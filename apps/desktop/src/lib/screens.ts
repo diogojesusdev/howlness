@@ -11,7 +11,6 @@ export const screens = {
   settings: () => import('./components/SettingsPage.svelte'),
   source: () => import('./components/SourceControl.svelte'),
   retro: () => import('./openspec/OpenSpecRetro.svelte'),
-  repos: () => import('./openspec/WorkspaceRepos.svelte'),
   terminal: () => import('./components/TerminalPanel.svelte'),
   repoArtifacts: () => import('./components/RepoArtifacts.svelte'),
   notes: () => import('./components/Notes.svelte'),

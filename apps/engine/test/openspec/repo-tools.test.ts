@@ -10,9 +10,9 @@ import { copyFixture } from './fixtures.js';
 
 /**
  * `openspec_repos`: how a stage session records the code repos a change works
- * in. The store's workspace list is the user's (the tool only reads it), and a
- * change can name a folder or a repo that list does not have: the engine adds
- * the howlness workspace for it.
+ * in. There is no workspace list: a change can name any folder or repo and the
+ * engine adds the howlness workspace for it. An agent may remove what it added,
+ * never what the user picked.
  */
 let store = '';
 let scope: Scope;
@@ -20,22 +20,21 @@ let scopes: Scope[];
 let settings: RepoSettings;
 
 function memorySettings(): RepoSettings {
-  const repos = new Map<string, RepoTarget[]>();
   const changes = new Map<string, Record<string, RepoTarget[]>>();
+  const agents = new Map<string, Record<string, string[]>>();
   return {
-    repos: (scopeId) => repos.get(scopeId) ?? [],
     changeRepos: (scopeId, change) => changes.get(scopeId)?.[change] ?? [],
-    setRepos: (scopeId, value) => {
-      const next = sanitizeRepoTargets(value);
-      repos.set(scopeId, next);
-      return { repos: next };
-    },
-    setChangeRepos: (scopeId, change, value) => {
+    allChangeRepos: (scopeId) => sanitizeRepoTargets(Object.values(changes.get(scopeId) ?? {}).flat()),
+    agentRepos: (scopeId, change) => agents.get(scopeId)?.[change] ?? [],
+    setChangeRepos: (scopeId, change, value, agentKeys = []) => {
       const map = changes.get(scopeId) ?? {};
       changes.set(scopeId, map);
       const next = sanitizeRepoTargets(value);
       if (next.length) map[change] = next;
       else delete map[change];
+      const own = agents.get(scopeId) ?? {};
+      agents.set(scopeId, own);
+      own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
   };
@@ -84,23 +83,10 @@ afterEach(() => {
 });
 
 describe('the openspec_repos tool', () => {
-  it('lists an empty setup and an empty change, and says what that means', async () => {
+  it('lists an empty change and points at REPOS.md for candidates', async () => {
     const text = await bridge().repos!({ action: 'list' });
     expect(text).toContain('Change harden-auth has no code repos picked yet');
-    expect(text).toContain('The workspace has no code repos set up yet');
-  });
-
-  it('works on the workspace repos until the change picks its own', async () => {
-    const api = { kind: 'repo', host: 'github.com', repo: 'acme/api' } as const;
-    const web = { kind: 'repo', host: 'github.com', repo: 'acme/web' } as const;
-    settings.setRepos('f-store', [api, web]);
-    const text = await bridge().repos!({ action: 'list' });
-    expect(text).toContain('Change harden-auth works in:');
-    expect(text).toContain('- acme/api');
-    expect(text).toContain('- acme/web');
-    // Removing one starts the change's own pick from what it showed.
-    await bridge().repos!({ action: 'remove', repos: ['github.com/acme/web'] });
-    expect(settings.changeRepos('f-store', 'harden-auth').map(repoTargetKey)).toEqual([repoTargetKey(api)]);
+    expect(text).toContain('REPOS.md');
   });
 
   it('records a folder and a remote repo for the change, adding the workspaces they need', async () => {
@@ -110,13 +96,13 @@ describe('the openspec_repos tool', () => {
       expect(text).toContain('Change harden-auth works in:');
       expect(text).toContain(`- ${path.basename(app)}: the change has no worktree there yet`);
       expect(text).toContain('- acme/api: the change has no worktree there yet');
-      // Both are howlness workspaces now, and neither was in the store's list: the user may want them there.
       expect(scopes.map((item) => item.id)).toContain(scopeIdOfTarget({ kind: 'folder', path: app }));
       expect(scopes.some((item) => item.kind === 'repo' && item.repo === 'acme/api')).toBe(true);
-      expect(text).toMatch(/is not in the workspace's repo list/);
       expect(settings.changeRepos('f-store', 'harden-auth').map(repoTargetKey)).toEqual([
         repoTargetKey({ kind: 'folder', path: app }), repoTargetKey({ kind: 'repo', host: 'github.com', repo: 'acme/api' }),
       ]);
+      // Everything an agent adds is marked as the agent's.
+      expect(settings.agentRepos('f-store', 'harden-auth')).toHaveLength(2);
     } finally {
       fs.rmSync(app, { recursive: true, force: true });
     }
@@ -140,18 +126,27 @@ describe('the openspec_repos tool', () => {
     }
   });
 
-  it('reads the store\'s workspace list without changing it', async () => {
-    const app = tempDir('repos-tool-app-');
-    try {
-      settings.setRepos('f-store', [{ kind: 'folder', path: app }]);
-      const text = await bridge().repos!({ action: 'list' });
-      expect(text).toContain(`The workspace's code repos (the user's list, not yours to change):`);
-      expect(text).toContain(`- ${path.basename(app)} (${app})`);
-      // Listing does not pick anything, and it does not touch the workspace.
-      expect(settings.changeRepos('f-store', 'harden-auth')).toEqual([]);
-      expect(settings.repos('f-store')).toHaveLength(1);
-    } finally {
-      fs.rmSync(app, { recursive: true, force: true });
-    }
+  it('never removes a repo the user picked, but removes one it added itself', async () => {
+    const api = { kind: 'repo', host: 'github.com', repo: 'acme/api' } as const;
+    const web = { kind: 'repo', host: 'github.com', repo: 'acme/web' } as const;
+    const repos = new TargetRepos({
+      scopes: () => scopes, scope: (id) => scopes.find((item) => item.id === id) ?? null, addScope,
+      worktreePath: (item, slug) => path.join('/worktrees', item.id, slug), ensureCwd: async (item) => item.path, settings,
+    });
+    const ref = { name: 'harden-auth', dir: path.join(store, 'openspec', 'changes', 'harden-auth') };
+    // The user picks api; the agent adds web.
+    await repos.updateChange(scope, store, ref, [api]);
+    const text1 = await bridge().repos!({ action: 'add', repos: ['github.com/acme/web'] });
+    expect(text1).toContain('- acme/api [picked by the user: only they remove it]');
+    expect(text1).not.toContain('- acme/web [picked');
+    const kept = await bridge().repos!({ action: 'remove', repos: ['github.com/acme/api', 'github.com/acme/web'] });
+    expect(kept).toContain('acme/api stays: the user picked it');
+    expect(settings.changeRepos('f-store', 'harden-auth').map(repoTargetKey)).toEqual([repoTargetKey(api)]);
+    // A "set" that leaves the user's pick out still keeps it.
+    await bridge().repos!({ action: 'set', repos: ['github.com/acme/web'] });
+    expect(settings.changeRepos('f-store', 'harden-auth').map(repoTargetKey).sort()).toEqual([repoTargetKey(api), repoTargetKey(web)].sort());
+    // The user, in the panel, can drop anything.
+    await repos.updateChange(scope, store, ref, []);
+    expect(settings.changeRepos('f-store', 'harden-auth')).toEqual([]);
   });
 });

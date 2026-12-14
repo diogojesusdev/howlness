@@ -75,8 +75,8 @@ export const STAGES: StageDef[] = [
     task: 'Read what {change} is about and the specs and code it touches. If openspec/changes/{change} does not exist yet, create it (`openspec new change {change}`). '
       + 'Before writing anything, ask me every open question, and every place where the request and the code disagree: one at a time with ask_user, with choices, until all are answered. Record my answers in the change.\n'
       + 'Then write the artifacts of {change} in the order its schema asks for, up to the design (when the schema has a review, the tasks come after it).\n'
-      + 'Finally record the code repos this change touches with the `openspec_repos` tool (`action: "set"`): the ones it needs out of the workspace\'s list, '
-      + 'and any folder or repo the workspace does not have yet (ask me first). Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own.',
+      + 'Finally record the code repos this change touches with the `openspec_repos` tool (`action: "set"`), but only the ones you know with confidence, from our discussion and the code, that must be changed to implement THE CHANGE (not a repo that merely blocks it, relates to it or is read). '
+      + 'Take candidates from REPOS.md: they are almost always a subset of it. Ask me when you are unsure about a repo. Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own.',
     context: 'Its proposal, design and delta specs are in openspec/changes/{change}.',
   },
   {
@@ -99,7 +99,7 @@ export const STAGES: StageDef[] = [
   {
     name: 'Apply', step: 'Apply', kind: 'run', words: ['apply'], own: 'openspec-apply-change', tier: 'normal', branch: true,
     task: 'Apply the {tasks left} remaining tasks in tasks.md of {change}, one at a time. Tick each when done (`- [x]`) and verify it against the specs.\n'
-      + 'The code is in {target repos}. Ask me before a task that is ambiguous, and before you push.\n'
+      + 'The code is in {target repos}. Ask me before a task that is ambiguous, and before you push. If a task shows that another repo must be edited to implement the change, add it with the `openspec_repos` tool (`action: "add"`); remove a repo you added when the change no longer needs it. Only repos the change itself edits count, not ones that merely block it.\n'
       + `You are the orchestrator: you ask me questions, tick tasks.md, run git and verify. Do not write the code yourself. Delegate it to the \`${DEVELOPER_PRESET}\` agent with the task tool `
       + `(preset \`${DEVELOPER_PRESET}\`; when your task tool has no such agent, use its general coding agent), one task or one small group of related tasks per call. `
       + 'It does not see this conversation, so give it the task text, the folder to work in, the relevant specs and design, my answers so far, and what to run to test. '
@@ -109,7 +109,7 @@ export const STAGES: StageDef[] = [
   },
   {
     name: 'Update change', step: 'Apply', kind: 'run', words: ['update-change', 'update'], own: 'openspec-update-change', tier: 'normal', branch: true,
-    task: 'Update {change} with what changed: adjust the proposal, design, specs and tasks, and keep them consistent. If my notes below do not say what changed, ask me.',
+    task: 'Update {change} with what changed: adjust the proposal, design, specs and tasks, and keep them consistent, and keep the code repos of the change (`openspec_repos`) in step: add a repo that must now be edited to implement it, remove one you added that is no longer needed. If my notes below do not say what changed, ask me.',
     context: 'The proposal, design, specs and tasks are in openspec/changes/{change}.',
   },
   {

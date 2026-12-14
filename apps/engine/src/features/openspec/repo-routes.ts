@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, ReposMdSuggestions, Scope, WorkspaceRepos } from '@howlness/protocol';
+import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { changeDetail, listChanges } from './changes.js';
@@ -16,10 +16,9 @@ const BASE = '/api/scopes/:id/openspec';
 const MAX_LISTED_PRS = 30;
 
 /**
- * The target-repo routes (Phase 4.1/4.2): the store's code repos (the workspace
- * setup step), each change's picked repos with their branch state and pull
- * requests, Prepare (create the missing worktrees), and the pull request of each
- * active change for the change list.
+ * The target-repo routes (Phase 4.1/4.2): each change's picked repos with their
+ * branch state and pull requests, Prepare (create the missing worktrees), and the
+ * pull request of each active change for the change list.
  */
 export function registerRepoRoutes(server: ApiServer, deps: {
   scopes: ScopeStore;
@@ -41,24 +40,6 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   };
 
   server
-    // ---------- the store's setup ----------
-    .get(`${BASE}/repos`, ({ params }): WorkspaceRepos => {
-      const { scope } = rootOf(params.id!);
-      return deps.repos.workspace(scope);
-    })
-    .put(`${BASE}/repos`, ({ params, body }): WorkspaceRepos => {
-      const { scope } = rootOf(params.id!);
-      requireStore(scope);
-      const input = jsonBody<{ repos?: unknown }>(body);
-      const result = deps.repos.updateWorkspace(scope, input.repos ?? []);
-      deps.notify(scope.id, null);
-      return result;
-    })
-    // The prefill button: what REPOS.md lists, for the user to confirm (nothing is saved here).
-    .post(`${BASE}/repos/from-repos-md`, ({ params }): ReposMdSuggestions => {
-      const { root } = rootOf(params.id!);
-      return deps.repos.prefill(root);
-    })
     // ---------- a change's repos ----------
     .get(`${BASE}/changes/:change/repos`, async ({ params }): Promise<ChangeRepos> => {
       const { scope, root } = rootOf(params.id!);
@@ -111,8 +92,8 @@ export function registerRepoRoutes(server: ApiServer, deps: {
           for (const repo of resolved.repos) if (!repo.self && repo.dir) roots.push({ name: repo.name, scopeId: repo.scopeId, dir: repo.dir });
         }
       }
-      for (const repo of deps.repos.workspace(scope).repos) {
-        if (repo.path && !roots.some((item) => item.dir === repo.path)) roots.push({ name: repo.name, scopeId: repo.scopeId, dir: repo.path });
+      for (const repo of deps.repos.pickedRoots(scope)) {
+        if (!roots.some((item) => item.dir === repo.dir)) roots.push(repo);
       }
       const hit = findInCodeRoots(roots, wanted);
       if (!hit) throw new HttpError(404, `${wanted} was not found in the code repos of this workspace.`);

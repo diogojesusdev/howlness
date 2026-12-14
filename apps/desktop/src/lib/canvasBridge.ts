@@ -21,8 +21,7 @@ export type CanvasTab =
   | 'capabilities'
   | 'settings'
   | 'reviews'
-  | 'retro'
-  | 'repos';
+  | 'retro';
 
 export interface CanvasStoreDeps {
   app: { scopes: Scope[]; sessions: SessionSummary[] } | null;
@@ -106,7 +105,6 @@ const VALID_TABS = new Set<CanvasTab>([
   'settings',
   'reviews',
   'retro',
-  'repos',
 ]);
 
 export function isCanvasRequest(data: unknown): data is CanvasRequestMessage {

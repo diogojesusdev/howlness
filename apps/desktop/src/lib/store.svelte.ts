@@ -74,7 +74,7 @@ import { messageDraft } from './drafts.svelte';
 import { changeOf } from './openspec/changeOf';
 
 /** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
-export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'settings' | 'reviews' | 'retro' | 'repos';
+export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'settings' | 'reviews' | 'retro';
 
 /** How many quotes (conversation passages, files, line ranges) one message carries. The engine keeps the same cap. */
 export const MAX_QUOTES = 10;

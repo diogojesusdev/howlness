@@ -12,18 +12,14 @@ import {
   openPrGate,
   originOf,
   parseRemote,
-  parseReposMd,
   readBranch,
-  readRepoEntries,
   repoTarget,
   repoTargetKey,
-  reposMdSuggestions,
   sanitizeRepoTargets,
   scopeIdOfTarget,
   scopeOfTarget,
   TargetRepos,
   validBranchName,
-  workspaceReposOf,
   type RepoSettings,
 } from '../../src/features/openspec/repos.js';
 import { changeRef, StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
@@ -54,9 +50,9 @@ const scopeFor = (target: RepoTarget, label?: string): Scope => (target.kind ===
   : { id: scopeIdOfTarget(target), kind: 'repo', label: label ?? target.repo.split('/')[1]!, path: path.join('/clones', target.repo), host: target.host, repo: target.repo, addedAt: '', clone: { state: 'ready' } });
 
 /** The per-scope OpenSpec settings the repo setup writes to, in memory (the real one is a JSON file). */
-function memorySettings(): RepoSettings & { all: (scopeId: string) => { repos: RepoTarget[]; changeRepos: Record<string, RepoTarget[]> } } {
-  const repos = new Map<string, RepoTarget[]>();
+function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRepos: Record<string, RepoTarget[]> } } {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
+  const agents = new Map<string, Record<string, string[]>>();
   const mapOf = (scopeId: string) => {
     const found = changes.get(scopeId);
     if (found) return found;
@@ -65,21 +61,20 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { repos: R
     return empty;
   };
   return {
-    repos: (scopeId) => repos.get(scopeId) ?? [],
     changeRepos: (scopeId, change) => mapOf(scopeId)[change] ?? [],
-    setRepos: (scopeId, value) => {
-      const next = sanitizeRepoTargets(value);
-      repos.set(scopeId, next);
-      return { repos: next };
-    },
-    setChangeRepos: (scopeId, change, value) => {
+    allChangeRepos: (scopeId) => sanitizeRepoTargets(Object.values(mapOf(scopeId)).flat()),
+    agentRepos: (scopeId, change) => agents.get(scopeId)?.[change] ?? [],
+    setChangeRepos: (scopeId, change, value, agentKeys = []) => {
       const map = mapOf(scopeId);
       const next = sanitizeRepoTargets(value);
       if (next.length) map[change] = next;
       else delete map[change];
+      const own = agents.get(scopeId) ?? {};
+      agents.set(scopeId, own);
+      own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
-    all: (scopeId) => ({ repos: repos.get(scopeId) ?? [], changeRepos: mapOf(scopeId) }),
+    all: (scopeId) => ({ changeRepos: mapOf(scopeId) }),
   };
 }
 
@@ -123,101 +118,6 @@ describe('repo targets', () => {
     const dir = makeRepo(tempDir('origin-'), undefined, 'https://h.example/acme/specs.git');
     try {
       expect(originOf(dir)).toBe('https://h.example/acme/specs.git');
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('the one-time REPOS.md prefill', () => {
-  it('reads REPOS.md tables and bullets, and REPOS.local.md overrides the paths', () => {
-    expect(parseReposMd('# Repos\n\n| Name | Local path | Remote |\n|---|---|---|\n| fixture-app | ../fixture-app | https://github.com/acme/fixture-app |\n| `api` | n/a | |\n'))
-      .toEqual([{ name: 'fixture-app', path: '../fixture-app', remote: 'https://github.com/acme/fixture-app' }, { name: 'api', path: null, remote: null }]);
-    expect(parseReposMd('- **web**: ../web\n- api — `C:/code/api`\n- not a repo line\n')).toEqual([{ name: 'web', path: '../web', remote: null }, { name: 'api', path: 'C:/code/api', remote: null }]);
-    const store = tempDir('repos-md-');
-    try {
-      fs.writeFileSync(path.join(store, 'REPOS.md'), '| Name | Local path |\n|---|---|\n| a | ../a |\n| b | ../b |\n');
-      fs.writeFileSync(path.join(store, 'REPOS.local.md'), '| Name | Local path |\n|---|---|\n| b | D:/mine/b |\n| c | ../c |\n');
-      expect(readRepoEntries(store).map((entry) => `${entry.name}=${entry.path}`)).toEqual(['a=../a', 'b=D:/mine/b', 'c=../c']);
-    } finally {
-      fs.rmSync(store, { recursive: true, force: true });
-    }
-  });
-
-  it('turns paths into folder targets, remotes into repo targets, and names what it cannot resolve', () => {
-    const store = tempDir('repos-md-targets-');
-    try {
-      fs.writeFileSync(path.join(store, 'REPOS.md'), [
-        '| Name | Local path | Remote |',
-        '|---|---|---|',
-        `| app | ${path.join(store, 'app')} | |`,
-        '| api | n/a | https://github.com/acme/api.git |',
-        '| ghost | n/a | n/a |',
-      ].join('\n'));
-      fs.mkdirSync(path.join(store, 'app'));
-      fs.writeFileSync(path.join(store, 'REPOS.md'), [
-        '| Name | Local path | Remote |',
-        '|---|---|---|',
-        `| app | ${path.join(store, 'app')} | |`,
-        '| api | n/a | https://github.com/acme/api.git |',
-        '| ghost | n/a | n/a |',
-        '| elsewhere | ../../../not/here | |',
-      ].join('\n'));
-      const result = reposMdSuggestions(store);
-      expect(result.repos).toEqual([
-        { kind: 'folder', path: path.resolve(store, 'app') },
-        { kind: 'repo', host: 'github.com', repo: 'acme/api' },
-      ]);
-      expect(result.unresolved).toEqual(['ghost']);
-      expect(result.missing).toEqual(['elsewhere']);
-      expect(result.note).toBeNull();
-      const empty = tempDir('repos-md-empty-');
-      try {
-        expect(reposMdSuggestions(empty)).toMatchObject({ repos: [], note: /no REPOS.md/ });
-        fs.writeFileSync(path.join(empty, 'REPOS.md'), '# nothing here\n');
-        expect(reposMdSuggestions(empty).note).toMatch(/names no repo/);
-      } finally {
-        fs.rmSync(empty, { recursive: true, force: true });
-      }
-    } finally {
-      fs.rmSync(store, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('the store\'s setup as the panel sees it', () => {
-  const storeScope = (overrides: Partial<Scope> = {}): Scope => folderScope('f-store', '/store', {
-    label: 'store', openspec: { root: '/store', storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 1, cli: null }, ...overrides,
-  });
-  const target: RepoTarget = { kind: 'repo', host: 'github.com', repo: 'acme/api' };
-
-  it('is nothing to set up for a plain OpenSpec root (the folder is its own code repo)', () => {
-    const plain = folderScope('f-plain', '/code/app', { openspec: { root: '/code/app', storeId: null, schema: null, activeChanges: 1, cli: null } });
-    expect(workspaceReposOf(plain, [plain], [])).toEqual({ single: true, repos: [], unset: 0 });
-  });
-
-  it('says which repos are usable, which are gone, and which are still cloning', () => {
-    const dir = tempDir('workspace-repos-');
-    try {
-      const folder: RepoTarget = { kind: 'folder', path: dir };
-      const web = scopeFor(folder, 'web');
-      const cloning: Scope = { id: scopeIdOfTarget(target), kind: 'repo', label: 'api', path: '/clones/api', host: 'github.com', repo: 'acme/api', addedAt: '', clone: { state: 'cloning' } };
-      const broken: RepoTarget = { kind: 'repo', host: 'github.com', repo: 'acme/gone' };
-      const failed: Scope = { ...cloning, id: scopeIdOfTarget(broken), label: 'gone', repo: 'acme/gone', clone: { state: 'failed', error: 'no access' } };
-      const result = workspaceReposOf(storeScope(), [web, cloning, failed], [folder, target, broken]);
-      expect(result).toMatchObject({ single: false, unset: 2 });
-      expect(result.repos.map((row) => [row.name, row.state, row.cloning])).toEqual([
-        ['web', 'ready', false], ['api', 'missing', true], ['gone', 'error', false],
-      ]);
-      expect(result.repos[1]!.note).toMatch(/cloning github\.com\/acme\/api/);
-      expect(result.repos[2]!.note).toBe('no access');
-      // A repo that is not a howlness scope any more is still listed, with what to do about it.
-      const missing = workspaceReposOf(storeScope(), [], [target]);
-      expect(missing.repos[0]).toMatchObject({ state: 'missing', scopeId: scopeIdOfTarget(target), repo: 'acme/api' });
-      expect(missing.repos[0]!.note).toMatch(/not a howlness repo/);
-      // A folder scope that is on the disk now but gone from it: an error, not a silent miss.
-      const gone: Scope = { ...scopeFor(folder, 'web'), path: path.join(dir, 'moved-away') };
-      expect(workspaceReposOf(storeScope(), [gone], [folder]).repos[0]).toMatchObject({ state: 'error' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -351,15 +251,17 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(settings.all(storeScope.id).changeRepos).toEqual({});
   });
 
-  it('keeps the store\'s own list, adding the scopes it needs and leaving removed ones alone', () => {
-    const list = repos.updateWorkspace(storeScope, [appTarget(), { kind: 'repo', host: 'github.com', repo: 'acme/api' }]);
-    expect(list).toMatchObject({ single: false, unset: 1 });
-    expect(list.repos.map((row) => [row.name, row.state, row.cloning])).toEqual([['fixture-app', 'ready', false], ['api', 'missing', true]]);
-    expect(scopes.some((scope) => scope.kind === 'repo' && scope.repo === 'acme/api')).toBe(true);
-    // Removing the repo from the list does not remove the workspace.
-    const shorter = repos.updateWorkspace(storeScope, [appTarget()]);
-    expect(shorter.repos.map((row) => row.name)).toEqual(['fixture-app']);
-    expect(scopes.some((scope) => scope.kind === 'repo' && scope.repo === 'acme/api')).toBe(true);
+  it('marks what an agent added, keeps the user\'s picks through an agent\'s change, and lists where cited files may be', async () => {
+    await repos.updateChange(storeScope, store, await ref(), [appTarget()]);
+    let result = await repos.updateChange(storeScope, store, await ref(), [otherTarget()], 'agent');
+    expect(result.repos.map((row) => [row.name, !!row.agent])).toEqual([['fixture-app', false], [path.basename(other), true]]);
+    // The agent drops what it added; the user's pick stays.
+    result = await repos.updateChange(storeScope, store, await ref(), [], 'agent');
+    expect(result.repos.map((row) => row.name)).toEqual(['fixture-app']);
+    // The user's own change adopts nothing as an agent's.
+    result = await repos.updateChange(storeScope, store, await ref(), [appTarget(), otherTarget()]);
+    expect(result.repos.map((row) => !!row.agent)).toEqual([false, false]);
+    expect(repos.pickedRoots(storeScope).map((root) => root.dir).sort()).toEqual([path.resolve(app), path.resolve(other)].sort());
   });
 
   it('looks up the pull request of the change\'s branch in the store and in each repo', async () => {

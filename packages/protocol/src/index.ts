@@ -425,12 +425,14 @@ export interface OpenSpecScopeSettings {
   /** This workspace's model, effort and context per stage; each field overrides the global choice. */
   stageSettings?: OpenSpecStageSettings;
   /**
-   * The code repos this store's changes may target, in the order the user set them up (the workspace setup step).
-   * A plain OpenSpec root inside a code repo keeps this empty: the folder is its own target.
+   * The workspace-wide repo list of earlier versions. Read once to give the changes that existed then their own
+   * picks, then dropped: code repos belong to a change, not to the workspace.
    */
-  repos: RepoTarget[];
-  /** The repos each change targets, by change id; a change the user has not picked for keeps the key absent. */
+  legacyRepos?: RepoTarget[];
+  /** The repos each change targets, by change id; a change nobody picked for keeps the key absent. */
   changeRepos: Record<string, RepoTarget[]>;
+  /** Of `changeRepos`, the repos an agent added (by target key): an agent may drop these again, never the user's picks. */
+  agentRepos: Record<string, string[]>;
 }
 
 /**
@@ -510,6 +512,8 @@ export interface TargetRepo {
   suggest: { kind: 'folder'; path: string } | { kind: 'repo'; host: string; repo: string } | null;
   /** The pull request of the change's branch in this repo. */
   pr: PullRequest | null;
+  /** An agent added this repo (the user may still remove it; an agent may remove only these). */
+  agent?: boolean;
 }
 
 /** The code repos of a change, its branch and the store's own pull request for it. */
@@ -537,48 +541,7 @@ export interface ChangeRepos {
   missing: number;
 }
 
-/** One code repo configured for a store (the workspace setup step). */
-export interface WorkspaceRepo {
-  target: RepoTarget;
-  /** The howlness scope the target maps to (derived from it, whether or not that scope exists). */
-  scopeId: string;
-  /** What to show: the scope's label, else `owner/name` or the folder's name. */
-  name: string;
-  /**
-   * `ready`: the scope exists (and a repo scope's clone has landed); `missing`: no such scope any more, or its clone is
-   * not there; `error`: it exists but cannot be used (see `note`).
-   */
-  state: 'ready' | 'missing' | 'error';
-  /** A clone of the repo is running now. */
-  cloning: boolean;
-  path: string | null;
-  host: string | null;
-  /** `owner/name` on `host`. */
-  repo: string | null;
-  note: string | null;
-}
-
-/** GET/PUT …/openspec/repos: the store's workspace repo setup. */
-export interface WorkspaceRepos {
-  /** A plain OpenSpec root inside a code repo: it is its own target, so the setup has nothing to ask. */
-  single: boolean;
-  repos: WorkspaceRepo[];
-  /** Repos that cannot be used yet (`state !== 'ready'`). */
-  unset: number;
-}
-
-/** POST …/openspec/repos/from-repos-md: what REPOS.md proposes for the setup (nothing is saved). */
-export interface ReposMdSuggestions {
-  repos: RepoTarget[];
-  /** Names REPOS.md lists without a local path or a remote: they need the user's choice. */
-  unresolved: string[];
-  /** Names whose local path is not on this machine (any more): nothing to add for them. */
-  missing: string[];
-  /** Why the list may be empty or short (no REPOS.md, an unreadable one). */
-  note: string | null;
-}
-
-/** A change's repos take the same shape as the workspace's (the panel and the route share it). */
+/** A change's repos as the panel sends them back. */
 export interface ChangeReposPayload {
   repos: RepoTarget[];
 }

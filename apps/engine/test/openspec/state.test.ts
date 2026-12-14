@@ -27,13 +27,13 @@ describe('OpenSpecState', () => {
     expect(() => state.setTemplate('scope_a', 'Nope', 'x')).toThrow(/Unknown stage/);
 
     const again = new OpenSpecState({ dir: () => dir });
-    expect(again.get('scope_a')).toEqual({ skills: { Apply: 'my-apply', Review: '' }, templates: { Apply: 'Do {change}' }, reviewOverrides: ['harden-auth'], checkOrder: [], customStages: [], repos: [], changeRepos: {} });
-    expect(again.get('scope_b')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], repos: [], changeRepos: {} });
+    expect(again.get('scope_a')).toEqual({ skills: { Apply: 'my-apply', Review: '' }, templates: { Apply: 'Do {change}' }, reviewOverrides: ['harden-auth'], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+    expect(again.get('scope_b')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
 
     again.setSkill('scope_a', 'Apply', null);
     again.setTemplate('scope_a', 'Apply', '   ');
     again.setReviewOverride('scope_a', 'harden-auth', false);
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).toEqual({ skills: { Review: '' }, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], repos: [], changeRepos: {} });
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).toEqual({ skills: { Review: '' }, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
   });
 
   it('applies a UI patch and forgets a removed scope', () => {
@@ -59,15 +59,33 @@ describe('OpenSpecState', () => {
 
   it('drops unknown stages and wrong types from a hand-edited file', () => {
     expect(sanitizeScopeSettings({ skills: { Apply: 'a', Nope: 'b', Sync: 3 }, templates: 'x', reviewOverrides: ['c', 'c', 4, ''] }))
-      .toEqual({ skills: { Apply: 'a' }, templates: {}, reviewOverrides: ['c'], checkOrder: [], customStages: [], repos: [], changeRepos: {} });
+      .toEqual({ skills: { Apply: 'a' }, templates: {}, reviewOverrides: ['c'], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
     expect(sanitizeScopeSettings({
       repos: [{ kind: 'repo', host: 'GitHub.com', repo: 'acme/api.git' }, { kind: 'repo', host: 'github.com', repo: 'acme/api' }, { kind: 'folder' }, 'x'],
       changeRepos: { 'harden-auth': [{ kind: 'folder', path: 'C:/code/app' }], '../evil': [{ kind: 'folder', path: 'C:/x' }], 'empty-one': [] },
+      agentRepos: { 'harden-auth': ['folder:c:/code/app', 3], '../evil': ['x'] },
     })).toMatchObject({
-      repos: [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }],
+      legacyRepos: [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }],
       changeRepos: { 'harden-auth': [{ kind: 'folder', path: 'C:/code/app' }] },
+      agentRepos: { 'harden-auth': ['folder:c:/code/app'] },
     });
     fs.writeFileSync(path.join(dir, 'scope_x.json'), '{ not json');
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], repos: [], changeRepos: {} });
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+  });
+
+  it('gives each existing change the old workspace-wide repo list once, then drops it', () => {
+    fs.writeFileSync(path.join(dir, 'scope_m.json'), JSON.stringify({
+      repos: [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }],
+      changeRepos: { mine: [{ kind: 'repo', host: 'github.com', repo: 'acme/web' }] },
+    }));
+    const state = new OpenSpecState({ dir: () => dir });
+    state.pruneChangeRepos('scope_m', new Set(['mine', 'older']));
+    const after = new OpenSpecState({ dir: () => dir }).get('scope_m');
+    expect(after.legacyRepos).toBeUndefined();
+    expect(after.changeRepos.mine).toEqual([{ kind: 'repo', host: 'github.com', repo: 'acme/web' }]);
+    expect(after.changeRepos.older).toEqual([{ kind: 'repo', host: 'github.com', repo: 'acme/api' }]);
+    // A change made after the move starts with nothing.
+    state.pruneChangeRepos('scope_m', new Set(['mine', 'older', 'fresh']));
+    expect(state.changeRepos('scope_m', 'fresh')).toEqual([]);
   });
 });

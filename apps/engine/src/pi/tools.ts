@@ -786,16 +786,16 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'openspec_repos',
         label: 'OpenSpec code repos',
         description:
-          'The code repos an OpenSpec change works in, which decide where its code stages run. Every change picks its own: the store\'s '
-          + 'workspace list is the user\'s (read it here, do not change it), and a change can also name a folder or a repo that list does not have. '
-          + "`action: 'list'` shows both. `'set'` replaces the change's repos, `'add'` adds, `'remove'` drops; a folder is a full path, a repo is "
-          + 'host/owner/name (or owner/name on the store\'s host). The repos a change works in belong to the change, not to a plan file: after '
-          + 'Propose (and when Apply finds a new one) record them here so the Code row, the worktrees and the code checks agree.',
+          'The code repos an OpenSpec change works in, which decide where its code stages run and what the Code row of the progress sidebar shows. '
+          + 'Each change owns its repos; there is no workspace list. `action: \'list\'` shows them. `\'set\'` replaces the change\'s repos, `\'add\'` adds, '
+          + '`\'remove\'` drops; a folder is a full path, a repo is host/owner/name (or owner/name on the store\'s host). Repos the user picked stay: '
+          + 'you can only remove the ones you added. Keep the list true to the change as you learn more, so the Code row, the worktrees and the code checks agree.',
         promptSnippet: 'openspec_repos: the code repos a change works in (list, or set/add/remove them).',
         promptGuidelines: [
-          'After Propose, record the repos the change touches with action "set" (the whole list), taken from the workspace list. Never leave it empty when the change needs code.',
-          'Ask the user before you add a repo or folder the workspace list does not have. If the user names one, pass it to action "add".',
-          'Proposal.md keeps its "Affected repos" section for the change to read on its own: keep it in step with this list.',
+          'Take candidates from REPOS.md (and REPOS.local.md) at the store root: the repos a change touches are almost always a subset of it.',
+          'Record repos only when you know with confidence, after exploring the change with the user, that the repo itself must be changed to implement THE CHANGE. Do not add a repo only because it blocks the change, is related, or is merely read.',
+          'Use "add" the moment a repo turns out to need its own edits (Propose, Apply, or any stage), and "remove" a repo you added when it is clearly no longer needed. Never leave the list empty when the change needs code.',
+          'Ask the user before you add a repo you are unsure about. Proposal.md keeps its "Affected repos" section for the change to read on its own: keep it in step with this list.',
         ],
         parameters: schema({
           action: { type: 'string', enum: ['list', 'set', 'add', 'remove'], description: '"list" (default) reads them; the others change the change\'s repos.' },

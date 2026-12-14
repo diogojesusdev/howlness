@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, ReposMdSuggestions, Scope, SessionSummary, WorkspaceRepos } from '@howlness/protocol';
+import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
  * Code repos on a booted engine (OpenSpec Phase 4.1-4.3, made explicit on 14
- * December 2026): the store's workspace repo list is set up through the route,
- * each change picks from it, Prepare makes the change's worktree on the branch
+ * December 2026): each change picks its own repos through the route (there is no
+ * workspace list), Prepare makes the change's worktree on the branch
  * clarify.md records, Apply hears where it is, and the PR chips come from a
  * fake gh. Nothing is read out of proposal.md to decide any of it.
  */
@@ -72,9 +72,7 @@ describe('OpenSpec target repos (engine)', () => {
     else process.env.HOWLNESS_GH_STUB = ghStub;
   });
 
-  it('sets up the store\'s repos, and refuses the code stages of a change that has none', async () => {
-    const empty = await harness.api<WorkspaceRepos>('GET', `${base()}/repos`);
-    expect(empty).toEqual({ single: false, repos: [], unset: 0 });
+  it('refuses the code stages of a change that has no repos picked', async () => {
     // Nothing picked for the change yet: the proposal exists, so the Code row warns and Apply is closed.
     const before = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
     expect(before).toMatchObject({ change: 'harden-auth', branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0 });
@@ -83,15 +81,8 @@ describe('OpenSpec target repos (engine)', () => {
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
     expect(detail.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false, waitText: before.warning });
     await expect(harness.api('POST', `${base()}/changes/harden-auth/stages/Apply`, {})).rejects.toThrow(/Apply cannot start yet/);
-
-    // The setup step: the store's list takes a local folder, and it is a howlness folder from then on.
-    const list = await harness.api<WorkspaceRepos>('PUT', `${base()}/repos`, { repos: [{ kind: 'folder', path: app }] });
-    expect(list.repos).toEqual([expect.objectContaining({ name: path.basename(app), state: 'ready', path: app, scopeId: appScope.id })]);
-    expect(list.unset).toBe(0);
-    const prefill = await harness.api<ReposMdSuggestions>('POST', `${base()}/repos/from-repos-md`, {});
-    expect(prefill.repos).toEqual([{ kind: 'folder', path: path.resolve(app) }]);
-    expect(prefill.missing).toEqual([]);
-    expect(prefill.note).toBeNull();
+    // The workspace-wide repo list is gone with its routes.
+    await expect(harness.api('GET', `${base()}/repos`)).rejects.toThrow();
   });
 
   it('takes the change\'s picks, with the branch from clarify.md and the store\'s pull request', async () => {

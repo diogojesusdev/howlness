@@ -276,7 +276,7 @@ describe('changeMasterSuggestions', () => {
 describe('orchestratorSuggestions', () => {
   it('guides starting a new change when no active changes exist', () => {
     const empty = orchestratorSuggestions({ changes: [], archivedCount: 0, sessions: [] });
-    expect(empty.map((item) => item.label)).toEqual(['Start a new change', 'Summarize workspace specs', 'Check workspace repos']);
+    expect(empty.map((item) => item.label)).toEqual(['Start a new change', 'Summarize workspace specs', 'Check code repos']);
 
     const withHistory = orchestratorSuggestions({ changes: [], archivedCount: 2, sessions: [] });
     expect(withHistory[2]?.label).toBe('Review recent changes');
