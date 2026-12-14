@@ -16,6 +16,11 @@ import ResourceActions from './ResourceActions.svelte';
 import ImportReview from './ImportReview.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import ResourceFilter from './ResourceFilter.svelte';
+import ResourceItem from './ResourceItem.svelte';
+import ResourceTabs from './ResourceTabs.svelte';
+import { activeTab, matches } from '../resourceFilter';
 import { loadSubtab, saveSubtab } from '../subtab-store';
 
 let {
@@ -35,11 +40,15 @@ let {
 
 type ToolsMode = 'all' | 'only' | 'none';
 
+let query = $state('');
+const filtering = $derived(query.trim() !== '');
+const visible = $derived(filtering ? servers.filter((server) => matches(query, server.name, server.summary, server.transport, server.source)) : servers);
+const visiblePresets = $derived(filtering ? store.mcpPresets.filter((preset) => matches(query, preset.name, preset.id, preset.description)) : store.mcpPresets);
 const groups = $derived([
   { origin: 'project' as const, label: 'Current Session Workspace', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
   { origin: 'user' as const, label: 'Your library', note: 'Stored in your howlness data folder and shared by every folder.' },
   { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot folder was not found on this machine.' },
-].map((group) => ({ ...group, items: servers.filter((server) => server.origin === group.origin) })).filter((group) => group.items.length > 0));
+].map((group) => ({ ...group, items: visible.filter((server) => server.origin === group.origin), total: servers.filter((server) => server.origin === group.origin).length })).filter((group) => group.total > 0));
 
 let editing = $state<McpServerInfo | null>(null);
 let creating = $state(false);
@@ -73,10 +82,10 @@ let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
 let chosen = $state(loadSubtab('mcp'));
 const subtabs = $derived([
-  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Howlness', count: store.mcpPresets.length }] : []),
+  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Howlness', count: visiblePresets.length }] : []),
   ...groups.map((g) => ({ id: g.origin as string, label: g.label, count: g.items.length })),
 ]);
-const activeId = $derived(subtabs.find((t) => t.id === chosen)?.id ?? subtabs[0]?.id ?? '');
+const activeId = $derived(activeTab(subtabs, chosen, filtering));
 function pick(id: string): void { chosen = id; saveSubtab('mcp', id); }
 
 async function installPreset(preset: McpPresetInfo): Promise<void> {
@@ -455,114 +464,92 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
 <Card as="section" class="mcp" aria-label="MCP servers" icon="plug" title="MCP servers">
   {#snippet actions()}
-<Chip variant="count">{servers.length}</Chip>
+    <Chip variant="count">{filtering ? `${visible.length}/${servers.length}` : servers.length}</Chip>
+    <ResourceFilter bind:value={query} noun="MCP servers" />
+    <span class="grow"></span>
     {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
-    <Button disabled={busy || testing} onclick={() => onChanged()}>
-      <Icon name="rotate-cw" size={12} /> Refresh
-    </Button>
-    <Button disabled={busy || testing} onclick={startImport}>
+    <IconButton icon="rotate-cw" label="Read the MCP servers again" disabled={busy || testing} onclick={() => onChanged()} />
+    <Button disabled={busy || testing} pressed={importOpen} onclick={startImport}>
       <Icon name="arrow-down" size={12} /> Import JSON
     </Button>
     <Button variant="primary" disabled={busy || testing} onclick={startNew}>
       <Icon name="plus" size={13} /> Add
     </Button>
-{/snippet}
-  <p class="ws-faint small mcp-blurb">
-    Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same <code>mcpServers</code> format as GitHub Copilot. Tools appear as <code>mcp__server__tool</code> and go through the approval gate; changes apply to new sessions.
+  {/snippet}
+  <p class="ws-faint small mcp-blurb" title="Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same mcpServers format as GitHub Copilot. Tools appear as mcp__server__tool and go through the approval gate; changes apply to new sessions.">
+    Tools from local (stdio) or remote (HTTP) MCP servers, in the <code>mcpServers</code> format of GitHub Copilot. They go through the approval gate; changes apply to new sessions.
   </p>
 
   {#if errors.length}
     <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> {errors.join(' · ')}</div>
   {/if}
 
-  {#if subtabs.length > 1}
-    <div class="subtabs" role="tablist" aria-label="MCP server source">
-      {#each subtabs as tab (tab.id)}
-        <Tab variant="sub" selected={activeId === tab.id} role="tab" aria-selected={activeId === tab.id} onclick={() => pick(tab.id)}>
-          {tab.label} <span class="subtab-count">{tab.count}</span>
-        </Tab>
+  <ResourceTabs tabs={subtabs} active={activeId} {filtering} label="MCP server source" onpick={pick} />
+
+  {#if store.mcpPresets.length && activeId === 'presets'}
+    <div class="mcp-group-head"><span class="mcp-group-name">Howlness</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
+    <div class="rg">
+      {#each visiblePresets as preset (preset.id)}
+        <ResourceItem name={preset.name} desc={preset.unavailable ?? preset.description} title={`Attached only to sessions whose preset or OpenSpec stage lists ${preset.id}${preset.disabledTools.length ? `. Disabled tools: ${preset.disabledTools.join(', ')}` : ''}`}>
+          {#snippet badges()}
+            <span class="ri-badge">{preset.version}</span>
+            {#if preset.configured}<span class="ri-badge ok">configured</span>{:else if preset.installed}<span class="ri-badge">installed</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
+              {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
+              {preset.configured ? 'Reinstall' : 'Install'}
+            </Button>
+          {/snippet}
+        </ResourceItem>
       {/each}
     </div>
   {/if}
 
-  {#if store.mcpPresets.length && activeId === 'presets'}
-    <div class="mcp-group">
-      <div class="mcp-group-head"><span class="mcp-group-name">Howlness</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
-      <div class="mcp-items">
-        {#each store.mcpPresets as preset (preset.id)}
-          <div class="mcp-item mcp-preset">
-            <div class="mcp-item-main">
-              <span class="mcp-item-name">
-                {preset.name}
-                <span class="origin-badge">{preset.version}</span>
-                {#if preset.configured}<span class="origin-badge">configured</span>{:else if preset.installed}<span class="origin-badge">installed</span>{/if}
-              </span>
-              <span class="mcp-item-meta">{preset.unavailable ?? preset.description}</span>
-              {#if preset.disabledTools.length}
-                <span class="mcp-item-meta">Disabled tools: <code>{preset.disabledTools.join(', ')}</code></span>
-              {/if}
-              <span class="mcp-item-meta">Attached only to sessions whose preset or OpenSpec stage lists <code>{preset.id}</code>.</span>
-            </div>
-            <div class="mcp-item-actions">
-              <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
-                {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
-                {preset.configured ? 'Reinstall' : 'Install and configure'}
-              </Button>
-            </div>
-          </div>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
   {#each groups.filter((g) => g.origin === activeId) as group (group.origin)}
-    <div class="mcp-group">
-      <GroupBar
-        kind="mcp"
-        origin={group.origin}
-        label={group.label}
-        note={group.note}
-        total={group.items.length}
-        off={group.items.filter((entry) => !entry.enabled).length}
-        confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in the current session workspace? Each one starts the program its entry names, and counts as trusted.' : ''} />
-      <div class="mcp-items">
-        {#each group.items as server (server.name)}
-          <div class="mcp-item" class:on={editing?.name === server.name}>
-            <button type="button" class="mcp-item-main" onclick={() => edit(server)}>
-              <span class="mcp-item-name">
-                {server.name}
-                <span class="origin-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
-                {#if server.origin !== 'user' && !server.trusted}<span class="origin-badge warn">not trusted</span>{/if}
-                {#if server.disabled}<span class="origin-badge warn">off</span>{/if}
-                {#if server.onRequest}<span class="origin-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
-              </span>
-              <span class="mcp-item-summary" title={server.summary}>{server.summary}</span>
-              <span class="mcp-item-meta">{server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · {server.exposure}</span>
-            </button>
-            <div class="mcp-item-actions">
-              <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }} />
-              {#if server.origin !== 'user' && !server.trusted}
-                <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
-                  <Icon name="shield-check" size={12} /> Trust
-                </Button>
-              {:else}
-                <Button size="sm" title={server.enabled ? 'Disable' : 'Enable'} onclick={() => toggle(server)}>
-                  <Icon name={server.enabled ? 'check' : 'circle-slash'} size={12} /> {server.enabled ? 'On' : 'Off'}
-                </Button>
-              {/if}
-              <Button variant="danger" size="sm" title="Delete" aria-label={`Delete ${server.name}`} onclick={() => removeServer(server)}>
-                <Icon name="trash" size={12} />
+    <GroupBar
+      kind="mcp"
+      origin={group.origin}
+      label={group.label}
+      note={group.note}
+      total={group.items.length}
+      off={group.items.filter((entry) => !entry.enabled).length}
+      filtered={filtering}
+      confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in the current session workspace? Each one starts the program its entry names, and counts as trusted.' : ''} />
+    <div class="rg">
+      {#each group.items as server (server.name)}
+        <ResourceItem name={server.name} desc={server.summary} mono selected={editing?.name === server.name} off={server.disabled}
+          title={`${server.summary}\n${server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · ${server.exposure}`}
+          onopen={() => edit(server)}>
+          {#snippet badges()}
+            <span class="ri-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
+            {#if server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">not trusted</span>{/if}
+            {#if server.disabled}<span class="ri-badge warn">off</span>{/if}
+            {#if server.onRequest}<span class="ri-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }} />
+            {#if server.origin !== 'user' && !server.trusted}
+              <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
+                <Icon name="shield-check" size={12} /> Trust
               </Button>
-            </div>
-          </div>
-          {#if editing?.name === server.name}{@render editor()}{/if}
-        {/each}
-      </div>
+            {:else}
+              <Button size="sm" title={server.enabled ? 'Disable' : 'Enable'} pressed={server.enabled} onclick={() => toggle(server)}>
+                <Icon name={server.enabled ? 'check' : 'circle-slash'} size={12} /> {server.enabled ? 'On' : 'Off'}
+              </Button>
+            {/if}
+            <IconButton icon="trash" label={`Delete ${server.name}`} onclick={() => removeServer(server)} />
+          {/snippet}
+        </ResourceItem>
+        {#if editing?.name === server.name}<div class="rs-span">{@render editor()}</div>{/if}
+      {/each}
     </div>
+    {#if filtering && group.items.length === 0}<p class="ws-faint small">Nothing here matches &ldquo;{query.trim()}&rdquo;.</p>{/if}
   {/each}
-
   {#if servers.length === 0}
     <p class="ws-faint small">No MCP servers here yet. Add one, import a GitHub <code>mcpServers</code> block, or drop a <code>.mcp.json</code> in the folder.</p>
+  {:else if filtering && visible.length === 0 && visiblePresets.length === 0}
+    <p class="ws-faint small">No MCP server matches &ldquo;{query.trim()}&rdquo;.</p>
   {/if}
 
   {#if creating}{@render editor()}{/if}
@@ -612,33 +599,19 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 </Card>
 
 <style>
-  :global(.mcp) { display: grid; gap: 8px; }
-  .mcp-blurb { margin: 0; }
-  .mcp-copilot-import { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  :global(.mcp) { display: grid; gap: 5px; }
+  .mcp-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.mcp .grow) { flex: 1; }
   .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
   .chip-x { all: unset; cursor: pointer; margin-left: 4px; color: var(--muted); }
   .chip-x:hover { color: var(--text); }
-  .mcp-group { margin-top: 6px; display: grid; gap: 4px; }
-  .mcp-group-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .mcp-group-head { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .mcp-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
-  .mcp-items { display: grid; gap: 4px; }
-  .mcp-item { display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); background: var(--panel); padding: 6px 8px; }
-  .mcp-item.on { border-color: var(--primary); background: #2a2413; }
-  .mcp-item-main { flex: 1; min-width: 0; display: grid; gap: 2px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 0; }
-  .mcp-item-name { display: flex; gap: 7px; align-items: baseline; font-weight: 600; }
-  .mcp-item-summary { color: var(--muted); font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mcp-item-meta { color: var(--faint); font-size: 11px; }
-  .mcp-item-actions { display: flex; gap: 4px; align-items: center; }
-  .mcp-preset .mcp-item-main { cursor: default; }
   .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
-  .origin-badge.warn { color: var(--warn); border-color: rgba(201, 150, 46, 0.6); }
-  .mcp-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
+  .mcp-editor { display: grid; gap: 6px; border: 1px solid var(--border-strong); padding: 8px; }
   .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
-  .mcp-grid { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+  .mcp-grid { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .mcp-grid :global(.hl-field) { flex: 1; min-width: 200px; }
   .mcp-check { display: inline-flex; gap: 6px; align-items: center; align-self: center; font-size: 12px; }
   .mcp-editor-actions { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
-  .mcp-test { border: 1px solid var(--border); padding: 6px 8px; display: grid; gap: 5px; font: 11.5px var(--mono); color: var(--warn); white-space: pre-wrap; }
-  .mcp-test.ok { color: var(--ok, #9ece6a); }
-  .mcp-test :global(.hl-chip) { color: var(--text); }
 </style>

@@ -99,8 +99,8 @@ const modeHint = (tool: CliToolStatus) => MODES.find((item) => item.id === tool.
 onMount(() => void load());
 </script>
 
-<div class="cli">
-  <p class="ws-faint small cli-blurb">
+<div class="cli-tools">
+  <p class="ws-faint small cli-blurb" title="Programs sessions can run in their shell instead of an MCP server: nothing is added to the prompt, and each tool's mode is enforced on every command, whatever a session's approval mode is. Howlness stores no credentials; it uses what each CLI already has.">
     Programs sessions can run in their shell instead of an MCP server: nothing is added to the prompt, and each tool's mode below is
     enforced on every command, whatever a session's approval mode is. Howlness stores no credentials; it uses what each CLI already has.
   </p>
@@ -111,6 +111,7 @@ onMount(() => void load());
     <Card variant="empty">Could not read the CLI tools: {failed}</Card>
   {/if}
 
+  <div class="cli-cards">
   {#each tools as tool (tool.id)}
     {@const job = installs[tool.id]}
     <Card as="section" title={tool.name} icon="terminal" aria-label={`${tool.name} CLI tool`}>
@@ -190,12 +191,14 @@ onMount(() => void load());
       </div>
     </Card>
   {/each}
+  </div>
 </div>
 
 <style>
-  .cli { display: grid; gap: 10px; }
-  .cli-blurb { margin: 0; }
-  .cli-body { display: grid; gap: 6px; }
+  .cli-tools { display: grid; gap: 6px; }
+  .cli-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 6px; align-items: start; }
+  .cli-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cli-body { display: grid; gap: 4px; }
   .cli-modes { display: flex; gap: 4px; flex-wrap: wrap; }
   .cli-default { opacity: .6; }
   .cli-accounts { display: grid; gap: 4px; }

@@ -80,10 +80,10 @@ onMount(() => {
   {/if}
 {/snippet}
 
-<div class="hl-scroll configure" style="padding:12px;display:grid;gap:12px;max-width:980px;margin:0 auto;align-content:start">
+<div class="hl-scroll configure" style="padding:8px 10px;width:100%;box-sizing:border-box;display:grid;gap:6px;max-width:1280px;margin:0 auto;align-content:start">
   <header class="configure-head">
     <h2><Icon name="wrench" size={16} /> Configure</h2>
-    <span class="ws-faint small">Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its Workspace settings → Capabilities.</span>
+    <span class="ws-faint small configure-sub" title="Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its Workspace settings → Capabilities.">What sessions can use. Changes apply to new sessions; a workspace can override them in Workspace settings → Capabilities.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}
       <Chip tone="ok" title="As listed by the Copilot CLI">
@@ -125,9 +125,8 @@ onMount(() => {
     {/if}
   {:else if section === 'agents'}
     {#if copilotMode}
-      <p class="ws-faint small configure-note">
-        The Copilot CLI has no per-agent switch, so agents are managed here: Off hides one from howlness's agent list (the CLI's own
-        <code>/agent</code> list is not changed).
+      <p class="ws-faint small configure-note" title="The Copilot CLI has no per-agent switch, so agents are managed here: Off hides one from howlness's agent list (the CLI's own /agent list is not changed).">
+        The Copilot CLI has no per-agent switch: Off hides an agent from howlness's list only (the CLI's <code>/agent</code> list is unchanged).
       </p>
     {/if}
     <Library
@@ -157,8 +156,13 @@ onMount(() => {
 </div>
 
 <style>
-  .configure-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-  .configure-head h2 { margin: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 15px; }
+  .configure-head { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .configure-head h2 { margin: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+  .configure-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .configure-spacer { flex: 1; }
-  .configure-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+  .configure-note { margin: 0; }
+  .configure-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
+  .configure-tabs :global(.hl-tab) { padding-top: 5px; padding-bottom: 5px; }
+  .configure :global(.subtabs) { margin-bottom: 0; }
+  .configure :global(.subtabs .subtab) { padding: 4px 10px; font-size: 12px; border-bottom-width: 2px; }
 </style>

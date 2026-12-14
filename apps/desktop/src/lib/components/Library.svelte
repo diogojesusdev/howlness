@@ -15,6 +15,11 @@ import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
+import ResourceFilter from './ResourceFilter.svelte';
+import ResourceItem from './ResourceItem.svelte';
+import ResourceTabs from './ResourceTabs.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import { activeTab, matches } from '../resourceFilter';
 import { loadSubtab, saveSubtab } from '../subtab-store';
 
 export interface LibraryItem {
@@ -56,15 +61,32 @@ let {
 } = $props();
 
 const base = $derived(kind === 'skill' ? '/api/skills' : '/api/agents');
-const groups = $derived([
+let query = $state('');
+const filtering = $derived(query.trim() !== '');
+const visible = $derived(filtering ? items.filter((item) => matches(query, item.name, item.id, item.description, item.source)) : items);
+const defs = $derived([
   { origin: 'project' as const, label: 'Current Session Workspace', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
   { origin: 'user' as const, label: 'Your library', note: kind === 'skill' ? 'Installed or written by you, plus the skills already in ~/.agents/skills.' : 'Installed or written by you.' },
   { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
   { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on, except the CLI skills (kubernetes, aws, github), which start off. Editing one keeps your copy; revert restores the embedded version.' },
-].map((group) => ({ ...group, items: items.filter((item) => item.origin === group.origin) })).filter((group) => group.items.length > 0));
+]);
+/** Every source that has resources, each counting what the filter keeps. */
+const tabs = $derived(defs
+  .filter((def) => items.some((item) => item.origin === def.origin))
+  .map((def) => ({ id: def.origin as string, label: def.label, count: visible.filter((item) => item.origin === def.origin).length })));
 
 let chosen = $state(loadSubtab(kind));
-const activeGroup = $derived(groups.find((g) => g.origin === chosen) ?? groups[0]);
+const activeId = $derived(activeTab(tabs, chosen, filtering));
+const activeGroup = $derived.by(() => {
+  const def = defs.find((entry) => entry.origin === activeId);
+  return def ? { ...def, items: visible.filter((item) => item.origin === def.origin), total: items.filter((item) => item.origin === def.origin).length } : null;
+});
+/** The source most rows of the open group share: a row says where it is from only when it differs (a plugin among personal ones). */
+const dominantSource = $derived.by(() => {
+  const counts = new Map<string, number>();
+  for (const item of activeGroup?.items ?? []) counts.set(item.source, (counts.get(item.source) ?? 0) + 1);
+  return [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? '';
+});
 function pick(origin: string): void { chosen = origin; saveSubtab(kind, origin); }
 
 const resourceKind = $derived(kind === 'skill' ? 'skill' as const : 'agent' as const);
@@ -78,13 +100,7 @@ let target = $state<'user' | 'project'>('user');
 let installing = $state(false);
 let uploading = $state(false);
 let working = $state<string | null>(null);
-
-function originLabel(origin: AssetOrigin, overridesBuiltin?: boolean): string {
-  if (origin === 'builtin') return 'howlness';
-  if (origin === 'project') return 'current session workspace';
-  if (origin === 'copilot') return 'copilot';
-  return overridesBuiltin ? 'your copy of howlness' : 'your library';
-}
+let installOpen = $state(false);
 
 async function open(item: LibraryItem): Promise<void> {
   if (editing?.id === item.id) { editing = null; return; }
@@ -262,119 +278,98 @@ async function install(overwrite = false): Promise<void> {
 {/snippet}
 
 <Card as="section" class="library" aria-label={title}>
-  <header class="ws-group-head">
+  <header class="ws-group-head library-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
-    <Chip variant="count">{items.length}</Chip>
+    <Chip variant="count">{filtering ? `${visible.length}/${items.length}` : items.length}</Chip>
+    <ResourceFilter bind:value={query} noun={`${kind}s`} />
+    <span class="grow"></span>
     {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />{/if}
-    <Button disabled={installing || saving} onclick={() => onChanged()}>
-      <Icon name="rotate-cw" size={12} /> Refresh
+    <IconButton icon="rotate-cw" label={`Read the ${kind}s again`} disabled={installing || saving} onclick={() => onChanged()} />
+    <Button disabled={installing || saving} pressed={installOpen} onclick={() => (installOpen = !installOpen)} title={`A GitHub link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file'}. Only github.com is accepted.`}>
+      <Icon name="arrow-down" size={12} /> Install
     </Button>
-    <Button disabled={installing || saving} onclick={() => (uploading = !uploading)}>
+    <Button disabled={installing || saving} pressed={uploading} onclick={() => (uploading = !uploading)}>
       <Icon name="upload" size={12} /> Upload
     </Button>
     <Button variant="primary" disabled={installing || saving} onclick={startNew}>
       <Icon name="plus" size={13} /> New
     </Button>
   </header>
-  <p class="ws-faint small library-blurb">{blurb}</p>
+  <p class="ws-faint small library-blurb" title={blurb}>{blurb}</p>
 
   {#if uploading}
     <BulkUpload {kind} {cwd} {projectCwd} onDone={() => onChanged()} onCancel={() => (uploading = false)} />
   {/if}
 
-  <div class="library-install">
-    <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
-    <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
-    <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
-      {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
-      {installing ? 'Installing…' : 'Install'}
-    </Button>
-  </div>
-  <small class="ws-faint">A GitHub link to a <code>{kind === 'skill' ? 'SKILL.md' : '.agent.md'}</code> file{kind === 'skill' ? ' or a skill folder' : ''}. Only github.com is accepted.</small>
-
-  {#if groups.length > 1}
-    <div class="subtabs" role="tablist" aria-label={`${title} source`}>
-      {#each groups as group (group.origin)}
-        <Tab variant="sub" selected={activeGroup?.origin === group.origin} role="tab" aria-selected={activeGroup?.origin === group.origin} onclick={() => pick(group.origin)}>
-          {group.label} <span class="subtab-count">{group.items.length}</span>
-        </Tab>
-      {/each}
+  {#if installOpen}
+    <div class="library-install">
+      <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
+      <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
+      <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
+        {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
+        {installing ? 'Installing…' : 'Install'}
+      </Button>
     </div>
   {/if}
+
+  <ResourceTabs {tabs} active={activeId} {filtering} label={`${title} source`} onpick={pick} />
 
   {#if !editing?.id && editing}{@render editor()}{/if}
 
   {#if activeGroup}
     {@const group = activeGroup}
-    <div class="library-group">
-      <GroupBar
-        kind={resourceKind}
-        origin={group.origin}
-        label={group.label}
-        note={group.note}
-        total={group.items.length}
-        off={group.items.filter((entry) => entry.disabled).length}
-        locked={group.origin === 'builtin' && !group.items.some((entry) => entry.optIn)} />
-      <div class="library-items">
-        {#each group.items as item (item.id)}
-          <div class="library-item" class:on={editing?.id === item.id} class:off={item.disabled}>
-            <button type="button" class="library-item-main" onclick={() => open(item)}>
-              <span class="library-item-name">
-                {item.name}
-                {#if item.disabled}<span class="origin-badge warn">off</span>{/if}
-                {#if item.overridesBuiltin}<span class="origin-badge edited">howlness · edited</span>{:else}<span class="origin-badge">{item.source || originLabel(item.origin)}</span>{/if}
-              </span>
-              <span class="library-item-desc">{item.description || 'No description'}</span>
-              <span class="library-item-path" title={item.path ?? undefined}>{item.path ?? 'embedded'}</span>
-            </button>
-            <span class="library-item-actions">
-              {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
-              <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />
-              {#if item.origin !== 'builtin' || item.optIn}
-                <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
-                  <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
-                </Button>
-              {/if}
-              {#if item.origin !== 'builtin'}
-                <Button variant="danger" size="sm" disabled={working === item.id} title="Delete" aria-label={`Delete ${item.name}`} onclick={() => removeItem(item)}>
-                  <Icon name="trash" size={12} />
-                </Button>
-              {:else if !item.optIn}
-                <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
-              {/if}
-            </span>
-          </div>
-          {#if editing?.id === item.id}{@render editor()}{/if}
-        {/each}
-      </div>
+    <GroupBar
+      kind={resourceKind}
+      origin={group.origin}
+      label={group.label}
+      note={group.note}
+      total={group.items.length}
+      off={group.items.filter((entry) => entry.disabled).length}
+      filtered={filtering}
+      locked={group.origin === 'builtin' && !group.items.some((entry) => entry.optIn)} />
+    <div class="rg">
+      {#each group.items as item (item.id)}
+        <ResourceItem name={item.name} desc={item.description || 'No description'} title={item.path ?? 'Embedded in howlness'} off={item.disabled} selected={editing?.id === item.id} onopen={() => open(item)}>
+          {#snippet badges()}
+            {#if item.disabled}<span class="ri-badge warn">off</span>{/if}
+            {#if item.overridesBuiltin}<span class="ri-badge edited">howlness · edited</span>{:else if item.source && item.source !== dominantSource}<span class="ri-badge">{item.source}</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
+            <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />
+            {#if item.origin !== 'builtin' || item.optIn}
+              <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
+                <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
+              </Button>
+            {/if}
+            {#if item.origin !== 'builtin'}
+              <IconButton icon="trash" label={`Delete ${item.name}`} disabled={working === item.id} onclick={() => removeItem(item)} />
+            {:else if !item.optIn}
+              <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
+            {/if}
+          {/snippet}
+        </ResourceItem>
+        {#if editing?.id === item.id}<div class="rs-span">{@render editor()}</div>{/if}
+      {/each}
     </div>
+    {#if filtering && group.items.length === 0}<p class="ws-faint small">Nothing here matches “{query.trim()}”.</p>{/if}
   {/if}
 
   {#if items.length === 0}
     <p class="ws-faint small">Nothing here yet. Install one from a GitHub link above.</p>
+  {:else if filtering && visible.length === 0}
+    <p class="ws-faint small">No {kind} matches “{query.trim()}”.</p>
   {/if}
-
 </Card>
 
 <style>
-  :global(.library) { display: grid; gap: 8px; }
-  .library-blurb { margin: 0; }
-  .library-install { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  :global(.library) { display: grid; gap: 5px; }
+  .library-head { gap: 5px; }
+  .library-head .grow { flex: 1; }
+  .library-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .library-install { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .library-install :global(input) { flex: 1; min-width: 260px; }
-  .library-group { margin-top: 6px; display: grid; gap: 4px; }
-  .library-items { display: grid; gap: 4px; }
-  .library-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 7px 9px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
-  .library-item.off { opacity: .6; }
-  .library-item-main { all: unset; display: grid; gap: 2px; min-width: 0; flex: 1; cursor: pointer; }
-  .library-item-actions { display: inline-flex; gap: 6px; align-items: center; flex: none; }
-  .library-item:hover, .library-item.on { border-color: var(--primary); background: #2a2413; }
-  .library-item-name { display: flex; gap: 7px; align-items: baseline; font-weight: 600; }
-  .library-item-desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
-  .library-item-path { color: var(--muted); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
-  .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
-  .origin-badge.warn { color: var(--warn); border-color: var(--warn); }
-  .origin-badge.edited { color: #edd9b7; border-color: rgba(217, 164, 65, 0.7); }
-  .library-editor { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
+  .library-editor { display: grid; gap: 6px; border: 1px solid var(--border-strong); padding: 8px; }
   .library-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
   .library-editor :global(textarea) { min-height: 260px; font: 12px var(--mono); }
   .library-editor-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

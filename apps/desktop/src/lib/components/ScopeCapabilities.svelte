@@ -15,7 +15,11 @@ import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import ResourceFilter from './ResourceFilter.svelte';
+import ResourceItem from './ResourceItem.svelte';
+import ResourceTabs from './ResourceTabs.svelte';
 import Spinner from './Spinner.svelte';
+import { activeTab, matches } from '../resourceFilter';
 
 let { scopeId }: { scopeId: string } = $props();
 
@@ -57,6 +61,8 @@ function identityNote(tool: ScopeCliCapabilityRow): string {
 
 let section = $state<Section>('skills');
 let origin = $state<string>('project');
+let query = $state('');
+const filtering = $derived(query.trim() !== '');
 
 const caps = $derived(store.scopeCapabilitiesFor === scopeId ? store.scopeCapabilities : null);
 const scope = $derived(store.scope(scopeId));
@@ -90,45 +96,71 @@ $effect(() => {
   return () => { live = false; };
 });
 
+const originLabel = (id: string) => ORIGINS.find((entry) => entry.id === id)?.label ?? id;
+
+/** What the filter keeps, in every tab and section: the counts and the open list both read these. */
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
   const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
-  if (id === 'skills') return own(caps.skills);
-  if (id === 'agents') return caps.agents;
-  if (id === 'mcp') return own(caps.mcp);
-  return [];
+  const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : [];
+  return filtering ? all.filter((row) => matches(query, row.id, row.description, originLabel(row.origin), row.kind)) : all;
 }
 
 function cliRowsFor(id: Section): CopilotCliResource[] {
   if (!copilotBackend || !cliInventory) return [];
-  return id === 'skills' ? cliInventory.skills : id === 'mcp' ? cliInventory.mcp : [];
+  const all = id === 'skills' ? cliInventory.skills : id === 'mcp' ? cliInventory.mcp : [];
+  return filtering ? all.filter((row) => matches(query, row.name, row.group, row.detail)) : all;
+}
+
+function toolsKept(): ScopeCliCapabilityRow[] {
+  const all = caps?.cli ?? [];
+  return filtering ? all.filter((tool) => matches(query, tool.id, tool.name)) : all;
 }
 
 type Group = { id: string; label: string; rows: ScopeCapabilityRow[]; cli: CopilotCliResource[] };
 
-const rows = $derived(listFor(section));
-const cliRows = $derived(cliRowsFor(section));
-const groups = $derived.by((): Group[] => {
+function buildGroups(own: ScopeCapabilityRow[], cli: CopilotCliResource[]): Group[] {
   const fromCli = new Map<string, CopilotCliResource[]>();
-  for (const row of cliRows) fromCli.set(row.group, [...(fromCli.get(row.group) ?? []), row]);
-  const own = ORIGINS.map((entry) => ({ id: entry.id as string, label: entry.label as string, rows: rows.filter((row) => row.origin === entry.id), cli: [] as CopilotCliResource[] }));
-  const cli = [...fromCli].map(([label, items]) => ({ id: `cli:${label}`, label, rows: [] as ScopeCapabilityRow[], cli: items }));
+  for (const row of cli) fromCli.set(row.group, [...(fromCli.get(row.group) ?? []), row]);
+  const mine = ORIGINS.map((entry) => ({ id: entry.id as string, label: entry.label as string, rows: own.filter((row) => row.origin === entry.id), cli: [] as CopilotCliResource[] }));
+  const theirs = [...fromCli].map(([label, items]) => ({ id: `cli:${label}`, label, rows: [] as ScopeCapabilityRow[], cli: items }));
   // The same order as Configure on this backend: the CLI's own list first, howlness's library after it.
-  return [...cli, ...own].filter((entry) => entry.rows.length > 0 || entry.cli.length > 0);
+  return [...theirs, ...mine];
+}
+
+const kept = $derived(buildGroups(listFor(section), cliRowsFor(section)));
+/** Every source that has resources at all, each counting what the filter keeps. */
+const tabs = $derived.by(() => {
+  return buildGroups(unfilteredRows(), unfilteredCli()).filter((entry) => entry.rows.length > 0 || entry.cli.length > 0).map((entry) => {
+    const left = kept.find((other) => other.id === entry.id);
+    return { id: entry.id, label: entry.label, count: (left?.rows.length ?? 0) + (left?.cli.length ?? 0) };
+  });
 });
-const group = $derived(groups.find((entry) => entry.id === origin) ?? groups[0] ?? null);
+const activeId = $derived(activeTab(tabs, origin, filtering));
+const group = $derived(kept.find((entry) => entry.id === activeId) ?? null);
 const cliLoading = $derived(copilotBackend && (section === 'skills' || section === 'mcp') && cliInventory === null);
+
+function unfilteredRows(): ScopeCapabilityRow[] {
+  if (!caps) return [];
+  const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
+  return section === 'skills' ? own(caps.skills) : section === 'agents' ? caps.agents : section === 'mcp' ? own(caps.mcp) : [];
+}
+
+function unfilteredCli(): CopilotCliResource[] {
+  if (!copilotBackend || !cliInventory) return [];
+  return section === 'skills' ? cliInventory.skills : section === 'mcp' ? cliInventory.mcp : [];
+}
 
 const overrideCount = $derived(!caps ? 0
   : [...caps.skills, ...caps.agents, ...caps.mcp].filter((row) => row.override).length + caps.cli.filter((tool) => tool.overrideMode).length);
 
 function countFor(id: Section): number {
-  return id === 'cli' ? caps?.cli.length ?? 0 : listFor(id).length + cliRowsFor(id).length;
+  return id === 'cli' ? toolsKept().length : listFor(id).length + cliRowsFor(id).length;
 }
 
 function offFor(id: Section): number {
   if (!caps) return 0;
-  if (id === 'cli') return caps.cli.filter((tool) => tool.mode === 'disabled').length;
+  if (id === 'cli') return toolsKept().filter((tool) => tool.mode === 'disabled').length;
   return listFor(id).filter((row) => row.effective === 'off').length + cliRowsFor(id).filter((row) => !row.enabled).length;
 }
 
@@ -146,23 +178,23 @@ async function setRow(row: ScopeCapabilityRow, value: 'on' | 'off' | null): Prom
 async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): Promise<void> {
   await store.setScopeCapability(scopeId, { kind: 'cli', ids: [tool.id], value: mode });
 }
+
+const noun = $derived(section === 'cli' ? 'CLI tools' : section === 'mcp' ? 'MCP servers' : section);
+const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum, entry) => sum + entry.rows.length + entry.cli.length, 0));
 </script>
 
-<div class="hl-scroll scope-caps" style="padding:12px;display:grid;gap:12px;max-width:980px;margin:0 auto;align-content:start">
+<div class="hl-scroll scope-caps" style="padding:8px 10px;width:100%;box-sizing:border-box;display:grid;gap:5px;max-width:1280px;margin:0 auto;align-content:start">
   <header class="caps-head">
-    <div class="caps-title">
-      <h2><Icon name="shield-check" size={16} /> Capabilities</h2>
-      {#if caps && overrideCount > 0}
-        <Chip tone="info" title={`${overrideCount} setting${overrideCount === 1 ? '' : 's'} differ from Configure`}>{overrideCount} changed here</Chip>
-      {/if}
-    </div>
-    <span class="ws-faint small">
-      What sessions in {scope?.label ?? 'this workspace'} may use: every row follows <strong>Configure</strong> until this
-      workspace changes it, and a change here reaches no other workspace.
+    <h2><Icon name="shield-check" size={15} /> Capabilities</h2>
+    {#if caps && overrideCount > 0}
+      <Chip tone="info" title={`${overrideCount} setting${overrideCount === 1 ? '' : 's'} differ from Configure`}>{overrideCount} changed here</Chip>
+    {/if}
+    <span class="ws-faint small caps-sub" title={`What sessions in ${scope?.label ?? 'this workspace'} may use: every row follows Configure until this workspace changes it, and a change here reaches no other workspace.`}>
+      What sessions in {scope?.label ?? 'this workspace'} may use: every row follows Configure until it is changed here.
     </span>
   </header>
 
-  <!-- One bar for everything you can press: the type tabs, then the page's own actions on the right. -->
+  <!-- One bar for everything you can press: the type tabs, the filter, then the page's own actions on the right. -->
   <div class="caps-bar">
     <div class="caps-tabs" role="tablist" aria-label="Capability type">
       {#each SECTIONS as tab (tab.id)}
@@ -174,6 +206,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
         </Button>
       {/each}
     </div>
+    <ResourceFilter bind:value={query} noun={noun} />
     <span class="caps-actions">
       <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section === 'cli' ? 'cli' : section === 'mcp' ? 'mcp' : section === 'agents' ? 'agents' : 'skills')}>Manage in Configure</Button>
       {#if caps && overrideCount > 0}
@@ -185,25 +218,19 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
   {#if !caps}
     <Card><span class="ws-faint small"><Spinner size={12} /> Reading this workspace's capabilities…</span></Card>
   {:else if section === 'cli'}
-    <div class="caps-list">
-      {#each caps.cli as tool (tool.id)}
-        <div class="caps-row" data-testid={`cap-cli-${tool.id}`}>
-          <div class="caps-main">
-            <span class="caps-name">
-              <span class="caps-label">{tool.name}</span>
-              {#if !tool.installed}<Chip tone="warn">not installed</Chip>{/if}
-              {#if tool.overrideMode}
-                <Chip class="caps-own" title={`Overrides global (Configure: ${modeWord(tool.inheritedMode)})`}>Overrides global</Chip>
-              {/if}
-            </span>
-            <span class="ws-faint small caps-meta">Configure: {modeWord(tool.inheritedMode)} by default{identityNote(tool)}</span>
-          </div>
-          <div class="caps-controls">
-            <div class="caps-seg" role="radiogroup" aria-label={`${tool.name} access in this workspace`}>
+    <div class="rg">
+      {#each toolsKept() as tool (tool.id)}
+        <ResourceItem name={tool.name} desc={`Configure: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`} title={`Configure: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`}>
+          {#snippet badges()}
+            {#if !tool.installed}<span class="ri-badge warn">not installed</span>{/if}
+            {#if tool.overrideMode}<span class="ri-badge edited" title={`Overrides global (Configure: ${modeWord(tool.inheritedMode)})`}>overrides global</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            <div class="caps-seg" role="radiogroup" aria-label={`${tool.name} access in this workspace`} data-testid={`cap-cli-${tool.id}`}>
               {#each MODES as item (item.id)}
                 <Button size="sm" variant={tool.mode === item.id ? 'primary' : 'default'} class="caps-choice" pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id}
-                  title={`${item.hint}. Applies to this workspace's sessions at their next command.`}
-                  onclick={() => void setMode(tool, item.id)}>{item.label}<span class="caps-default" class:on={tool.defaultMode === item.id}> · default</span></Button>
+                  title={`${item.hint}${tool.defaultMode === item.id ? ' (the default)' : ''}. Applies to this workspace's sessions at their next command.`}
+                  onclick={() => void setMode(tool, item.id)}>{item.label}{#if tool.defaultMode === item.id}<span class="caps-default">•</span>{/if}</Button>
               {/each}
             </div>
             <span class="caps-slot">
@@ -211,81 +238,65 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
                 <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
               {/if}
             </span>
-          </div>
-        </div>
+          {/snippet}
+        </ResourceItem>
       {/each}
     </div>
-    <p class="ws-faint small caps-foot">A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Configure → CLI tools.</p>
+    {#if filtering && shown === 0}<p class="ws-faint small">No CLI tool matches &ldquo;{query.trim()}&rdquo;.</p>{/if}
+    <p class="ws-faint small caps-foot" title="A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Configure → CLI tools.">A mode (• marks the default) is enforced on every command, whatever the approvals. Installing and accounts are app-wide: Configure → CLI tools.</p>
   {:else}
-    {#if groups.length > 1}
-      <div class="caps-subtabs" role="tablist" aria-label="Where these come from">
-        {#each groups as entry (entry.id)}
-          <Button size="sm" class={group?.id === entry.id ? 'caps-selected' : ''} pressed={group?.id === entry.id} role="tab" aria-selected={group?.id === entry.id}
-            onclick={() => (origin = entry.id)}>{entry.label} <span class="caps-count">{entry.rows.length + entry.cli.length}</span></Button>
-        {/each}
-      </div>
-    {/if}
+    <ResourceTabs {tabs} active={activeId} {filtering} label="Where these come from" onpick={(id) => (origin = id)} />
     {#if cliInventory?.error && (section === 'skills' || section === 'mcp')}
       <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> The Copilot CLI's list could not be read: {cliInventory.error}</div>
     {/if}
     {#if group && group.cli.length > 0}
-      <p class="ws-faint small caps-foot">Listed by the Copilot CLI for this folder. Sessions here start with these as the CLI keeps them, so their switch is app-wide: Configure → {section === 'mcp' ? 'MCP servers' : 'Skills'} → Copilot CLI.</p>
-      <div class="caps-list">
+      <p class="ws-faint small caps-foot" title="Listed by the Copilot CLI for this folder. Sessions here start with these as the CLI keeps them, so their switch is app-wide.">Listed by the Copilot CLI for this folder: the switch is app-wide (Configure → {section === 'mcp' ? 'MCP servers' : 'Skills'} → Copilot CLI).</p>
+      <div class="rg">
         {#each group.cli as row (row.name)}
-          <div class="caps-row" data-testid={`cap-cli-${section}-${row.name}`}>
-            <div class="caps-main">
-              <span class="caps-name"><span class="caps-label">{row.name}</span></span>
-              {#if row.detail}<span class="ws-faint small caps-desc" title={row.detail}>{row.detail}</span>{/if}
-            </div>
-            <div class="caps-controls">
-              <Chip tone={row.enabled ? 'ok' : 'warn'} title="The Copilot CLI's own setting, the same in every workspace">{row.enabled ? 'On' : 'Off'} · app-wide</Chip>
+          <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
+            {#snippet actions()}
+              <span data-testid={`cap-cli-${section}-${row.name}`}><Chip tone={row.enabled ? 'ok' : 'warn'} title="The Copilot CLI's own setting, the same in every workspace">{row.enabled ? 'On' : 'Off'} · app-wide</Chip></span>
               <span class="caps-slot"></span>
-            </div>
-          </div>
+            {/snippet}
+          </ResourceItem>
         {/each}
       </div>
-    {:else if group}
-      <div class="caps-list">
+    {:else if group && group.rows.length > 0}
+      <div class="rg">
         {#each group.rows as row (row.id)}
-          <div class="caps-row" data-testid={`cap-${row.kind}-${row.id}`}>
-            <div class="caps-main">
-              <span class="caps-name">
-                <span class="caps-label">{row.id}</span>
-                {#if row.override}
-                  <Chip class="caps-own" title={`Overrides global (Configure: ${row.inherited})`}>Overrides global</Chip>
-                {/if}
+          <ResourceItem name={row.id} desc={row.description ?? ''} off={row.effective === 'off'}
+            title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
+            {#snippet badges()}
+              {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
+              {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
+              {#if row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
+            {/snippet}
+            {#snippet actions()}
+              <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
+                <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
+                <div class="caps-seg" role="radiogroup" aria-label={`${row.id} in this workspace`}>
+                  <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
+                    title="Sessions in this workspace load or start it"
+                    onclick={() => void setRow(row, 'on')}>On</Button>
+                  <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
+                    title="Sessions in this workspace do not load or start it"
+                    onclick={() => void setRow(row, 'off')}>Off</Button>
+                </div>
               </span>
-              {#if row.description}<span class="ws-faint small caps-desc">{row.description}</span>{/if}
-              {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}
-                <span class="ws-faint small">Turning it on trusts it: howlness will run its program for this workspace's sessions.</span>
-              {/if}
-              {#if row.origin === 'builtin' && row.effective === 'off'}
-                <span class="ws-faint small">A stage session that names this skill in this workspace will not get it.</span>
-              {/if}
-              {#if fixed(row)}<span class="ws-faint small">The Copilot CLI's own list: its switch is app-wide (Configure → {row.kind === 'mcp' ? 'MCP servers' : 'Skills'}).</span>{/if}
-            </div>
-            <div class="caps-controls">
-              <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
-              <div class="caps-seg" role="radiogroup" aria-label={`${row.id} in this workspace`}>
-                <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
-                  title="Sessions in this workspace load or start it"
-                  onclick={() => void setRow(row, 'on')}>On</Button>
-                <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
-                  title="Sessions in this workspace do not load or start it"
-                  onclick={() => void setRow(row, 'off')}>Off</Button>
-              </div>
               <span class="caps-slot">
                 {#if row.override}
                   <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${row.inherited})`} onclick={() => void setRow(row, null)} />
                 {/if}
               </span>
-            </div>
-          </div>
+            {/snippet}
+          </ResourceItem>
         {/each}
       </div>
-      <p class="ws-faint small caps-foot">New sessions only: a session that is already open keeps the skills, agents and servers it started with.</p>
+      <p class="ws-faint small caps-foot">New sessions only: a session that is already open keeps what it started with.</p>
     {:else if cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
+    {:else if filtering}
+      <p class="ws-faint small">No {noun === 'skills' || noun === 'agents' ? noun.slice(0, -1) : 'MCP server'} matches &ldquo;{query.trim()}&rdquo;.</p>
     {:else}
       <Card variant="empty"><p>Nothing of this kind is available here.</p></Card>
     {/if}
@@ -293,37 +304,23 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
 </div>
 
 <style>
-  .caps-head { display: grid; gap: 4px; }
-  .caps-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .caps-head h2 { margin: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 15px; }
-  /* The tabs take the line; the page's own actions stay at its right end, and only the tabs wrap on a narrow window. */
-  .caps-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-  .caps-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-  .caps-tabs, .caps-subtabs { display: flex; gap: 4px; flex-wrap: wrap; }
-  /* Selected and quiet only change colour: every control keeps the one small-button height (24px), so a row never
-     shifts when the choice moves. */
+  .caps-head { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .caps-head h2 { margin: 0; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; white-space: nowrap; }
+  .caps-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The tabs, the filter and the page's own actions share one line, and wrap on a narrow window. */
+  .caps-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+  .caps-actions { display: flex; gap: 5px; align-items: center; margin-left: auto; }
+  .caps-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
   .scope-caps :global(.caps-selected) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.15); }
   .caps-count { opacity: .6; font-size: 11px; margin-left: 2px; }
-  .caps-off { color: var(--warn); font-size: 11px; margin-left: 6px; }
-  .caps-list { display: grid; gap: 6px; }
-  /* Two columns on every row: the text, then a control column of one fixed shape. The mode group is the same three
-     buttons on every row of a section and the slot after it never collapses, so both ends of the column are at the same
-     x down the page whatever a row says. */
-  .caps-list > .caps-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 8px 10px; border: 1px solid var(--border); background: var(--panel); }
-  .caps-main { display: grid; gap: 2px; min-width: 0; }
-  .caps-name { display: inline-flex; gap: 7px; align-items: center; min-height: var(--ctl-sm); font-weight: 600; font-size: 12.5px; min-width: 0; }
-  .caps-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .caps-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .caps-desc { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; max-width: 62ch; }
-  .caps-controls { display: flex; gap: 6px; align-items: center; justify-content: flex-end; align-self: start; }
-  .caps-seg { display: flex; gap: 4px; align-items: center; }
-  /* `primary` is the taller `ws-btn-new` and `default` the 24px `ws-btn-tiny`: pin both to the small control height and
-     one font size, so picking a mode recolours the row and never resizes it. The " · default" marker keeps its width
-     where it is not shown, so the group is exactly as wide and each button exactly where it is on every row. */
-  .scope-caps :global(.caps-choice) { height: var(--ctl-sm); min-height: var(--ctl-sm); padding: 0 10px; font-size: 12px; justify-content: flex-start; }
-  .caps-default { font-size: 11px; opacity: .6; visibility: hidden; }
-  .caps-default.on { visibility: visible; }
-  /* The reset action lives in this slot and nowhere else: empty on an inherited row, one 26px icon on an overridden one. */
+  .caps-off { color: var(--warn); font-size: 11px; margin-left: 4px; }
+  .caps-act { display: inline-flex; align-items: center; gap: 3px; }
+  .caps-seg { display: flex; gap: 3px; align-items: center; }
+  /* `primary` is the taller `ws-btn-new` and `default` the 24px `ws-btn-tiny`: pin both to the small control height, so
+     picking a mode recolours the row and never resizes it. */
+  .scope-caps :global(.caps-choice) { height: var(--ctl-sm); min-height: var(--ctl-sm); padding: 0 8px; font-size: 12px; }
+  .caps-default { margin-left: 4px; opacity: .7; }
+  /* The reset action lives in this slot and nowhere else: empty on an inherited row, one icon on an overridden one. */
   .caps-slot { display: inline-flex; align-items: center; justify-content: center; width: 26px; min-width: 26px; flex: none; }
-  .caps-foot { margin: 0; }
+  .caps-foot { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

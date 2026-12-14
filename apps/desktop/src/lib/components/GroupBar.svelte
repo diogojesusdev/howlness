@@ -17,6 +17,7 @@ let {
   locked = false,
   /** Ask before enabling the whole group (an MCP server runs a program). */
   confirmEnable = '',
+  filtered = false,
 }: {
   kind: ResourceKind;
   origin: AssetOrigin;
@@ -26,6 +27,8 @@ let {
   off: number;
   locked?: boolean;
   confirmEnable?: string;
+  /** A filter is on: the bar counts what it keeps, and its buttons (which act on the whole group) are left out. */
+  filtered?: boolean;
 } = $props();
 
 let busy = $state(false);
@@ -49,10 +52,10 @@ async function setAll(disabled: boolean): Promise<void> {
   <span class="group-name">{label}</span>
   <Chip variant="count">{total}</Chip>
   {#if off > 0}<Chip tone="warn" title="Switched off, still listed">{off} off</Chip>{/if}
-  {#if note}<span class="ws-faint small group-note">{note}</span>{/if}
+  {#if note}<span class="ws-faint small group-note" title={note}>{note}</span>{/if}
   {#if locked}
     <span class="ws-faint small group-lock"><Icon name="lock" size={11} /> always on</span>
-  {:else if total > 0}
+  {:else if total > 0 && !filtered}
     <span class="group-actions">
       <Button size="sm" disabled={busy || off === 0} onclick={() => setAll(false)} title={`Switch every ${label} item on`}>
         {#if busy}<Spinner size={11} />{:else}<Icon name="check" size={11} />{/if} Enable all
@@ -65,9 +68,9 @@ async function setAll(disabled: boolean): Promise<void> {
 </div>
 
 <style>
-  .group-bar { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  .group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
-  .group-note { flex: 1 1 240px; }
+  .group-bar { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); white-space: nowrap; }
+  .group-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .group-lock { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
   .group-actions { margin-left: auto; display: inline-flex; gap: 6px; }
 </style>

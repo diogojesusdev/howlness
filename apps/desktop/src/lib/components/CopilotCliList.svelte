@@ -1,14 +1,17 @@
 <script lang="ts">
-import Input from '../ui/Input.svelte';
 import Chip from '../ui/Chip.svelte';
-import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import { untrack } from 'svelte';
 import type { CopilotCliResource } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import ResourceFilter from './ResourceFilter.svelte';
+import ResourceItem from './ResourceItem.svelte';
+import ResourceTabs from './ResourceTabs.svelte';
 import Spinner from './Spinner.svelte';
+import { activeTab, matches } from '../resourceFilter';
 import { loadSubtab, saveSubtab } from '../subtab-store';
 
 export interface ShippedItem {
@@ -33,26 +36,27 @@ let query = $state('');
 let working = $state<string | null>(null);
 let chosen = $state(untrack(() => loadSubtab(`copilot-${kind}`)));
 
-function matches(name: string, detail: string): boolean {
-  const q = query.trim().toLowerCase();
-  return !q || name.toLowerCase().includes(q) || detail.toLowerCase().includes(q);
-}
+const filtering = $derived(query.trim() !== '');
+/** What the filter keeps, in every source tab: the tabs count it, the open one lists it. */
 const groups = $derived.by(() => {
   const map = new Map<string, CopilotCliResource[]>();
   for (const row of rows) map.set(row.group, [...(map.get(row.group) ?? []), row]);
-  return [...map].map(([label, items]) => ({ id: `cli:${label}`, label, items }));
+  return [...map].map(([label, all]) => ({
+    id: `cli:${label}`,
+    label,
+    all,
+    items: filtering ? all.filter((row) => matches(query, row.name, row.group, row.detail)) : all,
+  }));
 });
+const shippedKept = $derived(filtering ? shipped.filter((item) => matches(query, item.name, item.description)) : shipped);
 const subtabs = $derived([
   ...groups.map((group) => ({ id: group.id, label: group.label, count: group.items.length })),
-  ...(shipped.length ? [{ id: 'shipped', label: 'Howlness', count: shipped.length }] : []),
+  ...(shipped.length ? [{ id: 'shipped', label: 'Howlness', count: shippedKept.length }] : []),
 ]);
-const activeId = $derived(subtabs.find((tab) => tab.id === chosen)?.id ?? subtabs[0]?.id ?? '');
-const visibleGroups = $derived(groups.filter((group) => group.id === activeId).map((group) => ({
-  ...group,
-  items: group.items.filter((row) => matches(row.name, `${row.group} ${row.detail ?? ''}`)),
-})));
-const shippedVisible = $derived(activeId === 'shipped' ? shipped.filter((item) => matches(item.name, item.description)) : []);
+const activeId = $derived(activeTab(subtabs, chosen, filtering));
+const group = $derived(groups.find((entry) => entry.id === activeId) ?? null);
 const off = $derived(rows.filter((row) => !row.enabled).length);
+const kept = $derived(subtabs.reduce((sum, tab) => sum + tab.count, 0));
 
 function pick(id: string): void {
   chosen = id;
@@ -72,16 +76,14 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
 
 <Card as="section" class="cli" aria-label={`Copilot ${noun}`} icon="terminal" title={`Copilot ${noun}`}>
   {#snippet actions()}
-<Chip variant="count">{rows.length}</Chip>
+    <Chip variant="count">{filtering ? `${kept}/${rows.length + shipped.length}` : rows.length}</Chip>
     {#if off > 0}<Chip tone="warn" title="Switched off in Copilot">{off} off</Chip>{/if}
-    <Input bind:value={query} placeholder={`Filter ${noun}`} spellcheck="false" aria-label={`Filter Copilot ${noun}`} class="cli-search" />
-    <Button disabled={store.copilotCliLoading} onclick={() => store.loadCopilotCli()}>
-      {#if store.copilotCliLoading}<Spinner size={12} />{:else}<Icon name="rotate-cw" size={12} />{/if} Refresh
-    </Button>
-{/snippet}
-  <p class="ws-faint small">
-    Listed by the Copilot CLI itself, including plugin and built-in ones. On and Off change Copilot's own settings, so they also apply
-    when you use <code>copilot</code> in a terminal. They take effect for new sessions.
+    <ResourceFilter bind:value={query} noun={noun} />
+    <span class="grow"></span>
+    <IconButton icon="rotate-cw" label={`Ask the Copilot CLI for its ${noun} again`} disabled={store.copilotCliLoading} busy={store.copilotCliLoading} onclick={() => store.loadCopilotCli()} />
+  {/snippet}
+  <p class="ws-faint small cli-blurb" title="Listed by the Copilot CLI itself, including plugin and built-in ones. On and Off change Copilot's own settings, so they also apply when you use copilot in a terminal. They take effect for new sessions.">
+    Listed by the Copilot CLI itself, plugin and built-in ones too. On and Off change Copilot's own settings, for new sessions.
   </p>
 
   {#if inventory?.error}
@@ -91,22 +93,14 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
     <p class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</p>
   {/if}
 
-  {#if subtabs.length > 1}
-    <div class="subtabs" role="tablist" aria-label={`Copilot ${noun} source`}>
-      {#each subtabs as tab (tab.id)}
-        <Tab variant="sub" selected={activeId === tab.id} role="tab" aria-selected={activeId === tab.id} onclick={() => pick(tab.id)}>
-          {tab.label} <span class="subtab-count">{tab.count}</span>
-        </Tab>
-      {/each}
-    </div>
-  {/if}
+  <ResourceTabs tabs={subtabs} active={activeId} {filtering} label={`Copilot ${noun} source`} onpick={pick} />
 
-  {#each visibleGroups.filter((group) => group.items.length > 0) as group (group.label)}
-    <div class="cli-group">
-      <div class="cli-group-bar">
-        <span class="cli-group-name">{group.label}</span>
-        <Chip variant="count">{group.items.length}</Chip>
-        {#if group.items.some((row) => !row.enabled)}<Chip tone="warn">{group.items.filter((row) => !row.enabled).length} off</Chip>{/if}
+  {#if group && group.items.length > 0}
+    <div class="cli-group-bar">
+      <span class="cli-group-name">{group.label}</span>
+      <Chip variant="count">{group.items.length}</Chip>
+      {#if group.items.some((row) => !row.enabled)}<Chip tone="warn">{group.items.filter((row) => !row.enabled).length} off</Chip>{/if}
+      {#if !filtering}
         <span class="cli-group-actions">
           <Button size="sm" disabled={working !== null || group.items.every((row) => row.enabled)} onclick={() => set(group.items.filter((row) => !row.enabled).map((row) => row.name), true, `all:${group.label}`)}>
             <Icon name="check" size={11} /> Enable all
@@ -115,62 +109,51 @@ async function set(names: string[], enabled: boolean, key: string): Promise<void
             <Icon name="circle-slash" size={11} /> Disable all
           </Button>
         </span>
-      </div>
+      {/if}
+    </div>
+    <div class="rg">
       {#each group.items as row (row.name)}
-        <div class="cli-item" class:off={!row.enabled}>
-          <span class="cli-item-main">
-            <span class="cli-item-name">{row.name}{#if !row.enabled}<span class="origin-badge warn">off</span>{/if}</span>
-            {#if row.detail}<span class="cli-item-detail" title={row.detail}>{row.detail}</span>{/if}
-          </span>
-          {#if working === row.name || working === `all:${group.label}`}<Spinner size={12} />{/if}
-          <Button size="sm" disabled={working !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => set([row.name], !row.enabled, row.name)}>
-            <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
-          </Button>
-        </div>
+        <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
+          {#snippet badges()}{#if !row.enabled}<span class="ri-badge warn">off</span>{/if}{/snippet}
+          {#snippet actions()}
+            {#if working === row.name || working === `all:${group.label}`}<Spinner size={12} />{/if}
+            <Button size="sm" disabled={working !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => set([row.name], !row.enabled, row.name)}>
+              <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
+            </Button>
+          {/snippet}
+        </ResourceItem>
       {/each}
     </div>
-  {/each}
+  {/if}
+
+  {#if activeId === 'shipped' && shippedKept.length > 0}
+    <div class="cli-group-bar">
+      <span class="cli-group-name">Howlness</span>
+      <Chip variant="count">{shippedKept.length}</Chip>
+      <span class="ws-faint small cli-lock"><Icon name="lock" size={11} /> ships with howlness · always on</span>
+    </div>
+    <div class="rg">
+      {#each shippedKept as item (item.name)}
+        <ResourceItem name={item.name} desc={item.description || 'No description'} title={item.description}>
+          {#snippet actions()}<span class="ws-faint small"><Icon name="lock" size={11} /></span>{/snippet}
+        </ResourceItem>
+      {/each}
+    </div>
+  {/if}
 
   {#if inventory && !inventory.error && rows.length === 0}
     <p class="ws-faint small">The Copilot CLI lists no {noun}.</p>
-  {/if}
-  {#if subtabs.length > 0 && visibleGroups.every((group) => group.items.length === 0) && shippedVisible.length === 0}
-    <p class="ws-faint small">Nothing matches “{query}”.</p>
-  {/if}
-
-  {#if shippedVisible.length > 0}
-    <div class="cli-group">
-      <div class="cli-group-bar">
-        <span class="cli-group-name">Howlness</span>
-        <Chip variant="count">{shippedVisible.length}</Chip>
-        <span class="ws-faint small cli-lock"><Icon name="lock" size={11} /> ships with howlness · always on</span>
-      </div>
-      {#each shippedVisible as item (item.name)}
-        <div class="cli-item">
-          <span class="cli-item-main">
-            <span class="cli-item-name">{item.name}</span>
-            <span class="cli-item-detail">{item.description || 'No description'}</span>
-          </span>
-          <span class="ws-faint small"><Icon name="lock" size={11} /></span>
-        </div>
-      {/each}
-    </div>
+  {:else if filtering && kept === 0}
+    <p class="ws-faint small">No {noun} match &ldquo;{query.trim()}&rdquo;.</p>
   {/if}
 </Card>
 
 <style>
-  :global(.cli) { display: grid; gap: 8px; }
-  :global(.cli-search) { margin-left: auto; width: 200px; }
-  .cli-group { display: grid; gap: 4px; margin-top: 6px; }
-  .cli-group-bar { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  :global(.cli) { display: grid; gap: 5px; }
+  :global(.cli .grow) { flex: 1; }
+  .cli-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cli-group-bar { display: flex; gap: 6px; align-items: center; }
   .cli-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
-  .cli-group-actions { margin-left: auto; display: inline-flex; gap: 6px; }
+  .cli-group-actions { margin-left: auto; display: inline-flex; gap: 5px; }
   .cli-lock { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
-  .cli-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 9px; background: var(--panel); border: 1px solid var(--border); }
-  .cli-item.off { opacity: .6; }
-  .cli-item-main { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .cli-item-name { display: flex; gap: 7px; align-items: baseline; font-weight: 600; }
-  .cli-item-detail { color: var(--muted); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 720px; }
-  .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
-  .origin-badge.warn { color: var(--warn); border-color: var(--warn); }
 </style>
