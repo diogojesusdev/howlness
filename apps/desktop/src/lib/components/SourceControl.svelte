@@ -74,7 +74,10 @@ $effect(() => {
 const own = $derived((repos ?? []).filter((item) => !(item.error && /not a git/i.test(item.error))));
 const ownRepo = $derived(own.find((item) => !item.sessionId) ?? own[0] ?? null);
 const useChange = $derived(!!change && !!columns && columns.length > 0);
-const cols = $derived(useChange
+const specsCol = $derived(useChange && ownRepo && !ownRepo.sessionId && !columns!.some((col) => col.self)
+  ? { key: 'specs', name: `${ownRepo.repo ?? ownRepo.path.split(/[\\/]/).filter(Boolean).pop() ?? 'specs'} · specs`, scopeId, checkout: 'clone', repo: ownRepo, note: null as string | null }
+  : null);
+const baseCols = $derived(useChange
   ? columns!.map((col) => ({
       key: col.name,
       name: col.name,
@@ -86,6 +89,8 @@ const cols = $derived(useChange
   : ownRepo
     ? [{ key: 'own', name: ownRepo.repo ?? ownRepo.path.split(/[\\/]/).filter(Boolean).pop() ?? 'repo', scopeId, checkout: ownRepo.sessionId ?? 'clone', repo: ownRepo, note: null as string | null }]
     : []);
+// The workspace's own repo (a store's specs) comes first, left of the code repos of the change.
+const cols = $derived(specsCol ? [specsCol, ...baseCols] : baseCols);
 const loading = $derived((change ? columns === null && !error : false) || (!useChange && repos === null));
 
 async function refresh() {
