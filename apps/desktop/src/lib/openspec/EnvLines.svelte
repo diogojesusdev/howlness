@@ -59,7 +59,7 @@ const linkTip = (link: LocalEnvLink) => [
   link.auto ? 'Nobody declared this link: it was read from the code, so it is a hint.' : null,
   link.file ? `File: ${link.file}` : null,
   link.type === 'configmap'
-    ? `ConfigMap ${link.namespace}/${link.configmap}, key ${link.key}. ${link.hasCheck ? 'The app reads it with its check script.' : 'It was read by a Feature env session.'} Only a Feature env session changes it.`
+    ? `ConfigMap ${link.namespace}/${link.configmap}, key ${link.key}. ${link.hasCheck ? 'The app reads it from the cluster (read-only), including the value the running pods have.' : 'It was read by a Feature env session.'} Only a Feature env session changes it.`
     : null,
 ].filter(Boolean).join('\n');
 </script>
@@ -104,7 +104,7 @@ const linkTip = (link: LocalEnvLink) => [
           {link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}
         </span>
         {#if link.auto}<span class="os-env-chip" title="Read from the code: a hint, not declared in env.json">detected</span>{/if}
-        {#if link.hasCheck}<span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? 'The check script failed: showing the last recorded reading' : 'The app reads this with its check script'}>{link.checkFailed ? 'check failed' : 'live'}</span>{/if}
+        {#if link.hasCheck}<span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? 'The app could not read the cluster (see the details on hover): the state is unknown until it can' : 'The app reads this from the cluster itself'}>{link.checkFailed ? 'cannot read' : 'live'}</span>{/if}
         {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
           <Button size="sm" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`} title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>
             {#if env.busy === `link:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}

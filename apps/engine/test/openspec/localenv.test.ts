@@ -45,6 +45,7 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
       open.delete(port);
     },
     gitIgnored: async (file) => ignored.has(file),
+    kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
     now: () => now,
     ...extra,
   });

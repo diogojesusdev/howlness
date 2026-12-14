@@ -23,6 +23,7 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
     portOpen: async (port) => open.has(port),
     healthy: async () => false,
     gitIgnored: async () => true,
+    kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
     runScript: async (file) => {
       scripts.push(path.basename(file));
       return output;
@@ -149,14 +150,14 @@ describe('check scripts of cluster links', () => {
     expect(scripts).toEqual(['check-ft-ui-ft-api.js']);
   });
 
-  it('shows the last recorded reading and says so when the script fails', async () => {
+  it('says the state is unknown, not the recorded one, when the script fails', async () => {
     withScript({ state: 'linked', current: 'https://ft.example.com/api', checkedAt: '2026-12-01T00:00:00Z' });
     output = { code: 1, stdout: '', stderr: 'kubectl: not logged in' };
     const env = envs();
     await env.act('k', dir, [], { action: 'check' });
     const status = await env.status('k', 'c', dir, []);
-    expect(status.links[0]).toMatchObject({ status: 'linked', checkFailed: true });
-    expect(status.links[0]!.detail).toMatch(/the check script failed \(kubectl: not logged in\): showing the last reading/);
+    expect(status.links[0]).toMatchObject({ status: 'unknown', checkFailed: true });
+    expect(status.links[0]!.detail).toMatch(/cannot read the cluster now \(kubectl: not logged in\).*Last recorded by a session: linked at 2026-12-01/);
   });
 
   it('runs only a .ps1, .sh or .js file inside the env folder, and reports a timeout, silence and a missing file', async () => {
@@ -174,6 +175,73 @@ describe('check scripts of cluster links', () => {
     expect(await runCheckScript(dir, 'ok.sh', deps)).toMatchObject({ current: 'value-1' });
     expect(scriptRunner('x.ps1')?.[0]).toMatch(/powershell\.exe|pwsh/);
     expect(scriptRunner('x.exe')).toBeNull();
+  });
+});
+
+describe('cluster links without a check script', () => {
+  const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ns', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', restart: 'deployment/ft-ui', state: 'linked', checkedAt: '2026-12-01T00:00:00Z' };
+  let calls: string[][];
+  let map: { code: number | null; stdout: string; stderr: string };
+  let pod: { code: number | null; stdout: string; stderr: string };
+  const cm = (value: string) => ({ code: 0, stdout: JSON.stringify({ data: { API: value } }), stderr: '' });
+  const reader = () => envs({
+    kubectl: async (args) => {
+      calls.push(args);
+      return args[0] === 'exec' ? pod : map;
+    },
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  beforeEach(() => {
+    calls = [];
+    map = cm('https://ft.example.com/api');
+    pod = { code: 0, stdout: 'https://ft.example.com/api\n', stderr: '' };
+    write({ services: [], links: [link] });
+  });
+
+  it('does not show a week old recorded "linked" as the state', async () => {
+    now = Date.parse('2026-12-08T00:00:00Z');
+    const env = reader();
+    const first = await env.status('k', 'c', dir, []);
+    expect(first.links[0]).toMatchObject({ status: 'unknown', hasCheck: true });
+    expect(first.links[0]!.detail).toMatch(/reading the cluster….*Last recorded by a session: linked at 2026-12-01/);
+    await settle();
+    expect((await env.status('k', 'c', dir, [])).links[0]).toMatchObject({ status: 'linked', checkFailed: false });
+  });
+
+  it('reads the value the running pods have, not only the ConfigMap', async () => {
+    pod = { code: 0, stdout: 'http://aggregator-dev.example.com\n', stderr: '' };
+    const env = reader();
+    await env.act('k', dir, [], { action: 'check' });
+    const status = await env.status('k', 'c', dir, []);
+    expect(status.links[0]).toMatchObject({ status: 'unlinked' });
+    expect(status.links[0]!.detail).toMatch(/restart deployment\/ft-ui/);
+    expect(calls.map((args) => args.slice(0, 2).join(' '))).toEqual(['get configmap', 'exec -n']);
+  });
+
+  it('falls back to the ConfigMap and says the pods were not checked', async () => {
+    pod = { code: 1, stdout: '', stderr: 'forbidden' };
+    const env = reader();
+    await env.act('k', dir, [], { action: 'check' });
+    const status = await env.status('k', 'c', dir, []);
+    expect(status.links[0]).toMatchObject({ status: 'linked' });
+    expect(status.links[0]!.detail).toMatch(/the running pods were not checked \(forbidden\)/);
+  });
+
+  it('is unknown when the cluster cannot be read, and does not retry before 5 minutes', async () => {
+    map = { code: 1, stdout: '', stderr: 'oauth2: cannot fetch token: 401 Unauthorized' };
+    const env = reader();
+    await env.act('k', dir, [], { action: 'check' });
+    expect((await env.status('k', 'c', dir, [])).links[0]).toMatchObject({ status: 'unknown', checkFailed: true });
+    calls.length = 0;
+    now += 120_000;
+    await env.status('k', 'c', dir, []);
+    await settle();
+    expect(calls).toEqual([]);
+    now += 200_000;
+    await env.status('k', 'c', dir, []);
+    await settle();
+    expect(calls.length).toBe(1);
   });
 });
 

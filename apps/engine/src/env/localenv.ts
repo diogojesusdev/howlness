@@ -49,6 +49,10 @@ const START_GRACE_MS = 120_000;
 const STOP_TIMEOUT_MS = 60_000;
 const CHECK_TTL_MS = 60_000;
 const CHECK_TIMEOUT_MS = 30_000;
+/** After a failed read (an expired login, no network) it is tried again less often. */
+const CHECK_FAILED_TTL_MS = 5 * 60_000;
+/** A reading an agent recorded in env.json is only shown as the state for this long; after that only a live reading counts. */
+const RECORDED_FRESH_MS = 5 * 60_000;
 const SCAN_MAX_FILES = 4000;
 const SCAN_MAX_BYTES = 200 * 1024;
 const SCAN_TTL_MS = 30_000;
@@ -307,6 +311,8 @@ export interface LocalEnvDeps {
   gitIgnored: (file: string, checkout: string) => Promise<boolean>;
   /** Runs a check script of the env folder (a .ps1, .sh or .js file) without a shell, to its end or the time limit. */
   runScript: (file: string, cwd: string, timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+  /** Runs a read-only kubectl command to its end or the time limit (a null code means it timed out). */
+  kubectl: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
   now: () => number;
 }
 
@@ -404,13 +410,47 @@ async function runScript(file: string, cwd: string, timeoutMs: number): Promise<
   return { code: result.killed ? null : result.code, stdout: result.stdout, stderr: result.stderr };
 }
 
-export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, runScript, now: () => Date.now() };
+async function runKubectl(args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const result = await exec('kubectl', args, { timeoutMs });
+  return { code: result.killed ? null : result.code, stdout: result.stdout, stderr: result.stderr };
+}
 
-/** The last reading of a check script: the value it printed, or why it failed, and when. */
+export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, runScript, kubectl: runKubectl, now: () => Date.now() };
+
+/** The last reading of a cluster link: the value it found, or why it failed, and when. `note` says what was not verified. */
 export interface CheckResult {
   current?: string;
   error?: string;
+  note?: string;
   at: string;
+}
+
+const WORKLOAD = /^(?:deployment|statefulset|daemonset)\/[A-Za-z0-9][A-Za-z0-9.-]*$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const KUBECTL_TIMEOUT_MS = 20_000;
+
+/**
+ * The app's own read of a cluster link, used when the link has no check
+ * script. Read-only: it reads the ConfigMap, then the variable the running
+ * pods really have (an env var is read when the pod starts, so a right
+ * ConfigMap does not mean a linked service). Never rejects.
+ */
+export async function readClusterLink(link: Pick<ManifestLink, 'namespace' | 'configmap' | 'key' | 'restart'>, deps: Pick<LocalEnvDeps, 'kubectl' | 'now'> = DEFAULT_LOCAL_ENV_DEPS): Promise<CheckResult> {
+  const at = new Date(deps.now()).toISOString();
+  try {
+    const map = await deps.kubectl(['get', 'configmap', link.configmap, '-n', link.namespace, '-o', 'json', '--request-timeout=15s'], KUBECTL_TIMEOUT_MS);
+    if (map.code !== 0) throw new Error(map.code === null ? `kubectl timed out after ${KUBECTL_TIMEOUT_MS / 1000}s` : line(map.stderr || map.stdout) || `kubectl exited with ${map.code}`);
+    const data = (JSON.parse(map.stdout) as { data?: Record<string, unknown> }).data ?? {};
+    if (typeof data[link.key] !== 'string') throw new Error(`the ConfigMap ${link.namespace}/${link.configmap} has no key ${link.key}`);
+    const mapped = (data[link.key] as string).trim();
+    if (!WORKLOAD.test(link.restart) || !ENV_NAME.test(link.key)) return { current: line(mapped), at, note: 'the running pods were not checked (no workload to read)' };
+    const pod = await deps.kubectl(['exec', '-n', link.namespace, link.restart, '--', 'printenv', link.key], KUBECTL_TIMEOUT_MS);
+    const running = pod.code === 0 ? pod.stdout.split(/\r?\n/).map((entry) => entry.trim()).find(Boolean) : undefined;
+    if (running === undefined) return { current: line(mapped), at, note: `the running pods were not checked (${pod.code === null ? 'timed out' : line(pod.stderr || pod.stdout) || `exit ${pod.code}`})` };
+    return { current: line(running), at, note: tidy(running) === tidy(mapped) ? undefined : `the ConfigMap says ${line(mapped)} but the running pods have another value: restart ${link.restart}` };
+  } catch (error) {
+    return { error: line(error instanceof Error ? error.message : String(error)), at };
+  }
 }
 
 /**
@@ -620,15 +660,23 @@ export class LocalEnvs {
       checkFailed: false,
     };
     if (link.type === 'configmap') {
-      const live = link.check ? await this.#checkLink(key, dir, id, link) : null;
-      const known = live?.current !== undefined
+      const live = await this.#checkLink(key, dir, id, link);
+      const recordedAge = link.checkedAt && Date.parse(link.checkedAt) ? this.#deps.now() - Date.parse(link.checkedAt) : Infinity;
+      const recorded = link.state && recordedAge <= RECORDED_FRESH_MS ? { state: link.state, current: link.current, at: link.checkedAt } : null;
+      const read = live?.current !== undefined
         ? { state: tidy(live.current) === tidy(link.value) ? 'linked' as const : 'unlinked' as const, current: live.current, at: live.at }
-        : { state: link.state, current: link.current, at: link.checkedAt };
-      const failed = live?.error ? ` · the check script failed (${live.error}): showing the last reading` : '';
-      const detail = known.state
-        ? `${link.key} = ${known.current || (known.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${known.at ? ` (read ${known.at})` : ''}${failed}`
-        : `not read from the cluster yet: ${link.check ? (live ? `the check script failed (${live.error})` : 'the check script is running') : 'use Refresh'}`;
-      return { ...item, checkedAt: known.at || null, file: null, status: known.state || 'unknown', detail, canToggle: false, hasCheck: !!link.check, checkFailed: !!live?.error };
+        : null;
+      const known = read ?? (live?.error ? null : recorded);
+      const lastRecorded = link.state ? ` Last recorded by a session: ${link.state === 'linked' ? 'linked' : 'not linked'}${link.checkedAt ? ` at ${link.checkedAt}` : ''}.` : '';
+      let detail: string;
+      if (known) {
+        detail = `${link.key} = ${known.current || (known.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${known.at ? ` (read ${known.at})` : ''}${read && live?.note ? ` · ${live.note}` : ''}`;
+      } else if (live?.error) {
+        detail = `cannot read the cluster now (${live.error}): the state is unknown, it may have changed since.${lastRecorded}`;
+      } else {
+        detail = `reading the cluster…${lastRecorded}`;
+      }
+      return { ...item, checkedAt: known?.at || null, file: null, status: known?.state || 'unknown', detail, canToggle: false, hasCheck: true, checkFailed: !!live?.error };
     }
     try {
       const { full } = resolveInside(dir, checkouts, link.file);
@@ -706,18 +754,20 @@ export class LocalEnvs {
   }
 
   /**
-   * The last result of a cluster link's check script. A run older than
-   * CHECK_TTL_MS (or made for another recorded reading) starts in the
-   * background: the status never waits for the cluster and shows the previous
-   * result meanwhile. `force` waits for a fresh run. Null while there is none.
+   * The last live reading of a cluster link: its check script when it names
+   * one, otherwise the app's own read-only kubectl read. A run older than
+   * CHECK_TTL_MS (CHECK_FAILED_TTL_MS after a failure, or made for another
+   * recorded reading) starts in the background: the status never waits for
+   * the cluster. `force` waits for a fresh run. Null while there is none.
    */
   #checkLink(key: string, dir: string, id: number, link: ManifestLink, options: { force?: boolean } = {}): Promise<CheckResult | null> {
     const entryKey = `${key}|${id}|${link.check}|${link.value}|${link.checkedAt}`;
     let entry = this.#checks.get(entryKey);
-    const stale = !entry || (!entry.running && this.#deps.now() - entry.finished > CHECK_TTL_MS);
+    const ttl = entry?.result?.error ? CHECK_FAILED_TTL_MS : CHECK_TTL_MS;
+    const stale = !entry || (!entry.running && this.#deps.now() - entry.finished > ttl);
     if (stale || (options.force && !entry!.running)) {
       const next: { result: CheckResult | null; finished: number; running: Promise<void> | null } = entry ?? { result: null, finished: 0, running: null };
-      next.running = runCheckScript(dir, link.check, this.#deps).then((result) => {
+      next.running = (link.check ? runCheckScript(dir, link.check, this.#deps) : readClusterLink(link, this.#deps)).then((result) => {
         next.result = result;
         next.finished = this.#deps.now();
         next.running = null;
@@ -740,7 +790,7 @@ export class LocalEnvs {
     }
     if (action === 'link' || action === 'unlink') return this.#setLink(dir, checkouts, manifest, action, body);
     if (action === 'check') {
-      await Promise.all(manifest.links.map((link, id) => (link.type === 'configmap' && link.check ? this.#checkLink(key, dir, id, link, { force: true }) : null)));
+      await Promise.all(manifest.links.map((link, id) => (link.type === 'configmap' ? this.#checkLink(key, dir, id, link, { force: true }) : null)));
       return { restart: null };
     }
     throw fail('Unknown action');

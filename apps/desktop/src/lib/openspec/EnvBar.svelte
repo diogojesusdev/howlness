@@ -73,7 +73,7 @@ function startPair() {
       {/if}
       {#if clusterLinks.length > 0 && mode !== 'local'}
         <Button size="sm" disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))} title={unchecked.length === 0
-            ? 'Run the check scripts of the cluster links now: they read the settings without a session (they only read)'
+            ? 'Read the cluster links now (read-only, without a session): the ConfigMap and the value the running pods have'
             : 'A Feature env session reads the cluster settings that have no check script, and writes a check script for each'} onclick={readCluster}>
           {#if env.busy === 'refresh' || env.busy === 'check'}<Spinner size={10} />{:else}<Icon name="rotate-cw" size={11} />{/if}Cluster
         </Button>

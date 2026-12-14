@@ -61,6 +61,7 @@ const envs = (extra: Partial<LocalEnvDeps> = {}) => new LocalEnvs({
   },
   gitIgnored: async (file) => ignored.has(file),
   runScript: async () => ({ code: 0, stdout: '', stderr: '' }),
+  kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
   now: () => 1_000_000,
   ...extra,
 });
