@@ -122,7 +122,7 @@ const activate = (item: SessionSummary) => {
         {/if}
         <button type="button" class="ws-launched-open"
           title={row.worker
-            ? `${item.title} · sub-agent${item.presetName ? ` · agent ${item.presetName}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
+            ? `${item.title} · sub-agent${stage ? ` · ${stage}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
             : [item.title, cardLine(item, everySession).text].join('\n')}
           aria-label={row.worker ? `Open the sub-agent ${workerTitle(item.title)}` : `Open ${item.title || 'Untitled session'}`}
           aria-pressed={selecting ? checked : undefined}
@@ -134,7 +134,7 @@ const activate = (item: SessionSummary) => {
           </span>
           {#if row.worker}
             <span class="ws-launched-title">{workerTitle(item.title)}</span>
-            {#if item.presetName}<span class="ws-launched-worker" title={`A sub-agent · agent ${item.presetName}`}>{item.presetName}</span>{/if}
+            {#if stage}<span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>{/if}
           {:else}
             {#if itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>

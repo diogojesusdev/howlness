@@ -648,6 +648,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   </span>
 {/snippet}
 
+{#snippet stageTag(session: SessionSummary)}
+  <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}`}>{session.openspec!.stage ?? 'change'}</span>
+{/snippet}
+
 {#snippet sessionMenuFor(session: SessionSummary)}
   {@render sessionMenu(session, 'session', session.title || 'Untitled session')}
 {/snippet}
@@ -679,9 +683,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
           </span>
-          {#if session.presetName}
-            <span class="hz-sess-agent"><Icon name="bot" size={9} />{session.presetName}</span>
-          {/if}
+          {#if session.openspec}<span class="hz-sess-agent">{@render stageTag(session)}</span>{/if}
         </span>
       </button>
     {:else if renamingSession === session.id && !archived}
@@ -720,21 +722,20 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
             {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
-            {#if session.openspec}
-              <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec.change}${session.openspec.stage ? `, stage ${session.openspec.stage}` : ''}`}>{session.openspec.stage ?? 'change'}</span>
-            {/if}
             {#if (session.queued ?? 0) > 0}
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
             {/if}
           </span>
           {#if worker}
             <!-- A sub-agent is one of its spawner's workers, never a session the user started: the fork says so. -->
-            <span class="hz-sess-agent hz-worker-cue" title={`Sub-agent${spawner ? ` of ${spawner.title}` : ''}${session.presetName ? ` · agent ${session.presetName}` : ''}`}>
-              <Icon name="git-fork" size={9} />{#if session.presetName}<span class="hz-worker-preset">{session.presetName}</span>{:else}worker{/if}
+            <span class="hz-sess-agent">
+              <span class="hz-worker-cue" title={`Sub-agent${spawner ? ` of ${spawner.title}` : ''}`}><Icon name="git-fork" size={9} />worker</span>
+              {#if session.openspec}{@render stageTag(session)}{/if}
             </span>
-          {:else if session.presetName}
-            <span class="hz-sess-agent" title={`Agent: ${session.presetName}`}>
-              <Icon name="bot" size={9} />{session.presetName}
+          {:else if session.openspec}
+            <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
+            <span class="hz-sess-agent">
+              {@render stageTag(session)}
               {#if session.launchedBy}<Icon name="orbit" size={9} />{/if}
             </span>
           {/if}
@@ -1364,8 +1365,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-worker .hz-sess-name { color: var(--muted); font-size: 11.5px; font-weight: 500; }
   .hz-sess-worker.on .hz-sess-name { color: var(--accent); }
   .hz-sess-arm { flex: none; color: var(--faint); }
-  .hz-worker-cue { color: var(--info); }
-  .hz-worker-cue .hz-worker-preset { color: var(--muted); }
+  .hz-worker-cue { display: inline-flex; align-items: center; gap: 3px; color: var(--info); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
