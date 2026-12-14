@@ -3669,10 +3669,14 @@ export class SessionHost {
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
     const policy = this.#policyFor(live.record);
-    const toolName = mapToolName(request.toolCall.kind);
+    // The engine's own MCP tools: the CLI guesses a kind from the name (rename_session → move, todo_write → edit,
+    // set_goal → a generic tool) and the gates below would take them for file edits or writes. Judge them by their own
+    // name, as PI sessions do.
+    const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
+    const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
-      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), request.toolCall.title ?? '')
+      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), ownTool ? '' : request.toolCall.title ?? '')
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
@@ -3688,7 +3692,6 @@ export class SessionHost {
       return 'deny';
     }
     // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
-    const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
     // Injection containment (taint.ts): once untrusted content is in the session these ask even where the mode allows,
     // as in PI sessions — but never in "allow all", the user's standing answer to every card.
     const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);

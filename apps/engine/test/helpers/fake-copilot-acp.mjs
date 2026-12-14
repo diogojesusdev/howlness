@@ -208,6 +208,26 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  if (text.includes('[own]')) {
+    // The CLI names the engine's MCP tools `howlness-<tool>` and guesses a kind from the verb: rename → move.
+    const callId = 'call_fake_own';
+    const rawInput = { title: 'Review of the change' };
+    notify(sessionId, { sessionUpdate: 'tool_call', toolCallId: callId, title: 'howlness-rename_session', kind: 'move', status: 'pending', rawInput, locations: [] });
+    const decision = await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: { toolCallId: callId, title: 'howlness-rename_session', kind: 'move', status: 'pending', rawInput },
+      options: [
+        { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+        { optionId: 'reject_once', kind: 'reject_once', name: 'Deny' },
+      ],
+    });
+    const allowed = decision?.outcome?.outcome === 'selected' && decision.outcome.optionId === 'allow_once';
+    notify(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, status: allowed ? 'completed' : 'failed', rawOutput: { content: allowed ? 'renamed' : 'refused' } });
+    await streamText(sessionId, allowed ? 'Own tool allowed.' : 'Own tool refused.');
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[ask]')) {
     const answer = await requestClient('elicitation/create', {
       sessionId,
