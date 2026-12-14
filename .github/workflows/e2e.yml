@@ -1,6 +1,9 @@
 # Real Chrome, real engine. Informational: it does not gate the release (one test is known to be flaky).
 # It lives apart from release.yml so a slow run never holds that workflow's concurrency group: a release run waits for
 # the previous release run, and before this split that meant waiting out the previous run's e2e (up to 20 minutes).
+#
+# The suite runs one worker per runner (playwright.config.ts), so it is split into shards on parallel runners; each
+# boots its own engine and Vite. Playwright shards by spec file, so the shards are not perfectly even.
 name: e2e
 
 on:
@@ -21,21 +24,21 @@ permissions:
 
 jobs:
   e2e:
-    name: e2e (informational)
+    name: e2e (informational, ${{ matrix.shard }}/3)
     runs-on: windows-latest
     timeout-minutes: 20
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/install
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v6
         if: failure() || cancelled()
         with:
-          name: e2e-artifacts
+          name: e2e-artifacts-${{ matrix.shard }}
           path: .e2e-runs/**/artifacts
           retention-days: 7

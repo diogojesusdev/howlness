@@ -1,0 +1,59 @@
+# Node 22 and the dependencies, shared by every job. Run it after actions/checkout.
+#
+# node_modules is cached whole, keyed on the OS, the exact Node version and every package manifest + the lockfile, so
+# an unchanged dependency set skips `npm ci` (~40 s on a Windows runner). The four workspace links
+# (node_modules/@howlness/* and node_modules/howlness) are junctions into this checkout: they are left out of the cache
+# and made again after a restore, so a cached copy can never stand in for the current source of a workspace package.
+# Bump CACHE_GENERATION to throw every cached node_modules away.
+name: install
+description: Set up Node 22 and install dependencies, from a node_modules cache when the dependency set is unchanged
+inputs:
+  registry-url:
+    description: Passed to actions/setup-node (publishing needs it)
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - id: node
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        # The npm download cache still matters on a node_modules miss, and for the smoke test's own `npm install`.
+        cache: npm
+        registry-url: ${{ inputs.registry-url }}
+
+    - id: modules
+      uses: actions/cache@v5
+      env:
+        CACHE_GENERATION: '1'
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+          !node_modules/@howlness
+          !node_modules/howlness
+        key: node-modules-${{ env.CACHE_GENERATION }}-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'package.json', 'apps/*/package.json', 'packages/*/package.json') }}
+
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+
+    # What `npm ci` would have linked: one junction per workspace, named after its package.
+    - if: steps.modules.outputs.cache-hit == 'true'
+      shell: pwsh
+      run: |
+        $workspaces = (Get-Content package.json -Raw | ConvertFrom-Json).workspaces
+        foreach ($pattern in $workspaces) {
+          foreach ($dir in Get-ChildItem -Directory ($pattern -replace '/\*$', '')) {
+            $manifest = Join-Path $dir.FullName 'package.json'
+            if (-not (Test-Path $manifest)) { continue }
+            $name = (Get-Content $manifest -Raw | ConvertFrom-Json).name
+            $link = Join-Path 'node_modules' $name
+            New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
+            if (Test-Path $link) { Remove-Item $link -Recurse -Force }
+            New-Item -ItemType Junction -Path $link -Target $dir.FullName | Out-Null
+            Write-Host "linked $name -> $($dir.FullName)"
+          }
+        }

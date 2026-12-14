@@ -1,6 +1,10 @@
 # Verify every change; when main is green, publish howlness-app and howlness-app-copilot to npm so installed copies update themselves.
 # (The launcher, `howlness`, is published by hand.)
 # Design: docs/DISTRIBUTION.md
+#
+# Layout, for wall time: the checks of `npm run verify` run as four parallel jobs, and the packages are built and
+# smoke-tested at the same time instead of after them. `publish` waits for all of it and only uploads what `package`
+# built, so a run takes about as long as its slowest job plus a minute.
 name: release
 
 on:
@@ -20,51 +24,40 @@ permissions:
   contents: read
 
 jobs:
+  # `npm run verify`, split: the same commands, each on its own runner.
   verify:
-    name: verify (typecheck, unit, integration)
+    name: verify (${{ matrix.name }})
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      # Report every failing part, not just the first.
+      fail-fast: false
+      matrix:
+        include:
+          - name: typecheck
+            run: npm run check
+          - name: unit
+            run: node scripts/chat-suite.mjs unit-engine && node scripts/chat-suite.mjs unit-ui && node scripts/chat-suite.mjs unit-scripts
+          - name: launcher
+            run: node scripts/chat-suite.mjs unit-launcher
+          - name: integration
+            run: npm run test:integration
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run verify
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/install
+      - shell: bash
+        run: ${{ matrix.run }}
 
-  # The Playwright e2e suite is informational and runs in e2e.yml, outside this concurrency group, so it never delays
-  # the next release run.
-
-  publish:
-    name: publish howlness-app
-    needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  # Builds both editions and installs them as a user would; runs alongside verify, and on pull requests too.
+  package:
+    name: package (build, smoke test)
     runs-on: windows-latest
     timeout-minutes: 30
-    environment: npm-publish # add required reviewers on this environment if you want a manual gate
-    permissions:
-      contents: write # push the vX.Y.Z tag
-      id-token: write # npm trusted publishing (OIDC): no stored npm token
-    env:
-      # Until the repository variable NPM_PUBLISH is 'true' this job builds and smoke-tests the packages but does not
-      # publish, so main stays green. Set it once the trusted publisher is configured on npmjs.com (docs/DISTRIBUTION.md).
-      PUBLISH: ${{ vars.NPM_PUBLISH }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          registry-url: https://registry.npmjs.org
-      - run: npm ci
-      # Trusted publishing needs npm 11.5.1 or newer; Node 22 ships npm 10.
-      - name: Update npm
-        run: npm install -g npm@^11.5.1
-      - name: Publishing is off
-        if: env.PUBLISH != 'true'
-        shell: bash
-        run: echo "::notice::The NPM_PUBLISH variable is not 'true', so this run only builds and smoke-tests the packages (docs/DISTRIBUTION.md, Publishing)"
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/install
 
       - name: Compute version (major.minor from package.json, patch = run number)
         id: version
@@ -89,6 +82,57 @@ jobs:
       - name: Smoke-test the Copilot-only package
         run: node scripts/package-npm.mjs --smoke dist/npm-copilot
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-packages
+          path: |
+            dist/npm
+            dist/npm-copilot
+          # Publish exactly what was smoke-tested, dotfiles included.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: publish howlness-app
+    needs: [verify, package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: npm-publish # add required reviewers on this environment if you want a manual gate
+    permissions:
+      contents: write # push the vX.Y.Z tag
+      id-token: write # npm trusted publishing (OIDC): no stored npm token
+    env:
+      # Until the repository variable NPM_PUBLISH is 'true' this job only reports that publishing is off, so main stays
+      # green: the packages were already built and smoke-tested by `package`. Set it once the trusted publisher is
+      # configured on npmjs.com (docs/DISTRIBUTION.md).
+      PUBLISH: ${{ vars.NPM_PUBLISH }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - name: Publishing is off
+        if: env.PUBLISH != 'true'
+        shell: bash
+        run: echo "::notice::The NPM_PUBLISH variable is not 'true', so this run only built and smoke-tested the packages (docs/DISTRIBUTION.md, Publishing)"
+
+      # The launcher's sources and the tag need the checkout; nothing here needs node_modules.
+      - if: env.PUBLISH == 'true'
+        uses: actions/checkout@v5
+      - if: env.PUBLISH == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or newer; Node 22 ships npm 10.
+      - name: Update npm
+        if: env.PUBLISH == 'true'
+        run: npm install -g npm@^11.5.1
+      - if: env.PUBLISH == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: npm-packages
+          path: dist
+
       - name: Publish
         if: env.PUBLISH == 'true'
         run: npm publish ./dist/npm --access public --tag latest
@@ -101,8 +145,8 @@ jobs:
         if: env.PUBLISH == 'true'
         shell: bash
         run: |
-          git tag "v${{ steps.version.outputs.version }}"
-          git push origin "v${{ steps.version.outputs.version }}"
+          git tag "v${VERSION}"
+          git push origin "v${VERSION}"
 
       # The launcher (`howlness`, packages/launcher) is versioned by hand: it publishes only when the version in its
       # package.json is not on npm yet, so most runs skip this step. Bump that version to release a new launcher.
