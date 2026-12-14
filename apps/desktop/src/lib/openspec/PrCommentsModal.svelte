@@ -55,6 +55,15 @@ let around = $state<Record<string, Around>>({});
 const CONTEXT_LINES = 12;
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
 
+/** Folded comments show one line (author and the start of the comment), so the rest of the list fits on screen. */
+let folded = $state<Record<string, boolean>>({});
+const listed = $derived(groups.flatMap((group) => group.list));
+const allFolded = $derived(listed.length > 0 && listed.every((item) => folded[item.id]));
+const toggleFold = (id: string) => { folded[id] = !folded[id]; };
+const foldAll = (on: boolean) => { folded = on ? Object.fromEntries(listed.map((item) => [item.id, true])) : {}; };
+/** The comment as one plain line: code blocks, markdown marks and line breaks dropped. */
+const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~]/g, '').replace(/\s+/g, ' ').trim();
+
 const newLines = (rows: DiffRow[]) => rows.filter((row) => row.newLine !== undefined).map((row) => row.newLine!);
 /** Current files only: an outdated comment points at code that has moved, so the lines read now would not match. */
 const canExpand = (item: PrCommentItem, rows: DiffRow[]) => !!loadCode && !!item.path && !item.outdated && newLines(rows).length > 0;
@@ -114,6 +123,12 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
         <button type="button" class="pcm-link" onclick={() => (picked = [...selectable])}>All</button>
         <button type="button" class="pcm-link" disabled={selected.length === 0} onclick={() => (picked = [])}>None</button>
         <label class="pcm-toggle small"><input type="checkbox" bind:checked={showCode} />Show code</label>
+        <button type="button" class="pcm-link" disabled={listed.length === 0} onclick={() => foldAll(!allFolded)}>{allFolded ? 'Expand all' : 'Collapse all'}</button>
+      </div>
+    {:else if listed.length > 1}
+      <div class="pcm-bar">
+        <span class="grow"></span>
+        <button type="button" class="pcm-link" onclick={() => foldAll(!allFolded)}>{allFolded ? 'Expand all' : 'Collapse all'}</button>
       </div>
     {/if}
     <div class="hl-modal-body pcm-body">
@@ -136,8 +151,11 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
               {#if triage}<span class="grow"></span><span class="pcm-count" class:on={countIn(group.list) > 0}>{countIn(group.list)} selected</span>{/if}
             </h4>
             {#each group.list as item (item.id)}
-              <article class="pcm-item" class:dim={group.key === 'resolved'} class:pcm-picked={!!triage && isPicked(item.id)}>
+              {@const isFolded = !!folded[item.id]}
+              <article class="pcm-item" class:dim={group.key === 'resolved'} class:pcm-picked={!!triage && isPicked(item.id)} class:pcm-folded={isFolded}>
                 <div class="pcm-meta">
+                  <IconButton icon={isFolded ? 'chevron-right' : 'chevron-down'} bare expanded={!isFolded}
+                    label={`${isFolded ? 'Expand' : 'Collapse'} the comment on ${where(item)}`} onclick={() => toggleFold(item.id)} />
                   {#if triage}
                     <label class="pcm-pick"><input type="checkbox" aria-label={`Triage the comment on ${where(item)}`} checked={isPicked(item.id)} onchange={() => toggle(item.id)} /><code>{where(item)}</code></label>
                   {:else}
@@ -148,6 +166,13 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
                   <span class="grow"></span>
                   {#if item.url}<button type="button" class="pcm-link" onclick={() => void openExternal(item.url!)}>GitHub</button>{/if}
                 </div>
+                {#if isFolded}
+                  <button type="button" class="pcm-peek" title="Show the whole comment" onclick={() => toggleFold(item.id)}>
+                    <b>{userLabel(item.author, item.authorName)}</b>
+                    <span class="pcm-peek-text">{peek(item.body)}</span>
+                    {#if item.messages.length > 1}<span class="ws-faint">· {item.messages.length - 1} {item.messages.length === 2 ? 'reply' : 'replies'}</span>{/if}
+                  </button>
+                {:else}
                 {#if item.diffHunk && showCode}
                   {@const all = parsePatch(item.diffHunk)}
                   {@const extra = around[item.id]}
@@ -175,6 +200,7 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
                     <Markdown text={message.body} github />
                   </div>
                 {/each}
+                {/if}
               </article>
             {/each}
           </section>
@@ -225,4 +251,13 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
   .pcm-line.hl-diff-del .pcm-sign { color: var(--error); }
   .pcm-text { padding-left: 6px; }
   .pcm-more { margin: -4px 0 8px; padding: 0; }
+  .pcm-folded .pcm-meta { margin-bottom: 2px; }
+  .pcm-peek {
+    display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 0 0 0 2px;
+    border: 0; background: none; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+  }
+  .pcm-peek b { flex: none; font-size: 11.5px; }
+  .pcm-peek-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .pcm-peek:hover .pcm-peek-text { color: var(--text); }
+  .pcm-peek:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 </style>
