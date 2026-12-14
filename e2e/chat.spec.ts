@@ -231,6 +231,24 @@ test('ticks several choices, rewords one inline, adds a note, and sends them tog
   await expect(card).toContainText('Keep it short');
 });
 
+test('folds a question to its header, keeps the draft, and opens it again', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[ask] Which approach should I take?');
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('radio', { name: /The focused change/ }).click();
+  const full = (await card.boundingBox())!.height;
+  await card.getByRole('button', { name: /Question for you/ }).click();
+  await expect(card.getByRole('radio', { name: /The focused change/ })).toBeHidden();
+  await expect(card).toContainText('Which approach');
+  await expect(card).toContainText('draft kept');
+  expect((await card.boundingBox())!.height).toBeLessThan(full / 2);
+  await card.getByRole('button', { name: /Question for you/ }).click();
+  await expect(card.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: 'Send answer' }).click();
+  await expect(card).toContainText('The focused change');
+});
+
 test('asks a question and continues after the answer', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');

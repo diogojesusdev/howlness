@@ -70,6 +70,7 @@ function composed(item: Question): string {
 /** How many of the batch's questions have something for them (a choice, text or a file), for the Submit button. */
 const answeredCount = $derived(questions.filter((item) => composed(item).length > 0 || answerDraft(sessionId, item.id).attachments.length > 0).length);
 /** Whether the question being answered has anything to send. */
+const preview = $derived(content.ask.replace(/[*_`#>[\]]/g, '').replace(/\s+/g, ' ').trim());
 const hasAnswer = $derived(composed(current).length > 0 || draft.attachments.length > 0);
 /** Several choices can be ticked when the agent said they can apply together. */
 const multiple = $derived(!!current.multiple && current.choices.length > 1);
@@ -81,6 +82,8 @@ let settingsOpen = $state(false);
 let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 /** The choice being reworded inline, and the box it is typed in. */
+/** Folded to its header so the chat above can be read before answering; the draft stays as it is. */
+let collapsed = $state(false);
 let editing = $state<number | null>(null);
 let editValue = $state('');
 let editInput = $state<HTMLInputElement | undefined>();
@@ -253,7 +256,7 @@ async function dismiss() {
 }
 </script>
 
-<div class="hl-ask" class:drag={dragOver} class:settled bind:this={card}
+<div class="hl-ask" class:drag={dragOver} class:settled class:collapsed={collapsed && !settled} bind:this={card}
   role="group" aria-label={single ? 'Question from the agent' : `Questions from the agent (${step + 1} of ${total})`}
   ondragover={(event) => {
     if (settled) return;
@@ -275,8 +278,8 @@ async function dismiss() {
       void addFiles(files);
     }
   }}>
-  <div class="hl-ask-tag">
-    <Icon name={answered ? 'circle-check' : dismissed ? 'circle-x' : 'message-circle-question'} size={13} />
+  {#snippet tagText()}
+   <Icon name={answered ? 'circle-check' : dismissed ? 'circle-x' : 'message-circle-question'} size={13} />
     {#if single}
       {#if answered}
         Answered{current.answeredBy ? ` by ${current.answeredBy.title}` : ''}
@@ -295,7 +298,21 @@ async function dismiss() {
       Question {step + 1} of {total}
     {/if}
     {#if single && current.ref}<span class="ws-faint">· {current.ref}</span>{/if}
-  </div>
+  {/snippet}
+  {#if settled}
+    <div class="hl-ask-tag">{@render tagText()}</div>
+  {:else}
+    <button type="button" class="hl-ask-tag hl-ask-fold" aria-expanded={!collapsed}
+      title={collapsed ? 'Show the question' : 'Hide the question to read the chat'}
+      onclick={() => (collapsed = !collapsed)}>
+      {@render tagText()}
+      {#if collapsed}
+        <span class="hl-ask-fold-preview">{preview}</span>
+        {#if hasAnswer}<span class="ws-faint">· draft kept</span>{/if}
+      {/if}
+      <span class="hl-ask-fold-icon"><Icon name={collapsed ? 'chevron-up' : 'chevron-down'} size={14} /></span>
+    </button>
+  {/if}
   {#if settled}
     {#if single}
       {#if answered}
