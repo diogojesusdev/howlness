@@ -343,7 +343,7 @@ const drawnTools = $derived.by(() => {
  */
 const strip = $derived.by(() => {
   if (!live) return null;
-  const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { density, drawnTools });
+  const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
   const label = live.toolId && drawnTools.has(live.toolId) ? null : live.label;
   return steps.length || label ? { steps, earlier, label } : null;
 });

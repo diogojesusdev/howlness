@@ -176,22 +176,22 @@ export function toolSummary(item: ToolItem): string {
 
 /**
  * The newest steps of the turn that is running, oldest first, for the strip pinned above the composer: reasoning, the
- * notes written between tool calls and the tool calls the thread is not drawing. Below `full` the thread drops the
- * reasoning, so the strip is its only home; in `full` the thread has it. A tool call is only here while its step group
+ * notes written between tool calls and the tool calls the thread is not drawing. The strip shows them at every density,
+ * so verbose keeps the same at-a-glance history even though the thread draws the reasoning too. A tool call is only here while its step group
  * is folded (`drawnTools` holds the calls whose card is on screen), so an open group tells the whole story in the
  * thread. `thought` is the reasoning still streaming, shown as the newest row.
  */
 export function liveSteps(
   timeline: readonly TimelineItem[],
   thought: string,
-  opts: { density: Density; drawnTools: ReadonlySet<string>; limit?: number },
+  opts: { drawnTools: ReadonlySet<string>; limit?: number },
 ): { steps: LiveStep[]; earlier: number } {
-  const { density, drawnTools, limit = 4 } = opts;
+  const { drawnTools, limit = 4 } = opts;
   let from = 0;
   timeline.forEach((item, index) => { if (item.kind === 'user') from = index + 1; });
   const rows: LiveStep[] = [];
   for (const item of timeline.slice(from)) {
-    if (density !== 'full' && (item.kind === 'thinking' || item.kind === 'assistant')) {
+    if (item.kind === 'thinking' || item.kind === 'assistant') {
       const text = oneLine(item.text);
       if (text) rows.push({ id: item.id, kind: item.kind === 'thinking' ? 'thought' : 'note', text });
     } else if (item.kind === 'tool' && !drawnTools.has(item.id)) {
