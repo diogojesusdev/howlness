@@ -356,7 +356,8 @@ export class StageRunner {
       ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit } : {}),
       skills: plan.skill ? [plan.skill] : [],
       openspec: { change: plan.change, stage: stage.name },
-      launchedBy: input.launchedBy ?? null,
+      // A check started from the UI is reported to the change's master when it ends, as if the master had launched it.
+      launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
       // Code review only reports: read-only by policy, writing nothing but its review files.
       ...(stage.name === CODE_REVIEW_STAGE && writesReviews ? { writableDirs: [reviews] } : {}),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),

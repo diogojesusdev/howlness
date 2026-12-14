@@ -91,6 +91,14 @@ describe('StageRunner.start', () => {
     expect(input.prompt).toMatch(/on branch feature\/harden-auth/);
   });
 
+  it('a check is launched by the change master so it reports back; Apply is not', async () => {
+    sessions.push({ ...tagged('master1', '', 'idle'), kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } });
+    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(created[0]!.launchedBy).toBe('master1');
+    expect(created[1]!.launchedBy).toBeNull();
+  });
+
   it('Code review starts on the code-reviewer preset with the strong tier from settings', async () => {
     await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
     expect(created[0]).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh', skills: [] });
