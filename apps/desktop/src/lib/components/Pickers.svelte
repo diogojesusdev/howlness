@@ -220,7 +220,7 @@ async function chooseModel(item: ModelInfo) {
           {#if presetCounts[presetTabs.current] === 0}
             <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
           {/if}
-          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
+          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openCustomize('agents'); }}>
             <span><Icon name="settings" size={12} /> Manage skills & agents</span>
           </button>
         </div>
@@ -361,7 +361,7 @@ async function chooseModel(item: ModelInfo) {
         {#if skillsNote}
           <div class="hl-picker-item"><small>{skillsNote}</small></div>
         {/if}
-        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.tab = 'settings'; }}>
+        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openCustomize('skills'); }}>
           <span><Icon name="settings" size={12} /> Manage skills & agents</span>
         </button>
       </div>
