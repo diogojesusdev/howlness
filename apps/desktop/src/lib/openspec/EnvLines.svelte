@@ -39,6 +39,15 @@ const statusText: Record<LocalEnvService['status'], string> = {
 };
 
 const featureWorking = $derived(!!featureEnv?.running);
+
+/** Why the app could not read a cluster link: the chip says it in a word, its tooltip says what to do. */
+const checkText = { login: 'login expired', tool: 'no kubectl', network: 'no connection', other: 'cannot read' } as const;
+const checkTip = {
+  login: 'Your cluster login has expired, so the state is unknown. Log in to the cluster again, then use the refresh button.',
+  tool: 'kubectl was not found, so the state is unknown. Install it or add it to the PATH, then use the refresh button.',
+  network: 'The cluster did not answer (VPN or network?), so the state is unknown. Check the connection, then use the refresh button.',
+  other: 'The app could not read the cluster (see the details on hover): the state is unknown until it can.',
+} as const;
 const kindCount = $derived({
   local: group.services.filter((service) => !service.remote).length,
   feature: group.services.filter((service) => service.remote).length,
@@ -104,7 +113,10 @@ const linkTip = (link: LocalEnvLink) => [
           {link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}
         </span>
         {#if link.auto}<span class="os-env-chip" title="Read from the code: a hint, not declared in env.json">detected</span>{/if}
-        {#if link.hasCheck}<span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? 'The app could not read the cluster (see the details on hover): the state is unknown until it can' : 'The app reads this from the cluster itself'}>{link.checkFailed ? 'cannot read' : 'live'}</span>{/if}
+        {#if link.hasCheck}
+          <span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? checkTip[link.checkIssue ?? 'other'] : 'The app reads this from the cluster itself'}>{link.checkFailed ? checkText[link.checkIssue ?? 'other'] : 'live'}</span>
+          <IconButton icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
+        {/if}
         {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
           <Button size="sm" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`} title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>
             {#if env.busy === `link:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}

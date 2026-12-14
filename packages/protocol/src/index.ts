@@ -757,6 +757,8 @@ export interface LocalEnvLink {
   hasCheck: boolean;
   /** The last run of the check script failed; the recorded reading is shown. */
   checkFailed: boolean;
+  /** Why the last reading failed, when it did: an expired cluster login, no kubectl, no connection, or something else. */
+  checkIssue?: 'login' | 'tool' | 'network' | 'other' | null;
 }
 
 /**

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changeDigest } from '../../src/features/openspec/digest.js';
-import { cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/env/localenv.js';
+import { checkIssueOf, cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/env/localenv.js';
 import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { clusterLinkStep, linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
@@ -197,6 +197,31 @@ describe('cluster links without a check script', () => {
     map = cm('https://ft.example.com/api');
     pod = { code: 0, stdout: 'https://ft.example.com/api\n', stderr: '' };
     write({ services: [], links: [link] });
+  });
+
+  it('says an expired login is an expired login, with kubectl\'s log noise removed, and recovers after a retry', async () => {
+    map = {
+      code: 1,
+      stdout: '',
+      stderr: 'E1214 16:02:33.998994   46008 memcache.go:265] "Unhandled Error" err=<\n\tcouldn\'t get current server API group list: Get "https://oidc.example/api?timeout=15s": failed to refresh token: oauth2: cannot fetch token: 401 Unauthorized\n\tResponse: \n >\nE1214 16:02:34.248642   46008 memcache.go:265] "Unhandled Error" err=<\n\tcouldn\'t get current server API group list: Get "https://oidc.example/api?timeout=15s": failed to refresh token: oauth2: cannot fetch token: 401 Unauthorized\n >\n',
+    };
+    const env = reader();
+    await env.act('k', dir, [], { action: 'check' });
+    const failed = (await env.status('k', 'c', dir, [])).links[0]!;
+    expect(failed).toMatchObject({ status: 'unknown', checkFailed: true, checkIssue: 'login' });
+    expect(failed.detail).toMatch(/^cannot read the cluster now \(failed to refresh token: oauth2: cannot fetch token: 401 Unauthorized\): .*Log in to the cluster again, then retry\./);
+    expect(failed.detail).not.toMatch(/memcache|Unhandled/);
+
+    map = cm('https://ft.example.com/api');
+    await env.act('k', dir, [], { action: 'check' });
+    expect((await env.status('k', 'c', dir, [])).links[0]).toMatchObject({ status: 'linked', checkFailed: false, checkIssue: null });
+  });
+
+  it('tells a missing kubectl and a dead connection apart from a login problem', () => {
+    expect(checkIssueOf('spawn kubectl ENOENT')).toBe('tool');
+    expect(checkIssueOf('Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout')).toBe('network');
+    expect(checkIssueOf('kubectl timed out after 20s')).toBe('network');
+    expect(checkIssueOf('the ConfigMap ns/ui has no key API')).toBe('other');
   });
 
   it('does not show a week old recorded "linked" as the state', async () => {

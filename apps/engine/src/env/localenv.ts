@@ -425,6 +425,33 @@ export interface CheckResult {
   at: string;
 }
 
+export type CheckIssue = 'login' | 'tool' | 'network' | 'other';
+
+/** Why a cluster reading failed, from the message kubectl or the check script gave. */
+export function checkIssueOf(message: string): CheckIssue {
+  if (/\bENOENT\b|is not recognized|command not found/i.test(message)) return 'tool';
+  if (/\b40[13]\b|unauthori[sz]ed|forbidden|oauth|oidc|\btoken\b|not logged in|log ?in\b|credentials|expired/i.test(message)) return 'login';
+  if (/timed out|timeout|no such host|dial tcp|unreachable|connection (?:refused|reset)|\bTLS\b|\bEOF\b|proxyconnect/i.test(message)) return 'network';
+  return 'other';
+}
+
+const CHECK_HINTS: Record<CheckIssue, string> = {
+  login: ' Log in to the cluster again, then retry.',
+  tool: ' kubectl was not found: install it or add it to the PATH, then retry.',
+  network: ' Check the VPN or the network, then retry.',
+  other: '',
+};
+
+/** kubectl's log noise (`E1214 16:02:33 46008 memcache.go:265] "Unhandled Error" err=<`) dropped and repeated lines kept once. */
+function kubectlMessage(raw: string): string {
+  const lines = raw
+    .replace(/^[EWI]\d{4} [\d:.]+\s+\d+ \S+\]\s*(?:"Unhandled Error" err=<)?/gm, '')
+    .split(/\r?\n/)
+    .map((entry) => entry.trim().replace(/^couldn't get current server API group list: Get "[^"]*": /, ''))
+    .filter((entry) => entry && entry !== '>' && entry !== 'Response:');
+  return [...new Set(lines)].join(' ');
+}
+
 const WORKLOAD = /^(?:deployment|statefulset|daemonset)\/[A-Za-z0-9][A-Za-z0-9.-]*$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const KUBECTL_TIMEOUT_MS = 20_000;
@@ -439,7 +466,7 @@ export async function readClusterLink(link: Pick<ManifestLink, 'namespace' | 'co
   const at = new Date(deps.now()).toISOString();
   try {
     const map = await deps.kubectl(['get', 'configmap', link.configmap, '-n', link.namespace, '-o', 'json', '--request-timeout=15s'], KUBECTL_TIMEOUT_MS);
-    if (map.code !== 0) throw new Error(map.code === null ? `kubectl timed out after ${KUBECTL_TIMEOUT_MS / 1000}s` : line(map.stderr || map.stdout) || `kubectl exited with ${map.code}`);
+    if (map.code !== 0) throw new Error(map.code === null ? `kubectl timed out after ${KUBECTL_TIMEOUT_MS / 1000}s` : line(kubectlMessage(map.stderr || map.stdout)) || `kubectl exited with ${map.code}`);
     const data = (JSON.parse(map.stdout) as { data?: Record<string, unknown> }).data ?? {};
     if (typeof data[link.key] !== 'string') throw new Error(`the ConfigMap ${link.namespace}/${link.configmap} has no key ${link.key}`);
     const mapped = (data[link.key] as string).trim();
@@ -672,11 +699,11 @@ export class LocalEnvs {
       if (known) {
         detail = `${link.key} = ${known.current || (known.state === 'linked' ? link.value : link.unlinkValue || '?')} in ${link.namespace}/${link.configmap}${known.at ? ` (read ${known.at})` : ''}${read && live?.note ? ` · ${live.note}` : ''}`;
       } else if (live?.error) {
-        detail = `cannot read the cluster now (${live.error}): the state is unknown, it may have changed since.${lastRecorded}`;
+        detail = `cannot read the cluster now (${live.error}): the state is unknown, it may have changed since.${CHECK_HINTS[checkIssueOf(live.error)]}${lastRecorded}`;
       } else {
         detail = `reading the cluster…${lastRecorded}`;
       }
-      return { ...item, checkedAt: known?.at || null, file: null, status: known?.state || 'unknown', detail, canToggle: false, hasCheck: true, checkFailed: !!live?.error };
+      return { ...item, checkedAt: known?.at || null, file: null, status: known?.state || 'unknown', detail, canToggle: false, hasCheck: true, checkFailed: !!live?.error, checkIssue: live?.error ? checkIssueOf(live.error) : null };
     }
     try {
       const { full } = resolveInside(dir, checkouts, link.file);
