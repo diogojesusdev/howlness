@@ -5,7 +5,7 @@ import { AssetError, assertAssetName, slugify } from './assets.js';
 import { BUILTIN_PRESETS } from './config.js';
 import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubAgent } from './asset-github.js';
-import { copilotAgentDir } from './copilot/resources.js';
+import { copilotAgentDir, copilotPluginAgentDirs } from './copilot/resources.js';
 import { paths } from './paths.js';
 import { resourceOn } from './capability-scope.js';
 import { forget, isDisabled } from './resource-state.js';
@@ -208,13 +208,15 @@ export function listAgents(cwd: string, scopeId?: string | null): Preset[] {
     .filter((entry): entry is Preset => entry !== null);
 
   // The Copilot CLI's own agents: read in place, never copied. Skips its zips and folders.
-  const copilot = listAgentFiles(copilotAgentDir())
+  const copilot = [copilotAgentDir(), ...copilotPluginAgentDirs().map((entry) => entry.dir)].flatMap((dir) => listAgentFiles(dir))
     .map((file) => {
       const stem = fileId(file);
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(stem)) return null;
       return parseAgentFile(file, 'copilot', `copilot:${stem}`);
     })
-    .filter((entry): entry is Preset => entry !== null);
+    .filter((entry): entry is Preset => entry !== null)
+    // The same name in two places: the personal one comes first and wins, as in the CLI.
+    .filter((entry, index, all) => all.findIndex((other) => other.id === entry.id) === index);
 
   const result: Preset[] = [];
   for (const preset of builtins) {

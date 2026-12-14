@@ -21,6 +21,11 @@ $effect(() => {
 let view = $state<'copilot' | 'howlness'>('copilot');
 
 const copilot = $derived(store.copilotResources);
+/** `Plugin · name` for an agent file inside an installed Copilot plugin, else null. */
+const pluginOf = (file?: string | null): string | null => {
+  const name = /[\\/]installed-plugins[\\/][^\\/]+[\\/]([^\\/]+)[\\/]agents[\\/]/.exec(file ?? '')?.[1];
+  return name ? `Plugin · ${name}` : null;
+};
 const copilotMode = $derived(store.backend === 'copilot');
 const cli = $derived(store.copilotCli);
 
@@ -29,7 +34,7 @@ const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !pre
   name: preset.name,
   description: preset.description,
   origin: preset.origin ?? 'builtin',
-  source: preset.origin === 'project' ? '.github/agents' : preset.origin === 'user' ? 'Your library' : preset.origin === 'copilot' ? '~/.copilot/agents' : 'Howlness',
+  source: preset.origin === 'project' ? '.github/agents' : preset.origin === 'user' ? 'Your library' : preset.origin === 'copilot' ? pluginOf(preset.path) ?? '~/.copilot/agents' : 'Howlness',
   path: preset.path ?? null,
   overridesBuiltin: preset.overridesBuiltin,
   disabled: preset.disabled,

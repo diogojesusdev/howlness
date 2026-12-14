@@ -16,6 +16,30 @@ export function copilotAgentDir(): string {
   return path.join(copilotHome(), 'agents');
 }
 
+/** The agent folders of installed Copilot plugins (`installed-plugins/<marketplace>/<plugin>/agents`), one per plugin. */
+export function copilotPluginAgentDirs(): Array<{ plugin: string; dir: string }> {
+  const root = path.join(copilotHome(), 'installed-plugins');
+  const out: Array<{ plugin: string; dir: string }> = [];
+  const subdirs = (dir: string): string[] => {
+    try {
+      // A plugin is linked in as a directory symlink or junction; stat follows it, a Dirent does not.
+      return fs.readdirSync(dir).filter((name) => {
+        try {
+          return fs.statSync(path.join(dir, name)).isDirectory();
+        } catch {
+          return false;
+        }
+      });
+    } catch {
+      return [];
+    }
+  };
+  for (const market of subdirs(root)) {
+    for (const plugin of subdirs(path.join(root, market))) out.push({ plugin, dir: path.join(root, market, plugin, 'agents') });
+  }
+  return out;
+}
+
 export function copilotMcpFile(): string {
   return path.join(copilotHome(), 'mcp-config.json');
 }

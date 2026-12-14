@@ -62,6 +62,16 @@ describe('Copilot CLI discovery', () => {
     expect(listMcpServers(cwd).find((entry) => entry.name === 'cop-mcp')?.origin).toBe('copilot');
   });
 
+  it('also lists the agents of installed Copilot plugins, and the personal one wins a clash', () => {
+    write(path.join(home, 'installed-plugins', 'market', 'tools', 'agents', 'plug-agent.agent.md'), agent('Plug Agent'));
+    write(path.join(home, 'installed-plugins', 'market', 'tools', 'agents', 'cop-agent.agent.md'), agent('Other'));
+    invalidateAgents();
+    const found = listAgents(cwd).filter((entry) => entry.origin === 'copilot');
+    expect(found.map((entry) => entry.id).sort()).toEqual(['copilot:cop-agent', 'copilot:plug-agent']);
+    expect(found.find((entry) => entry.id === 'copilot:cop-agent')?.name).toBe('Cop Agent');
+    expect(() => deleteAgent(cwd, 'copilot:plug-agent')).toThrow(/outside the library folders/);
+  });
+
   it('starts from the CLI\'s own disabled lists, once', () => {
     expect(listSkills(cwd).find((entry) => entry.name === 'cop-two')?.disabled).toBe(true);
     expect(listSkills(cwd).find((entry) => entry.name === 'cop-one')?.disabled).toBeUndefined();
