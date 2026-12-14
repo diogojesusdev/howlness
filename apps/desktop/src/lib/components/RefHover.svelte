@@ -54,7 +54,7 @@
       anchorLeft: rect.left,
       kind,
       data: { ...el.dataset } as Record<string, string>,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - (kind === 'file' ? Math.min(FILE_CARD_WIDTH, window.innerWidth - 16) + 20 : 580))),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - (Math.min(FILE_CARD_WIDTH, window.innerWidth - 16) + 20))),
       top: flip ? null : rect.bottom + 6,
       bottom: flip ? window.innerHeight - rect.top + 6 : null,
     };
@@ -216,7 +216,7 @@
 
 <style>
   .hl-refcard {
-    position: fixed; z-index: 1000; width: 560px; max-width: calc(100vw - 16px);
+    position: fixed; z-index: 1000; width: max-content; min-width: min(560px, calc(100vw - 16px)); max-width: min(920px, calc(100vw - 16px));
     padding: 9px 11px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
     display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
   }
