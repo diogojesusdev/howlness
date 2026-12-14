@@ -12,6 +12,7 @@ let {
   mono = false,
   title,
   off = false,
+  changed = false,
   selected = false,
   onopen,
   badges,
@@ -24,6 +25,8 @@ let {
   /** The full text on hover: a path, a command. */
   title?: string;
   off?: boolean;
+  /** This workspace overrides it: an accent bar on the left says so at a glance. */
+  changed?: boolean;
   selected?: boolean;
   onopen?: () => void;
   badges?: Snippet;
@@ -31,7 +34,7 @@ let {
 } = $props();
 </script>
 
-<div class="ri" class:off class:on={selected} {title}>
+<div class="ri" class:off class:changed class:on={selected} {title}>
   {#if onopen}
     <button type="button" class="ri-main" onclick={onopen}>{@render body()}</button>
   {:else}
@@ -48,6 +51,7 @@ let {
 <style>
   .ri { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 6px 3px 8px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
   .ri.off { opacity: .6; }
+  .ri.changed { border-left: 3px solid var(--info); padding-left: 6px; }
   .ri:hover, .ri.on { border-color: var(--primary); background: #2a2413; }
   .ri-main { all: unset; display: grid; gap: 1px; min-width: 0; flex: 1; }
   button.ri-main { cursor: pointer; }

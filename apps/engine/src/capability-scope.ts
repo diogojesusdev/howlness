@@ -199,6 +199,12 @@ export function pruneScopeOverrides(
   if (changed) writeFile(scopeId, overrides);
 }
 
+/** The `copilot`-origin skills or MCP servers this workspace switched off, by name. */
+export function scopeCopilotOff(kind: 'skill' | 'mcp', scopeId?: string | null): string[] {
+  const list = scopeOverrides(scopeId)?.[FIELD[kind]] ?? {};
+  return Object.entries(list).filter(([key, value]) => key.startsWith('copilot:') && value === 'off').map(([key]) => key.slice('copilot:'.length));
+}
+
 /** How many settings this workspace keeps of its own: the number its tab shows. */
 export function scopeOverrideCount(scopeId: string): number {
   const overrides = scopeOverrides(scopeId);

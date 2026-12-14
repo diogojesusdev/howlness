@@ -10,12 +10,13 @@ import {
   removeScopeCapabilities,
   resourceOn,
   scopeCapabilitiesFile,
+  scopeCopilotOff,
   scopeOverrideCount,
   setScopeCapability,
   setScopeCliMode,
 } from '../src/capability-scope.js';
 import { cliToolDenial, cliToolMode } from '../src/cli-tools.js';
-import { listMcpServers } from '../src/mcp.js';
+import { listMcpServers, mcpServerOfTool } from '../src/mcp.js';
 import { setDisabled } from '../src/resource-state.js';
 import { invalidateSkills, listSkills } from '../src/skills.js';
 
@@ -211,5 +212,35 @@ describe('the workspace route', () => {
     applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith(), request: { kind: 'skill', ids: ['only-here'], value: 'off' } });
     expect(scopeOverrideCount(A)).toBe(1);
     expect(resourceOn('skill', 'project', 'deleted-skill', A)).toBe(true);
+  });
+});
+
+describe("the Copilot CLI's own skills and MCP servers", () => {
+  const list = { skills: [], mcp: [{ name: 'kubernetes', enabled: true }, { name: 'jira-cli', enabled: false }] } as never;
+  const apply = (ids: string[], value: 'on' | 'off' | null) =>
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith({}, 'copilot'), copilotList: list, request: { kind: 'mcp', ids, value } });
+
+  it('switches a server off in one workspace and back to global', () => {
+    expect(apply(['kubernetes'], 'off').changed).toEqual(['kubernetes']);
+    expect(scopeCopilotOff('mcp', A)).toEqual(['kubernetes']);
+    expect(scopeCopilotOff('mcp', B)).toEqual([]);
+    apply(['kubernetes'], 'on');
+    expect(scopeCopilotOff('mcp', A)).toEqual([]);
+  });
+
+  it('cannot switch on what the CLI has off', () => {
+    expect(apply(['jira-cli'], 'on').skipped).toEqual(['jira-cli']);
+  });
+
+  it('keeps the overrides when the CLI list cannot be read', () => {
+    apply(['kubernetes'], 'off');
+    applyScopeCapability({ scopeId: A, scopePath: cwd, settings: settingsWith({}, 'copilot'), copilotList: null, request: { kind: 'skill', ids: ['only-here'], value: 'off' } });
+    expect(scopeCopilotOff('mcp', A)).toEqual(['kubernetes']);
+  });
+
+  it('finds the server a tool belongs to', () => {
+    expect(mcpServerOfTool('kubernetes-pods_list', ['kube', 'kubernetes'])).toBe('kubernetes');
+    expect(mcpServerOfTool('mcp__kubernetes__pods_list', ['kubernetes'])).toBe('kubernetes');
+    expect(mcpServerOfTool('powershell', ['kubernetes'])).toBeNull();
   });
 });

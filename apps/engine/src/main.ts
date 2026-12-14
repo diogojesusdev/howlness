@@ -35,7 +35,7 @@ import { GitHubHosts } from './hosts.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
 import { applyScopeCapability, clearScopeCapabilities, scopeCapabilitiesView } from './capabilities.js';
-import { removeScopeCapabilities, scopeOverrideCount } from './capability-scope.js';
+import { removeScopeCapabilities, scopeCopilotOff, scopeOverrideCount } from './capability-scope.js';
 import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
 import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
@@ -461,16 +461,25 @@ async function main(): Promise<void> {
     .get('/api/scopes/:id/capabilities', async ({ params }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      return scopeCapabilitiesView(scope.path, settings.get().cliTools, scope.id, await detectTools(settings.get().cliTools));
+      const view = scopeCapabilitiesView(scope.path, settings.get().cliTools, scope.id, await detectTools(settings.get().cliTools));
+      return settings.get().backend === 'copilot'
+        ? { ...view, copilotOff: { skills: scopeCopilotOff('skill', scope.id), mcp: scopeCopilotOff('mcp', scope.id) } }
+        : view;
     })
-    .post('/api/scopes/:id/capabilities', ({ params, body }) => {
+    .post('/api/scopes/:id/capabilities', async ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
+      const request = jsonBody<ScopeCapabilityRequest>(body);
+      // On the Copilot backend the skills and servers a workspace can switch are the CLI's own list, plugins included.
+      const copilotList = settings.get().backend === 'copilot' && (request.kind === 'skill' || request.kind === 'mcp')
+        ? await listCopilotCli(copilot, scope.path).catch(() => null)
+        : null;
       const result = applyScopeCapability({
         scopeId: scope.id,
         scopePath: scope.path,
         settings: settings.get(),
-        request: jsonBody<ScopeCapabilityRequest>(body),
+        request,
+        copilotList: copilotList && !copilotList.error ? copilotList : null,
       });
       hub.publish({ type: 'capabilities.changed', sessionId: '', scopeId: scope.id });
       return result;

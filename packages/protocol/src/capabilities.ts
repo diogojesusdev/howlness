@@ -136,6 +136,12 @@ export interface ScopeCapabilities {
   agents: ScopeCapabilityRow[];
   mcp: ScopeCapabilityRow[];
   cli: ScopeCliCapabilityRow[];
+  /**
+   * On the Copilot backend, the skills and MCP servers of the Copilot CLI's own list that this workspace switched off
+   * (the CLI's switch is app-wide; a workspace can only turn one of them off for itself). An MCP server switched off
+   * here has its tools refused in this workspace's sessions; a skill is named to the agent as not to be used.
+   */
+  copilotOff?: { skills: string[]; mcp: string[] };
 }
 
 /** `POST /api/scopes/:scopeId/capabilities`: `value: null` drops the override and inherits Configure again. */

@@ -120,7 +120,9 @@ import {
   type ReportContributor,
 } from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
-import { canonicalMcpName, cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
+import { canonicalMcpName, cleanMcpRequest, disabledMcpToolDenial, mcpServerOfTool, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
+import { scopeCopilotOff } from './capability-scope.js';
+import { listCopilotCli } from './copilot/cli-resources.js';
 import { getAgent, listAgents } from './agents.js';
 import { artifactFile, sanitizeArtifacts, type SessionArtifact } from './artifacts.js';
 import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from './repo-artifacts.js';
@@ -2591,6 +2593,15 @@ export class SessionHost {
         capabilities: mcp ? capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
+      const offSkills = scopeCopilotOff('skill', record.scopeId);
+      const offMcp = scopeCopilotOff('mcp', record.scopeId);
+      if (offSkills.length || offMcp.length) {
+        // The CLI's switches are app-wide: what this workspace turned off is named here (skills) and refused (MCP tools).
+        sections.push(['The user switched these off in this workspace (Workspace settings → Capabilities):',
+          offSkills.length ? `- Skills: ${offSkills.join(', ')}. Do not load or follow them here, even if they are listed.` : '',
+          offMcp.length ? `- MCP servers: ${offMcp.join(', ')}. Their tools are refused here; do not call them.` : '',
+        ].filter(Boolean).join('\n'));
+      }
       if (record.copilotRecap) {
         const recap = transcriptText(this.#timeline.list(record.id), { limit: 40 });
         const why = record.copilotRewound
@@ -3781,6 +3792,21 @@ export class SessionHost {
   }
 
   /** ACP asks before every gated tool call: our policy decides, the card asks the user. */
+  /**
+   * A Copilot CLI MCP server this workspace switched off (Workspace settings → Capabilities). The CLI's own switch is
+   * app-wide and one CLI process serves every workspace, so the server still runs; its tools are refused here instead.
+   */
+  async #scopeMcpDenial(record: SessionRecord, tool: string): Promise<string | null> {
+    if (record.backend !== 'copilot' || !tool) return null;
+    const off = scopeCopilotOff('mcp', record.scopeId);
+    if (!off.length) return null;
+    const listed = await listCopilotCli(this.#copilot, record.cwd).catch(() => null);
+    const server = mcpServerOfTool(tool, listed?.mcp.length ? listed.mcp.map((row) => row.name) : off);
+    if (!server || !off.some((name) => name.toLowerCase() === server.toLowerCase())) return null;
+    return `The ${server} MCP server is switched off in this workspace (Workspace settings → Capabilities): its tools are refused here. `
+      + 'Do not retry it; tell the user if the task needs it.';
+  }
+
   async #copilotApproval(
     live: LiveSession | null,
     request: CopilotPermissionRequest,
@@ -3794,6 +3820,7 @@ export class SessionHost {
     const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())
+      ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
       ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), ownTool ? '' : request.toolCall.title ?? '')
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)

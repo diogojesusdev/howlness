@@ -10,6 +10,7 @@ import {
   type CapabilityTarget,
   type CliToolMode,
   type CliToolStatus,
+  type CopilotCliResources,
   type NextStepItem,
   type ScopeCapabilities,
   type ScopeCapabilityRequest,
@@ -26,6 +27,7 @@ import {
   pruneScopeOverrides,
   resetScopeCapabilities,
   scopeCliMode,
+  scopeCopilotOff,
   scopeOverrideValue,
   setScopeCapability,
   setScopeCliMode,
@@ -310,8 +312,10 @@ export function applyScopeCapability(input: {
   scopePath: string;
   settings: Settings;
   request: ScopeCapabilityRequest;
+  /** On the Copilot backend: the CLI's own list of skills and MCP servers for this folder, plugins included. */
+  copilotList?: Pick<CopilotCliResources, 'skills' | 'mcp'> | null;
 }): ScopeCapabilityResult {
-  const { scopeId, scopePath, settings, request } = input;
+  const { scopeId, scopePath, settings, request, copilotList } = input;
   const ids = Array.isArray(request.ids)
     ? [...new Set(request.ids.filter((id): id is string => typeof id === 'string' && !!id.trim()))]
     : [];
@@ -339,6 +343,11 @@ export function applyScopeCapability(input: {
   if (kind === 'skill') for (const skill of listSkills(scopePath)) known.set(skill.name, skill.origin);
   else if (kind === 'agent') for (const agent of listAgents(scopePath)) known.set(agent.id, agent.origin ?? 'builtin');
   else for (const server of listMcpServers(scopePath)) known.set(server.name, server.origin);
+  // The Copilot CLI's entries (plugins too), as the CLI reports them: the switch a workspace may set on them is "off".
+  const copilotCli = copilotBackend(settings) && kind !== 'agent' && copilotList
+    ? new Map((kind === 'skill' ? copilotList.skills : copilotList.mcp).map((row) => [row.name, row.enabled]))
+    : null;
+  for (const name of copilotCli?.keys() ?? []) known.set(name, 'copilot');
 
   for (const id of ids) {
     const origin = known.get(id);
@@ -346,11 +355,17 @@ export function applyScopeCapability(input: {
       skipped.push(id);
       continue;
     }
-    if (origin === 'copilot' && settings.backend === 'copilot') {
-      skipped.push(id);
-      continue;
+    let next = value as 'on' | 'off' | null;
+    if (origin === 'copilot' && copilotBackend(settings) && kind !== 'agent') {
+      // The CLI's own switch is app-wide and howlness cannot start what it has off: a workspace can only turn one off.
+      const cliOn = copilotCli?.get(id);
+      if (cliOn === undefined || (next === 'on' && !cliOn)) {
+        skipped.push(id);
+        continue;
+      }
+      if (next === 'on') next = null;
     }
-    if (kind === 'mcp' && value === 'on') {
+    if (kind === 'mcp' && next === 'on') {
       // The same go-ahead Configure gives: a project server runs only after it is trusted, and an override alone never
       // starts a program the user has not seen.
       try {
@@ -360,18 +375,26 @@ export function applyScopeCapability(input: {
         continue;
       }
     }
-    if (setScopeCapability(scopeId, kind, origin, id, value as 'on' | 'off' | null)) changed.push(id);
+    if (setScopeCapability(scopeId, kind, origin, id, next)) changed.push(id);
   }
 
   if (kind === 'skill') invalidateSkills();
   if (kind === 'agent') invalidateAgents();
+  const cliKeys = (rows: Array<{ name: string }> | undefined) => (copilotBackend(settings) && copilotList ? (rows ?? []).map((row) => overrideKey('copilot', row.name)) : []);
   pruneScopeOverrides(scopeId, {
-    skills: new Set(listSkills(scopePath).map((skill) => overrideKey(skill.origin, skill.name))),
+    skills: new Set([...listSkills(scopePath).map((skill) => overrideKey(skill.origin, skill.name)), ...cliKeys(copilotList?.skills), ...keepCopilot('skill', scopeId, copilotList)]),
     agents: new Set(listAgents(scopePath).map((agent) => overrideKey(agent.origin ?? 'builtin', agent.id))),
-    mcp: new Set(listMcpServers(scopePath).map((server) => overrideKey(server.origin, server.name))),
+    mcp: new Set([...listMcpServers(scopePath).map((server) => overrideKey(server.origin, server.name)), ...cliKeys(copilotList?.mcp), ...keepCopilot('mcp', scopeId, copilotList)]),
     cli: new Set(CLI_TOOLS.map((tool) => tool.id)),
   });
   return { changed, skipped };
+}
+
+const copilotBackend = (settings: Settings) => settings.backend === 'copilot';
+
+/** Without the CLI's list (it could not be read), the workspace's Copilot entries are kept rather than pruned. */
+function keepCopilot(kind: 'skill' | 'mcp', scopeId: string, copilotList: unknown): string[] {
+  return copilotList ? [] : scopeCopilotOff(kind, scopeId).map((name) => overrideKey('copilot', name));
 }
 
 /** `DELETE /api/scopes/:id/capabilities`: follow Configure again for everything in this workspace. */

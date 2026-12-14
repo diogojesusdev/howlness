@@ -428,6 +428,20 @@ const namespaceOf = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g
  * MCP tool (`mcp__<server>__<tool>`, `<server>-<tool>`, `<server>(<tool>)`,
  * `<server>/<tool>`) and a call title that names the tool.
  */
+/**
+ * The MCP server a tool name belongs to, as the Copilot CLI names its tools (`<server>-<tool>`) or PI does
+ * (`mcp__<server>__<tool>`). The longest matching server wins, so `github-mcp-server-x` is not taken for a `github` server.
+ */
+export function mcpServerOfTool(toolName: string, servers: readonly string[]): string | null {
+  const name = toolName.trim().toLowerCase();
+  let best: string | null = null;
+  for (const server of servers) {
+    const lower = server.toLowerCase();
+    if ((name.startsWith(`${lower}-`) || name.startsWith(`mcp__${lower}__`) || name.startsWith(`mcp__${namespaceOf(server)}__`)) && (!best || server.length > best.length)) best = server;
+  }
+  return best;
+}
+
 export function disabledMcpToolDenial(
   toolName: string,
   title: string,
