@@ -23,7 +23,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksFor } from './lib/landing-checks.mjs';
-import { pinnedNodePath } from './lib/pinned-node.mjs';
 import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
@@ -40,9 +39,9 @@ const worktrees = path.join(root, '.worktrees');
 const portsFile = path.join(worktrees, 'ports.json');
 
 const LINKED_DEPS = ['node_modules', 'apps/engine/node_modules', 'apps/desktop/node_modules', 'packages/protocol/node_modules'];
-const NODE_BIN = pinnedNodePath(root);
-
 const isWindows = process.platform === 'win32';
+// The pinned Node (scripts/lib/pinned-node.mjs; kept inline because the landing tests copy this script on its own).
+const NODE_BIN = isWindows ? path.join(root, '.tools', 'node', 'node.exe') : path.join(root, '.tools', 'node', 'bin', 'node');
 const toPosix = (value) => value.split(path.sep).join('/');
 
 function git(args, cwd = root) {
