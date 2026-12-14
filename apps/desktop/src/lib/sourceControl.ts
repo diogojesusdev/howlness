@@ -3,7 +3,7 @@ import type { PrCommentItem, ScopeGitRepo } from '@howlness/protocol';
 /**
  * The pure rules of the Source control tab, ported from MAI Workstation
  * (`public/js/sourceControl.js`, `src/reviewComments.js`): what to do next in a
- * checkout, the commit-and-push request a session gets, and the prompts that hand
+ * checkout, the rewrite-the-PR-description request, and the prompts that hand
  * review comments to a session. Kept free of Svelte so they are unit-tested.
  */
 
@@ -38,46 +38,48 @@ export function nextAction(repo: ScopeGitRepo): NextAction | null {
   return { key: 'review', label: 'Waiting for review', tone: 'muted' };
 }
 
-export interface ShipRequest {
+export interface RewriteRequest {
   enabled: boolean;
   label: string;
   /** Why the button is off, when it is. */
   why: string | null;
+  /** Work that is not on the pull request yet, so the description cannot cover it. Shown, never acted on. */
+  warnings: string[];
+  /** The bundled skill the new session is started with. */
+  skill: string;
   prompt: string;
 }
 
+/** The bundled skill that writes pull request titles and descriptions. */
+export const PR_DESCRIPTION_SKILL = 'pr-description';
+
 /**
- * The commit-and-push button: the request the session that owns the checkout
- * gets (or a new session in the clone or folder). The agent judges which files
- * belong to the work, so the prompt asks it to leave the others out and say so.
- * `busy`: the owning session is working right now.
+ * The "Rewrite the PR description" button: a new session on the bundled pr-description skill and nothing more.
+ * It never commits or pushes; local work that the pull request lacks is only reported (`warnings`, and in the
+ * prompt so the session says so instead of describing it).
  */
-export function shipRequest(repo: ScopeGitRepo, { busy = false }: { busy?: boolean } = {}): ShipRequest {
-  const toPush = repo.changed > 0 || repo.ahead > 0 || repo.unpublished;
-  const hasPr = prOpen(repo);
-  const label = toPush ? (hasPr ? 'Commit, push & update the PR' : 'Commit & push') : 'Rewrite the PR description';
+export function rewriteRequest(repo: ScopeGitRepo): RewriteRequest {
+  const pr = prOpen(repo) ? repo.pr! : null;
   let why: string | null = null;
   if (repo.error || !repo.branch || repo.detached) why = 'The checkout is on no branch';
-  else if (isDefault(repo)) why = 'This is a default branch: sessions never push it';
-  else if (busy) why = 'The session is working in this checkout: wait until it is done';
-  else if (!toPush && !hasPr) why = 'Nothing to commit or push, and there is no open pull request to describe';
+  else if (isDefault(repo)) why = 'This is a default branch: it has no pull request to describe';
+  else if (!pr) why = 'There is no open pull request to describe';
 
-  const steps: string[] = [];
-  if (repo.changed > 0) {
-    steps.push('Run git status and git diff and read every changed file. Use your judgement: commit only the files that belong to this work. '
-      + 'Leave out, and tell me about, anything that looks accidental or personal (build output, logs, local config, secrets, editor files, unrelated edits). '
-      + 'If you are not sure a file belongs, ask me before you commit it. Commit with clear messages in the style of this repo\'s history, '
-      + 'and use several commits when the changes are separate.');
-  } else {
-    steps.push('There is nothing uncommitted: skip the commit.');
+  const warnings: string[] = [];
+  if (repo.changed > 0) warnings.push(`${plural(repo.changed, 'file')} not committed`);
+  if (repo.unpublished) warnings.push('the branch is not published');
+  else if (repo.ahead > 0) warnings.push(`${plural(repo.ahead, 'commit')} not pushed`);
+
+  const lines = [
+    `Use the ${PR_DESCRIPTION_SKILL} skill to rewrite the title and the description of pull request #${pr?.number ?? '?'} (branch ${repo.branch ?? '(detached)'}) in "${repo.path}".`,
+    'Describe the pull request as it is on GitHub: read its real diff with gh pr diff, and update it in place with gh pr edit.',
+    'Only the title and the description change. Do not edit files, commit, push, or open or close pull requests.',
+  ];
+  if (warnings.length) {
+    lines.push(`Not on the pull request yet: ${warnings.join('; ')}. Do not describe that work and do not commit or push it; start your answer by telling me about it.`);
   }
-  if (toPush) steps.push(`Push the branch ${repo.branch} to origin${repo.unpublished ? ' (it is not published yet)' : ''}. Never push to another branch and never force-push.`);
-  if (hasPr) steps.push(`Rewrite the title and the description of pull request #${repo.pr!.number} from the real diff of the branch: what changed and why, how it was tested.`);
-  else steps.push('There is no pull request for this branch yet: do not open one.');
-  const prompt = `You are in "${repo.path}", on branch ${repo.branch ?? '(detached)'}. ${toPush ? 'Get its work onto GitHub' : 'Bring the pull request description up to date'}:\n`
-    + `${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}\n`
-    + 'Finish with what you committed, what you left out and why, and the pull request link if there is one.';
-  return { enabled: !why, label, why, prompt };
+  lines.push('Finish with the new title and the pull request link.');
+  return { enabled: !why, label: 'Rewrite the PR description', why, warnings, skill: PR_DESCRIPTION_SKILL, prompt: lines.join('\n') };
 }
 
 // ---------- review comments ----------

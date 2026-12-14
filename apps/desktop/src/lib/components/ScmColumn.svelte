@@ -5,7 +5,7 @@ import Button from '../ui/Button.svelte';
 import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { openExternal } from '../shell';
-import { nextAction, shipRequest } from '../sourceControl';
+import { nextAction, rewriteRequest } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -13,15 +13,13 @@ import PrComments from './PrComments.svelte';
 import Spinner from './Spinner.svelte';
 import UncommittedChanges from './UncommittedChanges.svelte';
 
-/** One repo of the Source control tab: its branch, status, ship button and pull request comments. */
+/** One repo of the Source control tab: its branch, status, rewrite-the-PR-description button and pull request comments. */
 let {
   name,
   scopeId,
   checkout,
   repo,
   note = null,
-  currentScopeId,
-  onRefresh,
   onOpenSession,
 }: {
   name: string;
@@ -31,8 +29,6 @@ let {
   checkout: string;
   repo: ScopeGitRepo | null;
   note?: string | null;
-  currentScopeId: string;
-  onRefresh: () => Promise<void>;
   onOpenSession: (sessionId: string) => void;
 } = $props();
 
@@ -51,26 +47,25 @@ async function openIn(target: 'folder' | 'vscode') {
   }
 }
 
-const ownerBusy = $derived(!!repo?.sessionId && store.session(repo.sessionId)?.state === 'running');
-const request = $derived(repo ? shipRequest(repo, { busy: ownerBusy }) : null);
+const request = $derived(repo ? rewriteRequest(repo) : null);
+const requestTitle = $derived(request?.why
+  ?? ['Start a new session that rewrites the PR title and description with the pr-description skill; it does not commit or push.',
+    ...(request?.warnings.length ? [`Not on the PR yet: ${request.warnings.join(', ')}.`] : [])].join('\n'));
 const showComments = $derived(!!repo && !repo.error && !!repo.pr && repo.pr.state.toUpperCase() === 'OPEN');
 const next = $derived(repo ? nextAction(repo) : null);
 
-async function ship() {
+async function rewrite() {
   if (!repo || !request?.enabled) return;
   busy = true;
   try {
-    if (repo.sessionId) {
-      await api.post(`/api/sessions/${repo.sessionId}/message`, { text: request.prompt });
-      onOpenSession(repo.sessionId);
-    } else if (scopeId === currentScopeId && checkout === 'clone') {
-      await store.createSession({ prompt: request.prompt, title: request.label });
-      await onRefresh();
-    } else {
-      const created = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, { prompt: request.prompt, title: `${request.label} · ${name}`, cwd: repo.path });
-      await store.refreshState();
-      onOpenSession(created.id);
-    }
+    const created = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
+      prompt: request.prompt,
+      title: `${request.label} · ${name}`,
+      cwd: repo.path,
+      skills: [request.skill],
+    });
+    await store.refreshState();
+    onOpenSession(created.id);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -88,9 +83,9 @@ async function ship() {
       <Button onclick={() => openExternal(repo.pr ? repo.pr.url : '#')} disabled={!repo.pr} title={repo.pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
         <Icon name="git-pull-request" size={13} />{repo.pr ? `PR #${repo.pr.number}` : 'no PR'}
       </Button>
-      <Button class={` ${busy ? 'is-busy' : ''}`} disabled={busy || !request?.enabled} onclick={ship} title={request?.why ?? 'Start a session in this checkout that commits, pushes and updates the PR'}>
-        {#if busy}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}
-        {request?.label ?? 'Commit & push'}
+      <Button class={busy ? 'is-busy' : ''} disabled={busy || !request?.enabled} onclick={rewrite} title={requestTitle}>
+        {#if busy}<Spinner size={11} />{:else if request?.enabled && request.warnings.length}<Icon name="triangle-alert" size={13} />{:else}<Icon name="pencil" size={13} />{/if}
+        {request?.label ?? 'Rewrite the PR description'}
       </Button>
     {/if}
   </header>

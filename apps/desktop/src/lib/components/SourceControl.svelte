@@ -123,7 +123,7 @@ async function refresh() {
     <div class="scm-cols" style={`--scm-n:${cols.length}`}>
       {#each cols as col (col.key)}
         <ScmColumn name={col.name} scopeId={col.scopeId} checkout={col.checkout} repo={col.repo} note={col.note}
-          currentScopeId={scopeId} {onRefresh} {onOpenSession} />
+          {onOpenSession} />
       {/each}
     </div>
   {/if}

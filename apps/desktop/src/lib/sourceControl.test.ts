@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
-import { discussPrompt, handoffPrompt, nextAction, shipRequest, sortComments, userLabel } from './sourceControl';
+import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, userLabel } from './sourceControl';
 
 const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
   sessionId: 's1', path: 'C:/wt/feature', branch: 'howl/feature', upstream: 'origin/howl/feature', defaultBranch: 'main',
@@ -42,36 +42,30 @@ describe('what to do next in a checkout', () => {
   });
 });
 
-describe('the commit-and-push request', () => {
-  it('commits, pushes and updates an open pull request', () => {
-    const ship = shipRequest(repo({ changed: 1, pr: pr() }));
-    expect([ship.enabled, ship.label]).toEqual([true, 'Commit, push & update the PR']);
-    expect(ship.prompt).toMatch(/^You are in "C:\/wt\/feature", on branch howl\/feature\. Get its work onto GitHub/);
-    expect(ship.prompt).toMatch(/commit only the files that belong to this work/);
-    expect(ship.prompt).toMatch(/Never push to another branch and never force-push/);
-    expect(ship.prompt).toMatch(/pull request #4/);
+describe('the rewrite-the-PR-description request', () => {
+  it('starts on the pr-description skill and never asks for a commit or a push', () => {
+    const ask = rewriteRequest(repo({ pr: pr() }));
+    expect([ask.enabled, ask.label, ask.skill, ask.warnings]).toEqual([true, 'Rewrite the PR description', 'pr-description', []]);
+    expect(ask.prompt).toMatch(/^Use the pr-description skill to rewrite the title and the description of pull request #4/);
+    expect(ask.prompt).toMatch(/gh pr diff/);
+    expect(ask.prompt).toMatch(/Do not edit files, commit, push/);
+    expect(ask.prompt).not.toMatch(/Not on the pull request yet/);
   });
 
-  it('does not open a pull request on its own, and publishes an unpublished branch', () => {
-    const ship = shipRequest(repo({ unpublished: true, upstream: null }));
-    expect(ship.label).toBe('Commit & push');
-    expect(ship.prompt).toMatch(/skip the commit/);
-    expect(ship.prompt).toMatch(/it is not published yet/);
-    expect(ship.prompt).toMatch(/do not open one/);
+  it('warns, without acting, about work the pull request does not have', () => {
+    const ask = rewriteRequest(repo({ changed: 2, ahead: 3, pr: pr() }));
+    expect(ask.enabled).toBe(true);
+    expect(ask.warnings).toEqual(['2 files not committed', '3 commits not pushed']);
+    expect(ask.prompt).toMatch(/Not on the pull request yet: 2 files not committed; 3 commits not pushed\. Do not describe that work and do not commit or push it/);
+    expect(rewriteRequest(repo({ unpublished: true, upstream: null, pr: pr() })).warnings).toEqual(['the branch is not published']);
   });
 
-  it('only rewrites the description when everything is pushed', () => {
-    const ship = shipRequest(repo({ pr: pr() }));
-    expect([ship.enabled, ship.label]).toEqual([true, 'Rewrite the PR description']);
-    expect(ship.prompt).toMatch(/Bring the pull request description up to date/);
-  });
-
-  it('is off, with the reason, when it cannot or need not run', () => {
-    expect(shipRequest(repo()).why).toBe('Nothing to commit or push, and there is no open pull request to describe');
-    expect(shipRequest(repo({ changed: 1, branch: 'main' })).why).toBe('This is a default branch: sessions never push it');
-    expect(shipRequest(repo({ changed: 1 }), { busy: true }).why).toMatch(/working in this checkout/);
-    expect(shipRequest(repo({ changed: 1, detached: true })).enabled).toBe(false);
-    expect(shipRequest(repo({ pr: pr({ state: 'MERGED' }) })).enabled).toBe(false);
+  it('is off, with the reason, when there is no open pull request to describe', () => {
+    expect(rewriteRequest(repo()).why).toBe('There is no open pull request to describe');
+    expect(rewriteRequest(repo({ changed: 1 })).enabled).toBe(false);
+    expect(rewriteRequest(repo({ pr: pr({ state: 'MERGED' }) })).enabled).toBe(false);
+    expect(rewriteRequest(repo({ branch: 'main', pr: pr() })).why).toMatch(/default branch/);
+    expect(rewriteRequest(repo({ detached: true, pr: pr() })).enabled).toBe(false);
   });
 });
 
