@@ -19,7 +19,8 @@ export const savedTop = (sessionId: string | null): number | null => (sessionId 
 export function rememberTop(sessionId: string | null, top: number): void {
   if (sessionId) tops.set(sessionId, top);
 }
- did to this thread's follow flag, for when they come back to it. */
+
+/** Records what the reader did to this thread's follow flag, for when they come back to it. */
 export function rememberFollow(sessionId: string | null, follow: boolean): void {
   if (!sessionId) return;
   flags = withFollow(flags, sessionId, follow);
