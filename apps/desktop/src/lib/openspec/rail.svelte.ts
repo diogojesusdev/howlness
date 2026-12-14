@@ -2,6 +2,7 @@ import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import LeadCard from '../components/LeadCard.svelte';
 import { findChangeMaster, launchedSessions, leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
+import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
 import { groupVisible, pickedChange } from './changePick';
 import { needsByChange } from './needs';
@@ -127,11 +128,12 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     const archived = archivedByChange.get(name) ?? [];
     const master = findChangeMaster(everySession, scope.id, name);
     const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
+    const spent = fmtSpent(summary?.spent);
     return {
       key: name,
       label: name,
-      hint: summary ? `${summary.label}${tasks}` : 'not active',
-      title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}` : `${name} (archived or not on disk)`,
+      hint: summary ? `${summary.label}${tasks}${spent ? ` · ${spent}` : ''}` : 'not active',
+      title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
       state: groupState(master ? [...list, master] : list),
       sessions: list,
       // Every active change has a change master, even before it is first used.

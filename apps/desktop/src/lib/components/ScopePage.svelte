@@ -7,7 +7,7 @@ import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
-import { fmtUsd } from '../format';
+import { fmtSpent, fmtUsd, spentTitle } from '../format';
 import { openExternal } from '../shell';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
@@ -354,6 +354,9 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
         {/if}
       {:else}
         <span class="ws-faint small">Not a git repo</span>
+      {/if}
+      {#if current?.spent && fmtSpent(current.spent)}
+        <Chip tone="accent" class="hz-spent" title={spentTitle(current.spent)}><Icon name="coins" size={12} />{fmtSpent(current.spent)}</Chip>
       {/if}
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
     </span>

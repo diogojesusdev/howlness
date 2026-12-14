@@ -203,6 +203,11 @@ export interface ChangeSummary {
   /** Only when the schema has a review artifact and review.md exists. */
   review: ReviewVerdict | null;
   modifiedAt: string | null;
+  /**
+   * What every session of the change spent: archived and deleted ones included (see `ChangeCost`). `credits` only when
+   * any of them ran on Copilot. Absent when nothing was spent.
+   */
+  spent?: { usd: number; credits?: number };
 }
 
 /** A text file of a change, with the etag a save must quote. */

@@ -1,4 +1,4 @@
-import type { ChangeLog, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecGlobalStageSettings, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
+import type { ChangeLog, ChangeSummary, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecGlobalStageSettings, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
 import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
@@ -112,7 +112,13 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const info = deps.detector.info(scope)!;
       deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
       deps.repos.prune(scope, new Set([...lists.changes.map((change) => change.name), ...lists.archived.map((change) => change.name)]));
-      return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, ...lists, specs };
+      // Each change's spend, for the rail and the header: a change of no spend carries none.
+      const withCost = (change: ChangeSummary): ChangeSummary => {
+        const cost = deps.runner.costOf(scope.id, change.name);
+        if (!(cost.total > 0) && !((cost.credits ?? 0) > 0)) return change;
+        return { ...change, spent: { usd: cost.total, ...(cost.credits ? { credits: cost.credits } : {}) } };
+      };
+      return { info: { ...info, activeChanges: lists.changes.length, cli }, schema, changes: lists.changes.map(withCost), archived: lists.archived.map(withCost), specs };
     })
     .get(`${BASE}/changes/:change`, async ({ params }) => {
       const { scope, root } = rootOf(params.id!);

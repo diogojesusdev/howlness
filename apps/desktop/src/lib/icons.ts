@@ -28,6 +28,7 @@ import {
   CircleHelp,
   CircleSlash,
   CircleX,
+  Coins,
   Clock,
   Code,
   Copy,
@@ -166,6 +167,8 @@ export const ICONS = {
   /** A session continued in a new session on another backend or model. */
   handoff: ArrowRightLeft,
   gauge: Gauge,
+  /** Money or credits spent. */
+  coins: Coins,
   'git-branch': GitBranch,
   'git-commit': GitCommitHorizontal,
   'git-fork': GitFork,

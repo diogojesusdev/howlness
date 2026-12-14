@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextTiers, fmtContext, fmtCredits, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
+import { contextTiers, fmtContext, fmtCredits, fmtSpent, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -85,5 +85,15 @@ describe('contextTiers', () => {
     expect(contextTiers(0)).toEqual([]);
     expect(contextTiers(32_000)).toEqual([]);
     expect(contextTiers(33_000)).toEqual([32_000]);
+  });
+});
+
+describe('fmtSpent', () => {
+  it('shows credits when any were spent, short, else dollars, and nothing for no spend', () => {
+    expect(fmtSpent({ usd: 0, credits: 648.92 })).toBe('649 cr');
+    expect(fmtSpent({ usd: 1.2, credits: 12.44 })).toBe('12.4 cr');
+    expect(fmtSpent({ usd: 3.456 })).toBe('$3.46');
+    expect(fmtSpent({ usd: 0 })).toBe('');
+    expect(fmtSpent(undefined)).toBe('');
   });
 });

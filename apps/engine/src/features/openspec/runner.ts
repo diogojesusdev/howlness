@@ -1,4 +1,5 @@
 import type {
+  ChangeCost,
   ChangeDetail,
   ChangeFiles,
   ChangeRepos,
@@ -172,7 +173,6 @@ export class StageRunner {
   async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
-    const all = this.#deps.sessions.summaries(scope.id);
     const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name));
     const gate = await this.#openPrGate(scope, root);
     if (gate) {
@@ -189,9 +189,15 @@ export class StageRunner {
       ...view,
       sessions,
       reviewOverride: override,
-      cost: creditsByStep([...changeCostSessions(all, files.name), ...(this.#deps.removedCosts?.items(scope.id, files.name) ?? [])], (item) => item.stage, stages),
+      cost: this.costOf(scope.id, files.name, stages),
       humanSummary: summaryState(root, files),
     };
+  }
+
+  /** What the change's sessions spent, archived and deleted ones included, per step and in total. */
+  costOf(scopeId: string, change: string, stages?: StageDef[]): ChangeCost {
+    const all = this.#deps.sessions.summaries(scopeId);
+    return creditsByStep([...changeCostSessions(all, change), ...(this.#deps.removedCosts?.items(scopeId, change) ?? [])], (item) => item.stage, stages);
   }
 
   /** Why Open PR cannot start in this folder (no git, no GitHub remote), or null. */

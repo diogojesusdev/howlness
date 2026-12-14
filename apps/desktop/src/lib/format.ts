@@ -45,6 +45,24 @@ export function fmtCredits(value: number | null | undefined): string {
   return `${rounded} credit${rounded === 1 ? '' : 's'}`;
 }
 
+/**
+ * What a change spent, short enough for a rail row or a header chip: Copilot credits when any session ran on Copilot
+ * ("649 cr", "12.4 cr"), else dollars. Empty when nothing was spent.
+ */
+export function fmtSpent(spent: { usd: number; credits?: number } | null | undefined): string {
+  if (!spent) return '';
+  const credits = spent.credits ?? 0;
+  if (credits > 0) return `${credits >= 100 ? Math.round(credits) : Math.round(credits * 10) / 10} cr`;
+  return spent.usd > 0 ? fmtUsdCents(spent.usd) : '';
+}
+
+/** The same in full, for a tooltip: both currencies when there are both. */
+export function spentTitle(spent: { usd: number; credits?: number } | null | undefined): string {
+  if (!spent) return '';
+  const parts = [(spent.credits ?? 0) > 0 ? fmtCredits(spent.credits) : '', spent.usd > 0 ? fmtUsdCents(spent.usd) : ''].filter(Boolean);
+  return `Spent by every session of this change, archived and deleted ones included: ${parts.join(' · ')}`;
+}
+
 export function fmtTokens(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0';
   if (value < 1000) return String(Math.round(value));
