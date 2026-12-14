@@ -19,6 +19,17 @@ describe('readSnippet', () => {
     const read = await readSnippet('/api/scopes/sc1', 'files/gone.md', null, null, null, '/api/sessions/s1/linked-file');
     expect(read).toMatchObject({ status: 'error', message: 'File not found.' });
   });
+  it('finds a shortened path as the one workspace file that ends with it, and not when two do', async () => {
+    const files = (paths: string[]) => async (url: string) => {
+      if (url.startsWith('/api/scopes/sc2/files?q=')) return { entries: paths.map((path) => ({ path, dir: false })) };
+      if (url === `/api/scopes/sc2/file?path=${encodeURIComponent('plugins/core/skills/review/SKILL.md')}`) return { content: '# Review', binary: false };
+      throw new Error('file not found');
+    };
+    get.mockImplementation(files(['plugins/core/skills/review/SKILL.md', 'plugins/core/skills/review/SKILL.md.bak']));
+    expect(await readSnippet('/api/scopes/sc2', 'review/SKILL.md', null, null)).toMatchObject({ status: 'ok', path: 'plugins/core/skills/review/SKILL.md', lines: ['# Review'] });
+    get.mockImplementation(files(['a/review/SKILL.md', 'b/review/SKILL.md']));
+    expect(await readSnippet('/api/scopes/sc3', 'review/SKILL.md', null, null)).toMatchObject({ status: 'error', message: 'File not found.' });
+  });
 });
 
 describe('clampRange', () => {

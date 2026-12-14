@@ -61,11 +61,25 @@ export type Snippet =
   | { status: 'error'; path: string; message: string };
 
 const TTL_MS = 10_000;
-const cache = new Map<string, { at: number; etag: string; content: string; artifact?: { title: string; id: string | null } }>();
+const cache = new Map<string, { at: number; etag: string; content: string; path: string; artifact?: { title: string; id: string | null } }>();
 
 const NOT_FOUND = /not found|ENOENT|no such|404/i;
 
 type Read = { content: string; binary: boolean; etag?: string };
+
+/**
+ * The one file of the workspace whose path ends with `path`, for a reference an agent shortened
+ * (`requirements-review/SKILL.md` for `plugins/token-core/skills/requirements-review/SKILL.md`). None when no file or
+ * more than one matches: guessing between two would show the wrong file.
+ */
+async function bySuffix(base: string, path: string): Promise<string | null> {
+  if (!base.startsWith('/api/scopes/')) return null;
+  const tail = path.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  if (!tail) return null;
+  const { entries } = await api.get<{ entries: Array<{ path: string; dir: boolean }> }>(`${base}/files?q=${encodeURIComponent(tail)}`);
+  const hits = entries.filter((entry) => !entry.dir && entry.path.toLowerCase().endsWith(`/${tail}`));
+  return hits.length === 1 ? hits[0]!.path : null;
+}
 
 /**
  * Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten
@@ -80,6 +94,7 @@ export async function readSnippet(base: string, path: string, from: number | nul
     const notFound = (error: unknown) => NOT_FOUND.test(error instanceof Error ? error.message : String(error));
     try {
       let artifact: { title: string; id: string | null } | undefined;
+      let found = path;
       const file = await api.get<Read>(`${base}/file?path=${encodeURIComponent(path)}`)
         .catch(async (error): Promise<Read> => {
           if (!notFound(error)) throw error;
@@ -90,13 +105,22 @@ export async function readSnippet(base: string, path: string, from: number | nul
               if (!notFound(inner)) throw inner;
             }
           }
-          if (!linkedUrl) throw error;
-          const linked = await api.get<Read & { title: string; artifact: { id: string } | null }>(`${linkedUrl}?path=${encodeURIComponent(path)}`);
-          artifact = { title: linked.title, id: linked.artifact?.id ?? null };
-          return linked;
+          if (linkedUrl) {
+            try {
+              const linked = await api.get<Read & { title: string; artifact: { id: string } | null }>(`${linkedUrl}?path=${encodeURIComponent(path)}`);
+              artifact = { title: linked.title, id: linked.artifact?.id ?? null };
+              return linked;
+            } catch (inner) {
+              if (!notFound(inner)) throw inner;
+            }
+          }
+          const full = await bySuffix(base, path).catch(() => null);
+          if (!full) throw error;
+          found = full;
+          return await api.get<Read>(`${base}/file?path=${encodeURIComponent(full)}`);
         });
       if (file.binary) return { status: 'error', path, message: 'Binary file: it cannot be shown.' };
-      hit = { at: Date.now(), etag: file.etag ?? '', content: file.content, artifact };
+      hit = { at: Date.now(), etag: file.etag ?? '', content: file.content, path: found, artifact };
       cache.set(key, hit);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -106,5 +130,5 @@ export async function readSnippet(base: string, path: string, from: number | nul
   const all = textLines(hit.content);
   const range = clampRange(all.length, from, to);
   if (!range) return { status: 'error', path, message: `Range past the end: the file has ${all.length} line${all.length === 1 ? '' : 's'}.` };
-  return { status: 'ok', path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to), ...(hit.artifact ? { artifact: hit.artifact } : {}) };
+  return { status: 'ok', path: hit.path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to), ...(hit.artifact ? { artifact: hit.artifact } : {}) };
 }

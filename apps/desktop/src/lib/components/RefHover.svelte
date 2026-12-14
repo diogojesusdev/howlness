@@ -133,7 +133,7 @@
     if (kind === 'pr' && prTarget) openInternal(prTarget);
     if (kind === 'jira') openInternal({ kind: 'jira', key: data.key ?? '' });
     if (kind === 'task') openInternal({ kind: 'task', change: data.change || null, id: data.task ?? '' });
-    if (kind === 'file' && fileTarget) openInternal(fileTarget);
+    if (kind === 'file' && fileTarget) openInternal(snippet?.status === 'ok' && !snippet.artifact ? { ...fileTarget, path: snippet.path } : fileTarget);
     close();
   }
 </script>
