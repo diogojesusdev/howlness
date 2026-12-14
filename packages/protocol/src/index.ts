@@ -2379,6 +2379,18 @@ export interface ApprovalPolicy {
   alwaysAllow: string[];
 }
 
+/** One uncommitted file of a checkout (the Source control tab): its state and how many lines changed. */
+export interface UncommittedFile {
+  path: string;
+  status: 'M' | 'A' | 'D';
+  /** Not tracked by git yet. */
+  untracked: boolean;
+  staged: boolean;
+  /** Lines added and removed against HEAD; null for a binary file. */
+  added: number | null;
+  removed: number | null;
+}
+
 export interface GitFileChange {
   path: string;
   status: string;

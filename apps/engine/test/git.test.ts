@@ -253,3 +253,31 @@ describe('fileDiff', () => {
     expect(added.patch).toContain('+fresh');
   });
 });
+
+describe('uncommittedFiles', () => {
+  it('lists staged, unstaged, deleted and untracked files with their line counts', async () => {
+    const { uncommittedFiles } = await import('../src/git.js');
+    const dir = tempDir('howlness-uncommitted-');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, stdio: 'pipe' });
+    git('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+    fs.writeFileSync(path.join(dir, 'gone.txt'), 'bye\n');
+    fs.writeFileSync(path.join(dir, 'staged.txt'), 'x\n');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\n');
+    fs.rmSync(path.join(dir, 'gone.txt'));
+    fs.writeFileSync(path.join(dir, 'staged.txt'), 'y\n');
+    git('add', 'staged.txt');
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'new.txt'), 'a\nb\nc\n');
+
+    const files = await uncommittedFiles(dir);
+    expect(files.map((file) => [file.path, file.status, file.untracked, file.staged, file.added, file.removed])).toEqual([
+      ['a.txt', 'M', false, false, 1, 0],
+      ['gone.txt', 'D', false, false, 0, 1],
+      ['staged.txt', 'M', false, true, 1, 1],
+      ['sub/new.txt', 'A', true, false, 3, 0],
+    ]);
+  });
+});

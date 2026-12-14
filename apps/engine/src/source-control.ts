@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { remoteRepoCached, repoStatus, worktreeRemovalBlock } from './git.js';
+import { fileDiff, remoteRepoCached, repoStatus, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -415,6 +415,18 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
         repos.push({ sessionId: checkout.sessionId, path: checkout.path, ...status, pr, closedPr: null, host: checkout.host, repo: checkout.repo });
       }
       return { repos };
+    })
+    .get('/api/scopes/:id/git/files', async ({ params, url }) => {
+      const scope = scopeOf(deps, params.id);
+      const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));
+      return { files: await uncommittedFiles(checkout.path) };
+    })
+    .get('/api/scopes/:id/git/file-diff', async ({ params, url }) => {
+      const scope = scopeOf(deps, params.id);
+      const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));
+      const file = url.searchParams.get('path') ?? '';
+      if (!file || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) throw new HttpError(400, 'path must be inside the checkout');
+      return fileDiff(checkout.path, file, 'head');
     })
     .get('/api/scopes/:id/git/comments', async ({ params, url }) => {
       const scope = scopeOf(deps, params.id);

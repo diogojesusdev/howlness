@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { UncommittedFile } from '@howlness/protocol';
 import { exec, git } from './exec.js';
 
 export interface RepoStatus {
@@ -345,6 +346,52 @@ export async function branchChanges(dir: string): Promise<{ base: string | null;
   const untracked = await exec('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: dir });
   if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path) files.set(path, { path, status: 'A' });
   return { base: label, files: [...files.values()] };
+}
+
+/** Uncommitted files of a checkout (staged, unstaged and untracked) with their line counts against HEAD. */
+export async function uncommittedFiles(dir: string): Promise<UncommittedFile[]> {
+  const status = await exec('git', ['status', '--porcelain=v1', '-z', '-uall'], { cwd: dir });
+  if (status.code !== 0) return [];
+  const counts = new Map<string, { added: number | null; removed: number | null }>();
+  const stat = await exec('git', ['diff', '--numstat', '--no-renames', '-z', 'HEAD'], { cwd: dir });
+  if (stat.code === 0) {
+    for (const entry of stat.stdout.split('\0')) {
+      const [added, removed, ...rest] = entry.split('\t');
+      const file = rest.join('\t');
+      if (file) counts.set(file, added === '-' ? { added: null, removed: null } : { added: Number(added) || 0, removed: Number(removed) || 0 });
+    }
+  }
+  const files: UncommittedFile[] = [];
+  const parts = status.stdout.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const entry = parts[i]!;
+    if (entry.length < 4) continue;
+    const x = entry[0]!;
+    const y = entry[1]!;
+    const file = entry.slice(3);
+    if (x === 'R' || x === 'C') i++; // the next field is the rename's source
+    const untracked = x === '?';
+    const deleted = x === 'D' || y === 'D';
+    const added = untracked || x === 'A' || x === 'R' || x === 'C';
+    let counted = counts.get(file) ?? null;
+    if (!counted && untracked) {
+      try {
+        const text = fs.readFileSync(path.join(dir, file), 'utf8');
+        counted = text.includes('\0') ? { added: null, removed: null } : { added: text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0, removed: 0 };
+      } catch {
+        counted = null;
+      }
+    }
+    files.push({
+      path: file,
+      status: deleted ? 'D' : added ? 'A' : 'M',
+      untracked,
+      staged: !untracked && x !== ' ',
+      added: counted?.added ?? 0,
+      removed: counted?.removed ?? 0,
+    });
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 export interface FileDiff {

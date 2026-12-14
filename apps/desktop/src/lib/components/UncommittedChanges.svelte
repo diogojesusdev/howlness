@@ -1,0 +1,210 @@
+<script lang="ts">
+import type { UncommittedFile } from '@howlness/protocol';
+import { api } from '../api';
+import { highlightDiff, MARK_WORD, parsePatch } from '../fileDiff';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
+
+/**
+ * The uncommitted files of one checkout, each opening into its diff against HEAD. Lists refresh on their own
+ * (and when `signal` changes) without clearing what is on screen; only a file whose numbers changed re-reads.
+ */
+let {
+  scopeId,
+  checkout,
+  signal,
+}: {
+  scopeId: string;
+  /** The checkout key of the git routes: `clone`, a session id or `dir:<folder>`. */
+  checkout: string;
+  /** Anything that changes when the checkout's git state does (the parent's status poll). */
+  signal: string;
+} = $props();
+
+interface Loaded { sig: string; status: string; patch: string }
+
+const POLL_MS = 15_000;
+const CONTEXT_LIMIT = 400;
+let files = $state<UncommittedFile[] | null>(null);
+let error = $state<string | null>(null);
+let open = $state<Record<string, boolean>>({});
+let diffs = $state<Record<string, Loaded>>({});
+let failed = $state<Record<string, string>>({});
+let folded = $state(false);
+let showAll = $state<Record<string, boolean>>({});
+
+const base = $derived(`/api/scopes/${encodeURIComponent(scopeId)}/git`);
+const key = $derived(`${scopeId}|${checkout}`);
+const sigOf = (file: UncommittedFile) => `${file.status}${file.staged ? 's' : ''}${file.added}/${file.removed}`;
+const totals = $derived((files ?? []).reduce((sum, file) => ({ added: sum.added + (file.added ?? 0), removed: sum.removed + (file.removed ?? 0) }), { added: 0, removed: 0 }));
+
+async function loadFiles(isCurrent: () => boolean) {
+  try {
+    const data = await api.get<{ files: UncommittedFile[] }>(`${base}/files?checkout=${encodeURIComponent(checkout)}`);
+    if (!isCurrent()) return;
+    if (JSON.stringify(data.files) !== JSON.stringify(files)) files = data.files;
+    error = null;
+    for (const file of data.files) if (open[file.path] && diffs[file.path]?.sig !== sigOf(file)) void loadDiff(file, isCurrent);
+  } catch (cause) {
+    if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function loadDiff(file: UncommittedFile, isCurrent: () => boolean = () => true) {
+  const sig = sigOf(file);
+  try {
+    const data = await api.get<{ status: string; patch: string }>(`${base}/file-diff?checkout=${encodeURIComponent(checkout)}&path=${encodeURIComponent(file.path)}`);
+    if (!isCurrent()) return;
+    diffs[file.path] = { sig, status: data.status, patch: data.patch };
+    delete failed[file.path];
+  } catch (cause) {
+    if (isCurrent()) failed[file.path] = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+$effect(() => {
+  key;
+  signal;
+  let live = true;
+  void loadFiles(() => live);
+  return () => { live = false; };
+});
+
+$effect(() => {
+  key;
+  let live = true;
+  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void loadFiles(() => live); }, POLL_MS);
+  return () => { live = false; clearInterval(timer); };
+});
+
+// A different checkout starts from a clean slate.
+let shownKey = '';
+$effect(() => {
+  if (key === shownKey) return;
+  shownKey = key;
+  files = null;
+  open = {};
+  diffs = {};
+  failed = {};
+  showAll = {};
+});
+
+function toggle(file: UncommittedFile) {
+  open[file.path] = !open[file.path];
+  if (open[file.path] && diffs[file.path]?.sig !== sigOf(file)) void loadDiff(file);
+}
+
+function setAll(on: boolean) {
+  for (const file of files ?? []) {
+    open[file.path] = on;
+    if (on && diffs[file.path]?.sig !== sigOf(file)) void loadDiff(file);
+  }
+}
+
+const split = (path: string) => {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return { dir: cut >= 0 ? path.slice(0, cut + 1) : '', name: cut >= 0 ? path.slice(cut + 1) : path };
+};
+const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
+</script>
+
+{#if error}
+  <div class="banner banner-error small">{error}</div>
+{:else if files && files.length > 0}
+  <section class="ucs" aria-label="Uncommitted changes">
+    <header class="ucs-head">
+      <button type="button" class="ucs-title" aria-expanded={!folded} onclick={() => (folded = !folded)}>
+        <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={12} />
+        <span>Uncommitted changes</span>
+        <span class="ucs-count">{files.length}</span>
+        <span class="ucs-plus">+{totals.added}</span><span class="ucs-minus">−{totals.removed}</span>
+      </button>
+      {#if !folded}
+        <button type="button" class="ucs-link" onclick={() => setAll(!anyOpen)}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>
+      {/if}
+    </header>
+    {#if !folded}
+      <ul class="ucs-list">
+        {#each files as file (file.path)}
+          {@const parts = split(file.path)}
+          <li class="ucs-item">
+            <button type="button" class="ucs-row" aria-expanded={!!open[file.path]} onclick={() => toggle(file)} title={file.path}>
+              <Icon name={open[file.path] ? 'chevron-down' : 'chevron-right'} size={12} />
+              <span class={`ucs-mark ucs-mark-${file.status}`} title={`${MARK_WORD[file.status]}${file.untracked ? ' (not tracked yet)' : file.staged ? ' (staged)' : ''}`}>{file.untracked ? 'U' : file.status}</span>
+              <span class="ucs-path"><span class="ucs-dir">{parts.dir}</span><span class="ucs-name">{parts.name}</span></span>
+              <span class="ucs-nums">
+                {#if file.added === null}<span class="ucs-faint">binary</span>
+                {:else}<span class="ucs-plus">+{file.added}</span><span class="ucs-minus">−{file.removed}</span>{/if}
+              </span>
+            </button>
+            {#if open[file.path]}
+              {@const loaded = diffs[file.path]}
+              {#if failed[file.path] && !loaded}
+                <p class="ucs-note ucs-err">{failed[file.path]}</p>
+              {:else if !loaded}
+                <p class="ucs-note"><Spinner size={11} /> Reading the diff…</p>
+              {:else if file.added === null || /^Binary files /m.test(loaded.patch)}
+                <p class="ucs-note">Binary file: no text diff to show.</p>
+              {:else if !loaded.patch.trim()}
+                <p class="ucs-note">{loaded.status === 'unchanged' ? 'No changes left in this file.' : 'Empty file.'}</p>
+              {:else}
+                {@const all = parsePatch(loaded.patch)}
+                {@const rows = showAll[file.path] ? all : all.slice(0, CONTEXT_LIMIT)}
+                {@const html = highlightDiff(rows, file.path)}
+                <div class="hl-diff hl-syntax ucs-diff">
+                  {#each rows as row, index (index)}
+                    <div class="hl-diff-line ucs-line hl-diff-{row.kind === 'note' ? 'ctx' : row.kind}">
+                      <span class="ucs-ln">{row.oldLine ?? ''}</span><span class="ucs-ln">{row.newLine ?? ''}</span>
+                      <span class="ucs-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span>
+                      <span class="ucs-text">{#if row.kind === 'hunk' || row.kind === 'note'}{row.text}{:else}{@html html[index]}{/if}</span>
+                    </div>
+                  {/each}
+                </div>
+                {#if all.length > rows.length}
+                  <button type="button" class="ucs-link ucs-more" onclick={() => (showAll[file.path] = true)}>{`Show all ${all.length} lines`}</button>
+                {/if}
+              {/if}
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .ucs { border: 1px solid var(--border); background: var(--surface, transparent); min-width: 0; }
+  .ucs-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  .ucs-title { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 0; text-align: left; }
+  .ucs-count { color: var(--muted); }
+  .ucs-plus { color: var(--ok); }
+  .ucs-minus { color: var(--error); margin-left: 4px; }
+  .ucs-faint { color: var(--faint); }
+  .ucs-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; }
+  .ucs-link:hover { color: var(--text); }
+  .ucs-more { display: block; margin: 4px 8px; }
+  .ucs-list { list-style: none; margin: 0; padding: 0; }
+  .ucs-item + .ucs-item { border-top: 1px solid var(--border); }
+  .ucs-row { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; text-align: left; }
+  .ucs-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  .ucs-mark { flex: none; width: 16px; text-align: center; font-size: 10.5px; font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
+  .ucs-mark-M { color: var(--warn, #d9a441); }
+  .ucs-mark-A { color: var(--ok); }
+  .ucs-mark-D { color: var(--error); }
+  .ucs-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .ucs-path > * { direction: ltr; unicode-bidi: plaintext; }
+  .ucs-dir { color: var(--faint); }
+  .ucs-name { color: var(--text); }
+  .ucs-nums { flex: none; font-size: 11.5px; }
+  .ucs-note { margin: 0; padding: 6px 10px 8px 30px; color: var(--muted); font-size: 11.5px; }
+  .ucs-err { color: var(--error); }
+  .ucs-diff { max-height: 420px; overflow: auto; font-size: 11px; border-top: 1px solid var(--border); }
+  .ucs-line { display: flex; width: max-content; min-width: 100%; padding: 0 6px 0 0; }
+  .ucs-ln { flex: none; width: 4ch; padding: 0 4px; text-align: right; color: var(--faint); user-select: none; }
+  .ucs-sign { flex: none; width: 2ch; text-align: center; color: var(--faint); user-select: none; }
+  .ucs-line.hl-diff-add .ucs-sign { color: var(--ok); }
+  .ucs-line.hl-diff-del .ucs-sign { color: var(--error); }
+  .ucs-line.hl-diff-add, .ucs-line.hl-diff-del { color: var(--text); }
+  .ucs-text { white-space: pre; }
+</style>

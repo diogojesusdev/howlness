@@ -11,6 +11,7 @@ import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import PrComments from './PrComments.svelte';
 import Spinner from './Spinner.svelte';
+import UncommittedChanges from './UncommittedChanges.svelte';
 
 /** One repo of the Source control tab: its branch, status, ship button and pull request comments. */
 let {
@@ -130,6 +131,9 @@ async function ship() {
           </div>
         {/if}
         {#if repo.error}<div class="banner banner-error small">{repo.error}</div>{/if}
+        {#if !repo.error && repo.changed > 0}
+          <UncommittedChanges {scopeId} {checkout} signal={`${repo.changed}|${repo.ahead}|${repo.branch}`} />
+        {/if}
       {/if}
       {#if showComments && !repo.error}
         <div hidden={tab !== 'comments'}>
