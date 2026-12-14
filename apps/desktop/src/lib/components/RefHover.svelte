@@ -9,6 +9,7 @@
   import { readSnippet, type Snippet } from '../fileSnippet';
   import { codeFileUrl } from '../codeFiles';
   import FileSnippet from './FileSnippet.svelte';
+  import Markdown from './Markdown.svelte';
   import { openInternal } from '../openInternal';
   import { refs } from '../refs.svelte';
   import { store } from '../store.svelte';
@@ -214,7 +215,7 @@
       {:else if !task || task.status === 'loading'}
         <p class="hl-refcard-text ws-faint">Loading task…</p>
       {:else if task.status === 'ok'}
-        <p class="hl-refcard-text">{task.data.text}</p>
+        <div class="hl-refcard-text hl-refcard-md"><Markdown text={task.data.text} /></div>
         <p class="hl-refcard-note">{task.data.section ? `${task.data.section} · ` : ''}{task.data.path}:{task.data.line}</p>
         <button type="button" class="hl-refcard-open" onclick={open}><Icon name="file-code" size={11} />{task.data.filePath ? 'Open in Files' : 'Open the change'}</button>
       {:else}
@@ -240,6 +241,8 @@
   .hl-refcard-state.merged { color: var(--lead-orchestrator-text); }
   .hl-refcard-facts .warn { color: var(--warn); }
   .hl-refcard-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  .hl-refcard-md :global(.hl-prose > :first-child) { margin-top: 0; }
+  .hl-refcard-md :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .hl-refcard-note { margin: 0; font: 11px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
   .hl-refcard-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11px var(--mono); }
   .hl-refcard-facts span { display: inline-flex; align-items: center; gap: 4px; }
