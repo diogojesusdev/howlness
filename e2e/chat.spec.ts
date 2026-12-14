@@ -497,6 +497,76 @@ test('quotes a selected passage into the next message', async ({ page }) => {
   await expect(bubble.locator('.hl-pref[data-ref-kind="quote"]')).toContainText('Summary');
 });
 
+for (const kind of ['markdown', 'text'] as const) {
+  test(`quotes selected ${kind} artifact text without expanding it to the whole artifact`, async ({ page }) => {
+    const title = `Release readiness (${kind})`;
+    const content = kind === 'markdown'
+      ? '# Release readiness\n\nFinalise eligible **Draft packages** from the Package List.\n\nConfirm the selected package count.\n\nUnrelated footer must not be quoted.'
+      : 'Release readiness\n\nFinalise eligible Draft packages from the Package List.\nConfirm the selected package count.\n\nUnrelated footer must not be quoted.';
+    await openScope(page);
+    await startSession(page, `[call publish_artifact ${JSON.stringify({ title, content, filename: `readiness.${kind === 'markdown' ? 'md' : 'txt'}` })}]`);
+    await waitForAssistant(page, 'mock provider');
+    const views = page.getByRole('navigation', { name: 'Scope views' });
+    await views.getByRole('button', { name: /^Artifacts/ }).click();
+    await page.getByRole('list', { name: 'Artifacts', exact: true }).getByRole('button', { name: title }).click();
+    const reader = page.getByRole('region', { name: `Artifact ${title}`, exact: true });
+    await expect(reader).toContainText('Unrelated footer must not be quoted.');
+    const selectPassage = () => reader.evaluate((element, format) => {
+      const range = document.createRange();
+      if (format === 'markdown') {
+        const paragraphs = element.querySelectorAll('.av-md p');
+        range.setStart(paragraphs[0]!, 0);
+        range.setEnd(paragraphs[1]!, paragraphs[1]!.childNodes.length);
+      } else {
+        const text = element.querySelector('.av-text')!.firstChild!;
+        const value = text.textContent!;
+        range.setStart(text, value.indexOf('Finalise eligible'));
+        range.setEnd(text, value.indexOf('\n\nUnrelated footer'));
+      }
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return selection.toString().trim();
+    }, kind);
+    const selected = await selectPassage();
+    const quote = reader.getByRole('button', { name: 'Quote selection', exact: true });
+    await expect(quote).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(quote).toHaveCount(0);
+    await selectPassage();
+    await expect(quote).toBeVisible();
+    if (kind === 'markdown') {
+      await quote.focus();
+      await page.keyboard.press('Enter');
+    } else {
+      await quote.click();
+    }
+    await expect(quote).toHaveCount(0);
+    await views.getByRole('button', { name: 'Sessions', exact: true }).click();
+    const composer = page.getByRole('group', { name: 'Message composer', exact: true });
+    await expect(composer.getByRole('button', { name: `${title} (selection)`, exact: true })).toBeVisible();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Explain this passage.');
+    const sending = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/sessions\/[^/]+\/message$/.test(request.url()));
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const payload = (await sending).postDataJSON() as { quotes: string[] };
+    expect(payload.quotes).toHaveLength(1);
+    expect(payload.quotes[0]).toContain(`, selection:\n\`\`\`\n${selected}\n\`\`\``);
+    expect(payload.quotes[0]).not.toContain('Unrelated footer');
+    await waitForAssistant(page, 'mock provider');
+
+    await views.getByRole('button', { name: /^Artifacts/ }).click();
+    await expect(quote).toHaveCount(0);
+    await reader.getByRole('button', { name: /^Quote this artifact/ }).click();
+    await views.getByRole('button', { name: 'Sessions', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Explain the whole artifact.');
+    const wholeSending = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/sessions\/[^/]+\/message$/.test(request.url()));
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const wholePayload = (await wholeSending).postDataJSON() as { quotes: string[] };
+    expect(wholePayload.quotes[0]).toContain(content);
+    expect(wholePayload.quotes[0]).toContain('as it was when this message was sent');
+  });
+}
+
 test('writes My Notes in one editor that is also the rendered note', async ({ page }) => {
   await openScope(page);
   await page.getByRole('button', { name: 'My Notes' }).click();

@@ -41,6 +41,7 @@ let removing = $state(false);
 let copied = $state(false);
 let source = $state(false);
 let selection = $state('');
+let quotePos = $state<{ x: number; y: number } | null>(null);
 let body = $state<HTMLElement | null>(null);
 let frameEl = $state<HTMLIFrameElement | null>(null);
 let frameReloadNonce = $state(0);
@@ -82,6 +83,7 @@ $effect(() => {
   stopEditing();
   source = false;
   selection = '';
+  quotePos = null;
   detail = null;
 });
 
@@ -113,14 +115,42 @@ $effect(() => {
 // What the user selected inside the reader, for "Quote selection".
 $effect(() => {
   const node = body;
-  if (!node) return;
+  if (!node || editing) {
+    selection = '';
+    quotePos = null;
+    return;
+  }
   const update = () => {
     const picked = window.getSelection();
     const inside = picked && picked.rangeCount > 0 && node.contains(picked.anchorNode) && node.contains(picked.focusNode);
     selection = inside ? picked.toString().trim() : '';
+    quotePos = null;
+    if (!selection || !picked) return;
+    const rect = picked.getRangeAt(0).getBoundingClientRect();
+    const bounds = node.getBoundingClientRect();
+    if (rect.bottom < bounds.top || rect.top > bounds.bottom) return;
+    quotePos = {
+      x: Math.max(80, Math.min(window.innerWidth - 80, rect.left + rect.width / 2)),
+      y: Math.max(bounds.top + 34, rect.top - 6),
+    };
+  };
+  const dismiss = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !selection) return;
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    selection = '';
+    quotePos = null;
   };
   document.addEventListener('selectionchange', update);
-  return () => document.removeEventListener('selectionchange', update);
+  document.addEventListener('keydown', dismiss);
+  node.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  return () => {
+    document.removeEventListener('selectionchange', update);
+    document.removeEventListener('keydown', dismiss);
+    node.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+  };
 });
 
 // Dual-channel bridge between an HTML canvas iframe and Howlness (RPC + live WebSocket event stream).
@@ -259,6 +289,9 @@ function quote(): void {
     return;
   }
   store.toast('info', selection ? 'Selection quoted in the next message' : `“${artifact.title}” quoted in the next message`);
+  if (selection) window.getSelection()?.removeAllRanges();
+  selection = '';
+  quotePos = null;
 }
 
 async function remove(): Promise<void> {
@@ -313,7 +346,8 @@ function openInTab(): void {
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
           <IconButton icon="pencil" label="Edit the text" onclick={startEditing} />
         {/if}
-        <IconButton icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'} onclick={quote} />
+        <IconButton icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'}
+          onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote} />
         {#if isText}
           <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
@@ -373,6 +407,11 @@ function openInTab(): void {
       {/if}
     {/if}
   </div>
+  {#if quotePos && selection && !editing}
+    <Button class="av-quote-selection" icon="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
+      title="Quote only the selected text in the next message"
+      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
+  {/if}
 </section>
 
 <style>
@@ -396,6 +435,7 @@ function openInTab(): void {
   .av-edit-state.warn { color: var(--warn); }
   .av-md { min-width: 0; }
   .av-text { margin: 0; font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .av :global(.av-quote-selection) { position: fixed; z-index: 30; transform: translate(-50%, -100%); background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: var(--shadow-pop); white-space: nowrap; }
   .av-note { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }
   .av-body.frame .av-note { margin: 8px; }
   .av-note .grow { flex: 1; }

@@ -37,7 +37,8 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 - **Terminal and Run** — interactive shells in the folder; one click has an agent work out how to run the project.
 - **Notes and memory** — a private notebook only you write, and a small agent memory its sessions keep and reread, so a new
   session starts knowing the place.
-- **Artifacts** — agents publish reports, plans and specs you read next to the chat.
+- **Artifacts** — agents publish reports, plans and specs you read next to the chat. Highlight text and use **Quote
+  selection** to add just that passage to your next message, or use the quote icon with nothing selected for the whole artifact.
 - **UI testing** — agents open the running app in a headless browser, click and assert on their own, and attach
   screenshots, instead of asking you to check.
 

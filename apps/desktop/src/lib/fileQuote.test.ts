@@ -58,6 +58,18 @@ describe('artifact quotes', () => {
     expect(quoteLabel(selection)).toEqual({ file: false, artifact: true, label: "Icon 'concepts' (selection)" });
   });
 
+  it('keeps a multi-line passage as a snippet, not a whole-artifact reference', () => {
+    const selected = artifactSelectionQuote(artifact, '  First line\n  Second line with `code`\nThird line  ');
+    expect(selected).toBe("Artifact `Icon 'concepts'` (howlness:artifact/a1), selection:\n```\nFirst line\n  Second line with `code`\nThird line\n```");
+    expect(artifactRefOf(selected)?.snippet).toBe(true);
+  });
+
+  it('clips long selected text while keeping its quote fence closed', () => {
+    const selected = artifactSelectionQuote(artifact, 'x'.repeat(SNIPPET_LIMIT + 1));
+    expect(selected).toContain(`${'x'.repeat(SNIPPET_LIMIT)}…\n\`\`\``);
+    expect(artifactRefOf(selected)?.snippet).toBe(true);
+  });
+
   it('snapshots the text when sent, or says how to read it', () => {
     expect(artifactSnapshot({ artifact, content: '# Hi', binary: false, truncated: false })).toContain('as it was when this message was sent:\n```\n# Hi');
     expect(artifactSnapshot({ artifact, content: 'x'.repeat(ARTIFACT_QUOTE_LIMIT + 1), binary: false, truncated: false })).toContain('read_artifacts');
