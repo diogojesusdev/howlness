@@ -120,7 +120,7 @@ import {
   type ReportContributor,
 } from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
-import { cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
+import { canonicalMcpName, cleanMcpRequest, disabledMcpToolDenial, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
 import { getAgent, listAgents } from './agents.js';
 import { artifactFile, sanitizeArtifacts, type SessionArtifact } from './artifacts.js';
 import { describeEditor, isTextKind, RepoArtifactStore, storedFilename } from './repo-artifacts.js';
@@ -3516,8 +3516,12 @@ export class SessionHost {
       }
       case 'tool.start': {
         live.turn?.toolStart();
+        const toolName = canonicalMcpName(event.name, event.title, [
+          MCP_SERVER_NAME,
+          ...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId).map((server) => String(server.name)),
+        ]) ?? event.name;
         (live.copilotTools ??= new Map()).set(event.callId, {
-          name: event.name,
+          name: toolName,
           args: (event.args ?? {}) as Record<string, unknown>,
           own: !!(ownMcpToolName(event.title) ?? ownMcpToolName(event.name)),
         });
@@ -3526,7 +3530,7 @@ export class SessionHost {
           id: `t_${event.callId}`,
           at: nowIso(),
           callId: event.callId,
-          name: event.name,
+          name: toolName,
           title: event.title,
           args: event.args,
         };
@@ -3536,7 +3540,7 @@ export class SessionHost {
           sessionId,
           runId: live.runId ?? '',
           callId: event.callId,
-          name: event.name,
+          name: toolName,
           title: event.title,
           args: event.args,
         });

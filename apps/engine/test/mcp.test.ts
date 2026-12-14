@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import {
+  canonicalMcpName,
   cleanMcpRequest,
   deleteMcpServer,
   disabledMcpToolDenial,
@@ -218,5 +219,14 @@ describe('on-request MCP servers', () => {
     expect(disabledMcpToolDenial('mcp__other__pods_delete', '', servers)).toBeNull();
     expect(disabledMcpToolDenial('tool', 'pods_delete_all is a different tool', servers)).toBeNull();
     expect(disabledMcpToolDenial('mcp__kubernetes__pods_delete', '', [])).toBeNull();
+  });
+});
+
+describe('canonicalMcpName', () => {
+  it('names a Copilot CLI call to a known server mcp__server__tool, whatever kind the CLI guessed', () => {
+    const servers = ['github-mcp-server', 'fetch'];
+    expect(canonicalMcpName('read', 'github-mcp-server-get_file_contents', servers)).toBe('mcp__github-mcp-server__get_file_contents');
+    expect(canonicalMcpName('tool', 'fetch(fetch)', servers)).toBe('mcp__fetch__fetch');
+    expect(canonicalMcpName('read', 'Read file.ts', servers)).toBeNull();
   });
 });

@@ -39,6 +39,7 @@ const EDITS = /^(edit|write|apply_patch|multiedit|str_replace|create)/;
 export function mergeGroup(item: TimelineItem): MergeGroup | null {
   if (item.kind !== 'tool' || item.ok !== true || isPending(item) || toolSessions(item)) return null;
   const name = item.name.toLowerCase();
+  if (name.startsWith('mcp__')) return null;
   if (READ_ONLY.test(name)) return 'read';
   if (RUNS.test(name)) return 'run';
   if (EDITS.test(name)) return 'edit';

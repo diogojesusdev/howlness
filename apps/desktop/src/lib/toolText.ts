@@ -22,9 +22,15 @@ export function toolArgText(args: unknown): string {
 
 /** The name a card shows: `mcp__server__tool` reads as `server · tool`. */
 export function toolDisplayName(name: string): string {
-  if (!name.startsWith('mcp__')) return name;
+  const mcp = mcpParts(name);
+  return mcp ? `${mcp.server} · ${mcp.tool}` : name;
+}
+
+/** The server and tool of an `mcp__server__tool` name; null for any other tool. */
+export function mcpParts(name: string): { server: string; tool: string } | null {
+  if (!name.startsWith('mcp__')) return null;
   const [, server, ...tool] = name.split('__');
-  return `${server ?? 'mcp'} · ${tool.join('__')}`;
+  return { server: server || 'mcp', tool: tool.join('__') };
 }
 
 /** The root as one separator style without a trailing slash, so a Windows path and a typed one compare. */
@@ -150,6 +156,7 @@ export function toolOutcome(name: string, ok: boolean | undefined, resultText: s
   const text = (resultText ?? '').trim();
   if (ok === false) return clipLine(firstLine(text) || 'failed');
   const tool = name.toLowerCase();
+  if (tool.startsWith('mcp__')) return '';
   if (tool.includes('todo_write') || tool.startsWith('set_') || tool.includes('edit') || tool.includes('write')) return '';
   if (tool.includes('read')) return text ? plural(text.split('\n').length, 'line') : 'empty';
   if (tool.includes('grep') || tool.includes('find') || tool.includes('glob') || tool === 'ls') {

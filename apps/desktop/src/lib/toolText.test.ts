@@ -146,6 +146,10 @@ describe('midPath', () => {
 });
 
 describe('toolOutcome', () => {
+  it('gives an MCP call no read-style outcome, whatever its tool name says', () => {
+    expect(toolOutcome('mcp__github__get_file_read', true, 'a\nb\nc')).toBe('');
+  });
+
   it('says why a call failed, by the first line of what it printed', () => {
     expect(toolOutcome('bash', false, '\nError: ENOENT: no such file\n  at open')).toBe('Error: ENOENT: no such file');
     expect(toolOutcome('read', false, '')).toBe('failed');

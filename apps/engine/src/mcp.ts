@@ -402,6 +402,24 @@ export function sessionDisabledMcpTools(cwd: string, requested: string[] = [], s
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The `mcp__<server>__<tool>` name for a Copilot CLI call that targets one of the given servers, or null. The CLI
+ * labels MCP calls by a guessed kind (often "read") and names them `<server>-<tool>`, `<server>(<tool>)` or `<server>/<tool>`.
+ */
+export function canonicalMcpName(name: string, title: string, serverNames: readonly string[]): string | null {
+  for (const raw of [name, title]) {
+    const text = (raw ?? '').trim();
+    if (!text) continue;
+    if (/^mcp__.+?__.+/.test(text)) return text;
+    for (const server of [...serverNames].sort((a, b) => b.length - a.length)) {
+      const match = new RegExp(`^${escapeRegExp(server)}(?:-|/|\\()([A-Za-z0-9_.-]+)\\)?(?:\\s|:|$)`, 'i').exec(text);
+      if (match) return `mcp__${server}__${match[1]}`;
+    }
+  }
+  return null;
+}
+
 const namespaceOf = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 /**

@@ -8,7 +8,7 @@ import { toolTarget } from '../toolTarget';
 import { openInternal } from '../openInternal';
 import IconButton from '../ui/IconButton.svelte';
 import { toolFolds } from '../foldState.svelte';
-import { planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
+import { mcpParts, planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
@@ -51,6 +51,7 @@ const outcome = $derived(toolOutcome(item.name, item.ok, item.resultText));
 /** A todo_write call's steps, drawn as the checklist the agent wrote instead of its raw arguments. */
 const steps = $derived(item.name === 'todo_write' ? todoLines(item.args) : []);
 const displayName = $derived(toolDisplayName(item.name));
+const mcp = $derived(mcpParts(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));
@@ -73,7 +74,7 @@ const elapsedMs = $derived.by(() => {
 
 <details class="hl-tool" class:pending {open} ontoggle={(event) => toolFolds.set(item.id, event.currentTarget.open)}>
   <summary title={fullTitle || undefined}>
-    <span class="hl-tool-name"><Icon name={kindIcon} size={13} /> {displayName}</span>
+    <span class="hl-tool-name"><Icon name={kindIcon} size={13} />{#if mcp} <span class="hl-tool-mcp">MCP</span> {mcp.server} · {mcp.tool}{:else} {displayName}{/if}</span>
     <span class="hl-tool-title">{shownTitle}</span>
     {#if outcome}<span class={`hl-tool-outcome ${item.ok === false ? 'bad' : ''}`} title={item.ok === false ? 'Why it failed' : 'What it came to'}>{outcome}</span>{/if}
     {#if item.images?.length}<span class="hl-tool-shot" title="screenshot"><Icon name="image" size={12} /></span>{/if}
@@ -129,6 +130,7 @@ const elapsedMs = $derived.by(() => {
   /* The go-to control sits in the row itself, small, so a call costs no extra line. */
   .hl-tool :global(.hl-tool-goto) { flex: none; width: 18px; height: 18px; min-width: 0; padding: 0; margin: -2px 0; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
+  .hl-tool-mcp { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
   .hl-tool-outcome.bad { color: var(--error); }
