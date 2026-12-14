@@ -11,7 +11,7 @@ An audit of the code (December 2026) found that most of the app was already port
 |---|---|
 | Engine (`apps/engine`) | Portable. Data dir, shells (`/bin/sh`, `$SHELL`, zsh/bash/fish), the Terminal tab (node-pty prebuilds for macOS), process trees (`SIGTERM`/`SIGKILL` vs `taskkill`), ports (`lsof` vs `netstat`), `open`/`xdg-open`, Homebrew paths for CLI detection, Copilot CLI paths, `.ps1` checks through `pwsh`. |
 | Page (`apps/desktop/src`) | Portable. Shortcuts accept Cmd as well as Ctrl. |
-| Shell (`apps/desktop/electron`) | Ran, but with macOS gaps: no `activate` handler (clicking the Dock icon after closing the window showed nothing), a 512 px tray image in the menu bar, the app menu named "Electron". |
+| Shell (`apps/desktop/electron`) | Ran, but with macOS gaps: no `activate` handler (clicking the Dock icon after closing the window showed nothing) and a 512 px tray image in the menu bar. |
 | Launcher (`packages/launcher`) | Installed and started the app, but on macOS put its files under `~/.local/share`, looked for the app's data in `~/.config` (Electron keeps it in `~/Library/Application Support`, so `uninstall --purge` missed it), and created no way to start the app again other than `npx howlness`. |
 | Dev tooling (`scripts/`) | `npm run app` was a PowerShell script; the pinned Node was always `.tools/node/node.exe`. |
 | Packaging | `electron-builder.yml` had only a Windows (NSIS) target. |
@@ -19,8 +19,8 @@ An audit of the code (December 2026) found that most of the app was already port
 
 ## What changed
 
-1. **Shell, macOS lifecycle.** `activate` (Dock click, re-opening from Finder) shows the window again; the app is named
-   `howlness` so its menu and About entry say so; the tray image is scaled to menu-bar size (18 px) and to 16 px on Linux.
+1. **Shell, macOS lifecycle.** `activate` (Dock click, re-opening from Finder) shows the window again; the tray image
+   is scaled to menu-bar size (18 px) and to 16 px on Linux.
 2. **Launcher paths.** On macOS the launcher lives in `~/Library/Application Support/howlness`, and the app's data is
    looked for in `~/Library/Application Support/com.howlness.app`, where Electron actually puts it. Linux keeps the XDG
    locations (they already matched Electron there).
