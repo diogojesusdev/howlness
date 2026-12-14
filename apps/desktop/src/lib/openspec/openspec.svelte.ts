@@ -170,6 +170,16 @@ export const changeMasterOf = (scopeId: string, change: string): SessionSummary 
 
 const archiving = new Set<string>();
 
+/** Names of the check stages (Code review, Code quality, custom ones such as SonarQube): their sessions are never put away on their own. */
+async function checkStageNames(scopeId: string): Promise<Set<string>> {
+  const names = new Set(['Code review', 'Code quality', 'SonarQube']);
+  try {
+    const payload = await api.cachedGet<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, 30_000);
+    for (const stage of payload.stages) if (stage.check) names.add(stage.name);
+  } catch { /* the built-in names above still hold */ }
+  return names;
+}
+
 /**
  * Puts the earlier sessions of an OpenSpec folder away (see arlierSessions), as MAI's Sessions tab did: they stay readable
  * under Archived and can be restored. A session is asked once until it shows as archived; one that works, waits for
@@ -178,7 +188,8 @@ const archiving = new Set<string>();
 export async function archiveEarlier(scopeId: string): Promise<void> {
   const sessions = store.app?.sessions ?? [];
   for (const session of sessions) if (session.archivedAt) archiving.delete(session.id);
-  const fresh = earlierSessions(sessions, { scopeId, selectedId: store.sessionId }).filter((session) => !archiving.has(session.id));
+  const keepStages = await checkStageNames(scopeId);
+  const fresh = earlierSessions(sessions, { scopeId, selectedId: store.sessionId, keepStages }).filter((session) => !archiving.has(session.id));
   if (fresh.length === 0) return;
   for (const session of fresh) archiving.add(session.id);
   try {

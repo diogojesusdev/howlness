@@ -10,7 +10,8 @@ import { launchedSessions, launchedState, leadRole } from '../orchestration';
  * one, never ran a turn (until it is a day old), or (with the change's change master) was started or
  * messaged since the user's last request to it. Without a change master there
  * is no last request, so a session stays until it is a day old or a newer
- * session ran the same stage. Sessions of no change, leads (change masters, the orchestrator), temporary
+ * session ran the same stage. Check sessions (Code review, Code quality, SonarQube… see `keepStages`) are never put away: their result
+ * is what the user reads. Sessions of no change, leads (change masters, the orchestrator), temporary
  * ones and sub-agents are never picked.
  */
 
@@ -20,7 +21,7 @@ const time = (session: SessionSummary) => Date.parse(session.lastTurnEndedAt ?? 
 
 export function earlierSessions(
   sessions: SessionSummary[],
-  options: { scopeId: string; selectedId?: string | null; now?: number },
+  options: { scopeId: string; selectedId?: string | null; now?: number; keepStages?: ReadonlySet<string> },
 ): SessionSummary[] {
   const now = options.now ?? Date.now();
   const inScope = sessions.filter((session) => session.scopeId === options.scopeId && !session.archivedAt);
@@ -28,7 +29,8 @@ export function earlierSessions(
   for (const session of inScope) {
     if (leadRole(session) === 'change master') masters.set(session.openspec!.change, session);
   }
-  const candidates = inScope.filter((session) => session.openspec?.change && session.kind !== 'orchestrator' && session.kind !== 'temporary' && !session.parentId);
+  const candidates = inScope.filter((session) => session.openspec?.change && session.kind !== 'orchestrator' && session.kind !== 'temporary' && !session.parentId
+    && !(session.openspec.stage && options.keepStages?.has(session.openspec.stage)));
 
   const newest = new Map<string, number>();
   const stageKey = (session: SessionSummary) => `${session.openspec!.change}|${session.openspec!.stage ?? ''}`;

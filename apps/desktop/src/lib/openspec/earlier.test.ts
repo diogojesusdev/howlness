@@ -53,6 +53,17 @@ describe('earlier sessions (MAI splitSessions)', () => {
     expect(ids(earlierSessions(list, { scopeId: 'scope', now }))).toEqual(['stuck']);
   });
 
+  it('never puts away the session of a check stage', () => {
+    const list = [
+      master,
+      session('review', { openspec: { change: 'c1', stage: 'Code review' }, launchedBy: 'orch', createdAt: at(10), lastTurnEndedAt: at(12) }),
+      session('sonar', { openspec: { change: 'c1', stage: 'SonarQube' }, createdAt: at(10), lastTurnEndedAt: at(12) }),
+      session('apply', { createdAt: at(10), lastTurnEndedAt: at(12) }),
+    ];
+    const keepStages = new Set(['Code review', 'SonarQube']);
+    expect(ids(earlierSessions(list, { scopeId: 'scope', now, keepStages }))).toEqual(['apply']);
+  });
+
   it('without a change master, keeps recent sessions and puts away old or superseded ones', () => {
     const day = 24 * 60 * 60 * 1000;
     const list = [
