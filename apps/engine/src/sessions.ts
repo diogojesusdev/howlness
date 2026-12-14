@@ -136,7 +136,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
+import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
 import { readSessionCredits } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -875,6 +875,12 @@ export class SessionHost {
 
   presets(cwd = '', scopeId?: string | null): Preset[] {
     return listAgents(cwd, scopeId);
+  }
+
+  /** What a session cannot do (its preset's tool list, a read-only review scope), for the leads that hand it work. */
+  #limitsOf(record: SessionRecord): string[] {
+    if (readOnlyScope(record)) return ['read-only: writes only in its review folder, never commits, pushes or posts'];
+    return presetLimits(this.preset(record.presetId, record.cwd, record.scopeId));
   }
 
   /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
@@ -4736,8 +4742,10 @@ export class SessionHost {
       const summary = this.summary(session);
       let state = summary.state;
       if (!this.#live.get(session.id)?.running && summary.state === 'running') state = 'idle';
+      const limits = this.#limitsOf(session);
       lines.push(
-        `- ${session.id} · ${JSON.stringify(session.title)} · ${state} · ${session.branch ?? 'clone'}`
+        `- ${session.id} · ${JSON.stringify(session.title)} · ${state} · ${session.branch ?? 'clone'} · ${session.presetId ?? 'default'}`
+        + `${limits.length ? ` (${limits.join(', ')})` : ''}`
         + `${summary.costUsd ? ` · $${summary.costUsd.toFixed(2)}` : ''}`,
       );
     }
@@ -4747,11 +4755,16 @@ export class SessionHost {
     } catch {
       // not a git folder
     }
-    // What the coordinator can hand work to: the agents and skills of this scope.
-    const presets = listAgents(record.cwd, record.scopeId).filter((preset) => !preset.hidden).map((preset) => `${preset.id} (${preset.name})`);
+    // What the coordinator can hand work to: the agents and skills of this scope, with what each agent cannot do.
+    const presets = listAgents(record.cwd, record.scopeId).filter((preset) => !preset.hidden).map((preset) => {
+      const limits = presetLimits(preset);
+      return `${preset.id} (${preset.name}${limits.length ? `: ${limits.join(', ')}` : ''})`;
+    });
     if (presets.length) lines.push(`Presets: ${presets.join(', ')}`);
     const skills = listSkills(record.cwd, record.scopeId).map((skill) => skill.name);
     if (skills.length) lines.push(`Skills: ${skills.join(', ')}`);
+    const denied = this.#settings.get().approvalPolicy.denyPatterns;
+    if (denied.length) lines.push(`Every session refuses commands matching: ${denied.map((pattern) => JSON.stringify(pattern)).join(', ')}`);
     return lines.join('\n');
   }
 
@@ -4962,7 +4975,7 @@ export class SessionHost {
               ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
               : coordinated?.running ? 'running' : item.state;
             const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
-            return { id: item.id, title: item.title, state, branch: item.branch, model: item.model ?? null, scope: other };
+            return { id: item.id, title: item.title, state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
           }),
         sessionCatalog: () => this.#catalog(record),
         readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
@@ -5072,7 +5085,7 @@ export class SessionHost {
     return {
       presets: listAgents(record.cwd, record.scopeId)
         .filter((item) => !item.hidden)
-        .map((item) => ({ id: item.id, name: item.name, description: item.description })),
+        .map((item) => ({ id: item.id, name: item.name, description: item.description, limits: presetLimits(item) })),
       skills: listSkills(record.cwd, record.scopeId).map((skill) => ({ name: skill.name, description: skill.description })),
       models: this.#modelRefs('all'),
       efforts: [...THINKING],

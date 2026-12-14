@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor, readOnlyDenial } from '../src/pi/permissions.js';
-import { denialReason, refusedTurnMessage } from '../src/policy.js';
+import { denialReason, presetLimits, refusedTurnMessage } from '../src/policy.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 import { loosensApprovals, presetToolDenial } from '../src/policy.js';
 
@@ -65,6 +65,12 @@ describe('permission classification', () => {
     const policy = { mode: 'all' as const, denyPatterns: ['format '], alwaysAllow: ['bash'] };
     expect(classify('bash', { command: 'format D: /q' }, policy, new Set())).toBe('deny');
     expect(denialReason('bash', { command: 'format D: /q' }, policy)).toContain('"format "');
+  });
+
+  it('says what a preset cannot do, from its tool list', () => {
+    expect(presetLimits({ name: 'Explorer', tools: ['read', 'grep'] })).toEqual(['cannot change files', 'cannot run commands']);
+    expect(presetLimits({ name: 'Code reviewer', excludeTools: ['edit', 'write'] })).toEqual(['cannot change files']);
+    expect(presetLimits({ name: 'Developer' })).toEqual([]);
   });
 
   it('reports a Copilot turn the CLI stopped after a refusal', () => {

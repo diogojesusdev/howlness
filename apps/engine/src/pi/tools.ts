@@ -121,13 +121,14 @@ export interface SessionBridge {
   claim?(action: CoordinationAction, count?: number): string | null;
   /** The claimed action did not happen: give its room back. */
   release?(action: CoordinationAction, count?: number): void;
-  sessionRoster(input?: { allScopes?: boolean }): Array<{ id: string; title: string; state: string; branch?: string | null; scope?: string; model?: string | null }>;
+  sessionRoster(input?: { allScopes?: boolean }): Array<{ id: string; title: string; state: string; branch?: string | null; scope?: string; model?: string | null; preset?: string; limits?: string[] }>;
   /** The presets and skills a new session can be started with, and the models, efforts, modes and backends it can use. */
   sessionCatalog(): SessionCatalog;
 }
 
 export interface SessionCatalog {
-  presets: Array<{ id: string; name: string; description: string }>;
+  /** `limits`: what the agent cannot do (change files, run commands), so a lead does not hand it work it would refuse. */
+  presets: Array<{ id: string; name: string; description: string; limits?: string[] }>;
   skills: Array<{ name: string; description: string }>;
   models?: string[];
   efforts?: string[];
@@ -983,6 +984,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptGuidelines: [
           'Delegate work that is independent and does not fit in this conversation; keep decisions and verification here.',
           'Never invent preset, skill, model, effort or mode names: list_sessions returns the ones this scope offers.',
+          'Pick a preset that can do the job: list_sessions and your state say what each one cannot do (an explorer cannot change files or run commands). '
+            + 'Never give a session work its preset refuses; start one that can.',
         ],
         parameters: schema({
           prompt: { type: 'string', description: 'Full instructions for the new session.' },
@@ -1056,9 +1059,16 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             const immediate = params.immediate === true;
             const delivery: MessageDelivery = (await bridge.messageSession({ sessionId, text: body, notifyMe, immediate }))
               ?? (immediate ? 'queued' : 'started');
+            // The message went, but a session whose agent cannot do the work refuses it: say so now, not after its turn fails.
+            const target = bridge.sessionRoster({ allScopes: true }).find((entry) => entry.id === sessionId);
+            const note = target?.limits?.length
+              ? `\n\nCareful: that session runs the ${target.preset ?? 'default'} agent, which ${target.limits.join(' and ')}. `
+                + 'If this work needs that, it will be refused: start a session with a preset that can do it instead.'
+              : '';
+            const reply = (value: string) => text(`${value}${note}`);
             // A plain message keeps the wording it always had; with immediate the result says what happened to the text.
             if (!immediate) {
-              return text(coordinator
+              return reply(coordinator
                 ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
                   + 'turn needs, then end your turn without calling other tools.'
                 : notifyMe
@@ -1071,7 +1081,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               : notifyMe
                 ? ' When that session ends its turn, its last message arrives as your next message; end your turn to receive it, or call wait_for_session.'
                 : ' Call wait_for_session to block until it answers, or read_session later.';
-            return text(delivery === 'steer'
+            return reply(delivery === 'steer'
               ? `Steered: the text is injected into the turn it is running now, so it sees it without waiting for that turn to end.${follow}`
               : delivery === 'queued'
                 ? 'Queued: it is not running a turn right now, so this becomes its next message; nothing runs until its next turn.'
@@ -1243,10 +1253,14 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           const roster = bridge.sessionRoster({ allScopes: params?.all_scopes === true });
           const catalog = bridge.sessionCatalog();
           const sessions = roster.length
-            ? roster.map((entry) => [entry.id, entry.title, entry.state, entry.branch, entry.model, entry.scope].filter(Boolean).join(' · ')).join('\n')
+            ? roster.map((entry) => [
+              entry.id, entry.title, entry.state, entry.branch, entry.model,
+              entry.preset ? `${entry.preset}${entry.limits?.length ? ` (${entry.limits.join(', ')})` : ''}` : '',
+              entry.scope,
+            ].filter(Boolean).join(' · ')).join('\n')
             : 'No other sessions.';
           const presets = catalog.presets.length
-            ? catalog.presets.map((preset) => `${preset.id} (${preset.name})`).join(', ')
+            ? catalog.presets.map((preset) => `${preset.id} (${preset.name}${preset.limits?.length ? `: ${preset.limits.join(', ')}` : ''})`).join(', ')
             : 'none';
           const list = (values?: string[]) => (values?.length ? values.join(', ') : 'none');
           const lines = [`Presets: ${presets}`, `Skills: ${list(catalog.skills.map((skill) => skill.name))}`];

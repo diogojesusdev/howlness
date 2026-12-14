@@ -261,6 +261,15 @@ describe('session tools', () => {
       expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'FYI' }))).toMatch(/^Message sent\./);
     });
 
+    it('warns when the messaged session runs an agent that cannot do everything', async () => {
+      const roster = () => [{ id: 's7', title: 'Find the cause', state: 'idle', preset: 'explorer', limits: ['cannot change files', 'cannot run commands'] }];
+      const { tools } = full({ sessionRoster: roster });
+      const sent = outputOf(await findTool(tools, 'message_session').execute('c', { session_id: 's7', text: 'Now fix it' }));
+      expect(sent).toMatch(/explorer agent, which cannot change files and cannot run commands/);
+      expect(outputOf(await findTool(tools, 'list_sessions').execute('c', {}))).toContain('explorer (cannot change files, cannot run commands)');
+      expect(outputOf(await findTool(full().tools, 'message_session').execute('c', { session_id: 's2', text: 'FYI' }))).not.toMatch(/Careful/);
+    });
+
     it('stops a working session by id or link, and reports a refusal as the engine phrased it', async () => {
       const { bridge, tools } = full({ stopSession: vi.fn(async () => ({ id: 't1', title: 'Slow session' })) });
       expect(outputOf(await findTool(tools, 'stop_session').execute('c', { session_id: 'howlness:session/t1' })))

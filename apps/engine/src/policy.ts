@@ -411,3 +411,11 @@ export function presetToolDenial(preset: { name: string; tools?: string[]; exclu
   if (shell && !has('bash')) return `The ${preset.name} agent does not run commands, so this tool was refused.`;
   return null;
 }
+
+/** What an agent cannot do, from its tool list: what a lead must know before it hands the agent work. */
+export function presetLimits(preset: { name: string; tools?: string[]; excludeTools?: string[] }): string[] {
+  const out: string[] = [];
+  if (presetToolDenial(preset, 'edit')) out.push('cannot change files');
+  if (presetToolDenial(preset, 'bash')) out.push('cannot run commands');
+  return out;
+}
