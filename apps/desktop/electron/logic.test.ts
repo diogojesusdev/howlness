@@ -19,6 +19,7 @@ import {
   parseNotificationRef,
   parseReadyLine,
   parseVersion,
+  trayIconSize,
   trayLabel,
   zoomActionForKey,
 } from './logic';
@@ -57,7 +58,13 @@ describe('the engine READY line', () => {
   });
 });
 
-describe('the tray tooltip', () => {
+describe('the tray', () => {
+  it('sizes the tray image for the menu bar off Windows', () => {
+    expect(trayIconSize('win32')).toBeNull();
+    expect(trayIconSize('darwin')).toBe(18);
+    expect(trayIconSize('linux')).toBe(16);
+  });
+
   it('says what waits and what runs', () => {
     expect(trayLabel(0, 0)).toBe('howlness');
     expect(trayLabel(2, 0)).toBe('howlness — 2 waiting');

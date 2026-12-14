@@ -26,6 +26,16 @@ asar: true
 win:
   target: nsis
   icon: build/icon.ico
+# macOS: unsigned unless CSC_LINK / CSC_KEY_PASSWORD (and APPLE_ID & co. for notarization) are set; see docs/CROSS-PLATFORM.md.
+# electron-builder makes the .icns from the 512 px PNG.
+mac:
+  target: [dmg, zip]
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+linux:
+  target: AppImage
+  icon: build/icon.png
+  category: Development
 nsis:
   oneClick: false
   perMachine: false

@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksFor } from './lib/landing-checks.mjs';
+import { pinnedNodePath } from './lib/pinned-node.mjs';
 import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
@@ -39,7 +40,7 @@ const worktrees = path.join(root, '.worktrees');
 const portsFile = path.join(worktrees, 'ports.json');
 
 const LINKED_DEPS = ['node_modules', 'apps/engine/node_modules', 'apps/desktop/node_modules', 'packages/protocol/node_modules'];
-const NODE_BIN = path.join(root, '.tools', 'node', 'node.exe');
+const NODE_BIN = pinnedNodePath(root);
 
 const isWindows = process.platform === 'win32';
 const toPosix = (value) => value.split(path.sep).join('/');
@@ -123,7 +124,7 @@ function add(argv) {
 
   // The pinned Node toolchain is needed with or without --install: the tests refuse to run without it.
   if (!fs.existsSync(NODE_BIN)) {
-    console.log('worktree: warning: .tools/node/node.exe not found; set HOWLNESS_NODE to a Node 22.19+ binary');
+    console.log(`worktree: warning: ${path.relative(root, NODE_BIN)} not found; set HOWLNESS_NODE to a Node 22.19+ binary`);
   } else {
     linkPath(path.join(root, '.tools'), path.join(destination, '.tools'));
   }

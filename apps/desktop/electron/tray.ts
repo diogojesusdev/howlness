@@ -1,5 +1,5 @@
 import { Menu, Tray, nativeImage } from 'electron';
-import { trayLabel } from './logic.js';
+import { trayIconSize, trayLabel } from './logic.js';
 
 export interface TrayActions {
   iconPath: string;
@@ -18,7 +18,8 @@ export function createTray(actions: TrayActions): { setCounts: (waiting: number,
   let tray: Tray;
   try {
     const icon = nativeImage.createFromPath(actions.iconPath);
-    tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+    const size = trayIconSize(process.platform);
+    tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : size ? icon.resize({ width: size, height: size, quality: 'best' }) : icon);
   } catch (error) {
     // No notification area (a bare Linux session, a test run): the app still works without it.
     console.error(`[howlness] tray unavailable: ${error instanceof Error ? error.message : String(error)}`);

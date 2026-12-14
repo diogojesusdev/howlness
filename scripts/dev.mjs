@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installNodeHint, pinnedNodePath } from './lib/pinned-node.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -29,7 +30,7 @@ function pickNode() {
   const minimum = [22, 19, 0];
   const candidates = [
     process.env.HOWLNESS_NODE,
-    path.join(root, '.tools', 'node', 'node.exe'),
+    pinnedNodePath(root),
     process.execPath,
     'node',
   ].filter(Boolean);
@@ -47,7 +48,7 @@ function pickNode() {
 
 const node = pickNode();
 if (!node) {
-  console.error('howlness needs Node.js 22.19 or newer.\nInstall it (winget install OpenJS.NodeJS.LTS) or set HOWLNESS_NODE to a node.exe.');
+  console.error(`howlness needs Node.js 22.19 or newer.\nInstall it (${installNodeHint()}) or set HOWLNESS_NODE to a node binary.`);
   process.exit(1);
 }
 

@@ -476,6 +476,9 @@ async function start(): Promise<void> {
     },
     quit,
   });
+  // macOS: clicking the Dock icon (or opening the app again from Finder) after the window was closed brings it back.
+  // Registered only now, so the `activate` macOS sends at launch cannot create a second window before this one.
+  app.on('activate', showPreferred);
 }
 
 /**

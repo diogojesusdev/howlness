@@ -1,0 +1,52 @@
+# Running howlness on Windows, macOS and Linux
+
+Windows is where howlness was built and is still the most tested platform. This page records what already works
+elsewhere, what was changed to make macOS (and Linux) first-class, and what is still open.
+
+## Where it stood
+
+An audit of the code (December 2026) found that most of the app was already portable:
+
+| Area | State before |
+|---|---|
+| Engine (`apps/engine`) | Portable. Data dir, shells (`/bin/sh`, `$SHELL`, zsh/bash/fish), the Terminal tab (node-pty prebuilds for macOS), process trees (`SIGTERM`/`SIGKILL` vs `taskkill`), ports (`lsof` vs `netstat`), `open`/`xdg-open`, Homebrew paths for CLI detection, Copilot CLI paths, `.ps1` checks through `pwsh`. |
+| Page (`apps/desktop/src`) | Portable. Shortcuts accept Cmd as well as Ctrl. |
+| Shell (`apps/desktop/electron`) | Ran, but with macOS gaps: no `activate` handler (clicking the Dock icon after closing the window showed nothing), a 512 px tray image in the menu bar, the app menu named "Electron". |
+| Launcher (`packages/launcher`) | Installed and started the app, but on macOS put its files under `~/.local/share`, looked for the app's data in `~/.config` (Electron keeps it in `~/Library/Application Support`, so `uninstall --purge` missed it), and created no way to start the app again other than `npx howlness`. |
+| Dev tooling (`scripts/`) | `npm run app` was a PowerShell script; the pinned Node was always `.tools/node/node.exe`. |
+| Packaging | `electron-builder.yml` had only a Windows (NSIS) target. |
+| CI | Windows runners only. |
+
+## What changed
+
+1. **Shell, macOS lifecycle.** `activate` (Dock click, re-opening from Finder) shows the window again; the app is named
+   `howlness` so its menu and About entry say so; the tray image is scaled to menu-bar size (18 px) and to 16 px on Linux.
+2. **Launcher paths.** On macOS the launcher lives in `~/Library/Application Support/howlness`, and the app's data is
+   looked for in `~/Library/Application Support/com.howlness.app`, where Electron actually puts it. Linux keeps the XDG
+   locations (they already matched Electron there).
+3. **Launcher app entry.** Besides the Windows Start-menu shortcut, the launcher writes
+   `~/Applications/howlness.app` on macOS (a minimal bundle whose executable runs the launcher with the same Node) and
+   `~/.local/share/applications/howlness.desktop` on Linux. Both are rewritten only when what they point at changed,
+   and `uninstall` removes them. `HOWLNESS_START_MENU` still overrides the folder (used by tests).
+4. **Dev tooling.** `npm run app` / `app:mock` go through `scripts/dev-app.mjs`: on Windows it runs the existing
+   PowerShell script unchanged; elsewhere it does the same checks and starts `scripts/dev-electron.mjs`. The pinned Node
+   is found by `scripts/lib/pinned-node.mjs` (`.tools/node/node.exe` on Windows, `.tools/node/bin/node` elsewhere).
+5. **Packaging.** `electron-builder.yml` has `mac` (dmg + zip) and `linux` (AppImage) targets, and
+   `npm run package` picks the one for the machine it runs on.
+6. **CI.** `.github/workflows/cross-platform.yml` runs `npm run check` and the unit suites on macOS and Linux. It is
+   informational (`continue-on-error`) until it has been green for a while, so it never blocks a release.
+
+## Not done yet (needs a Mac or an account)
+
+- **Nobody has run these changes on a Mac.** They were written and unit-tested on Windows; the first run of the
+  cross-platform workflow, and a manual `npx howlness` on a Mac, are the real check.
+- **Signing and notarization.** A dmg built by `npm run package` is unsigned, so Gatekeeper refuses it unless it is
+  opened with right-click → Open. Signing needs an Apple Developer ID (`CSC_LINK`, `APPLE_ID`, … in electron-builder).
+  The npm route (`npx howlness`) is not affected: npm downloads Electron's own signed build.
+- **An `.icns` icon.** The launcher's `howlness.app` has no icon of its own yet (it shows the generic app icon);
+  electron-builder makes one from `build/icon.png` for the dmg.
+- **`npm run shortcut`** (the desktop shortcuts for the dev window) stays Windows-only.
+- **Shortcut hints in UI text** say "Ctrl" on every platform; the keys themselves accept Cmd.
+- **The published payload is still built on Windows.** That is fine: it is JavaScript plus `node-pty`, whose npm
+  package carries prebuilt binaries for Windows and macOS (Linux compiles it, which `--ignore-scripts` skips, so the
+  Terminal tab reports node-pty as unavailable there until a prebuild is added).

@@ -11,8 +11,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:fake": "node scripts/dev.mjs --fake",
-    "app": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-app.ps1",
-    "app:mock": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-app.ps1 -Fake",
+    "app": "node scripts/dev-app.mjs",
+    "app:mock": "node scripts/dev-app.mjs --fake",
     "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-shortcut.ps1",
     "dev:engine": "npm run dev -w @howlness/engine",
     "dev:ui": "npm run dev -w @howlness/desktop",

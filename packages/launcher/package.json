@@ -1,6 +1,6 @@
 {
   "name": "howlness",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Installs, starts and keeps the howlness desktop app up to date. Run: npx howlness",
   "repository": {
     "type": "git",

@@ -91,6 +91,15 @@ export function trayLabel(waiting: number, running: number): string {
   return `howlness — ${waiting} waiting, ${running} running`;
 }
 
+/**
+ * The tray image's size in points, or null to use the icon as it is (Windows picks the right size out of the .ico).
+ * The 512 px PNG would otherwise fill the macOS menu bar, which is 22 points tall and wants an 18-point image.
+ */
+export function trayIconSize(platform: string): number | null {
+  if (platform === 'win32') return null;
+  return platform === 'darwin' ? 18 : 16;
+}
+
 /** Only web links and mail leave the app; anything else (file:, javascript:, custom schemes) is refused. */
 export function isSafeExternalUrl(url: string): boolean {
   try {

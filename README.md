@@ -4,7 +4,7 @@ A desktop app for working with coding agents. Run long-lived agent sessions in y
 they do, review pull requests with them, and keep the whole conversation, cost and context in one window.
 
 It is built on [PI](https://github.com/earendil-works/pi) with OpenRouter models, and a session can instead run on the
-locally installed **GitHub Copilot CLI**. Windows first; the engine and UI are portable.
+locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works too); Windows is the most tested.
 
 ![A session in a project: streaming markdown, a diagram and the session rail](docs/images/chat.png)
 
@@ -62,7 +62,8 @@ npx howlness
 ```
 
 Needs Node.js 18+ for the launcher and no admin rights. The first run installs the app under `%LOCALAPPDATA%\howlness`
-and adds a Start-menu shortcut. Updates are automatic and verified before they apply (a version that fails to start is
+and adds a Start-menu shortcut on Windows; on macOS it uses `~/Library/Application Support/howlness` and adds
+`~/Applications/howlness.app`, and on Linux `~/.local/share/howlness` with a desktop entry. Updates are automatic and verified before they apply (a version that fails to start is
 rolled back).
 
 ```powershell
@@ -75,7 +76,7 @@ Design: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 
 ## Requirements
 
-- **Windows 10/11.**
+- **Windows 10/11 or macOS** (Linux works, less tested). Status and open items: [docs/CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md).
 - **An OpenRouter API key** (Settings → OpenRouter), stored encrypted with the OS and never written to a config file.
 - Optional: the **GitHub Copilot CLI**, signed in with `copilot login`, for the Copilot backend
   ([design and limits](docs/COPILOT-BACKEND.md)).

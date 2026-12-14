@@ -124,8 +124,10 @@ export async function start(ctx, { backgroundUpdate = ctx.env.HOWLNESS_NO_BACKGR
     const exe = manifest?.howlness?.electron ? electronExe(ctx.layout, manifest.howlness.electron) : null;
     if (!exe) throw new Error(`howlness ${version} is installed without its Electron runtime. Run: howlness update --force`);
     const appDir = payloadDir(ctx.layout, version);
-    const icon = path.join(appDir, 'build', 'icon.ico');
-    if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(ctx.layout.launcher, 'icon.ico'));
+    // The app entry's icon: the .ico for the Windows shortcut, the PNG for a Linux desktop entry.
+    const iconName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+    const icon = path.join(appDir, 'build', iconName);
+    if (fs.existsSync(icon)) fs.copyFileSync(icon, path.join(ctx.layout.launcher, iconName));
     await ensureShortcut(ctx);
 
     ctx.log.info(`starting howlness ${version}`);

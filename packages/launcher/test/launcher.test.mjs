@@ -5,6 +5,8 @@ import path from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { main } from '../lib/cli.mjs';
 import { asWindowedExe } from '../lib/gui-node.mjs';
+import { appEntryDir } from '../lib/paths.mjs';
+import { desktopEntry, execQuote, macInfoPlist, macLauncherScript, shQuote, shortcutName, shortcutPath } from '../lib/shortcut.mjs';
 import { appLog, cleanup, cleanupPacks, electronFiles, payloadFiles, readJson, startRegistry, testEnv } from './harness.mjs';
 
 let registry;
@@ -45,7 +47,7 @@ describe('first run', () => {
     assert.equal(state(env).nodePath, process.execPath);
     assert.deepEqual(appLog(env), ['check-boot 1.0.0', 'start 1.0.0 launcher=yes']);
     assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')));
-    assert.ok(fs.existsSync(path.join(env.HOWLNESS_START_MENU, 'howlness.lnk')));
+    assert.ok(fs.existsSync(shortcutPath(env)));
     assert.ok(fs.existsSync(path.join(env.HOWLNESS_HOME, 'runtime', 'electron-1.0.0')));
   });
 
@@ -237,7 +239,7 @@ describe('uninstall', () => {
     fs.writeFileSync(path.join(env.HOWLNESS_USER_DATA, 'session.json'), '{}');
     await launcher(env, 'uninstall');
     assert.ok(!fs.existsSync(env.HOWLNESS_HOME));
-    assert.ok(!fs.existsSync(path.join(env.HOWLNESS_START_MENU, 'howlness.lnk')));
+    assert.ok(!fs.existsSync(shortcutPath(env)));
     assert.ok(fs.existsSync(path.join(env.HOWLNESS_USER_DATA, 'session.json')));
 
     await launcher(env, 'uninstall', '--purge');
@@ -262,6 +264,52 @@ describe('start-menu shortcut', { skip: process.platform !== 'win32' }, () => {
     assert.equal(real(read.a.slice(1, -1)), real(path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs')));
     assert.equal(real(read.w), real(env.HOWLNESS_HOME));
     assert.equal(read.s, 7);
+  });
+});
+
+describe('app entry off Windows', () => {
+  it('is named and placed per platform', () => {
+    const env = { HOME: '/home/u' };
+    assert.equal(shortcutName('win32'), 'howlness.lnk');
+    assert.equal(shortcutName('darwin'), 'howlness.app');
+    assert.equal(shortcutName('linux'), 'howlness.desktop');
+    assert.equal(appEntryDir({ ...env, XDG_DATA_HOME: '/xdg' }, 'linux'), path.resolve('/xdg/applications'));
+    assert.ok(appEntryDir(env, 'darwin').endsWith(path.join('', 'Applications')));
+    assert.equal(appEntryDir({ HOWLNESS_START_MENU: '/menu' }, 'darwin'), path.resolve('/menu'));
+  });
+
+  it('quotes paths for sh and for a desktop entry', () => {
+    assert.equal(shQuote("/Users/a b/it's"), `'/Users/a b/it'\\''s'`);
+    assert.equal(execQuote('/home/a b/$x"`\\'), '"/home/a b/\\$x\\"\\`\\\\"');
+  });
+
+  it('runs the launcher with the recorded node, on the login shell\'s PATH', () => {
+    const script = macLauncherScript('/opt/node/bin/node', '/Users/a/Library/Application Support/howlness/launcher/bin/howlness.mjs');
+    assert.match(script, /^#!\/bin\/sh\n/);
+    assert.match(script, /"\$SHELL" -lc 'printf %s "\$PATH"'/);
+    assert.ok(script.includes(`exec '/opt/node/bin/node' '/Users/a/Library/Application Support/howlness/launcher/bin/howlness.mjs' "$@"`));
+    const plist = macInfoPlist('0.3.0');
+    assert.match(plist, /<key>CFBundleExecutable<\/key>\n  <string>howlness<\/string>/);
+    assert.match(plist, /<key>LSUIElement<\/key>\n  <true\/>/);
+    const entry = desktopEntry('/usr/bin/node', '/home/a/.local/share/howlness/launcher/bin/howlness.mjs', '/i.png');
+    assert.match(entry, /^\[Desktop Entry\]\n/);
+    assert.match(entry, /\nExec="\/usr\/bin\/node" "\/home\/a\/\.local\/share\/howlness\/launcher\/bin\/howlness\.mjs"\n/);
+    assert.match(entry, /\nIcon=\/i\.png\n/);
+  });
+
+  it('is written on first run and points at the launcher copy', { skip: process.platform === 'win32' }, async () => {
+    const env = testEnv(registry.url);
+    await launcher(env);
+    const file = shortcutPath(env);
+    const launcherBin = path.join(env.HOWLNESS_HOME, 'launcher', 'bin', 'howlness.mjs');
+    if (process.platform === 'darwin') {
+      const exe = path.join(file, 'Contents', 'MacOS', 'howlness');
+      assert.ok(fs.statSync(exe).mode & 0o111, 'the bundle executable is not executable');
+      assert.ok(fs.readFileSync(exe, 'utf8').includes(shQuote(launcherBin)));
+      assert.ok(fs.existsSync(path.join(file, 'Contents', 'Info.plist')));
+    } else {
+      assert.ok(fs.readFileSync(file, 'utf8').includes(execQuote(launcherBin)));
+    }
   });
 });
 

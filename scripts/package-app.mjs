@@ -1,5 +1,5 @@
 /**
- * Builds the installer: engine bundle -> page -> shell -> electron-builder (NSIS on Windows).
+ * Builds the installer: engine bundle -> page -> shell -> electron-builder (NSIS on Windows, dmg on macOS, AppImage on Linux).
  *   npm run package            (from the repository root)
  *   npm run package -- --dir   an unpacked app only, no installer (quick check)
  * The installer lands in apps/desktop/release.
@@ -21,5 +21,6 @@ run('npm', ['run', 'build', '-w', '@howlness/desktop']);
 console.log('3/4 shell');
 run(process.execPath, [path.join(root, 'scripts', 'build-electron.mjs')]);
 console.log('4/4 installer');
-const target = process.platform === 'win32' ? ['--win'] : [];
+// The installer for the machine this runs on (electron-builder.yml: NSIS, dmg + zip, AppImage).
+const target = { win32: ['--win'], darwin: ['--mac'], linux: ['--linux'] }[process.platform] ?? [];
 run('npx', ['electron-builder', ...target, '--publish', 'never', ...extra], desktop);

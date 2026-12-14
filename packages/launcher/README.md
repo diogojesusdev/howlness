@@ -6,7 +6,9 @@ Installs, starts and keeps the howlness desktop app up to date. Windows, no admi
 npx howlness
 ```
 
-First run installs the app and Electron under `%LOCALAPPDATA%\howlness`, adds a Start-menu shortcut and starts it.
+First run installs the app and Electron under `%LOCALAPPDATA%\howlness` (macOS: `~/Library/Application Support/howlness`,
+Linux: `~/.local/share/howlness`), adds a Start-menu shortcut (macOS: `~/Applications/howlness.app`, Linux: a desktop
+entry) and starts it.
 Later runs start the installed version, check the registry in the background (at most every 6 hours) and apply a
 downloaded update at the next start.
 

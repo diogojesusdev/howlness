@@ -17,9 +17,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pinnedNodePath } from './lib/pinned-node.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const bundledNode = path.join(root, '.tools', 'node', 'node.exe');
+const bundledNode = pinnedNodePath(root);
 const node = fs.existsSync(bundledNode) ? bundledNode : process.execPath;
 
 const argv = process.argv.slice(2);

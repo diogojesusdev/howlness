@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTestEngine, bundlePath } from './build-test-engine.mjs';
+import { pinnedNodePath } from './lib/pinned-node.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mode = process.argv[2] ?? 'unit';
@@ -38,7 +39,7 @@ const atLeast = (version, min) => {
 };
 
 function resolveNode() {
-  const candidates = [process.env.HOWLNESS_NODE, path.join(root, '.tools', 'node', 'node.exe'), process.execPath, 'node'].filter(Boolean);
+  const candidates = [process.env.HOWLNESS_NODE, pinnedNodePath(root), process.execPath, 'node'].filter(Boolean);
   for (const candidate of candidates) {
     try {
       const parsed = parseVersion(execFileSync(candidate, ['--version'], { encoding: 'utf8', windowsHide: true }));
