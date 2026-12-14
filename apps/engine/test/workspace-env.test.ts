@@ -22,7 +22,7 @@ import { tempDir } from './helpers/tmp.js';
  * The workspace environment: the same env.json / RUNBOOK.md model a change has,
  * for a folder or repo without a change. These tests are about the two things
  * that must never loosen: which commands may run (only env.json, in the
- * workspace's own folders) and which files a link may write.
+ * workspace's own folders) and the path boundaries that limit where links may write.
  */
 
 let root = '';
@@ -31,7 +31,6 @@ let previousData: string | undefined;
 let calls: string[];
 let open: Set<number>;
 let healthy: Set<string>;
-let ignored: Set<string>;
 
 const scopeOf = (): Scope => ({
   id: 'folder_demo',
@@ -59,7 +58,6 @@ const envs = (extra: Partial<LocalEnvDeps> = {}) => new LocalEnvs({
     calls.push(`kill ${port}`);
     open.delete(port);
   },
-  gitIgnored: async (file) => ignored.has(file),
   runScript: async () => ({ code: 0, stdout: '', stderr: '' }),
   kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
   now: () => 1_000_000,
@@ -92,7 +90,6 @@ beforeEach(() => {
   calls = [];
   open = new Set();
   healthy = new Set();
-  ignored = new Set();
 });
 
 afterEach(() => {
@@ -139,7 +136,7 @@ describe('workspace environment safety', () => {
     expect(calls).toEqual([`spawn npm start @ ${folder} > web.log`]);
   });
 
-  it('links a file in the env folder but never a tracked file of the repo', async () => {
+  it('links files in both the env folder and the project folder', async () => {
     writeManifest({
       services: [{ name: 'web', port: 4310 }, { name: 'api', port: 4311 }],
       links: [
@@ -151,10 +148,6 @@ describe('workspace environment safety', () => {
     const checkouts = workspaceCheckouts(scopeOf());
     await manager.act(scopeOf().id, dirOf(), checkouts, { action: 'link', link: 0, from: 'web', to: 'api' });
     expect(fs.readFileSync(path.join(dirOf(), '.env.local'), 'utf8')).toContain('API_URL=http://localhost:4311');
-    // A file of the project folder that git does not ignore is off limits.
-    await expect(manager.act(scopeOf().id, dirOf(), checkouts, { action: 'link', link: 1, from: 'api', to: 'web' }))
-      .rejects.toThrow(/not ignored by git/);
-    ignored.add(path.join(folder, 'settings.json'));
     await manager.act(scopeOf().id, dirOf(), checkouts, { action: 'link', link: 1, from: 'api', to: 'web' });
     expect(fs.readFileSync(path.join(folder, 'settings.json'), 'utf8')).toContain('WEB_URL=http://localhost:4310');
   });

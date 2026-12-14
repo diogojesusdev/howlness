@@ -22,7 +22,6 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
   return new LocalEnvs({
     portOpen: async (port) => open.has(port),
     healthy: async () => false,
-    gitIgnored: async () => true,
     kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
     runScript: async (file) => {
       scripts.push(path.basename(file));

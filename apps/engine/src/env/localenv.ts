@@ -307,8 +307,6 @@ export interface LocalEnvDeps {
   runCommand: (command: string, cwd: string) => Promise<{ code: number; output: string }>;
   /** Ends what listens on a port (no stop command declared). */
   killPort: (port: number) => Promise<void>;
-  /** Whether git ignores the file in the checkout (only then may a link write it). */
-  gitIgnored: (file: string, checkout: string) => Promise<boolean>;
   /** Runs a check script of the env folder (a .ps1, .sh or .js file) without a shell, to its end or the time limit. */
   runScript: (file: string, cwd: string, timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
   /** Runs a read-only kubectl command to its end or the time limit (a null code means it timed out). */
@@ -386,11 +384,6 @@ async function killPort(port: number): Promise<void> {
   for (let attempt = 0; attempt < 10 && pids.length > 0 && (await portOpen(port)); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 300));
 }
 
-async function gitIgnored(file: string, checkout: string): Promise<boolean> {
-  const result = await exec('git', ['check-ignore', '-q', '--', file], { cwd: checkout, timeoutMs: 15_000 });
-  return result.code === 0;
-}
-
 /** How a check script runs, by its extension; null when it is not a kind the app runs. */
 export function scriptRunner(file: string): [string, string[]] | null {
   switch (path.extname(file).toLowerCase()) {
@@ -415,7 +408,7 @@ async function runKubectl(args: string[], timeoutMs: number): Promise<{ code: nu
   return { code: result.killed ? null : result.code, stdout: result.stdout, stderr: result.stderr };
 }
 
-export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, gitIgnored, runScript, kubectl: runKubectl, now: () => Date.now() };
+export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, runScript, kubectl: runKubectl, now: () => Date.now() };
 
 /** The last reading of a cluster link: the value it found, or why it failed, and when. `note` says what was not verified. */
 export interface CheckResult {
@@ -861,15 +854,8 @@ export class LocalEnvs {
     }
     if (link.type === 'configmap') throw fail('This link is a setting in the cluster: only an agent session (the Feature env stage) changes it');
     if (action === 'unlink' && !link.unlinkValue) throw fail('This link has no value to go back to');
-    const { full, checkout } = resolveInside(dir, checkouts, link.file);
+    const { full } = resolveInside(dir, checkouts, link.file);
     if (path.resolve(full) === path.resolve(dir, MANIFEST)) throw fail(`A link cannot write ${MANIFEST} itself`);
-    if (checkout) {
-      // Only a file git ignores: a link never changes a tracked file of a repo.
-      if (!(await this.#deps.gitIgnored(full, checkout))) {
-        throw fail(`${path.relative(checkout, full) || link.file} is not ignored by git: linking would change a file of the repo. `
-          + 'Add it to the repo\'s local ignore file (git rev-parse --git-path info/exclude) or keep the setting in the environment folder', 409);
-      }
-    }
     const content = await fs.readFile(full, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : Promise.reject(error)));
     await fs.mkdir(path.dirname(full), { recursive: true });
     await fs.writeFile(full, writeSetting(content, link.key, action === 'link' ? link.value : link.unlinkValue), 'utf8');

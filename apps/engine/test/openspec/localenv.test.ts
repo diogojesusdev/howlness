@@ -23,7 +23,6 @@ let repoDir = '';
 let calls: string[];
 let open: Set<number>;
 let healthy: Set<string>;
-let ignored: Set<string>;
 let now: number;
 
 const write = (data: unknown) => fs.writeFileSync(path.join(dir, 'env.json'), JSON.stringify(data));
@@ -44,7 +43,6 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
       calls.push(`kill ${port}`);
       open.delete(port);
     },
-    gitIgnored: async (file) => ignored.has(file),
     kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
     now: () => now,
     ...extra,
@@ -57,7 +55,6 @@ beforeEach(() => {
   calls = [];
   open = new Set();
   healthy = new Set();
-  ignored = new Set();
   now = 1_000_000;
 });
 
@@ -261,7 +258,7 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
     await expect(env.act('k', dir, [], { action: 'link', link: 0, from: 'ui', to: 'other' })).rejects.toThrow(/changed/);
   });
 
-  it('writes a file in a checkout only when git ignores it, and never env.json itself or a cluster link', async () => {
+  it('writes a tracked file in a checkout, but never env.json itself or a cluster link', async () => {
     const tracked = path.join(repoDir, 'src', 'environment.ts');
     const local = path.join(repoDir, '.env.local');
     fs.mkdirSync(path.dirname(tracked), { recursive: true });
@@ -269,16 +266,18 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
     write({
       services: [{ name: 'ui' }, { name: 'api' }],
       links: [
-        { from: 'ui', to: 'api', file: tracked, key: 'api', value: 'http://localhost:8081' },
+        { from: 'ui', to: 'api', file: tracked, key: 'api', value: 'http://localhost:8081', unlinkValue: 'https://dev.example' },
         { from: 'ui', to: 'api', file: local, key: 'API', value: 'http://localhost:8081' },
         { from: 'api', to: 'ui', file: 'env.json', key: 'x', value: 'y' },
         { from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ns', configmap: 'ui', key: 'API', value: 'v' },
       ],
     });
-    ignored.add(local);
     const checkouts = [{ dir: repoDir, repo: 'org/ui' }];
-    await expect(envs().act('k', dir, checkouts, { action: 'link', link: 0, from: 'ui', to: 'api' })).rejects.toThrow(/not ignored by git/);
-    expect(fs.readFileSync(tracked, 'utf8')).toContain('https://dev.example');
+    await envs().act('k', dir, checkouts, { action: 'link', link: 0, from: 'ui', to: 'api' });
+    expect(fs.readFileSync(tracked, 'utf8')).toContain("api: 'http://localhost:8081'");
+    expect(fs.readFileSync(tracked, 'utf8')).not.toContain('https://dev.example');
+    await envs().act('k', dir, checkouts, { action: 'unlink', link: 0, from: 'ui', to: 'api' });
+    expect(fs.readFileSync(tracked, 'utf8')).toContain("api: 'https://dev.example'");
     await envs().act('k', dir, checkouts, { action: 'link', link: 1, from: 'ui', to: 'api' });
     expect(fs.readFileSync(local, 'utf8')).toBe('API=http://localhost:8081\n');
     await expect(envs().act('k', dir, checkouts, { action: 'link', link: 2, from: 'api', to: 'ui' })).rejects.toThrow(/env\.json itself/);
