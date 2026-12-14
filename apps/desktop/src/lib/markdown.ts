@@ -16,7 +16,7 @@ let insideLink = false;
  * highlight.js over every code block each time costs more than the markdown
  * parse itself; the finished message is rendered with the highlighter.
  */
-function createMarked(highlight: boolean): Marked {
+function createMarked(highlight: boolean, github = false): Marked {
   const instance = new Marked({
     gfm: true,
     breaks: true,
@@ -66,7 +66,7 @@ function createMarked(highlight: boolean): Marked {
         return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
       },
       html({ text }: { text: string }) {
-        return escapeHtml(text);
+        return github ? githubHtml(text) : escapeHtml(text);
       },
     },
   });
@@ -75,6 +75,23 @@ function createMarked(highlight: boolean): Marked {
 
 const marked = createMarked(true);
 const streamingMarked = createMarked(false);
+const githubMarked = createMarked(true, true);
+
+/**
+ * Raw HTML in a GitHub comment or description (bots write tables of `<picture>` badges, `<details>` blocks and links).
+ * Kept as HTML, sanitised afterwards, except what cannot render here: the page's CSP blocks remote images, so an image
+ * becomes its alt text, and `<picture>`/`<source>` wrappers go. Links open outside the app, like markdown links.
+ */
+export function githubHtml(text: string): string {
+  return text
+    .replace(/<!--[\s\S]*?(-->|$)/g, '')
+    .replace(/<\/?(picture|source)\b[^>]*>/gi, '')
+    .replace(/<img\b[^>]*>/gi, (tag) => {
+      const alt = /\balt\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag);
+      return `<span class="hl-img-alt">${escapeHtml(alt?.[2] ?? alt?.[3] ?? '')}</span>`;
+    })
+    .replace(/<a\b(?![^>]*\btarget=)([^>]*)>/gi, '<a$1 target="_blank" rel="noreferrer noopener">');
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -101,13 +118,16 @@ function escapeAttr(text: string): string {
 const renderedCache = new ChatCache<string>(400);
 const CACHED_HTML_LIMIT = 16_000;
 
-/** Markdown → sanitised HTML, with mermaid blocks left as placeholders and references turned into chips. */
-export function renderMarkdown(text: string, options: { highlight?: boolean; chips?: ChipContext } = {}): string {
+/**
+ * Markdown → sanitised HTML, with mermaid blocks left as placeholders and references turned into chips. `github` is
+ * for text written on GitHub (comments, descriptions): its raw HTML renders, sanitised, instead of showing as source.
+ */
+export function renderMarkdown(text: string, options: { highlight?: boolean; chips?: ChipContext; github?: boolean } = {}): string {
   if (!text) return '';
-  const parser = options.highlight === false ? streamingMarked : marked;
+  const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
   const chips = options.chips ?? NO_CHIPS;
   // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key.
-  const key = `${options.highlight === false ? 'plain' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${text}`;
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
@@ -121,6 +141,7 @@ export function renderMarkdown(text: string, options: { highlight?: boolean; chi
   const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,
+    ...(options.github ? { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'img', 'video', 'audio'], FORBID_ATTR: ['style'] } : {}),
   });
   if (options.highlight !== false && rendered.length <= CACHED_HTML_LIMIT) renderedCache.set(key, rendered);
   return rendered;

@@ -16,6 +16,7 @@ import { openExternal } from '../shell';
 import { discussPrompt, handoffPrompt, HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import Markdown from './Markdown.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -44,6 +45,8 @@ let showResolved = $state(false);
 let busy = $state<string | null>(null);
 let replyingTo = $state<string | null>(null);
 let replyText = $state('');
+/** Long comments shown in full; the rest are clipped. */
+let expanded = $state<string[]>([]);
 
 const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
 const owner = $derived(checkout.sessionId);
@@ -190,12 +193,17 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <IconButton icon="arrow-up-right" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
       {/if}
     </div>
-    <div class="hl-prc-body">{item.body.length > 600 ? `${item.body.slice(0, 600)}…` : item.body}</div>
+    <div class="hl-prc-body" class:clipped={item.body.length > 600 && !expanded.includes(item.id)}><Markdown text={item.body} github /></div>
+    {#if item.body.length > 600}
+      <button type="button" class="hl-prc-more" onclick={() => { expanded = expanded.includes(item.id) ? expanded.filter((id) => id !== item.id) : [...expanded, item.id]; }}>
+        {expanded.includes(item.id) ? 'Show less' : 'Show more'}
+      </button>
+    {/if}
     {#if item.messages.length > 1}
       <details class="hl-prc-thread">
         <summary>{item.messages.length - 1} more message{item.messages.length === 2 ? '' : 's'}</summary>
         {#each item.messages.slice(1) as message, index (index)}
-          <div class="hl-prc-reply"><b>{userLabel(message.author, message.authorName)}</b>: {message.body}</div>
+          <div class="hl-prc-reply"><b>{userLabel(message.author, message.authorName)}</b><Markdown text={message.body} github /></div>
         {/each}
       </details>
     {/if}
@@ -284,7 +292,12 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
   .hl-prc-n { font: 11px var(--mono); color: var(--primary); }
   .hl-prc-author { font-weight: 600; }
   .hl-prc-where { font: 11px var(--mono); color: var(--muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-prc-body, .hl-prc-reply { white-space: pre-wrap; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+  .hl-prc-body, .hl-prc-reply { font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
+  .hl-prc-body :global(.hl-prose > :first-child), .hl-prc-reply :global(.hl-prose > :first-child) { margin-top: 0; }
+  .hl-prc-body :global(.hl-prose > :last-child), .hl-prc-reply :global(.hl-prose > :last-child) { margin-bottom: 0; }
+  .hl-prc-body :global(table) { display: block; max-width: 100%; overflow-x: auto; }
+  .hl-prc-body.clipped { max-height: 16em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 75%, transparent); }
+  .hl-prc-more { justify-self: start; background: none; border: 0; padding: 0; cursor: pointer; font-size: 11.5px; color: var(--accent); }
   .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
   .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
   .hl-prc-replybox { display: grid; gap: 6px; }

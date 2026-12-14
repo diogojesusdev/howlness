@@ -5,14 +5,14 @@ import { renderMarkdown } from '../markdown';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false }: { text?: string; proseClass?: string; streaming?: boolean } = $props();
+let { text = '', proseClass = '', streaming = false, github = false }: { text?: string; proseClass?: string; streaming?: boolean; github?: boolean } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
 // Two primitives, not one freshly built object per store change: `chips` used to be a new object on every session
 // list update, so every message on screen re-rendered — and re-parsed and re-sanitised — while a turn streamed.
 const change = $derived(store.changeOfSession(store.sessionId));
 const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
-let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase } }));
+let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github }));
 let mermaidReady = false;
 
 /** What each drawn diagram shows, by the figure in the message that shows it. */
@@ -109,6 +109,9 @@ $effect(() => {
   :global(a.hl-filecode) { text-decoration: none; }
   :global(a.hl-filecode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
   :global(a.hl-filecode:hover code) { text-decoration-style: solid; }
+  /* GitHub HTML: an image shows as its alt text, and an anchor with no link is not a link. */
+  :global(.hl-prose .hl-img-alt) { color: var(--muted); }
+  :global(.hl-prose a:not([href])) { color: inherit; text-decoration: none; cursor: inherit; }
   :global(.md-mermaid) { position: relative; display: block; margin: 8px 0; }
   :global(.md-mermaid-interactive) { cursor: zoom-in; }
   :global(.md-mermaid-interactive:focus-visible) { outline: 1px solid var(--info); outline-offset: 2px; }

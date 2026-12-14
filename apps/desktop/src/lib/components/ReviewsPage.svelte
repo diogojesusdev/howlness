@@ -907,11 +907,11 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     </button>
     {#if open}
       {#if withHunk && thread.diffHunk}{@render hunk(thread.diffHunk, thread.path, 6)}{/if}
-      <div class="hl-inline-post" class:mine={thread.mine}><Markdown text={thread.body} /></div>
+      <div class="hl-inline-post" class:mine={thread.mine}><Markdown text={thread.body} github /></div>
       {#each thread.replies as reply}
         <div class="hl-inline-post" class:mine={isMe(reply.author)}>
           <div class="ws-faint small"><strong>{person(reply.author, reply.authorName)}</strong>{#if isMe(reply.author)} <Chip class="hl-you">You</Chip>{/if}{reply.createdAt ? ` · ${fmtTime(reply.createdAt)}` : ''}</div>
-          <Markdown text={reply.body} />
+          <Markdown text={reply.body} github />
         </div>
       {/each}
       {#each pending as reply (reply.id)}
@@ -921,7 +921,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#if !reply.ghId}<Button size="sm" class="hl-post" disabled={rowBusy !== null} onclick={() => replyNow(thread, reply.body, reply.id)}><Icon name="send" size={12} />Post now</Button>{/if}
             <IconButton icon="x" size="sm" label="Remove this reply draft" disabled={removingDraft === reply.id} onclick={() => removeDraft(reply.id)} />
           </div>
-          <Markdown text={reply.body} />
+          <Markdown text={reply.body} github />
         </div>
       {/each}
       <Field label="Reply">
@@ -958,7 +958,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <IconButton icon="square-pen" size="sm" label="Show your pending review in the Submit panel" onclick={() => showPanel('drafts')} />
       <IconButton icon="x" size="sm" label="Remove this comment" disabled={removingDraft === item.id} onclick={() => removeDraft(item.id)} />
     </div>
-    <Markdown text={item.body} />
+    <Markdown text={item.body} github />
   </div>
 {/snippet}
 
@@ -1129,7 +1129,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                     {#if check.url}<IconButton icon="external-link" size="sm" bare label={`Open the ${check.name} check`} onclick={() => openExternal(check.url!)} />{/if}
                   </div>
                 {/each}
-                <Markdown text={pr.body || 'No description.'} />
+                <Markdown text={pr.body || 'No description.'} github />
               </div>
             {/if}
           {:else}<span class="ws-faint small">{pollError ? `Could not read PR state: ${pollError}` : 'Loading PR state…'}</span>{/if}
@@ -1296,9 +1296,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                 {#if open}
                   <div class="ws-faint small" title={thread.path}>{thread.path}{thread.line ? `:${thread.line}` : ''}{thread.createdAt ? ` · ${fmtTime(thread.createdAt)}` : ''}</div>
                   {#if thread.diffHunk}{@render hunk(thread.diffHunk, thread.path)}{/if}
-                  <Markdown text={thread.body} />
+                  <Markdown text={thread.body} github />
                   {#each thread.replies as reply}
-                    <div class="hl-review-reply"><span class="ws-faint small">{person(reply.author, reply.authorName)}{reply.createdAt ? ` · ${fmtTime(reply.createdAt)}` : ''}</span><Markdown text={reply.body} /></div>
+                    <div class="hl-review-reply"><span class="ws-faint small">{person(reply.author, reply.authorName)}{reply.createdAt ? ` · ${fmtTime(reply.createdAt)}` : ''}</span><Markdown text={reply.body} github /></div>
                   {/each}
                   <div class="hl-row hl-review-wrap">
                     <Button size="sm" icon="arrow-left" disabled={!files.some((file) => file.path === thread.path)} title="Open the file and the thread in the diff, where you can reply" onclick={() => void goToThread(thread)}>Show in diff</Button>
@@ -1319,7 +1319,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
                   <div class="hl-review-item">
                     <div class="hl-row"><strong class="small">{person(comment.author)}</strong><span class="grow"></span>
                       <IconButton icon="external-link" size="sm" bare label="Open this comment on GitHub" onclick={() => openExternal(comment.url)} /></div>
-                    <Markdown text={comment.body} />
+                    <Markdown text={comment.body} github />
                   </div>
                 {/each}
               </details>

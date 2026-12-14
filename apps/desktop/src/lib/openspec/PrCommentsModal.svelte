@@ -114,12 +114,12 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
                 {/if}
                 <div class="pcm-msg">
                   <div class="pcm-who">{userLabel(item.author, item.authorName)} <span class="ws-faint">{when(item.createdAt)}</span></div>
-                  <Markdown text={item.body} />
+                  <Markdown text={item.body} github />
                 </div>
                 {#each item.messages.slice(1) as message, index (index)}
                   <div class="pcm-msg pcm-reply">
                     <div class="pcm-who">{userLabel(message.author, message.authorName)} <span class="ws-faint">{when(message.createdAt)}</span></div>
-                    <Markdown text={message.body} />
+                    <Markdown text={message.body} github />
                   </div>
                 {/each}
               </article>
