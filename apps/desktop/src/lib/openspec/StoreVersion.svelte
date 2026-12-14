@@ -35,8 +35,10 @@ async function load(id: string) {
   }
 }
 
+/** The prop as a value: a parent that rebuilds the object it reads it from must not re-run the reset below. */
+const scopeKey = $derived(scopeId);
 $effect(() => {
-  const id = scopeId;
+  const id = scopeKey;
   versions = null;
   check = null;
   open = false;

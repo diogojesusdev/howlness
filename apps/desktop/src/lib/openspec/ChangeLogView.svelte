@@ -35,6 +35,8 @@ async function load(change: string) {
 
 /** Only the id: a reloaded `detail` of the same change must not blank the log. */
 const changeId = $derived(detail.id);
+/** The prop as a value: a parent that rebuilds the object it reads it from must not re-run the reset below. */
+const scopeKey = $derived(scopeId);
 
 $effect(() => {
   const change = changeId;
@@ -42,7 +44,7 @@ $effect(() => {
   log = null;
   void load(change);
   // A session that answers or records something re-publishes the change.
-  const stop = onOpenSpecChanged(scopeId, (changed) => { if (!changed || changed === change || changed === detail.name) void load(change); }, 300);
+  const stop = onOpenSpecChanged(scopeKey, (changed) => { if (!changed || changed === change || changed === detail.name) void load(change); }, 300);
   return () => {
     if (shown === change) shown = null;
     stop();

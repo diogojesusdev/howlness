@@ -12,8 +12,10 @@ let data = $state<OpenSpecSettingsPayload | null>(null);
 let busy = $state<string | null>(null);
 let error = $state<string | null>(null);
 
+/** The prop as a value: a parent that rebuilds the object it reads it from must not re-run the reset below. */
+const scopeKey = $derived(scopeId);
 $effect(() => {
-  const id = scopeId;
+  const id = scopeKey;
   data = null;
   error = null;
   fetchScopeSettings(id).then((next) => { if (id === scopeId) data = next; }, (err) => { if (id === scopeId) error = err instanceof Error ? err.message : String(err); });

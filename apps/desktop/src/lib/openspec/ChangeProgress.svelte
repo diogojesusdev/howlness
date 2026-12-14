@@ -48,10 +48,13 @@ let {
 } = $props();
 
 const watch = new ChangeWatch();
+/** The props as values: a parent that rebuilds the object it reads them from must not re-attach or close a dialog. */
+const scopeKey = $derived(scopeId);
+const changeKey = $derived(change);
 
 $effect(() => {
   if (given !== undefined) return;
-  return watch.attach(scopeId, change);
+  return watch.attach(scopeKey, changeKey);
 });
 
 const detail = $derived(given !== undefined ? given : watch.detail);
@@ -62,8 +65,8 @@ let quickArchive = $state(false);
 
 // A question or a dialog belongs to the change it was asked for: another change starts without them.
 $effect(() => {
-  void scopeId;
-  void change;
+  void scopeKey;
+  void changeKey;
   quickArchive = false;
   dialog = null;
 });

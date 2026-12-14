@@ -1,4 +1,12 @@
+<script module lang="ts">
+  import type { PrComments as PrCommentsData } from '@howlness/protocol';
+  /** The last comments read per checkout, so coming back to the tab shows them at once while they refresh. */
+  const seen = new Map<string, PrCommentsData>();
+  const POLL_MS = 60_000;
+</script>
+
 <script lang="ts">
+import { untrack } from 'svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
@@ -49,6 +57,8 @@ let replyText = $state('');
 let expanded = $state<string[]>([]);
 
 const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
+/** The checkout the comments are of; a derived string, so a poll that rebuilds the repo object does not count as a change. */
+const target = $derived(`${scopeId}|${key}`);
 const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
 const open = $derived(sorted.filter((item) => !item.handledBy));
@@ -57,26 +67,41 @@ const resolved = $derived(sorted.filter((item) => item.resolved));
 $effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
 
+/** Reads the comments again; what is shown stays until the answer replaces it. */
 async function load() {
+  const at = target;
+  const [scope, checkoutId] = [scopeId, key];
   loading = true;
-  error = null;
   try {
-    data = await api.get<PrComments>(`/api/scopes/${scopeId}/git/comments?checkout=${encodeURIComponent(key)}`);
-    picked = picked.filter((id) => data!.items.some((item) => item.id === id && !item.handledBy));
+    const next = await api.get<PrComments>(`/api/scopes/${scope}/git/comments?checkout=${encodeURIComponent(checkoutId)}`);
+    if (at !== untrack(() => target)) return;
+    seen.set(at, next);
+    data = next;
+    error = null;
+    picked = picked.filter((id) => next.items.some((item) => item.id === id && !item.handledBy));
   } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+    if (at === untrack(() => target)) error = cause instanceof Error ? cause.message : String(cause);
   } finally {
     loading = false;
   }
 }
 
+// Another checkout starts from what was last read for it (or nothing) and reads it again; the same one refreshes in place.
 $effect(() => {
-  // Reload when another checkout is selected.
-  void key;
-  data = null;
-  picked = [];
-  replyingTo = null;
-  void load();
+  const at = target;
+  untrack(() => {
+    data = seen.get(at) ?? null;
+    error = null;
+    picked = [];
+    replyingTo = null;
+    void load();
+  });
+});
+
+$effect(() => {
+  void target;
+  const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace' && !loading && !busy) void load(); }, POLL_MS);
+  return () => clearInterval(timer);
 });
 
 function toggle(id: string) {
@@ -231,9 +256,10 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
   </div>
 
   {#if error}
-    <div class="banner banner-error small">{error}</div>
-  {:else if !data}
-    <p class="ws-faint small"><Spinner size={10} /> Reading the comments…</p>
+    <div class="banner banner-error small">{data ? `Could not refresh: ${error}` : error}</div>
+  {/if}
+  {#if !data}
+    {#if !error}<p class="ws-faint small"><Spinner size={10} /> Reading the comments…</p>{/if}
   {:else}
     {#if open.length}
       <div class="hl-prc-actions">

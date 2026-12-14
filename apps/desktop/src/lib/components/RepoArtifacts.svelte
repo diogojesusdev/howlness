@@ -38,8 +38,10 @@ const list = $derived(all.filter((artifact) => {
 const selected = $derived(all.find((artifact) => artifact.id === selectedId) ?? null);
 const unseen = $derived(unseenCount(all, seen));
 
+/** The prop as a value: a parent that rebuilds the object it reads it from must not re-run the reset below. */
+const scopeKey = $derived(scopeId);
 $effect(() => {
-  const id = scopeId;
+  const id = scopeKey;
   if (!id) return;
   seen = readSeen(id);
   selectedId = null;
