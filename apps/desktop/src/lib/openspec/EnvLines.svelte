@@ -4,7 +4,9 @@ import type { LocalEnvLink, LocalEnvService, StageAction } from '@howlness/proto
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
+import Tab from '../ui/Tab.svelte';
 import type { ChangeEnv } from './codeState.svelte';
+import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
 import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
 
@@ -71,6 +73,26 @@ const linkTip = (link: LocalEnvLink) => [
     ? `ConfigMap ${link.namespace}/${link.configmap}, key ${link.key}. ${link.hasCheck ? 'The app reads it from the cluster (read-only), including the value the running pods have.' : 'It was read by a Feature env session.'} Only a Feature env session changes it.`
     : null,
 ].filter(Boolean).join('\n');
+
+/** Links that write one setting become one row with a target per link; the services of every repo, so a target in another repo is found. */
+const rows = $derived(linkRows(group.links, env.env?.services ?? all.services));
+const down = (service: LocalEnvService | null) => !!service && service.status !== 'running' && service.status !== 'unhealthy' && service.status !== 'starting';
+const targetTip = (target: LinkTarget) => [
+  `${target.local ? `${target.local.name}, on this computer: ${statusText[target.local.status]}` : `${target.link.to}, a remote service`}`,
+  `${target.link.setting}: ${target.link.key} = ${target.address}`,
+  target.link.file ? `File: ${target.link.file}` : null,
+].filter(Boolean).join('\n');
+/** Unlinking writes the value the targets share for "not linked": a place of its own, shown as one more target. */
+const defaultOf = (row: Extract<LinkRow, { kind: 'choice' }>) => {
+  const values = new Set(row.targets.map((target) => target.link.unlinkValue));
+  const value = values.size === 1 ? [...values][0] : null;
+  if (!value || row.targets.some((target) => target.link.value === value)) return null;
+  const via = row.selected?.link ?? row.targets[0]!.link;
+  return { value, via, key: via.key, on: !row.selected && row.current.endsWith(`= ${value}`) };
+};
+function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): void {
+  if (row.selected !== target) env.toggle(target.link, 'link');
+}
 </script>
 
 {#if group.services.length || group.links.length}
@@ -105,13 +127,44 @@ const linkTip = (link: LocalEnvLink) => [
         {/if}
       </li>
     {/each}
-    {#each group.links as link (link.id)}
-      <li class="os-env-link" data-link={`${link.from} → ${link.to}`} title={linkTip(link)}>
+    {#each rows as row (row.kind === 'choice' ? row.id : row.link.id)}
+      {#if row.kind === 'choice'}
+        {@const fallback = defaultOf(row)}
+        <li class="os-env-link os-env-choice" data-link={`${row.from} → ${row.dependency}`} title={row.selected ? row.current : `None of these targets: ${row.current}`}>
+          <Icon name="link-2" size={11} />
+          <span class="os-env-name">{named ? `${shortEnvName(row.from, shortNames)} → ${shortEnvName(row.dependency, shortNames)}` : `→ ${shortEnvName(row.dependency, shortNames)}`}</span>
+          {#if !row.selected && !fallback?.on}
+            <span class="os-env-chip" title={row.current}>other</span>
+          {:else if down(row.selected?.local ?? null)}
+            <span class="os-env-state warn" title={`${row.selected!.local!.name} is ${statusText[row.selected!.local!.status]}: calls to it fail until it runs`}>{statusText[row.selected!.local!.status]}</span>
+          {/if}
+          <span class="grow"></span>
+          <span class="os-tabs os-env-targets" role="group" aria-label={`Where ${row.from} sends its calls to ${row.dependency}`}>
+            {#each row.targets as target (target.link.id)}
+              <Tab variant="panel" selected={row.selected === target} aria-pressed={row.selected === target} title={targetTip(target)} disabled={!!env.busy} onclick={() => choose(row, target)}>
+                {#if env.busy === `link:${target.link.id}`}<Spinner size={10} />{:else if target.local}<span class={`os-env-dot ${target.local.status}`} aria-hidden="true"></span>{:else}<Icon name="globe" size={10} />{/if}
+                {target.label}
+              </Tab>
+            {/each}
+            {#if fallback}
+              <Tab variant="panel" selected={fallback.on} aria-pressed={fallback.on} title={`Not linked: ${fallback.key} = ${fallback.value}`} disabled={!!env.busy} onclick={() => { if (!fallback.on) env.toggle(fallback.via, 'unlink'); }}>
+                default
+              </Tab>
+            {/if}
+          </span>
+        </li>
+      {:else}
+      {@const link = row.link}
+      <li class="os-env-link" data-link={`${link.from} → ${link.to}`} title={row.target ? `${linkTip(link)}\n${targetTip(row.target)}` : linkTip(link)}>
         <Icon name={link.type === 'configmap' ? 'globe' : 'link-2'} size={11} />
         <span class="os-env-name">{named ? `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}` : `→ ${shortEnvName(link.to, shortNames)}`}</span>
+        {#if row.target}<span class="os-env-port">{row.target.local ? row.target.label.toLowerCase() : 'remote'}</span>{/if}
         <span class={`os-env-state ${link.status === 'linked' ? 'running' : link.status === 'unlinked' ? 'stopped' : 'unknown'}`}>
           {link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}
         </span>
+        {#if link.status === 'linked' && down(row.target?.local ?? null)}
+          <span class="os-env-state warn" title={`${row.target!.local!.name} is ${statusText[row.target!.local!.status]}: calls to it fail until it runs`}>· {statusText[row.target!.local!.status]}</span>
+        {/if}
         {#if link.auto}<span class="os-env-chip" title="Read from the code: a hint, not declared in env.json">detected</span>{/if}
         {#if link.hasCheck}
           <span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? checkTip[link.checkIssue ?? 'other'] : 'The app reads this from the cluster itself'}>{link.checkFailed ? checkText[link.checkIssue ?? 'other'] : 'live'}</span>
@@ -129,6 +182,7 @@ const linkTip = (link: LocalEnvLink) => [
           <span class="ws-faint small" title="A cluster setting: only a Feature env session changes it (the stage is off for this folder)">cluster</span>
         {/if}
       </li>
+      {/if}
     {/each}
   </ul>
 {/if}

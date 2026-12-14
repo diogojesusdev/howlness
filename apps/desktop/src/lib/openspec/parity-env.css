@@ -15,6 +15,11 @@
 .os-env-state.running { color: var(--ok); }
 .os-env-state.unhealthy, .os-env-state.starting { color: var(--warn); }
 .os-env-state.stopped, .os-env-state.unknown { color: var(--faint); }
+.os-env-state.warn { color: var(--warn); }
+/* One dependency, one row: the places it can point to, the chosen one lit. */
+.os-env-link > .os-env-targets { flex: none; padding: 1px; gap: 1px; }
+.os-env-targets .os-tab { flex: none; gap: 4px; padding: 0 6px; font: 11px var(--mono); }
+.os-env-targets .os-tab:disabled { cursor: default; }
 .os-env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
 .os-env-dot.running { background: var(--ok); }
 .os-env-dot.unhealthy { background: var(--warn); }
@@ -47,3 +52,4 @@
 .os-pr-flag.warn { color: var(--warn); }
 .os-prs-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-env-head:not(:has(*)) { display: none; }
+.os-env-choice > .os-env-name { flex: 0 1 auto; }

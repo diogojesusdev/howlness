@@ -106,9 +106,9 @@ export class ChangeEnv {
     return this.act(`stop:${service.name}`, { action: 'stop', service: service.name, confirm: command ?? undefined });
   }
 
-  toggle(link: LocalEnvLink): void {
+  /** Link or unlink by the link's state; `action` forces one (picking a target writes its value whatever was read). */
+  toggle(link: LocalEnvLink, action: 'link' | 'unlink' = link.status === 'linked' ? 'unlink' : 'link'): void {
     if (typeof link.id !== 'number') return;
-    const action = link.status === 'linked' ? 'unlink' : 'link';
     void this.act(`link:${link.id}`, { action, link: link.id, from: link.from, to: link.to }, (restart) => {
       if (restart) store.toast('info', `${action === 'link' ? 'Linked' : 'Unlinked'} ${link.from} → ${link.to}: restart ${restart} so it reads the new setting.`);
     });
