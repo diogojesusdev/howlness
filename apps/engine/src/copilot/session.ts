@@ -157,11 +157,7 @@ export class CopilotSession {
       throw new Error('This Copilot model or CLI version does not support that context size.');
     }
     if (selection.contextTier === tier) return;
-    const result = await this.client.request<Record<string, unknown>>(
-      'session/set_config_option',
-      { sessionId: this.id, configId: 'contextTier', value: tier },
-      30_000,
-    );
+    const result = await this.#setConfigCompacting('contextTier', tier);
     this.#ingestConfig(result);
     if (this.contextSelection().contextTier !== tier) throw new Error('Copilot did not apply the selected context size.');
   }
@@ -183,12 +179,24 @@ export class CopilotSession {
   async setEffort(effort: string): Promise<void> {
     const option = this.#configOptions.find((candidate) => candidate.id === EFFORT_OPTION);
     if (!option) throw new Error('the selected Copilot model does not accept a reasoning effort');
-    const result = await this.client.request<Record<string, unknown>>(
+    const result = await this.#setConfigCompacting(EFFORT_OPTION, effort);
+    this.#ingestConfig(result);
+  }
+
+  /** Sets a config option; when the CLI says the change needs a compaction first, compacts and tries once more. */
+  async #setConfigCompacting(configId: string, value: string): Promise<Record<string, unknown>> {
+    const set = () => this.client.request<Record<string, unknown>>(
       'session/set_config_option',
-      { sessionId: this.id, configId: EFFORT_OPTION, value: effort },
+      { sessionId: this.id, configId, value },
       30_000,
     );
-    this.#ingestConfig(result);
+    try {
+      return await set();
+    } catch (error) {
+      if (!/requires compaction/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
+    await this.prompt('/compact');
+    return set();
   }
 
   async prompt(text: string, images: Array<{ data: string; mimeType: string }> = []): Promise<CopilotPromptResult> {
