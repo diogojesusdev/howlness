@@ -15,7 +15,7 @@ import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
-import { envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
+import { DONT_ASK_THE_USER, envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
 import { leadRole } from '../../coordination.js';
 import { listMcpServers } from '../../mcp.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
@@ -149,7 +149,12 @@ export function registerOpenSpec(
       return false;
     }
   };
-  const dropContributor = deps.sessions.addPromptContributor(({ record, scope }) => {
+  const dropContributor = deps.sessions.addPromptContributor((context) => {
+    const text = openspecPrompt(context);
+    // A session another session started works for that session, and the user asked that lead, not this one.
+    return text && context.record.launchedBy && !leadRole(context.record) ? `${text}\n\n${DONT_ASK_THE_USER}` : text;
+  });
+  const openspecPrompt = ({ record, scope }: Parameters<Parameters<typeof deps.sessions.addPromptContributor>[0]>[0]): string | null => {
     const info = scope?.openspec;
     if (!info) return null;
     const role = leadRole(record);
@@ -165,7 +170,7 @@ export function registerOpenSpec(
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);
-  });
+  };
 
   // Every session in an OpenSpec root gets openspec_status and openspec_run_stage.
   const dropTools = deps.sessions.addToolHostContributor(({ record, scope }) => {

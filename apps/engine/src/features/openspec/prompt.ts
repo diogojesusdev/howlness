@@ -46,6 +46,12 @@ export function openspecStoreNote(info: OpenSpecInfo): string {
     + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker.';
 }
 
+/** Told to a session a lead (change master, orchestrator) started: it decides on its own and keeps the user's attention for what only they can settle. */
+export const DONT_ASK_THE_USER = 'You were started by another session, so work on your own. Do not ask the user to confirm, approve or choose something you can reasonably decide yourself: '
+  + 'the request already says what to do, so make the sensible choice, state the assumption in your final message and go on. This includes approving your own edits or plan, '
+  + 'which tool or option to use, and whether to proceed. Use ask_user only when you are truly blocked or the choice is risky or irreversible (deleting data, pushing to a protected branch, spending money) '
+  + 'or depends on something only the user knows. When you do ask, ask one precise question.';
+
 /** The first word of a message the app sends an orchestrator about a session it started or messaged. */
 export { APP_MESSAGE_PREFIX } from '../../coordination.js';
 import { APP_MESSAGE_PREFIX } from '../../coordination.js';
