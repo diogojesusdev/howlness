@@ -419,7 +419,9 @@ export class CopilotSession {
     }
     // A remembered context size the CLI refuses (the model or CLI version does not offer it) must not keep the
     // session from starting: the session keeps the default and says so.
-    if (this.#options.contextTier) {
+    // A model with no context choice already runs on the default size, so asking for "default" there is no failure.
+    const tier = this.#options.contextTier;
+    if (tier && !(tier === 'default' && this.contextSelection().contextOptions.length === 0)) {
       try {
         await this.setContextTier(this.#options.contextTier);
       } catch (error) {

@@ -88,4 +88,10 @@ describe('Copilot context tier', () => {
     expect(session.contextSelection().contextTier).toBeNull();
     expect(events).toContainEqual({ type: 'notice', level: 'warn', text: expect.stringContaining('kept its default context size') });
   });
+
+  it('says nothing when the default size is asked of a model that offers no choice', async () => {
+    const events: CopilotEvent[] = [];
+    await open({ contextTier: 'default', unsupported: true, events });
+    expect(events.filter((event) => event.type === 'notice')).toEqual([]);
+  });
 });
