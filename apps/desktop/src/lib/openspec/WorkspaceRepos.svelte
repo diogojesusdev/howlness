@@ -191,8 +191,14 @@ const removeLabel = (name: string) => `Remove ${name} from this workspace's code
                   </span>
                 {/if}
               </span>
+              {#if row.state !== 'ready' && !row.cloning}
+                <Button size="sm" disabled={!!busy} title="Add this repo or folder to howlness again, so a change can work in it" onclick={() => void save(targets(), `fix:${row.scopeId}`)}>
+                  {#if busy === `fix:${row.scopeId}`}<Spinner size={11} />{/if}Set up
+                </Button>
+              {/if}
               <IconButton icon="trash" label={removeLabel(row.name)} size="sm" busy={busy === `remove:${row.scopeId}`} onclick={() => void remove(row)} />
             </li>
+            {#if row.state !== 'ready' && row.note}<li class="os-setup-why ws-faint small">{row.note}</li>{/if}
           {/each}
         </ul>
       {:else}
@@ -231,6 +237,7 @@ const removeLabel = (name: string) => `Remove ${name} from this workspace's code
   .os-setup-row-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1; font-size: 11.5px; }
   .os-setup-name { font-weight: 600; color: var(--text); }
   .os-setup-target { min-width: 0; font-size: 10.5px; color: var(--faint); overflow-wrap: anywhere; }
+  .os-setup-why { padding-left: 8px; overflow-wrap: anywhere; }
   .os-setup-state { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; }
   .os-setup-state.warn { color: var(--warn); }
   .os-setup-state.err { color: var(--error); }
