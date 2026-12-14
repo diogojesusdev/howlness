@@ -21,7 +21,7 @@ import { resetChatFolds } from '../foldState.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
-import { launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
+import { launchedSessions, leadRole, parentOf, recoveryLabel, stageSessionTitle, subagentsOf, workerTitle } from '../orchestration';
 import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -1228,7 +1228,7 @@ const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
 /** The title without the lead's prefix, which its badge already says. */
-const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId ? workerTitle(session.title) : session.title) : '');
+const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId ? workerTitle(session.title) : session.openspec?.stage ? stageSessionTitle(session.title, session.openspec.change, session.openspec.stage) || session.title : session.title) : '');
 /** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
 const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
 

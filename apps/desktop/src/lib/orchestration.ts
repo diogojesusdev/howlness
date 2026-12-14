@@ -121,6 +121,21 @@ export function launchedLine(session: SessionSummary): { text: string; tone: '' 
 /** A sub-agent's title without the "sub-agent · " prefix older sessions were given: the row and header already say it is one. */
 export const workerTitle = (title: string): string => title.replace(/^sub-agent\s·\s*/i, '') || title;
 
+/**
+ * A stage session's own title for the rail: without the change id the agent or the app put in front of it
+ * (`SPRINT-1: Fix it`, `Apply · sprint-1`), and empty when nothing but that default is left, so the stage tag stands alone.
+ */
+export function stageSessionTitle(title: string, change: string | null | undefined, stage: string | null | undefined): string {
+  let text = title.trim();
+  if (change) {
+    const id = change.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(`^${id}\\s*[:·\\-–—]\\s*`, 'i'), '').replace(new RegExp(`\\s*[:·\\-–—]\\s*${id}$`, 'i'), '');
+    if (text.toLowerCase() === change.toLowerCase()) text = '';
+  }
+  if (stage && text.toLowerCase() === stage.toLowerCase()) text = '';
+  return text;
+}
+
 /** Whether a session is a sub-agent: one another session spawned with the `task` tool (`parentId`). */
 export const isWorker = (session: Pick<SessionSummary, 'parentId'>): boolean => !!session.parentId;
 

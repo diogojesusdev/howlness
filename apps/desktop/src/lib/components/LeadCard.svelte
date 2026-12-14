@@ -2,7 +2,7 @@
 import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, waitingFor, workerTitle, type LeadRole } from '../orchestration';
+import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, stateMark, stageSessionTitle, waitingFor, workerTitle, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
@@ -141,7 +141,7 @@ const activate = (item: SessionSummary) => {
             {:else if stage}
               <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
             {/if}
-            <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? '' : item.title}</span>
+            <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? stageSessionTitle(item.title, item.openspec?.change, stage) : item.title}</span>
           {/if}
           <span class="ws-card-time">{fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}</span>
         </button>
