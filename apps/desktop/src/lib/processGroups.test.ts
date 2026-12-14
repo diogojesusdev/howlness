@@ -58,6 +58,14 @@ describe('splitTurn', () => {
 });
 
 describe('groupTimeline', () => {
+  it('shows next steps after the answer, and not before the turn has ended', () => {
+    const next = (): TimelineItem => ({ kind: 'next', id: id(), at, steps: [] });
+    const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'next' };
+    expect(shape(groupTimeline([user(), tool(), book, next(), tool(), say('answer'), user('again')])))
+      .toEqual(['user', 'process:3', 'assistant', 'next', 'user']);
+    expect(shape(groupTimeline([user(), tool(), next(), say('so far')], true))).toEqual(['user', 'process:2']);
+  });
+
   it('folds the work before the final answer and labels the answer that follows work', () => {
     const entries = groupTimeline([user(), think(), tool(), say('plan'), tool(), say('final')]);
     expect(shape(entries)).toEqual(['user', 'process:4', 'assistant']);

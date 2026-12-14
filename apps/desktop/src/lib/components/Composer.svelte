@@ -76,6 +76,16 @@ const known = $derived.by(() => {
   }
   return [...seen.values()];
 });
+/** The prompts sent in this session, oldest first, for ArrowUp / ArrowDown in the box (a repeat is kept once). */
+const history = $derived.by(() => {
+  if (!sessionId || store.sessionId !== sessionId) return [];
+  const out: string[] = [];
+  for (const item of store.timeline) {
+    if (item.kind !== 'user' || !item.text.trim()) continue;
+    if (out[out.length - 1] !== item.text) out.push(item.text);
+  }
+  return out;
+});
 const refScope: RefScope = {
   get scopeId() { return scopeId; },
   get sessionId() { return sessionId; },
@@ -190,7 +200,7 @@ function stored(name: string) {
   {/if}
 
   <div class="hl-composer-row">
-    <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} label="Message" onsubmit={() => void submit()} />
+    <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued…' : placeholder} label="Message" onsubmit={() => void submit()} />
 
     <div class="hl-composer-actions">
       {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}

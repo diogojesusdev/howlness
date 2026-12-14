@@ -23,6 +23,7 @@ let {
   scope,
   placeholder = '',
   label = 'Message',
+  history = [],
   onsubmit,
 }: {
   value?: string;
@@ -31,6 +32,8 @@ let {
   scope: RefScope;
   placeholder?: string;
   label?: string;
+  /** Prompts sent before, oldest first: ArrowUp on the first line and ArrowDown on the last step through them. */
+  history?: readonly string[];
   onsubmit?: () => void;
 } = $props();
 
@@ -240,6 +243,7 @@ function oninput(event: Event) {
   const typed = event as InputEvent;
   if (next !== lastValue) {
     remember();
+    recall = -1;
     lastValue = next;
     value = next;
   }
@@ -453,6 +457,18 @@ function keydown(event: KeyboardEvent) {
     travel(redoStack, undoStack);
     return;
   }
+  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !mod && !event.altKey && !event.shiftKey && history.length > 0) {
+    const range = selectionOffsets();
+    const up = event.key === 'ArrowUp';
+    // Only from the edge line, so the arrows still move the caret inside a prompt of several lines.
+    const atEdge = range !== null && range.start === range.end
+      && !(up ? lastValue.slice(0, range.start) : lastValue.slice(range.end)).includes('\n');
+    if (atEdge && (up || recall !== -1)) {
+      event.preventDefault();
+      step(up);
+      return;
+    }
+  }
   if (event.key === 'Backspace' && !mod && expandChipBefore()) {
     event.preventDefault();
     return;
@@ -466,6 +482,29 @@ function keydown(event: KeyboardEvent) {
       onsubmit?.();
     }
   }
+}
+
+// ---------- prompt history ----------
+
+/** Which prompt of `history` is shown, or -1 for the text being written (kept in `stash` while browsing). */
+let recall = -1;
+let stash = '';
+
+function step(older: boolean) {
+  if (recall === -1) {
+    if (!older) return;
+    stash = lastValue;
+    recall = history.length;
+  }
+  const next = recall + (older ? -1 : 1);
+  if (next < 0) return;
+  const text = next >= history.length ? stash : history[next]!;
+  remember(true);
+  recall = next >= history.length ? -1 : next;
+  lastValue = text;
+  value = text;
+  render(text, text.length);
+  refresh();
 }
 
 // ---------- what the composer calls ----------
@@ -519,6 +558,7 @@ $effect(() => {
   untrack(() => {
     if (initialized && next === lastValue) return;
     initialized = true;
+    recall = -1;
     lastValue = next;
     render(next, document.activeElement === box ? next.length : null);
     refresh();

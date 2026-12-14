@@ -157,7 +157,14 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
       run = [];
     };
     const turnFirst = entries.length;
+    // Next steps are offered after the answer, wherever in the turn the agent proposed them; a running turn has no
+    // answer yet, so it shows them once it ends.
+    const nextSteps: TimelineItem[] = [];
     turnItems.forEach((item, index) => {
+      if (item.kind === 'next') {
+        nextSteps.push(item);
+        return;
+      }
       const inAnswer = index >= answerStart;
       if (!inAnswer && isProcess(item)) {
         run.push(item);
@@ -170,6 +177,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
       } else entries.push({ kind: 'item', item });
     });
     flush();
+    if (!live) for (const item of nextSteps) entries.push({ kind: 'item', item });
     // Only the work still going is live: a group that a question, an approval or a note ended is finished, so it says
     // "Worked for …" rather than spinning on under its answered question.
     if (live) {
