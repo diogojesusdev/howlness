@@ -1560,7 +1560,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-overview { display: grid; gap: 6px; min-width: 0; }
   .hl-review-meta { flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); min-width: 0; }
   .hl-review-meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-  .hl-review-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; font-family: var(--mono); font-size: 11.5px; }
+  .hl-review-branch { overflow-wrap: anywhere; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
   .hl-review-approved { color: var(--ok); }
   .hl-review-bad { color: var(--error); }
   .hl-review-warn { color: var(--warn); }

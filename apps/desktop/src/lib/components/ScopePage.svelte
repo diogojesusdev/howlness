@@ -493,7 +493,9 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
      part of the header row: it takes the room that is left (at least a stub, at most 72 characters) and is ellipsized
      there, while the name, the chips and the open buttons keep the width they need. */
   .hz-kind { padding: 3px 5px; }
-  .hz-branch-text { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The branch is shown whole; it is cut only when it alone is wider than the header. */
+  .hz-branch-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.hz-branch) { max-width: 100%; min-width: 0; }
   .hz-main { height: 100%; }
   /* Workspace settings: a subtab row over the active section. */
   .hz-settings { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }

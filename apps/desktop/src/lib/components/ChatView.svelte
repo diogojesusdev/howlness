@@ -1859,6 +1859,8 @@ const kindLabel = $derived(session && !lead
   .hl-head-chips > :global(*) { flex: none; }
   /* A chip whose text can be long keeps its icon and hands the end of the text to its tooltip. */
   .hl-chip-text { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The branch name is shown whole: it only ends in an ellipsis when the row has no room left for it. */
+  .hl-chip-text.hl-branch-text { max-width: none; }
   /* A long model id ends in an ellipsis; the full id is the tooltip. */
   :global(.hl-model) .hl-chip-text { max-width: 18ch; }
   .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
@@ -1866,9 +1868,9 @@ const kindLabel = $derived(session && !lead
      drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
   .ws-chat-head { container: chat-head / inline-size; }
   .ws-chat-head .hz-head-actions { flex: none; }
-  @container chat-head (max-width: 900px) { .hl-branch-text { display: none; } .hl-head-chips > :global(.hl-opt) { display: none; } }
+  @container chat-head (max-width: 1100px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
+  @container chat-head (max-width: 900px) { :global(.hl-model) .hl-chip-text { display: none; } }
   @container chat-head (max-width: 720px) {
-    :global(.hl-model) .hl-chip-text { display: none; }
     .hl-lead-text { display: none; }
     .hl-lead-badge { padding: 2px 5px; }
   }
