@@ -1026,6 +1026,14 @@ class Store {
    * adds a second), selected in the Sessions tab. Returns the session, which `prefillComposer` can then fill.
    */
   async openOrchestrator(scopeId: string): Promise<SessionSummary> {
+    // A workspace row opens its orchestrator on every click. When the state already knows it, open it directly: the
+    // POST is only get-or-create, and as a write it would drop every cached read, so switching workspaces refetched all.
+    const known = (this.app?.sessions ?? []).find((session) =>
+      session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator');
+    if (known) {
+      await this.openSession(scopeId, known.id);
+      return known;
+    }
     const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/orchestrator`, {});
     this.upsertSession(session);
     await this.openSession(scopeId, session.id);
@@ -1641,7 +1649,8 @@ class Store {
       this.repoArtifacts = data.artifacts;
       this.deletedArtifacts = data.deleted;
     } catch (error) {
-      if (this.artifactsScope === scopeId) this.artifactsScope = null;
+      // The scope stays marked as loaded: clearing it re-ran the effect that calls this, so a folder whose artifacts
+      // cannot be read was fetched (and toasted) in a tight loop. A forced reload or an `artifacts` event tries again.
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
   }
