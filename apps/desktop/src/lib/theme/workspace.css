@@ -1018,6 +1018,11 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-seg button { padding: 2px 9px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .ws-seg button + button { border-left: 1px solid var(--border-strong); }
 .ws-seg button[aria-pressed="true"] { background: rgba(217, 164, 65, 0.2); color: var(--text); }
+/* Segmented control that fills a narrow rail without clipping its longer option */
+.ws-seg-fill { display: flex; width: 100%; }
+.ws-seg-fill button { flex: 1 1 0; min-width: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-seg-fill button:first-child { flex: 0 0 auto; }
+.ws-seg-fill button + button { flex: 1 1 auto; }
 
 /* Markdown editor */
 .ws-md-editor { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }

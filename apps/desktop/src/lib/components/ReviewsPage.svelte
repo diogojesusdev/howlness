@@ -1013,7 +1013,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 
     {#if adding}
       <Card as="form" onsubmit={(event: SubmitEvent) => { event.preventDefault(); void addReview(); }} style="padding:9px">
-        <div class="hl-row ws-seg">
+        <div class="ws-seg ws-seg-fill" role="group" aria-label="Add pull request by">
           <button type="button" aria-pressed={addMode === 'link'} onclick={() => (addMode = 'link')}>PR link</button>
           <button type="button" aria-pressed={addMode === 'browse'} onclick={() => (addMode = 'browse')}>Browse repositories</button>
         </div>
