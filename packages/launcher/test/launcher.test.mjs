@@ -273,7 +273,7 @@ describe('app entry off Windows', () => {
     assert.equal(shortcutName('win32'), 'howlness.lnk');
     assert.equal(shortcutName('darwin'), 'howlness.app');
     assert.equal(shortcutName('linux'), 'howlness.desktop');
-    assert.equal(appEntryDir({ ...env, XDG_DATA_HOME: '/xdg' }, 'linux'), path.resolve('/xdg/applications'));
+    assert.equal(appEntryDir({ ...env, XDG_DATA_HOME: '/xdg' }, 'linux'), path.join('/xdg', 'applications'));
     assert.ok(appEntryDir(env, 'darwin').endsWith(path.join('', 'Applications')));
     assert.equal(appEntryDir({ HOWLNESS_START_MENU: '/menu' }, 'darwin'), path.resolve('/menu'));
   });
