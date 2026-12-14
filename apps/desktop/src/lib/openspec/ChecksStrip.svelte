@@ -15,7 +15,7 @@ import { lastSeen, remember } from './lastSeen';
  * never ran or went stale, and "Start N sessions" starts the ticked ones each
  * in its own session, one after another in the order ▲ ▼ set for this folder:
  * the checks never run side by side, as one can change the code another one
- * reads. The running check shows a spinner and "running", the ones waiting
+ * reads. The running check shows only a spinner (plus "waiting for you" when it asks), the ones waiting
  * show ⏳ and "queued #n". A running check opens its session, ✕ stops and
  * deletes it, ↩ opens the latest finished one.
  */
@@ -182,7 +182,9 @@ async function run() {
               <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
             </button>
             {#if check.running}
-              <span class="ws-check-state is-now" title={check.running.state === 'needs' ? `${check.name} waits for you` : `${check.name} is running now`}>{check.running.state === 'needs' ? 'waiting for you' : 'running'}</span>
+              {#if check.running.state === 'needs'}
+                <span class="ws-check-state is-now" title={`${check.name} waits for you`}>waiting for you</span>
+              {/if}
             {:else if wait >= 0}
               <span class="ws-check-state is-wait" title={`${check.name} starts when the check before it finishes: the checks run one at a time`}>queued #{wait + 1}</span>
             {/if}
