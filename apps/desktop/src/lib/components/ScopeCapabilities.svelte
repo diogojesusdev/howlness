@@ -6,7 +6,8 @@
  * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Configure: one place
  * creates a resource, this page only decides what this workspace may use.
  */
-import type { CliToolMode, ScopeCapabilityRow, ScopeCliCapabilityRow } from '@howlness/protocol';
+import type { CliToolMode, CopilotCliResource, CopilotCliResources, ScopeCapabilityRow, ScopeCliCapabilityRow } from '@howlness/protocol';
+import { api } from '../api';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
@@ -65,29 +66,70 @@ $effect(() => {
   if (scopeId) void store.loadScopeCapabilities(scopeId);
 });
 
+/**
+ * On the Copilot backend, Skills and MCP list what the Copilot CLI itself reports, in the groups Configure shows (Personal,
+ * Workspace, each plugin, built in), read for this workspace's folder. A session there starts with that list as the CLI
+ * keeps it, so those rows show the app-wide state; howlness's own scan of ~/.copilot would show the same entries twice.
+ */
+let cliInventory = $state<CopilotCliResources | null>(null);
+let cliFor = '';
+$effect(() => {
+  const path = scope?.path ?? '';
+  void store.copilotCli;
+  if (!copilotBackend || !path) {
+    cliInventory = null;
+    return;
+  }
+  let live = true;
+  if (cliFor !== path) cliInventory = null;
+  cliFor = path;
+  api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(path)}`).then(
+    (next) => { if (live) cliInventory = next; },
+    (cause) => { if (live) cliInventory = { available: false, error: cause instanceof Error ? cause.message : String(cause), skills: [], mcp: [] }; },
+  );
+  return () => { live = false; };
+});
+
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
-  if (id === 'skills') return caps.skills;
+  const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
+  if (id === 'skills') return own(caps.skills);
   if (id === 'agents') return caps.agents;
-  if (id === 'mcp') return caps.mcp;
+  if (id === 'mcp') return own(caps.mcp);
   return [];
 }
 
+function cliRowsFor(id: Section): CopilotCliResource[] {
+  if (!copilotBackend || !cliInventory) return [];
+  return id === 'skills' ? cliInventory.skills : id === 'mcp' ? cliInventory.mcp : [];
+}
+
+type Group = { id: string; label: string; rows: ScopeCapabilityRow[]; cli: CopilotCliResource[] };
+
 const rows = $derived(listFor(section));
-const groups = $derived(ORIGINS.map((group) => ({ ...group, rows: rows.filter((row) => row.origin === group.id) })).filter((group) => group.rows.length > 0));
+const cliRows = $derived(cliRowsFor(section));
+const groups = $derived.by((): Group[] => {
+  const fromCli = new Map<string, CopilotCliResource[]>();
+  for (const row of cliRows) fromCli.set(row.group, [...(fromCli.get(row.group) ?? []), row]);
+  const own = ORIGINS.map((entry) => ({ id: entry.id as string, label: entry.label as string, rows: rows.filter((row) => row.origin === entry.id), cli: [] as CopilotCliResource[] }));
+  const cli = [...fromCli].map(([label, items]) => ({ id: `cli:${label}`, label, rows: [] as ScopeCapabilityRow[], cli: items }));
+  // The same order as Configure on this backend: the CLI's own list first, howlness's library after it.
+  return [...cli, ...own].filter((entry) => entry.rows.length > 0 || entry.cli.length > 0);
+});
 const group = $derived(groups.find((entry) => entry.id === origin) ?? groups[0] ?? null);
+const cliLoading = $derived(copilotBackend && (section === 'skills' || section === 'mcp') && cliInventory === null);
 
 const overrideCount = $derived(!caps ? 0
   : [...caps.skills, ...caps.agents, ...caps.mcp].filter((row) => row.override).length + caps.cli.filter((tool) => tool.overrideMode).length);
 
 function countFor(id: Section): number {
-  return id === 'cli' ? caps?.cli.length ?? 0 : listFor(id).length;
+  return id === 'cli' ? caps?.cli.length ?? 0 : listFor(id).length + cliRowsFor(id).length;
 }
 
 function offFor(id: Section): number {
   if (!caps) return 0;
   if (id === 'cli') return caps.cli.filter((tool) => tool.mode === 'disabled').length;
-  return listFor(id).filter((row) => row.effective === 'off').length;
+  return listFor(id).filter((row) => row.effective === 'off').length + cliRowsFor(id).filter((row) => !row.enabled).length;
 }
 
 /** A CLI resource of the Copilot CLI is the CLI's own list: howlness cannot scope it to one workspace. */
@@ -179,11 +221,30 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
       <div class="caps-subtabs" role="tablist" aria-label="Where these come from">
         {#each groups as entry (entry.id)}
           <Button size="sm" class={group?.id === entry.id ? 'caps-selected' : ''} pressed={group?.id === entry.id} role="tab" aria-selected={group?.id === entry.id}
-            onclick={() => (origin = entry.id)}>{entry.label} <span class="caps-count">{entry.rows.length}</span></Button>
+            onclick={() => (origin = entry.id)}>{entry.label} <span class="caps-count">{entry.rows.length + entry.cli.length}</span></Button>
         {/each}
       </div>
     {/if}
-    {#if group}
+    {#if cliInventory?.error && (section === 'skills' || section === 'mcp')}
+      <div class="banner banner-error small"><Icon name="triangle-alert" size={12} /> The Copilot CLI's list could not be read: {cliInventory.error}</div>
+    {/if}
+    {#if group && group.cli.length > 0}
+      <p class="ws-faint small caps-foot">Listed by the Copilot CLI for this folder. Sessions here start with these as the CLI keeps them, so their switch is app-wide: Configure → {section === 'mcp' ? 'MCP servers' : 'Skills'} → Copilot CLI.</p>
+      <div class="caps-list">
+        {#each group.cli as row (row.name)}
+          <div class="caps-row" data-testid={`cap-cli-${section}-${row.name}`}>
+            <div class="caps-main">
+              <span class="caps-name"><span class="caps-label">{row.name}</span></span>
+              {#if row.detail}<span class="ws-faint small caps-desc" title={row.detail}>{row.detail}</span>{/if}
+            </div>
+            <div class="caps-controls">
+              <Chip tone={row.enabled ? 'ok' : 'warn'} title="The Copilot CLI's own setting, the same in every workspace">{row.enabled ? 'On' : 'Off'} · app-wide</Chip>
+              <span class="caps-slot"></span>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if group}
       <div class="caps-list">
         {#each group.rows as row (row.id)}
           <div class="caps-row" data-testid={`cap-${row.kind}-${row.id}`}>
@@ -223,8 +284,10 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
         {/each}
       </div>
       <p class="ws-faint small caps-foot">New sessions only: a session that is already open keeps the skills, agents and servers it started with.</p>
+    {:else if cliLoading}
+      <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
     {:else}
-      <Card variant="empty"><p>Nothing of this kind comes from {ORIGINS.find((entry) => entry.id === origin)?.label ?? 'here'}.</p></Card>
+      <Card variant="empty"><p>Nothing of this kind is available here.</p></Card>
     {/if}
   {/if}
 </div>
