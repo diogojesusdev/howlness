@@ -132,7 +132,8 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     return {
       key: name,
       label: name,
-      hint: summary ? `${summary.label}${tasks}${spent ? ` · ${spent}` : ''}` : 'not active',
+      // The step ("Verifying") is in the tooltip: the row keeps the room for the change's name.
+      hint: summary ? [tasks.slice(3), spent].filter(Boolean).join(' · ') : 'not active',
       title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
       state: groupState(master ? [...list, master] : list),
       sessions: list,

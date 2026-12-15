@@ -981,8 +981,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <span class="hz-scope-icon" aria-hidden="true">
                 {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
               </span>
-              <span class="hz-scope-name">{scope.label}</span>
-              {#if scope.openspec}<OpenSpecTag info={scope.openspec} />{/if}
+              <span class="hz-scope-text">
+                <span class="hz-scope-name">{scope.label}</span>
+                {#if scope.openspec}<OpenSpecTag info={scope.openspec} />{/if}
+              </span>
               {#if spend > 0}
                 <span class="hz-scope-cost" title={`Estimated spend of this workspace: every session it ran, archived ones included`}>{fmtUsdCents(spend)}</span>
               {/if}
@@ -1289,6 +1291,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-rename-action:disabled { opacity: .5; cursor: default; }
 
   /* What the whole workspace has cost, to the cent, so two of them can be compared at a glance. */
+  /* The name over the OpenSpec tag: the name gets the whole width, the tag sits under it. */
+  .hz-scope-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .hz-scope-text .hz-scope-name { flex: none; max-width: 100%; }
   .hz-scope-cost { flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
 
   /* The caret that opens a scope's sessions. It keeps its slot when the scope is
