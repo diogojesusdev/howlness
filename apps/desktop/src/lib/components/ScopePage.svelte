@@ -29,6 +29,7 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import WorkspaceSecrets from './WorkspaceSecrets.svelte';
 import BranchPicker from './BranchPicker.svelte';
+import { NEW_CHANGE_PROMPT } from '../openspec/changePick';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
@@ -364,6 +365,17 @@ interface ExtraTab extends OverflowTab {
   description?: string;
   badges: { text: string; title: string; tone: string }[];
 }
+/** "New change…" in the workspace header: the orchestrator opens (it is made on first use) with a prompt to edit. */
+async function startNewChange(): Promise<void> {
+  if (!scope?.id) return;
+  try {
+    const orchestrator = await store.openOrchestrator(scope.id);
+    store.prefillComposer(orchestrator.id, NEW_CHANGE_PROMPT);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
+
 const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text: String(n), title, tone: '' }] : []);
 const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
@@ -430,6 +442,12 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         <span class="ws-faint small">Not a git repo</span>
       {/if}
     </span>
+    {#if scope?.openspec}
+      <!-- What the rail's Change row used to offer: the orchestrator opens with a prompt to edit, so a change
+           starts with a sentence and no set-up step. The rail gives every change its own group instead. -->
+      <Button size="sm" icon="plus" class="hz-new-change" title="Start a new OpenSpec change: the workspace orchestrator opens with a prompt to edit"
+        onclick={() => void startNewChange()}>New change…</Button>
+    {/if}
     <span class="hz-state">
       <!-- An OpenSpec workspace runs per code repo (Code, in the progress column), not as one workspace. -->
       {#if !scope?.openspec}

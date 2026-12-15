@@ -23,8 +23,9 @@ import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
-import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
+import { OTHER_GROUP } from '../openspec/rail.svelte';
+import { progressView } from '../openspec/progress.svelte';
 
 /** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
 const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (session.credits ?? 0) > 0 ? `${fmtCredits(session.credits)} spent` : ''].filter(Boolean).join('\n');
@@ -365,11 +366,52 @@ const groupArchived = (group: RailGroup): SessionSummary[] => {
   const list = group.archived ?? [];
   return query.trim() ? list.filter((session) => matches(session.title)) : list;
 };
-const groupShown = (group: RailGroup): boolean => group.sessions.length > 0 || (!query.trim() && !!group.keepEmpty);
+/**
+ * Whether a group has a row in the rail: its own sessions, one of its archived sessions (its archive row lives inside
+ * it now, and a search that matches an archived title must still reveal it), or, quietly, an empty change with nothing
+ * to list. The last one only without a search: a query that matches nothing leaves no empty header behind.
+ */
+/**
+ * What a workspace row's marks say, as words: a narrow rail hides them (see the container query in the styles), so the
+ * row's tooltip and description carry the news instead of losing it. Null when there is nothing to say, which leaves the
+ * row without a tooltip of its own (its name still has one: the folder's path).
+ */
+function rowNews(status: { waiting: number; approvals: number; running: number }, unread: number, open: boolean): string | undefined {
+  const parts: string[] = [];
+  if (status.waiting > 0) parts.push(status.approvals > 0 ? 'a session asks for a tool permission' : 'a session waits for your answer');
+  if (status.running > 0) parts.push(`${status.running} session${status.running === 1 ? ' is' : 's are'} working`);
+  if (!open && unread > 0) parts.push(`${unread} finished session${unread === 1 ? '' : 's'} you have not read`);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
+/** The row group's accessible name: the workspace and, when it has any, the news its marks would show. */
+const groupNews = (label: string, status: { waiting: number; approvals: number; running: number }, unread: number, open: boolean): string => {
+  const news = rowNews(status, unread, open);
+  return news ? `${label}, ${news}` : label;
+};
+
+const groupShown = (group: RailGroup): boolean => group.sessions.length > 0 || groupArchived(group).length > 0
+  || (!query.trim() && !!group.keepEmpty);
 
 function toggleMenu(kind: 'scope' | 'session' | 'archived', id: string) {
   const next = menu && menu.kind === kind && menu.id === id ? null : { kind, id };
   menu = next;
+}
+
+/**
+ * A change group's header: it picks that change for the OpenSpec panel (the panel and the sessions follow it) and folds
+ * the group. "Other" is not a change, so it only folds.
+ */
+function pickGroup(scopeId: string, group: RailGroup): void {
+  const open = !groupClosed[`${scopeId}\n${group.key}`];
+  groupClosed = { ...groupClosed, [`${scopeId}\n${group.key}`]: open };
+  if (group.key === OTHER_GROUP) return;
+  progressView.choose(scopeId, group.key);
+}
+
+/** The + on a change group: a plain session tagged with that change, opened with the composer ready (no stage). */
+function startInChange(scopeId: string, change: string): void {
+  store.newSessionIn(scopeId, { change, stage: null });
 }
 
 async function newTopLevel() {
@@ -668,9 +710,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const describe = selectingFor === scope.id ? undefined : group.describe}
     {#if groupDone.length > 0}
       <li class="hz-sess-archived">
-        <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[doneKey]}
+        <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[doneKey] || !!query.trim()}
           onclick={() => (archivedOpen = { ...archivedOpen, [doneKey]: !archivedOpen[doneKey] })}>
-          <Icon name={archivedOpen[doneKey] ? 'chevron-down' : 'chevron-right'} size={11} />
+          <Icon name={archivedOpen[doneKey] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
           <span>Archived</span>
           <span class="hz-sess-count">{groupDone.length}</span>
         </button>
@@ -681,7 +723,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {#if bulkBusy === doneKey}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}
         </button>
       </li>
-      {#if archivedOpen[doneKey]}
+      {#if archivedOpen[doneKey] || query.trim()}
         {#each groupDone as session (session.id)}
           {#if describe}
             {@render sessionCard(scope.id, session, describe(session), true)}
@@ -937,6 +979,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
            change's group or in "Other". -->
       {@const groups = railGroups(scope, sessions.filter((session) => !underOrchestrator.has(session.id)))}
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
+      <!-- A search that matches only an archived session of a change still has something to show: that change's group. -->
+      {@const archivedInGroups = (groups ?? []).filter(groupShown).reduce((total, group) => total + groupArchived(group).length, 0)}
       {@const archivedAll = (archivedByScope.get(scope.id) ?? []).filter((session) => !inGroups.has(session.id))}
       {@const archived = query.trim() ? archivedAll.filter((session) => matches(session.title)) : archivedAll}
       {@const allReviews = reviewsByScope.get(scope.id) ?? []}
@@ -945,7 +989,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
-          role="group" aria-label={scope.label}
+          role="group" title={rowNews(status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
+          aria-label={groupNews(scope.label, status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
           draggable={renaming !== scope.id}
           onclick={(event) => {
             if (renaming === scope.id) return;
@@ -1011,9 +1056,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 {@const n = countUnread(sessions, store.seenSessions(scope.id))}
                 <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
               {/if}
-              {#if status.waiting > 0}<StateMark state="needs" approval={status.approvals > 0} title={status.approvals > 0 ? 'A session asks for a tool permission' : 'A session waits for your answer'} />
-              {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
-              {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
+              <span class="hz-scope-marks">
+                {#if status.waiting > 0}<StateMark state="needs" approval={status.approvals > 0} title={status.approvals > 0 ? 'A session asks for a tool permission' : 'A session waits for your answer'} />
+                {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
+                {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
+              </span>
             </button>
           {/if}
           <span class="ws-head-menu hz-scope-menu">
@@ -1058,9 +1105,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           </div>
         {/if}
 
-        {#if scope.openspec && showSessions}<ChangePicker {scope} />{/if}
-
-        {#if showSessions && (sessions.length + reviews.length + archived.length > 0 || groupsKeepEmpty)}
+        {#if showSessions && (sessions.length + reviews.length + archived.length + archivedInGroups > 0 || groupsKeepEmpty)}
           <ul class="hz-sess-list" aria-label={`Sessions in ${scope.label}`}>
             {#if groups}
               {#each groups as group (group.key)}
@@ -1077,8 +1122,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupDone = groupArchived(group)}
                   {@const doneKey = `${groupKey}\narchived`}
                   <li class="hz-group">
-                    <button type="button" class="hz-group-head" aria-expanded={groupOpen} title={group.title ?? group.label}
-                      onclick={() => (groupClosed = { ...groupClosed, [groupKey]: groupOpen })}>
+                    <div class="hz-group-head-row">
+                    <button type="button" class="hz-group-head" aria-expanded={groupOpen}
+                      title={group.key === OTHER_GROUP ? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
+                      onclick={() => pickGroup(scope.id, group)}>
                       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
                       <span class="hz-group-label">{group.label}</span>
                       {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
@@ -1089,6 +1136,16 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         <span class="hz-sess-count">{group.sessions.length}</span>
                       {/if}
                     </button>
+                    {#if group.key !== OTHER_GROUP}
+                      <!-- A plain session of this change, with no stage: not a stage start (those the runner makes) and
+                           not a new change. The rail's narrow-rail rule keeps it: it is the only way to do this. -->
+                      <button type="button" class="hz-group-new" aria-label={`New session for ${group.key}`}
+                        title={`New session for ${group.key}: an ordinary session tagged with this change, no stage`}
+                        onclick={(event) => { event.stopPropagation(); startInChange(scope.id, group.key); }}>
+                        <Icon name="plus" size={12} stroke={2} />
+                      </button>
+                    {/if}
+                    </div>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
                         {#if Lead}
@@ -1108,19 +1165,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         {/each}
                         <!-- Only with nothing of its own to list: what the lead's card draws (a worker of a change master
                              with no session of the change yet) is already on screen above this line. -->
-                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && !query.trim()}
-                          <li class="ws-faint small hz-group-empty">
-                            {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the change master, or start a stage.'}
-                          </li>
+                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && !query.trim()}
+                          <li class="ws-faint small hz-group-empty">No session yet. Ask the change master, or start a stage.</li>
                         {/if}
+                        <!-- Its archived sessions sit at the bottom of their own change, not in a block below every group. -->
+                        {@render archivedOfGroup(scope, group)}
                       </ul>
                     {/if}
                   </li>
                 {/if}
-              {/each}
-              <!-- The archived sessions of the changes come last, below "Other". -->
-              {#each groups as group (group.key)}
-                {#if groupShown(group)}{@render archivedOfGroup(scope, group)}{/if}
               {/each}
             {:else}
               <!-- A row and the ones it launched are one block: dragging moves them together (see railBlocks). -->
@@ -1301,6 +1354,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* A scope with nothing under it keeps the slot (so the repo icons line up) but no chevron */
   .hz-scope-caret:disabled { visibility: hidden; }
   .hz-scope-node.dragging { opacity: .45; }
+  /* A narrow rail shows the row's essentials — the caret, the folder, the (ellipsised) name, the change tag and the ⋯
+     menu, which carries New session — and drops cost, the +, the unread badge and the state marks. Measured: the full row
+     needs ~260px and the name starts to be cut below ~210; 215 hides the signals just before that, and the row's tooltip
+     still says what they said (see rowNews). The list is the container, so the rail's own width decides, not the window's. */
+  .hz-scope-list { container-type: inline-size; }
+  @container (max-width: 215px) {
+    .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
+  }
   /* A workspace and everything in it (its orchestrator, change masters, sessions) are set apart by the space between the
      blocks and one hairline, not by a tint: colour is left to the states that ask for it (hover, selection, unread). */
   .hz-scope-node { padding-bottom: 3px; }
@@ -1414,6 +1475,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+  /* A change group's +: the row's own control, so a group header carries its actions on one line. It stays at every
+     rail width: it is the only way to start a plain session of that change. */
+  .hz-group-head-row { display: flex; align-items: center; gap: 2px; }
+  .hz-group-head-row .hz-group-head { flex: 1 1 auto; min-width: 0; width: auto; }
+  .hz-group-new { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
+  .hz-group-new:hover, .hz-group-new:focus-visible { color: var(--text); background: rgba(240, 228, 212, 0.08); }
   .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
   .hz-archived-toggle .hz-sess-count { margin-left: auto; }

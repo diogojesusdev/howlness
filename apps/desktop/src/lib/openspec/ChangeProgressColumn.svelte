@@ -124,7 +124,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
           {:else if !overview}
             <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
           {:else if overview.changes.length === 0 && overview.archived.length === 0}
-            <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>+ New change…</strong> on the workspace in the left rail.</p>
+            <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>New change…</strong> in the workspace header above.</p>
           {:else}
             <div class="os-progress-stack">
               {#if detail}

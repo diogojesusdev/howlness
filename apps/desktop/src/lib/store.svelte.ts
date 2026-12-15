@@ -1336,7 +1336,7 @@ class Store {
   }
 
   /** The OpenSpec change the draft session will belong to, when a button of that change opened it. */
-  draftChange: { change: string; stage: string } | null = null;
+  draftChange: { change: string; stage: string | null } | null = null;
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
@@ -1365,7 +1365,7 @@ class Store {
    * the scope first, then open the draft. Nothing is cloned or fetched yet; the
    * engine does that when the first message starts the session.
    */
-  newSessionIn(scopeId: string, belongsTo: { change: string; stage: string } | null = null): void {
+  newSessionIn(scopeId: string, belongsTo: { change: string; stage: string | null } | null = null): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
     if (this.scopeId !== scopeId) {
       this.scopeId = scopeId;

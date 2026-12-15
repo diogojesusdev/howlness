@@ -4,7 +4,7 @@ import { findChangeMaster, launchedSessions, leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
-import { groupVisible, pickedChange } from './changePick';
+import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
 import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -150,10 +150,8 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
     groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other) });
   }
-  // Only the selected change's group stays (the others keep running), plus any that waits for the user.
-  const selected = railChanges.selected(scope.id);
-  const needs = needsByChange(everySession, scope.id);
-  return groups.filter((group) => group.key === OTHER_GROUP || groupVisible(group.key, selected, needs.has(group.key)));
+  // Every change keeps its own collapsible group: the rail lists them all, and the panel follows the group clicked.
+  return groups;
 }
 
 let registered = false;
