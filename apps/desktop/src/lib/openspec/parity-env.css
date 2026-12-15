@@ -59,9 +59,8 @@
 .os-svc-inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
 .os-svc-inline .os-env-svc { flex-wrap: nowrap; gap: 5px; }
 .os-svc-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
-.os-repo .os-svc-actions, .os-repo .ws-env-repo-actions { opacity: 0; transition: opacity 0.12s; }
-.os-repo:hover .os-svc-actions, .os-repo:focus-within .os-svc-actions,
-.os-repo:hover .ws-env-repo-actions, .os-repo:focus-within .ws-env-repo-actions { opacity: 1; }
+.os-repo .os-svc-actions { opacity: 0; transition: opacity 0.12s; }
+.os-repo:hover .os-svc-actions, .os-repo:focus-within .os-svc-actions { opacity: 1; }
 .os-env-targets { display: grid; gap: 2px; min-width: 160px; }
 .os-env-targets .os-tab { justify-content: flex-start; gap: 6px; padding: 3px 8px; font: 11.5px var(--mono); }
 .os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: 11px var(--mono); color: var(--muted); background: transparent; border: 0; cursor: pointer; }

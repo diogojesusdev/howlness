@@ -400,16 +400,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="services" />{/if}
           {/if}
           <span class="ws-env-repo-actions">
-            <IconButton icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
-            <IconButton icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
+            <IconButton quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
+            <IconButton quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
             {#if target.pr}
-              <IconButton icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+              <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if env.env}
-              <IconButton icon="file-text" label={`Runbook of ${nameOf(target)}`} onclick={() => env.openRepoRunbook(target.repo ?? target.name, target.dir ?? target.worktree)} />
+              <IconButton quiet icon="file-text" label={`Runbook of ${nameOf(target)}`} onclick={() => env.openRepoRunbook(target.repo ?? target.name, target.dir ?? target.worktree)} />
             {/if}
             {#if !target.self && !repos?.single}
-              <IconButton icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+              <IconButton quiet icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
             {/if}
           </span>
         </div>
@@ -436,7 +436,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="services" />{/if}
             {#if env.env}
               <span class="ws-env-repo-actions">
-                <IconButton icon="file-text" label="Runbook of this folder" onclick={() => env.openRepoRunbook(repos!.store.repo ?? 'this folder', null)} />
+                <IconButton quiet icon="file-text" label="Runbook of this folder" onclick={() => env.openRepoRunbook(repos!.store.repo ?? 'this folder', null)} />
               </span>
             {/if}
           </div>
