@@ -1025,7 +1025,7 @@ export class SessionHost {
         this.#publishPlan(record, meta.plan);
       },
       sendMessage: async (sessionId, text, hook) => {
-        await this.message(sessionId, text, [], { from: 'hook', sender: { sessionId, title: hook, kind: 'work' } });
+        await this.message(sessionId, text, [], { from: 'hook', note: `Sent by the agentic hook "${hook}".` });
       },
       startSession: async (scopeId, prompt, hook) => {
         const scope = this.#scopes.get(scopeId);
@@ -3163,7 +3163,7 @@ export class SessionHost {
     if (result.reply && result.reply !== reply) this.#rewriteLastReply(live, reply, result.reply, result.rewrittenBy);
     if (result.redo) {
       const feedback = `${result.redo}\n\nContinue the task with this feedback, then give your final answer again.`;
-      const item: TimelineItem = { kind: 'user', id: timelineItemId('u'), at: nowIso(), text: feedback, from: 'hook', sender: { sessionId: record.id, title: 'Agentic hook', kind: 'work' } };
+      const item: TimelineItem = { kind: 'user', id: timelineItemId('u'), at: nowIso(), text: feedback, from: 'hook' };
       this.#timeline.append(record.id, item);
       this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
       live.lastText = '';
@@ -3245,7 +3245,7 @@ export class SessionHost {
     live.hookFollowUp = [];
     if (followUp.length) {
       setTimeout(() => {
-        this.message(record.id, followUp.join('\n'), [], { from: 'hook', sender: { sessionId: record.id, title: 'Agentic hook', kind: 'work' } }).catch(() => undefined);
+        this.message(record.id, followUp.join('\n'), [], { from: 'hook' }).catch(() => undefined);
       }, 0).unref?.();
     }
     if (!this.#hooks || record.hookRun) return;

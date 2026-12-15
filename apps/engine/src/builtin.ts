@@ -1,4 +1,5 @@
 import { JAVA_CONVENTIONS_SKILL } from './builtinJava.js';
+import { agenticHooksSkill } from './features/hooks/skill.js';
 
 /**
  * Skills that ship with howlness. They are materialized into the data folder
@@ -663,6 +664,12 @@ Any time a change touches what a user sees — a page, a component, a layout, a 
 Say what you exercised and at which sizes, what you did not reach, and anything you noticed but left alone. A console error you saw and did not mention costs more than the bug itself.`;
 
 export const BUILTIN_SKILLS: BuiltinSkill[] = [
+  {
+    name: 'agentic-hooks',
+    description:
+      'Explain, create and edit howlness agentic hooks: prompts or commands that run at moments of a session (a tool call, the final answer, a commit, a budget, a schedule…) and may allow, deny, rewrite, send back or act. Use when the user asks about hooks, wants something to happen automatically at such a moment, or asks to change or debug a hook.',
+    content: agenticHooksSkill(),
+  },
   {
     name: 'ui-check',
     description:

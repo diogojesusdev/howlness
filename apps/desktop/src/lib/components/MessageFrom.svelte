@@ -50,6 +50,8 @@ function openSession(id: string): void {
       {#if who.emoji}<span aria-hidden="true">{who.emoji}</span>{/if}{who.title}<Icon name="arrow-up-right" size={11} />
     </button>
   </span>
+{:else if from === 'hook'}
+  <span class="ws-msg-label ws-msg-sender"><Icon name="zap" size={11} />from an agentic hook</span>
 {:else if from}
   <span class="ws-msg-label">{from === 'orchestrator' ? 'from orchestrator' : from === 'app' ? 'from howlness' : from === 'session' ? 'from another session' : from}</span>
 {/if}

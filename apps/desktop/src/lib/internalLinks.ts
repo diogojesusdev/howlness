@@ -1,3 +1,5 @@
+import { SETTINGS_SECTIONS, type SettingsSection } from '@howlness/protocol';
+
 /**
  * Targets a message can point at inside howlness: a file of the session's folder, a session, an OpenSpec change.
  * Pure parsing only (no store), so it is unit-tested; `openInternal.ts` acts on a target.
@@ -10,7 +12,7 @@ export type InternalTarget =
   | { kind: 'pr'; host: string | null; repo: string; number: number }
   | { kind: 'jira'; key: string }
   | { kind: 'task'; change: string | null; id: string }
-  | { kind: 'settings'; level: 'app' | 'workspace'; section: 'skills' | 'agents' | 'mcp' | 'cli'; name: string | null };
+  | { kind: 'settings'; level: 'app' | 'workspace'; section: SettingsSection; name: string | null };
 
 export interface RefItem {
   target: InternalTarget;
@@ -43,13 +45,13 @@ export function parseTaskRef(value: string): Extract<InternalTarget, { kind: 'ta
   return match ? { kind: 'task', change: match[1] ?? null, id: match[2]! } : null;
 }
 
-/** `<app|workspace>/<skills|agents|mcp|cli>[/<name>]`: the Capabilities list a link opens, and the entry it filters to. */
+/** `<app|workspace>/<skills|agents|mcp|cli|hooks>[/<name>]`: the Capabilities list a link opens, and the entry it filters to. */
 export function parseSettingsRef(value: string): Extract<InternalTarget, { kind: 'settings' }> | null {
   const [level, section, ...rest] = value.trim().replace(/^\/+/, '').split('/');
   if (level !== 'app' && level !== 'workspace') return null;
-  if (section !== 'skills' && section !== 'agents' && section !== 'mcp' && section !== 'cli') return null;
+  if (!(SETTINGS_SECTIONS as readonly string[]).includes(section ?? '')) return null;
   const name = rest.join('/').trim();
-  return { kind: 'settings', level, section, name: name || null };
+  return { kind: 'settings', level, section: section as SettingsSection, name: name || null };
 }
 
 /**

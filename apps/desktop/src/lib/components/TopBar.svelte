@@ -107,7 +107,7 @@ async function reloadNow(): Promise<void> {
         <Icon name="globe" size={15} />Open in browser
       </Button>
     {/if}
-    <Button class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, agents and MCP servers">
+    <Button class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, agents, MCP servers and agentic hooks">
       <Icon name="wrench" size={15} />Customize
     </Button>
     <Button class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title="Settings">

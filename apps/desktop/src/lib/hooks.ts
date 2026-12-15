@@ -1,0 +1,108 @@
+import {
+  HOOK_DEFAULTS,
+  HOOK_GROUPS,
+  hookTrigger,
+  type HookDefinition,
+  type HookGroup,
+  type HookInfo,
+  type HookOutcomeKind,
+  type HookScope,
+} from '@howlness/protocol';
+
+/** Hooks grouped by when they run, in the order a session meets them; a hook sits under its first trigger's group. */
+export function groupHooks(hooks: HookInfo[], query = ''): Array<HookGroup & { hooks: HookInfo[] }> {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = hooks.filter((hook) => {
+    if (!words.length) return true;
+    const text = `${hook.name} ${hook.description ?? ''} ${hook.triggers.map((spec) => `${spec.on} ${hookTrigger(spec.on)?.label ?? ''}`).join(' ')} ${hook.actions.join(' ')}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return HOOK_GROUPS
+    .map((group) => ({ ...group, hooks: shown.filter((hook) => groupOf(hook) === group.id) }))
+    .filter((group) => group.hooks.length > 0);
+}
+
+/** The group a hook is listed under; a hook whose triggers are all unknown is listed under Session. */
+export function groupOf(hook: Pick<HookInfo, 'triggers'>): HookGroup['id'] {
+  for (const spec of hook.triggers) {
+    const trigger = hookTrigger(spec.on);
+    if (trigger) return trigger.group;
+  }
+  return 'session';
+}
+
+/** One short line for a hook's scope. */
+export function scopeLine(scope: HookScope): string {
+  const names = [...(scope.repos ?? []), ...(scope.folders ?? []).map((folder) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder)];
+  const list = names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+  if (scope.mode === 'include') return `Only ${list}${scope.noWorkspace ? ' + no workspace' : ''}`;
+  if (scope.mode === 'exclude') return `All but ${list}`;
+  return scope.noWorkspace === false ? 'All workspaces' : 'Everywhere';
+}
+
+/** The chip tone of how a run ended. */
+export function outcomeTone(outcome: HookOutcomeKind): 'ok' | 'warn' | 'err' | 'info' | undefined {
+  switch (outcome) {
+    case 'denied': return 'err';
+    case 'failed': return 'warn';
+    case 'allowed': return 'ok';
+    case 'redo':
+    case 'rewritten':
+    case 'changed':
+    case 'asked': return 'info';
+    default: return undefined;
+  }
+}
+
+export function outcomeLabel(outcome: HookOutcomeKind): string {
+  const labels: Record<HookOutcomeKind, string> = {
+    allowed: 'allowed', denied: 'denied', asked: 'asked you', changed: 'changed it', redo: 'sent back', rewritten: 'rewrote it',
+    noted: 'added a note', acted: 'acted', nothing: 'no change', skipped: 'skipped', failed: 'skipped (failed)',
+  };
+  return labels[outcome];
+}
+
+/** A new hook as the editor starts it: the first trigger, the defaults, nothing else. */
+export function blankHook(): HookDefinition {
+  return {
+    name: '',
+    enabled: true,
+    triggers: [{ on: 'before-tool-call' }],
+    actions: [],
+    scope: { mode: 'all' },
+    prompt: '',
+    model: HOOK_DEFAULTS.model,
+    effort: HOOK_DEFAULTS.effort,
+    contextLimit: HOOK_DEFAULTS.contextLimit,
+    agent: null,
+    tools: HOOK_DEFAULTS.tools,
+    timeoutSec: HOOK_DEFAULTS.timeoutSec,
+    maxRedo: HOOK_DEFAULTS.maxRedo,
+    priority: HOOK_DEFAULTS.priority,
+  };
+}
+
+/** The definition part of a listed hook, for the editor (a plain copy: `$state` proxies cannot be cloned). */
+export function definitionOf(hook: HookInfo): HookDefinition {
+  const { id: _id, path: _path, errors: _errors, lastRun: _last, ...definition } = hook;
+  return JSON.parse(JSON.stringify(definition)) as HookDefinition;
+}
+
+/**
+ * The first message of a brainstorm session. Each box is optional: an empty one is a question the agent must work out
+ * with the user, not a gap to fill with a guess.
+ */
+export function brainstormPrompt(input: { when: string; what: string; extra: string }): string {
+  const part = (label: string, value: string) => (value.trim() ? `**${label}:** ${value.trim()}` : `**${label}:** not sure yet — help me decide.`);
+  return [
+    'I want to create an agentic hook in howlness. Use the agentic-hooks skill.',
+    '',
+    part('When it should run', input.when),
+    part('What it should do', input.what),
+    part('Anything else (limits, examples, where it applies)', input.extra),
+    '',
+    'Ask me what you need to know (one question at a time, with choices where you can), propose the trigger, filters, actions, '
+      + 'scope and prompt, show me the hook file, and when I agree, write it to ~/.howlness/customize/agentic-hooks. '
+      + 'Then link me to it in Configure → Agentic hooks.',
+  ].join('\n');
+}

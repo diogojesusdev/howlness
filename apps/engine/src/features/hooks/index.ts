@@ -8,6 +8,8 @@ import type { EventHub } from '../../ws.js';
 import type { ScopeMemory } from '../../memory.js';
 import { listAgents } from '../../agents.js';
 import { listMcpServers } from '../../mcp.js';
+import { openTarget } from '../../open-target.js';
+import fs from 'node:fs';
 import { HookEngine, inScope, repoOfFolder, type HookEvent } from './engine.js';
 import { HookRunStore, HookStore, hooksDir } from './store.js';
 
@@ -121,6 +123,11 @@ export function registerHooks(server: ApiServer, deps: {
         steps: OPENSPEC_STEPS,
         triggers: HOOK_TRIGGERS.map((trigger) => trigger.id),
       };
+    })
+    .post('/api/hooks/open', async () => {
+      fs.mkdirSync(hooksDir(), { recursive: true });
+      try { await openTarget(hooksDir(), 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
+      return { ok: true };
     })
     .get('/api/hooks/runs/:runId', ({ params }) => {
       const run = runs.get(params.runId);

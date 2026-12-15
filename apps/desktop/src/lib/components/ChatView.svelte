@@ -55,6 +55,7 @@ import UsageChip from './UsageChip.svelte';
 import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
 import SubagentCard from './SubagentCard.svelte';
+import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
@@ -102,6 +103,8 @@ const toggleConfig = (id: string) => {
 const toggleMsg = (id: string) => { openedMsgs = { ...openedMsgs, [id]: !openedMsgs[id] }; layoutTick += 1; };
 /** The one reply whose "what this ran with" panel is open (both of its action rows open the same one). */
 let detailsId = $state<string | null>(null);
+/** Rewritten answers showing what the agent wrote instead (an agentic hook rewrote them). */
+let originalsOpen = $state<Record<string, boolean>>({});
 /** Which action row opened it: the panel hangs off that side, so it stays beside the button that was pressed. */
 let detailsFrom = $state<'top' | 'bottom'>('top');
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -1527,6 +1530,11 @@ const kindLabel = $derived(session && !lead
               <IconButton bare icon="info" label={detailsOpen ? 'Hide what this reply ran with and cost' : 'What this reply ran with, and what it cost'}
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
+              {#if item.original}
+                <IconButton bare icon="eye" label={originalsOpen[item.id] ? 'Show the rewritten answer' : `An agentic hook (${(item.rewrittenBy ?? []).join(', ')}) rewrote this answer: show what the agent wrote`}
+                  class="hl-msg-quote" pressed={!!originalsOpen[item.id]}
+                  onclick={() => (originalsOpen = { ...originalsOpen, [item.id]: !originalsOpen[item.id] })} />
+              {/if}
             {/snippet}
             {#if isQuietReply(item.text)}
               <div class="ws-faint small hl-quiet-reply">Nothing to tell you.</div>
@@ -1545,7 +1553,12 @@ const kindLabel = $derived(session && !lead
                 </button>
               {/if}
               <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
-              <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} />
+              {#if item.original && originalsOpen[item.id]}
+                <div class="ws-faint small hl-original-label"><Icon name="eye" size={11} /> What the agent wrote, before {(item.rewrittenBy ?? ['a hook']).join(', ')} rewrote it</div>
+                <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} />
+              {:else}
+                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} />
+              {/if}
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
                 {@render replyActions('top')}
                 {#if detailsOpen && detailsFrom === 'top'}<MessageDetails {item} from="top" />{/if}
@@ -1614,6 +1627,8 @@ const kindLabel = $derived(session && !lead
                 </div>
               {/if}
             </div>
+          {:else if item.kind === 'hook'}
+            <HookRow {item} />
           {:else if item.kind === 'compaction'}
             <div class="ws-faint small hl-compaction">— context compacted —</div>
           {:else if item.kind === 'error'}
@@ -2055,4 +2070,5 @@ const kindLabel = $derived(session && !lead
   .hl-cancelled-actions { display: flex; gap: 6px; margin-top: 6px; }
   .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ws-bubble-cancelled { opacity: .72; border-style: dashed; }
+  .hl-original-label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 </style>

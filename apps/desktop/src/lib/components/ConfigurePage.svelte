@@ -8,8 +8,10 @@ import CopilotCliList, { type ShippedItem } from './CopilotCliList.svelte';
 import Library, { type LibraryItem } from './Library.svelte';
 import McpServers from './McpServers.svelte';
 import CliTools from './CliTools.svelte';
+import AgenticHooks from './AgenticHooks.svelte';
+import type { SettingsSection } from '@howlness/protocol';
 
-type Section = 'skills' | 'agents' | 'mcp' | 'cli';
+type Section = SettingsSection;
 
 let section = $state<Section>('skills');
 $effect(() => {
@@ -19,10 +21,15 @@ $effect(() => {
   store.configureTarget = null;
   // Only the Copilot CLI lists take a link's entry as their filter; drop it when none is shown, so it cannot linger.
   const focus = store.settingsFocus;
-  if (focus && !(store.backend === 'copilot' && (section === 'skills' || section === 'mcp'))) store.settingsFocus = null;
+  if (focus && section === 'hooks') {
+    hookFocus = focus.name;
+    store.settingsFocus = null;
+  } else if (focus && !(store.backend === 'copilot' && (section === 'skills' || section === 'mcp'))) store.settingsFocus = null;
 });
 /** On the Copilot backend, Skills and MCP show the CLI's own list first, and howlness's own library second. */
 let view = $state<'copilot' | 'howlness'>('copilot');
+/** The hook a settings link named, opened in the editor. */
+let hookFocus = $state<string | null>(null);
 
 const copilot = $derived(store.copilotResources);
 /** `Plugin · name` for an agent file inside an installed Copilot plugin, else null. */
@@ -63,11 +70,12 @@ const ownMcp = $derived(store.mcp.filter((server) => server.origin !== 'copilot'
 const skillTab = $derived(copilotMode && cli ? { count: cli.skills.length + shippedSkills.length, off: cli.skills.filter((r) => !r.enabled).length } : { count: skillItems.length, off: skillItems.filter((item) => item.disabled).length });
 const mcpTab = $derived(copilotMode && cli ? { count: cli.mcp.length, off: cli.mcp.filter((r) => !r.enabled).length } : { count: store.mcp.length, off: store.mcp.filter((server) => !server.enabled).length });
 
-const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug' | 'terminal'; count?: number; off?: number }>>([
+const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug' | 'terminal' | 'zap'; count?: number; off?: number }>>([
   { id: 'skills', label: 'Skills', icon: 'sparkles', ...skillTab },
   { id: 'agents', label: 'Agents', icon: 'bot', count: agentItems.length, off: agentItems.filter((item) => item.disabled).length },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', ...mcpTab },
   { id: 'cli', label: 'CLI tools', icon: 'terminal' },
+  { id: 'hooks', label: 'Agentic hooks', icon: 'zap', ...(store.hooksLoaded ? { count: store.hooks.length, off: store.hooks.filter((hook) => !hook.enabled).length } : {}) },
 ]);
 
 onMount(() => {
@@ -144,6 +152,8 @@ onMount(() => {
       onChanged={() => store.refreshLibrary()} />
   {:else if section === 'cli'}
     <CliTools />
+  {:else if section === 'hooks'}
+    <AgenticHooks focus={hookFocus} />
   {:else}
     {@render viewSwitch()}
     {#if copilotMode && view === 'copilot'}

@@ -46,7 +46,7 @@ const visible = $derived(filtering ? servers.filter((server) => matches(query, s
 const visiblePresets = $derived(filtering ? store.mcpPresets.filter((preset) => matches(query, preset.name, preset.id, preset.description)) : store.mcpPresets);
 const groups = $derived([
   { origin: 'project' as const, label: 'Current Session Workspace', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
-  { origin: 'user' as const, label: 'Your library', note: 'Stored in your howlness data folder and shared by every folder.' },
+  { origin: 'user' as const, label: 'Your library', note: 'Stored in ~/.howlness/customize/mcp.json and shared by every folder.' },
   { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot folder was not found on this machine.' },
 ].map((group) => ({ ...group, items: visible.filter((server) => server.origin === group.origin), total: servers.filter((server) => server.origin === group.origin).length })).filter((group) => group.total > 0));
 

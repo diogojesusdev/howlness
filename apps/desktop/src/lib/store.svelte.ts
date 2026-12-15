@@ -21,6 +21,11 @@ import type {
   Finding,
   HandoffRequest,
   HandoffResult,
+  HookDefinition,
+  HookInfo,
+  HookRunRecord,
+  HookRunSummary,
+  SettingsSection,
   ModelInfo,
   McpPresetInfo,
   McpPresetInstallResult,
@@ -128,9 +133,9 @@ class Store {
   node = $state<NodeStatus | null>(null);
   tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
   /** A Customize tab to show when the page opens (a link or card pointing at it); the page clears it once shown. */
-  configureTarget = $state<'skills' | 'agents' | 'mcp' | 'cli' | null>(null);
+  configureTarget = $state<SettingsSection | null>(null);
   /** Opens Customize on one of its tabs. */
-  openCustomize(section: 'skills' | 'agents' | 'mcp' | 'cli'): void {
+  openCustomize(section: SettingsSection): void {
     this.configureTarget = section;
     this.tab = 'configure';
   }
@@ -138,11 +143,12 @@ class Store {
    * A `howlness:settings` link asking a Capabilities list to show one entry: the list applies it (its filter) and
    * clears it. `nonce` makes two links to the same entry both count.
    */
-  settingsFocus = $state<{ section: 'skills' | 'agents' | 'mcp' | 'cli'; name: string | null; level: 'app' | 'workspace' } | null>(null);
+  settingsFocus = $state<{ section: SettingsSection; name: string | null; level: 'app' | 'workspace' } | null>(null);
   /** Opens the app-wide Customize page, or this workspace's Capabilities tab, on a section and optionally one entry. */
-  openSettings(level: 'app' | 'workspace', section: 'skills' | 'agents' | 'mcp' | 'cli', name: string | null): void {
+  openSettings(level: 'app' | 'workspace', section: SettingsSection, name: string | null): void {
     const scope = this.scopeId ? this.scope(this.scopeId) : null;
-    if (level === 'workspace' && scope && !scope.internal) {
+    // Agentic hooks are app-wide (each hook carries its own scope): a workspace link opens Configure too.
+    if (level === 'workspace' && scope && !scope.internal && section !== 'hooks') {
       this.settingsFocus = { section, name, level };
       this.tab = 'workspace';
       this.scopeSettingsSub = 'capabilities';
@@ -862,6 +868,24 @@ class Store {
       }
       case 'notice': {
         this.toast(event.level, event.text);
+        return;
+      }
+      case 'timeline.item': {
+        // An item changed in place (a hook rewrote an answer) or was added outside a turn's own events (a hook row).
+        if (isSelected) {
+          const at = this.timeline.findIndex((item) => item.id === event.item.id);
+          if (at >= 0) this.timeline = this.timeline.map((item, index) => (index === at ? event.item : item));
+          else this.appendItem(event.item);
+        }
+        return;
+      }
+      case 'hook.notify': {
+        this.toast('info', `${event.hook}: ${event.text}`);
+        this.#notify(event.sessionId, `Agentic hook · ${event.hook}`, event.text);
+        return;
+      }
+      case 'hooks.changed': {
+        if (this.hooksLoaded) void this.loadHooks();
         return;
       }
       case 'message.user': {
@@ -2020,6 +2044,95 @@ class Store {
     }
   }
 
+  // ---------- agentic hooks ----------
+
+  /** The user's agentic hooks (Configure → Agentic hooks), loaded when the tab first opens. */
+  hooks = $state<HookInfo[]>([]);
+  hooksDir = $state('');
+  hooksLoaded = $state(false);
+
+  async loadHooks(): Promise<void> {
+    try {
+      const data = await api.get<{ hooks: HookInfo[]; dir: string }>('/api/hooks');
+      this.hooks = data.hooks;
+      this.hooksDir = data.dir;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      this.hooksLoaded = true;
+    }
+  }
+
+  async saveHook(id: string | null, hook: HookDefinition): Promise<HookInfo> {
+    const saved = await api.post<HookInfo>('/api/hooks', { id, hook });
+    await this.loadHooks();
+    return saved;
+  }
+
+  async setHookEnabled(id: string, enabled: boolean): Promise<void> {
+    const hook = this.hooks.find((item) => item.id === id);
+    if (hook) hook.enabled = enabled;
+    try {
+      await api.post(`/api/hooks/${encodeURIComponent(id)}/enabled`, { enabled });
+    } catch (error) {
+      if (hook) hook.enabled = !enabled;
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async deleteHook(id: string): Promise<void> {
+    await api.del(`/api/hooks/${encodeURIComponent(id)}`);
+    await this.loadHooks();
+  }
+
+  async runHook(id: string): Promise<HookRunSummary[]> {
+    const result = await api.post<{ runs: HookRunSummary[] }>(`/api/hooks/${encodeURIComponent(id)}/run`, {});
+    await this.loadHooks();
+    return result.runs;
+  }
+
+  async hookFile(id: string): Promise<string> {
+    return (await api.get<{ text: string }>(`/api/hooks/${encodeURIComponent(id)}/raw`)).text;
+  }
+
+  async saveHookFile(id: string, text: string): Promise<HookInfo> {
+    const saved = await api.put<HookInfo>(`/api/hooks/${encodeURIComponent(id)}/raw`, { text });
+    await this.loadHooks();
+    return saved;
+  }
+
+  async openHooksFolder(): Promise<void> {
+    try {
+      await api.post('/api/hooks/open', {});
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async hookRun(runId: string): Promise<HookRunRecord> {
+    return api.get<HookRunRecord>(`/api/hooks/runs/${encodeURIComponent(runId)}`);
+  }
+
+  /** A chat with no workspace to work out a hook with the agent; the Workspaces tab opens on it. */
+  async brainstormHook(input: { prompt: string; model: string | null; thinking: string | null; presetId: string | null }): Promise<void> {
+    const scope = await api.post<Scope>('/api/scopes/scratch', {});
+    const model = this.backend === 'copilot' && input.model && !input.model.startsWith('copilot/') ? null : input.model;
+    const session = await api.post<SessionSummary>(`/api/scopes/${scope.id}/sessions`, {
+      prompt: input.prompt,
+      title: 'Agentic hook',
+      presetId: input.presetId,
+      model,
+      thinking: input.thinking,
+      skills: ['agentic-hooks'],
+      mode: this.picks.mode,
+      approvals: this.picks.approvals,
+    });
+    await this.refreshState();
+    this.tab = 'workspace';
+    await this.selectScope(scope.id);
+    await this.selectSession(session.id);
+  }
+
   // ---------- skills & agents ----------
 
   async loadSkills(cwd: string): Promise<void> {
@@ -2332,7 +2445,7 @@ class Store {
 // One store per page even if the dev server serves this module under several URLs (see sharedInstance).
 export const store = sharedInstance('store', () => new Store());
 
-const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'internal', 'review', 'resend']);
+const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'internal', 'review', 'resend', 'hook']);
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
 function clientMessageId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;

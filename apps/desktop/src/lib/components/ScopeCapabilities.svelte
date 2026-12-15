@@ -65,7 +65,7 @@ let query = $state('');
 // A howlness:settings link names the list and the entry it is about: open that list filtered to it, once.
 $effect(() => {
   const focus = store.settingsFocus;
-  if (!focus || focus.level !== 'workspace') return;
+  if (!focus || focus.level !== 'workspace' || focus.section === 'hooks') return;
   section = focus.section;
   query = focus.name ?? '';
   changedOnly = false;

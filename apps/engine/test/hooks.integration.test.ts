@@ -1,0 +1,93 @@
+import net from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { HookDefinition, HookInfo, TimelineItem } from '@howlness/protocol';
+import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
+
+/** Agentic hooks against a real engine and the mock model: saved through the API, run at the triggers sessions fire. */
+let harness: Harness;
+let scopeId = '';
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const hook = (patch: Partial<HookDefinition>): HookDefinition => ({
+  name: 'Hook',
+  enabled: true,
+  triggers: [],
+  actions: [],
+  scope: { mode: 'all' },
+  prompt: '',
+  model: 'auto',
+  effort: 'low',
+  contextLimit: 64_000,
+  tools: 'none',
+  timeoutSec: 60,
+  maxRedo: 2,
+  priority: 0,
+  ...patch,
+});
+
+const save = (definition: HookDefinition) => harness.api<HookInfo>('POST', '/api/hooks', { id: null, hook: definition });
+
+describe('agentic hooks', () => {
+  beforeAll(async () => {
+    harness = await startEngine(await freePort());
+    scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
+  }, 90_000);
+
+  afterAll(() => harness?.stop());
+
+  it('keeps hooks as files in the home folder and refuses an action the trigger does not offer', async () => {
+    const saved = await save(hook({ name: 'No shell', triggers: [{ on: 'before-tool-call', tools: ['bash'] }], actions: ['deny'], reason: 'the shell is off-limits here' }));
+    expect(saved.path).toBe(path.join(harness.dataDir, 'home', 'customize', 'agentic-hooks', 'no-shell.hook.md'));
+    expect(fs.readFileSync(saved.path, 'utf8')).toContain('the shell is off-limits here');
+    await expect(save(hook({ name: 'Bad', triggers: [{ on: 'after-agent-output' }], actions: ['deny'] }))).rejects.toThrow(/not offered/);
+    const listed = await harness.api<{ hooks: HookInfo[] }>('GET', '/api/hooks');
+    expect(listed.hooks.map((item) => item.id)).toEqual(['no-shell']);
+  }, 90_000);
+
+  it('refuses a tool call, tells the agent why, and names the hook in the chat', async () => {
+    const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] run something' });
+    const row = await waitForItem(harness, session.id, (item) => item.kind === 'hook', 45_000) as Extract<TimelineItem, { kind: 'hook' }>;
+    expect(row.trigger).toBe('before-tool-call');
+    expect(row.runs[0]).toMatchObject({ name: 'No shell', outcome: 'denied' });
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false, 45_000);
+    expect(tool.kind === 'tool' && tool.resultText).toContain('the shell is off-limits here');
+    const run = await harness.api<{ hookId: string; decision: { decision: string } }>('GET', `/api/hooks/runs/${row.runs[0]!.runId}`);
+    expect(run).toMatchObject({ hookId: 'no-shell', decision: { decision: 'deny' } });
+  }, 90_000);
+
+  it('stops a message before the agent sees it, and switching the hook off lets it through', async () => {
+    const saved = await save(hook({ name: 'No secrets', triggers: [{ on: 'user-prompt', textMatches: '(?i)password' }], actions: ['deny'], reason: 'it names a password' }));
+    const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'My password is hunter2' });
+    const error = await waitForItem(harness, session.id, (item) => item.kind === 'error', 45_000);
+    expect(error.kind === 'error' && error.text).toContain('it names a password');
+    const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(chat.items.some((item) => item.kind === 'assistant')).toBe(false);
+
+    await harness.api('POST', `/api/hooks/${saved.id}/enabled`, { enabled: false });
+    const next = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'My password is hunter2' });
+    await waitForItem(harness, next.id, (item) => item.kind === 'assistant', 45_000);
+  }, 90_000);
+
+  it('skips a hook that is out of scope', async () => {
+    await harness.api('DELETE', '/api/hooks/no-shell');
+    await save(hook({ name: 'Elsewhere', triggers: [{ on: 'before-tool-call', tools: ['bash'] }], actions: ['deny'], reason: 'nope', scope: { mode: 'include', folders: [path.join(harness.dataDir, 'not-this-one')] } }));
+    const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] run something' });
+    // Not refused by the hook: the call goes on to the approval policy, which asks the user.
+    await waitForItem(harness, session.id, (item) => item.kind === 'approval', 45_000);
+    const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+    expect(chat.items.some((item) => item.kind === 'hook')).toBe(false);
+  }, 90_000);
+});

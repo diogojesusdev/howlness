@@ -26,6 +26,10 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
   or installed from GitHub), and stdio or HTTP MCP servers in the Copilot `mcpServers` format, with a trust step for a
   project's `.mcp.json`.
 - **Per-session control** — model, reasoning effort, context size and skills, with USD cost per session and per workspace.
+- **Agentic hooks** — your own prompts or commands at moments of a session (a tool call, the final answer, a commit, a
+  budget, a schedule…) that may allow, deny, rewrite, send the agent back or act; scoped to repos or folders, fail-open,
+  and visible in the chat as one row per trigger. Brainstorm one with an agent in **Configure → Agentic hooks**
+  ([design](docs/AGENTIC-HOOKS.md)). Your hooks, agents, skills and MCP servers live in `~/.howlness/customize`.
 
 ![A tool call waiting for approval](docs/images/approvals.png)
 
