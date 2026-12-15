@@ -78,7 +78,8 @@ export interface HookEvent {
 
 /** What the hooks that ran decided, merged in priority order. */
 export interface HookResult {
-  deny?: { reason: string; hooks: string[] };
+  /** `ids` are the refusing hooks' ids, for the links that switch them off. */
+  deny?: { reason: string; hooks: string[]; ids?: string[] };
   allow?: boolean;
   ask?: boolean;
   args?: Record<string, unknown>;
@@ -94,6 +95,21 @@ export interface HookResult {
 }
 
 export const emptyResult = (): HookResult => ({ context: [], drop: [], rewrittenBy: [], runs: [] });
+
+/**
+ * A refusal as the agent reads it: the hook's reason, then where the user can switch the hook off, as howlness
+ * settings links the agent can pass on when it cannot go on without the refused step.
+ */
+export function hookDenyText(deny: NonNullable<HookResult['deny']>): string {
+  const ids = [...new Set(deny.ids ?? [])];
+  if (!ids.length) return deny.reason;
+  const links = ids.map((id, index) => {
+    const name = deny.hooks[deny.hooks.length - ids.length + index] ?? id;
+    const ref = encodeURIComponent(id);
+    return `"${name}": [Configure → Agentic hooks](howlness:settings/app/hooks/${ref}) (everywhere) or [Workspace settings → Agentic hooks](howlness:settings/workspace/hooks/${ref}) (this workspace only)`;
+  });
+  return `${deny.reason}\n(An agentic hook stopped this. If the user wants it done anyway, they can switch the hook off: ${links.join('; ')}.)`;
+}
 
 /** What the hooks need from the rest of the engine. Every call is best-effort: a failure only fails that hook. */
 export interface HookHost {
@@ -594,7 +610,7 @@ export class HookEngine {
 
     if (kind === 'deny' && allowed.has('deny')) {
       const reason = pick('reason') || `The ${label} hook refused it.`;
-      result.deny = { reason: `${label}: ${reason}`, hooks: [...(result.deny?.hooks ?? []), label] };
+      result.deny = { reason: `${label}: ${reason}`, hooks: [...(result.deny?.hooks ?? []), label], ids: [...(result.deny?.ids ?? []), hook.id] };
       record.actions.push('deny');
       set('denied', reason);
       return;

@@ -145,7 +145,7 @@ import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
 import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
-import { emptyResult, gitActionOf, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
+import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
 import type { HookInfo, HookRunSummary, HookTriggerId } from '@howlness/protocol';
 import {
   effortFromThinking,
@@ -956,7 +956,7 @@ export class SessionHost {
    * The hooks before a tool runs: `before-tool-call`, and `git-before-commit` / `git-before-push` when the shell runs
    * those. A refusal comes back as its reason; a note the hooks leave is handed to the agent.
    */
-  async #hooksBeforeTool(live: LiveSession, name: string, args: Record<string, unknown>): Promise<{ deny?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> }> {
+  async #hooksBeforeTool(live: LiveSession, name: string, args: Record<string, unknown>): Promise<{ deny?: string; denyReason?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> }> {
     if (!this.#hooks) return {};
     const tool = this.#hookTool(name, args);
     const text = `${tool.command ?? ''}\n${JSON.stringify(args)}`;
@@ -965,10 +965,14 @@ export class SessionHost {
     if (!results[0]!.deny && (git === 'commit' || git === 'push')) {
       results.push(await this.#fireHooks(live.record, { trigger: git === 'commit' ? 'git-before-commit' : 'git-before-push', tool, text }));
     }
-    const out: { deny?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> } = {};
+    // `deny` is what the agent reads (with where to switch the hook off); `denyReason` is the plain reason.
+    const out: { deny?: string; denyReason?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> } = {};
     for (const result of results) {
       this.#hookNotes(live, result.context);
-      if (result.deny && !out.deny) out.deny = result.deny.reason;
+      if (result.deny && !out.deny) {
+        out.deny = hookDenyText(result.deny);
+        out.denyReason = result.deny.reason;
+      }
       if (result.ask) out.ask = true;
       if (result.allow) out.allow = true;
       if (result.args) out.args = { ...(out.args ?? {}), ...result.args };
@@ -4358,9 +4362,9 @@ export class SessionHost {
     if (hooked.deny || hooked.args) {
       // ACP can only allow or reject: a hook that changes the call refuses it and hands the corrected call over once
       // the CLI has ended the turn (it ends a turn after a refusal), so the agent makes it again (AGENTIC-HOOKS.md §1.1).
-      const reason = hooked.deny ?? `an agentic hook wants this call made with these arguments instead: ${JSON.stringify(hooked.args)}`;
+      const reason = hooked.denyReason ?? `an agentic hook wants this call made with these arguments instead: ${JSON.stringify(hooked.args)}`;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
-      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`);
+      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${hooked.deny ?? reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`);
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: `Agentic hook: ${reason}` });
       return 'deny';
     }
@@ -5274,7 +5278,7 @@ export class SessionHost {
     }
     if (this.#hooks?.any('subagent-start', parent.record.scopeId)) {
       const hooked = await this.#fireHooks(parent.record, { trigger: 'subagent-start', subagent: { name, task: request.task }, text: request.task });
-      if (hooked.deny) return { childId: '', ok: false, text: `Not started: an agentic hook refused this sub-agent. ${hooked.deny.reason}` };
+      if (hooked.deny) return { childId: '', ok: false, text: `Not started: an agentic hook refused this sub-agent. ${hookDenyText(hooked.deny)}` };
       if (hooked.context.length) request = { ...request, task: `${request.task}\n\n${hookNoteText(hooked.context)}` };
     }
     this.#spawning.set(parent.record.id, spawning + 1);

@@ -6,22 +6,26 @@ import { setScopeCapability } from '../src/capability-scope.js';
 import { tempDir } from './helpers/tmp.js';
 import { parseHook, serializeHook } from '../src/features/hooks/format.js';
 import { HookRunStore, HookStore, hooksDir } from '../src/features/hooks/store.js';
-import { gitActionOf, HookEngine, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
+import { gitActionOf, HookEngine, hookDenyText, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
 import { HookScheduler } from '../src/features/hooks/index.js';
 
 let root = '';
-const saved = { data: process.env.HOWLNESS_DATA_DIR, home: process.env.HOWLNESS_HOME };
+const saved = { data: process.env.HOWLNESS_DATA_DIR, home: process.env.HOWLNESS_HOME, shipped: process.env.HOWLNESS_SHIPPED_HOOKS };
 
 beforeEach(() => {
   root = tempDir('hooks-');
   process.env.HOWLNESS_DATA_DIR = path.join(root, 'data');
   delete process.env.HOWLNESS_HOME;
+  // The shipped hooks start on; tests about the user's own hooks keep them out of the way.
+  process.env.HOWLNESS_SHIPPED_HOOKS = 'off';
 });
 
 afterEach(() => {
   if (saved.data === undefined) delete process.env.HOWLNESS_DATA_DIR;
   else process.env.HOWLNESS_DATA_DIR = saved.data;
   if (saved.home !== undefined) process.env.HOWLNESS_HOME = saved.home;
+  if (saved.shipped === undefined) delete process.env.HOWLNESS_SHIPPED_HOOKS;
+  else process.env.HOWLNESS_SHIPPED_HOOKS = saved.shipped;
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -174,7 +178,12 @@ describe('hook engine', () => {
     const { engine, host: h } = engineWith([base()]);
     const result = await engine.fire(toolEvent('bash', { command: 'ls' }));
     expect(result.deny?.reason).toBe('Guard: no shell here');
-    expect(h.recorded).toHaveLength(1);
+    // The agent's copy says how the user can switch the hook off, everywhere or in this workspace only.
+    const text = hookDenyText(result.deny!);
+    expect(text).toContain('Guard: no shell here');
+    expect(text).toContain('[Configure → Agentic hooks](howlness:settings/app/hooks/guard)');
+    expect(text).toContain('[Workspace settings → Agentic hooks](howlness:settings/workspace/hooks/guard)');
+    expect(hookDenyText({ reason: 'a reminder', hooks: ['Guard'] })).toBe('a reminder');
     expect(h.recorded[0]![0]).toMatchObject({ name: 'Guard', outcome: 'denied' });
     expect((await engine.fire(toolEvent('read', { path: 'a.ts' }))).deny).toBeUndefined();
   });
@@ -402,12 +411,16 @@ describe('hook run modes', () => {
 });
 
 describe('shipped hooks', () => {
-  it('lists them off, and a user copy replaces the shipped one', () => {
+  it('lists them on, remembers one switched off, and a user copy replaces the shipped one', () => {
+    delete process.env.HOWLNESS_SHIPPED_HOOKS;
     const store = new HookStore();
     const shipped = store.list().filter((hook) => hook.origin === 'builtin');
-    expect(shipped.length).toBe(12);
-    expect(shipped.every((hook) => !hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
+    expect(shipped.length).toBe(11);
+    expect(shipped.some((hook) => hook.id === 'notify-long-turn')).toBe(false);
+    expect(shipped.every((hook) => hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
     const id = shipped[0]!.id;
+    expect(store.setEnabled(id, false, 'builtin').enabled).toBe(false);
+    expect(new HookStore().list().find((hook) => hook.id === id && hook.origin === 'builtin')?.enabled).toBe(false);
     expect(store.setEnabled(id, true, 'builtin').enabled).toBe(true);
     const copy = store.copyBuiltin(id);
     expect(copy).toMatchObject({ id, origin: 'user', overrides: true, enabled: true });

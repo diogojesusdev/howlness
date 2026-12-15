@@ -151,7 +151,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <div class="ws-faint small hk-loading"><Spinner size={11} /> Reading your hooks…</div>
     {:else if origin === 'builtin'}
       <p class="ws-faint small hk-origin">
-        Hooks that ship with howlness. They start <strong>off</strong>; switch one on here, or per workspace in Workspace settings → Capabilities.
+        Hooks that ship with howlness. They start <strong>on</strong>; switch one off here, or per workspace in Workspace settings → Capabilities.
         Open one to read exactly what it does, or <strong>Copy to my hooks</strong> to change it: your copy replaces the shipped one.
       </p>
       {#if shippedGroups.length === 0}

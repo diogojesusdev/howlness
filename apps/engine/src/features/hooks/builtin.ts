@@ -1,6 +1,6 @@
 import { HOOK_DEFAULTS, hookVarToken as v, validateHook, type HookDefinition, type HookInfo, type HookTag } from '@howlness/protocol';
 
-/** A shipped hook: a hook definition plus its id and who it is for. Every one starts off. */
+/** A shipped hook: a hook definition plus its id and who it is for. Every one starts on. */
 interface Shipped extends Partial<HookDefinition> {
   id: string;
   name: string;
@@ -11,8 +11,8 @@ interface Shipped extends Partial<HookDefinition> {
 }
 
 /**
- * The hooks howlness ships (docs/AGENTIC-HOOKS.md §9.6). They are listed under Configure → Hooks → Howlness, all off
- * until the user switches one on; a user hook with the same id replaces the shipped one.
+ * The hooks howlness ships (docs/AGENTIC-HOOKS.md §9.6). They are listed under Configure → Hooks → Howlness, all on
+ * until the user switches one off; a user hook with the same id replaces the shipped one.
  */
 const SHIPPED: Shipped[] = [
   {
@@ -98,16 +98,6 @@ const SHIPPED: Shipped[] = [
     ].join('\n'),
   },
   {
-    id: 'notify-long-turn',
-    name: 'Notify when a long turn ends',
-    tag: 'any session',
-    description: 'If the turn took over 5 minutes, a desktop notification.',
-    triggers: [{ on: 'after-agent-output', minTurnMinutes: 5 }],
-    actions: ['notify'],
-    runAs: 'inline',
-    notify: `${v('session.title')} finished after ${v('turn.minutes')} min.`,
-  },
-  {
     id: 'review-diff-before-commit',
     name: 'Review the diff before commit',
     tag: 'coding',
@@ -182,11 +172,18 @@ const definitionOf = (item: Shipped): HookDefinition => {
   };
 };
 
-/** The shipped hooks as Configure lists them, with whether each is on (`enabled` by id; off when unset). */
+/**
+ * Whether a shipped hook the user never switched is on: yes, unless `HOWLNESS_SHIPPED_HOOKS=off` (test engines set it,
+ * so a shipped hook never joins a test that did not ask for it).
+ */
+export const shippedHooksOnByDefault = (): boolean => process.env.HOWLNESS_SHIPPED_HOOKS?.trim().toLowerCase() !== 'off';
+
+/** The shipped hooks as Configure lists them, with whether each is on (`enabled` by id; the default when unset). */
 export function builtinHooks(enabled: Record<string, boolean> = {}): HookInfo[] {
+  const fallback = shippedHooksOnByDefault();
   return SHIPPED.map((item) => {
     const hook = definitionOf(item);
-    return { ...hook, enabled: enabled[item.id] === true, id: item.id, path: '', errors: validateHook(hook), origin: 'builtin' as const, tag: item.tag };
+    return { ...hook, enabled: enabled[item.id] ?? fallback, id: item.id, path: '', errors: validateHook(hook), origin: 'builtin' as const, tag: item.tag };
   });
 }
 

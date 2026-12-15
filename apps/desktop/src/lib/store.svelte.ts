@@ -148,8 +148,7 @@ class Store {
   /** Opens the app-wide Customize page, or this workspace's Capabilities tab, on a section and optionally one entry. */
   openSettings(level: 'app' | 'workspace', section: SettingsSection, name: string | null): void {
     const scope = this.scopeId ? this.scope(this.scopeId) : null;
-    // Agentic hooks are app-wide (each hook carries its own scope): a workspace link opens Configure too.
-    if (level === 'workspace' && scope && !scope.internal && section !== 'hooks') {
+    if (level === 'workspace' && scope && !scope.internal) {
       this.settingsFocus = { section, name, level };
       this.tab = 'workspace';
       this.scopeSettingsSub = 'capabilities';

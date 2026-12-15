@@ -60,6 +60,7 @@ export default defineConfig({
         HOWLNESS_PORT: String(enginePort),
         HOWLNESS_TOKEN: token,
         HOWLNESS_DATA_DIR: process.env.E2E_DATA_DIR ?? path.join(runDir, 'data'),
+        HOWLNESS_SHIPPED_HOOKS: 'off',
         // A fake gh CLI: no test reaches GitHub. The Reviews spec moves the head through this file.
         HOWLNESS_GH_STUB: path.join(root, 'apps', 'engine', 'test', 'helpers', 'fake-gh.mjs'),
         FAKE_GH_HEAD_FILE: path.join(path.dirname(workspace), 'fake-gh-head.txt'),

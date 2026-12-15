@@ -50,6 +50,8 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
       HOWLNESS_PORT: String(port),
       HOWLNESS_TOKEN: TOKEN,
       HOWLNESS_DATA_DIR: dataDir,
+      // The hooks howlness ships start on; a test engine runs without them unless a test asks.
+      HOWLNESS_SHIPPED_HOOKS: 'off',
       ...options.env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

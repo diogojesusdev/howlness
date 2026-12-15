@@ -373,7 +373,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           </ResourceItem>
         {/each}
       </div>
-      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start off.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
+      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start on.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {:else if cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
     {:else if filtering}

@@ -304,8 +304,8 @@ The editor guides the user from what they want to the settings, instead of start
 
 1. **Recipes.** Next to the brainstorm composer, a gallery of starting points taken from §6 (Secret guard, Format
    before commit, Remind after edits, Spec check before answering, Notify on long turns…). A recipe opens the editor
-   prefilled and installs nothing until the user saves. (Superseded by §9.9: howlness now ships twelve hooks, all
-   off.)
+   prefilled and installs nothing until the user saves. (Superseded by §9.9: howlness now ships eleven hooks, on by
+   default.)
 2. **A sentence, not a form.** The editor has three steps:
    - **When:** the trigger and its filters.
    - **Check:** the run mode cards with cost and delay, then the prompt or fixed texts.
@@ -381,13 +381,20 @@ Decided with the user while building, and different from §9.1–§9.8:
   | `session` | Full check | Unchanged |
 
   The lint rejects `wait: no` with a blocking action, and a `self-check` mode with a blocking action.
-- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Twelve hooks in `apps/engine/src/features/hooks/builtin.ts`,
-  every one **off** until the user turns it on: `secret-guard`, `no-force-push`, `run-tests-after-edits`,
-  `keep-tasks-ticked`, `verify-before-done`, `answer-matches-the-spec`, `notify-long-turn`, `review-diff-before-commit`,
+- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Eleven hooks in `apps/engine/src/features/hooks/builtin.ts`,
+  every one **on** until the user turns it off: `secret-guard`, `no-force-push`, `run-tests-after-edits`,
+  `keep-tasks-ticked`, `verify-before-done`, `answer-matches-the-spec`, `review-diff-before-commit`,
   `validate-the-change`, `dont-archive-unverified`, `context-almost-full`, `budget-warning`. Each carries a tag (any
   session, coding, OpenSpec). They are the `builtin` origin: read-only, listed under **Howlness** in Configure → Hooks,
-  and switched on or off there (the switch is kept in the data folder). **Copy to my hooks** writes a user file with the
+  and switched on or off there (the switch is kept in the data folder, `builtin-hooks.json`). **Copy to my hooks** writes a user file with the
   same id, and the user's copy replaces the shipped one (the shipped row says "your copy runs").
+  `HOWLNESS_SHIPPED_HOOKS=off` makes them start off instead; the test harnesses set it so the shipped hooks never
+  fire in tests.
+- **A refusal says where to switch the hook off.** The agent's copy of a hook's refusal (the tool result on PI and
+  Copilot, a refused sub-agent, a refused OpenSpec step) ends with two links: `howlness:settings/app/hooks/<id>`
+  (Configure, everywhere) and `howlness:settings/workspace/hooks/<id>` (Workspace settings → Capabilities, this
+  workspace only), built by `hookDenyText()`. The chat's hook row shows the same two places as buttons under each hook
+  that refused something (not for a dry run).
 - **Every value, always.** The hook model always gets every value of the trigger plus the session references in one
   values block, whether or not the prompt names them. `⟦hookvar:name⟧` (the editor's insert buttons) and `{{name}}` both
   fill in a value in place.

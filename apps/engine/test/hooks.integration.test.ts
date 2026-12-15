@@ -55,7 +55,7 @@ describe('agentic hooks', () => {
     await expect(save(hook({ name: 'Bad', triggers: [{ on: 'after-agent-output' }], actions: ['deny'] }))).rejects.toThrow(/not offered/);
     const listed = await harness.api<{ hooks: HookInfo[] }>('GET', '/api/hooks');
     expect(listed.hooks.filter((item) => item.origin !== 'builtin').map((item) => item.id)).toEqual(['no-shell']);
-    // The shipped hooks are listed next to the user's, and every one starts off.
+    // The shipped hooks are listed next to the user's; a test engine runs with them off (HOWLNESS_SHIPPED_HOOKS).
     const shipped = listed.hooks.filter((item) => item.origin === 'builtin');
     expect(shipped.length).toBeGreaterThan(0);
     expect(shipped.every((item) => !item.enabled)).toBe(true);
@@ -68,6 +68,7 @@ describe('agentic hooks', () => {
     expect(row.runs[0]).toMatchObject({ name: 'No shell', outcome: 'denied' });
     const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false, 45_000);
     expect(tool.kind === 'tool' && tool.resultText).toContain('the shell is off-limits here');
+    expect(tool.kind === 'tool' && tool.resultText).toContain('howlness:settings/workspace/hooks/no-shell');
     const run = await harness.api<{ hookId: string; decision: { decision: string } }>('GET', `/api/hooks/runs/${row.runs[0]!.runId}`);
     expect(run).toMatchObject({ hookId: 'no-shell', decision: { decision: 'deny' } });
   }, 90_000);

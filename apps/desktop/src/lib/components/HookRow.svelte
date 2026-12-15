@@ -5,6 +5,8 @@ import { outcomeLabel, outcomeTone } from '../hooks';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import HookRunDialog from './HookRunDialog.svelte';
+import Button from '../ui/Button.svelte';
+import { store } from '../store.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'hook' }> } = $props();
 let open = $state<string | null>(null);
@@ -40,6 +42,9 @@ const runTitle = (run: HookRunSummary): string => [
   [run.runAs ? hookRunMode(run.runAs)?.label : '', run.waited === false ? 'ran in the background' : run.waited ? 'the session waited' : ''].filter(Boolean).join(' · '),
   'Open this run',
 ].filter(Boolean).join('\n');
+/** Hooks that refused something for real (a dry run only reports): where to switch each off if the user wants it done anyway. */
+const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'running' && run.outcome === 'denied' && !run.dry
+  && all.findIndex((other) => other.hookId === run.hookId) === index));
 </script>
 
 <!-- One quiet line per trigger that ran hooks: the trigger, then each hook by name and what it did; a click opens the run. -->
@@ -63,7 +68,15 @@ const runTitle = (run: HookRunSummary): string => [
     </span>
   {/if}
 </div>
-
+{#each refusers as run (run.hookId)}
+  <div class="hk-off" role="note">
+    <span>“{run.name}” stopped this. To let it through, switch the hook off:</span>
+    <Button size="sm" icon="settings" title="Configure → Agentic hooks: switch it off for every workspace"
+      onclick={() => store.openSettings('app', 'hooks', run.hookId)}>Everywhere</Button>
+    <Button size="sm" icon="settings" title="Workspace settings → Capabilities → Agentic hooks: switch it off here only"
+      onclick={() => store.openSettings('workspace', 'hooks', run.hookId)}>In this workspace</Button>
+  </div>
+{/each}
 {#if open}<HookRunDialog runId={open} onClose={() => (open = null)} />{/if}
 
 <style>
@@ -81,4 +94,5 @@ const runTitle = (run: HookRunSummary): string => [
   .tone-warn .hk-run-outcome { color: var(--warn); }
   .tone-ok .hk-run-outcome { color: var(--ok); }
   .tone-info .hk-run-outcome { color: var(--info); }
+  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 4px 17px; font-size: 11.5px; color: var(--muted); }
 </style>
