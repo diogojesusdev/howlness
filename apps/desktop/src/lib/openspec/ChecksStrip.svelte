@@ -209,7 +209,9 @@ async function run() {
                 label={`Open what ${check.name} produced`}
                 title={`Read what ${check.name} produced: its review file, or its session's answer when it wrote none. Quote a line range or the whole thing into your next message.`}
                 onclick={() => (reading = check.name)} />
-              <Button size="sm" class="ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`} onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</Button>
+              <IconButton quiet icon="rotate-cw" size="sm" class="ws-check-last"
+                label={`Open the latest ${check.name} session`} title={`Open the latest ${check.name} session`}
+                onclick={() => void store.openSession(scopeId, lastSession(check)!)} />
             {/if}
             {#if check.running}
               {#if cancel?.name === check.name}
@@ -222,13 +224,17 @@ async function run() {
                   {/if}
                 </span>
               {:else}
-                <Button size="sm" class="ws-check-cancel-btn" title={`Cancel ${check.name}: stop it and delete its session`} aria-label={`Cancel ${check.name}`} onclick={() => (cancel = { name: check.name, busy: false })}>✕</Button>
+                <IconButton quiet icon="x" size="sm" class="ws-check-cancel-btn"
+                  label={`Cancel ${check.name}`} title={`Cancel ${check.name}: stop it and delete its session`}
+                  onclick={() => (cancel = { name: check.name, busy: false })} />
               {/if}
             {/if}
             {#if report.checks.length > 1}
               <span class="ws-check-move" role="group" aria-label={`Order of ${check.name}`}>
-                <Button size="sm" disabled={index === 0} title={`Run ${check.name} earlier`} aria-label={`Move ${check.name} up`} onclick={() => void move(check.name, -1)}>▲</Button>
-                <Button size="sm" disabled={index === report.checks.length - 1} title={`Run ${check.name} later`} aria-label={`Move ${check.name} down`} onclick={() => void move(check.name, 1)}>▼</Button>
+                <IconButton quiet icon="chevron-up" size="sm" disabled={index === 0}
+                  label={`Move ${check.name} up`} title={`Run ${check.name} earlier`} onclick={() => void move(check.name, -1)} />
+                <IconButton quiet icon="chevron-down" size="sm" disabled={index === report.checks.length - 1}
+                  label={`Move ${check.name} down`} title={`Run ${check.name} later`} onclick={() => void move(check.name, 1)} />
               </span>
             {/if}
           </div>
