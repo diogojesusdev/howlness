@@ -24,7 +24,6 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { launchedSessions, leadRole, parentOf, recoveryLabel, stageSessionTitle, subagentsOf, workerTitle } from '../orchestration';
-import { pulseDelay } from '../pulse';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
@@ -1332,7 +1331,6 @@ const kindLabel = $derived(session && !lead
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
           <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
         {/if}
-        {#if running}<Chip variant="tag" title="Working"><span class="hl-dot run" style={`--run-delay: ${pulseDelay(session?.id ?? '')}`}></span> working</Chip>{/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         {#if session.state === 'interrupted' && session.stoppedBy !== 'apply-now'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
