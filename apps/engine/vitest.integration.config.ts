@@ -8,7 +8,7 @@ export default defineConfig({
     include: ['test/**/*.integration.test.ts'],
     exclude: ['**/node_modules/**', '**/ui-browser.integration.test.ts', '**/ui-agent.integration.test.ts'],
     environment: 'node',
-    setupFiles: ['test/helpers/no-copilot-home.ts'],
+    setupFiles: ['test/helpers/no-real-home.ts'],
     testTimeout: 90_000,
     hookTimeout: 90_000,
     fileParallelism: true,
