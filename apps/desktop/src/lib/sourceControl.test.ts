@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
-import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, userLabel } from './sourceControl';
+import { discussPrompt, handoffPrompt, nextAction, rewriteRequest, sortComments, sourceColumns, sourceWarnings, userLabel } from './sourceControl';
 
 const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
   sessionId: 's1', path: 'C:/wt/feature', branch: 'howl/feature', upstream: 'origin/howl/feature', defaultBranch: 'main',
@@ -8,6 +8,28 @@ const repo = (over: Partial<ScopeGitRepo> = {}): ScopeGitRepo => ({
 });
 const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 4, title: 'T', url: 'u', draft: false, state: 'OPEN', checks: { passing: 3, failing: 0, pending: 0 }, review: null, ...over,
+});
+
+describe('workspace source control warnings', () => {
+  it('shows each kind once across checkouts and ignores closed PRs and unreadable checkouts', () => {
+    const blocked = pr({ hasOpenComments: true, checks: { passing: 0, failing: 1, pending: 0 } });
+    const working = repo({ changed: 2, ahead: 1, pr: blocked });
+    expect(sourceWarnings(sourceColumns('scope', [working, { ...working, sessionId: 's2' }], null)).map((item) => item.icon))
+      .toEqual(['message-square', 'circle-x', 'circle-dot', 'arrow-up']);
+    expect(sourceWarnings(sourceColumns('scope', [
+      repo({ pr: { ...blocked, state: 'MERGED' }, unpublished: true, repo: null }),
+      repo({ sessionId: 's2', changed: 1, ahead: 1, error: 'unreadable' }),
+    ], null))).toEqual([]);
+  });
+
+  it('includes an associated PR that has no local checkout and a specs checkout with local changes', () => {
+    const changePr = pr({ hasOpenComments: true, approvers: [{ login: 'alex' }] });
+    const columns = sourceColumns('scope', [repo({ sessionId: null, changed: 1 })], [{
+      name: 'code repo', self: false, scopeId: null, dir: null, repo: null, note: 'No worktree', pr: changePr,
+    }]);
+    expect(columns.map((column) => column.pr)).toEqual([null, changePr]);
+    expect(sourceWarnings(columns).map((item) => item.icon)).toEqual(['message-square', 'circle-dot']);
+  });
 });
 
 describe('what to do next in a checkout', () => {

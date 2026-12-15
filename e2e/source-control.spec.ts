@@ -47,7 +47,8 @@ test('source control shows inline code, remembers folds, and explains AI actions
     sessionId: null, path: process.env.E2E_WORKSPACE!, branch: 'feature/pricing-timeout', upstream: 'origin/feature/pricing-timeout',
     defaultBranch: 'main', ahead: 0, behind: 0, changed: 3, detached: false, unpublished: false,
     host: 'github.com', repo: 'example/pricing',
-    pr: { number: 130, title: 'Keep pricing responsive', url: 'https://github.com/example/pricing/pull/130', state: 'OPEN', draft: false },
+    pr: { number: 130, title: 'Keep pricing responsive', url: 'https://github.com/example/pricing/pull/130', state: 'OPEN', draft: false,
+      hasOpenComments: true, checks: { passing: 3, failing: 1, pending: 0 }, approvers: [{ login: 'alex' }, { login: 'sam', name: 'Sam' }] },
   };
   const comments: PrComments = {
     pr: { ...repo.pr!, host: 'github.com', repo: 'example/pricing', author: 'developer' }, viewer: 'developer', complete: true,
@@ -68,7 +69,16 @@ test('source control shows inline code, remembers folds, and explains AI actions
     { path: 'legacy/pricing.xml', status: 'D', staged: false, untracked: false, added: 0, removed: 8 },
   ] } }));
   await page.goto('/');
-  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control', exact: true }).click();
+  const source = page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control', exact: true });
+  await expect(source).toHaveAccessibleDescription('Open review comments, Failing CI checks, Uncommitted changes');
+  await expect(source.getByTitle('Open review comments')).toHaveCount(1);
+  await capture(page, 'source-alerts');
+  await source.focus();
+  await page.keyboard.press('Enter');
+  const approvals = page.getByRole('group', { name: 'Approvals for PR #130' });
+  await expect(approvals.getByText('2 approvals', { exact: true })).toBeVisible();
+  await expect(approvals.getByRole('list', { name: 'Approved by' })).toContainText('@alex');
+  await expect(approvals.getByRole('list', { name: 'Approved by' })).toContainText('Sam');
   await expect(page.locator('.ucs-item')).toHaveCount(3);
   const colors = await page.locator('.ucs-name').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
   expect(new Set(colors).size).toBe(3);
@@ -143,4 +153,57 @@ test('source control shows inline code, remembers folds, and explains AI actions
   await expect(review.locator('.hl-prc-ai')).toHaveCount(0);
   await capture(page, 'review-empty');
   expect(problems.filter((problem) => !/503/.test(problem))).toEqual([]);
+});
+
+test('source control combines warnings across checkouts and updates them on refresh', async ({ page }) => {
+  const response = await fetch(`${engine}/api/scopes`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ kind: 'folder', path: process.env.E2E_WORKSPACE }),
+  });
+  expect(response.ok).toBeTruthy();
+  const { id } = await response.json() as { id: string };
+  await page.addInitScript(({ id, port, token }) => {
+    localStorage.setItem('howlness.scope', id);
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+  }, { id, port: Number(process.env.E2E_ENGINE_PORT ?? 8796), token });
+  const first: ScopeGitRepo = {
+    sessionId: null, path: process.env.E2E_WORKSPACE!, branch: 'feature/pricing', upstream: 'origin/feature/pricing',
+    defaultBranch: 'main', ahead: 1, behind: 0, changed: 1, detached: false, unpublished: false,
+    host: 'github.com', repo: 'example/pricing',
+    pr: { number: 130, title: 'Pricing updates', url: 'https://github.com/example/pricing/pull/130', state: 'OPEN', draft: false,
+      hasOpenComments: true, checks: { passing: 1, failing: 1, pending: 0 }, approvers: [] },
+  };
+  const second: ScopeGitRepo = {
+    ...first, sessionId: 'worktree', branch: 'feature/report', repo: 'example/reports',
+    pr: { ...first.pr!, number: 78, url: 'https://github.com/example/reports/pull/78', approvers: [{ login: 'jules' }] },
+  };
+  let needsAttention = true;
+  await page.route((url) => url.pathname === `/api/scopes/${id}/git`, (route) => route.fulfill({
+    json: { repos: [first, second].map((repo) => needsAttention ? repo : {
+      ...repo, ahead: 0, changed: 0, pr: { ...repo.pr!, hasOpenComments: false, checks: { passing: 2, failing: 0, pending: 0 } },
+    }) },
+  }));
+  await page.route('**/git/comments?*', (route) => {
+    const repo = new URL(route.request().url()).searchParams.get('checkout') === 'clone' ? first : second;
+    return route.fulfill({ json: { pr: { ...repo.pr, host: repo.host, repo: repo.repo }, items: needsAttention ? [item(1)] : [], complete: true } });
+  });
+  await page.route('**/git/files?*', (route) => route.fulfill({ json: { files: [] } }));
+  await page.goto('/');
+  const source = page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control', exact: true });
+  await expect(source).toHaveAccessibleDescription('Open review comments, Failing CI checks, Uncommitted changes, Unpushed changes');
+  for (const label of ['Open review comments', 'Failing CI checks', 'Uncommitted changes', 'Unpushed changes']) {
+    await expect(source.getByTitle(label)).toHaveCount(1);
+  }
+  await source.click();
+  await expect(page.getByRole('group', { name: 'Approvals for PR #130' })).toContainText('0 approvals');
+  const approved = page.getByRole('group', { name: 'Approvals for PR #78' });
+  await expect(approved).toContainText('1 approval');
+  await expect(approved).toContainText('@jules');
+  await capture(page, 'multi-repo');
+  await page.setViewportSize({ width: 900, height: 800 });
+  await capture(page, 'multi-repo-narrow');
+  needsAttention = false;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(source.locator('.scm-warning')).toHaveCount(0);
+  await expect(approved).toContainText('@jules');
 });

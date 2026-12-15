@@ -36,6 +36,7 @@ let {
   checkout,
   checkoutKey = null,
   openCount = $bindable(null),
+  onCommentsChanged,
   onOpenSession,
 }: {
   scopeId: string;
@@ -44,6 +45,7 @@ let {
   checkoutKey?: string | null;
   /** The number of open comments, once read (for a tab label). */
   openCount?: number | null;
+  onCommentsChanged: () => Promise<void>;
   onOpenSession: (sessionId: string) => void;
 } = $props();
 
@@ -59,8 +61,9 @@ let replyText = $state('');
 let folded = $state<CommentFolds>({});
 
 const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
-/** The checkout the comments are of; a derived string, so a poll that rebuilds the repo object does not count as a change. */
-const target = $derived(`${scopeId}|${key}`);
+const checkoutTarget = $derived(`${scopeId}|${key}`);
+/** Include the PR identity so switching branches in the same checkout does not leave the old comments on screen. */
+const target = $derived(`${checkoutTarget}|${checkout.pr?.url ?? ''}`);
 const owner = $derived(checkout.sessionId);
 const sorted = $derived(sortComments(data?.items ?? []));
 const open = $derived(sorted.filter((item) => !item.handledBy));
@@ -68,7 +71,7 @@ const handled = $derived(sorted.filter((item) => item.handledBy && !item.resolve
 const resolved = $derived(sorted.filter((item) => item.resolved));
 $effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
-const viewKey = $derived(data ? `${target}|${data.pr.repo}|${data.pr.number}` : null);
+const viewKey = $derived(data ? `${checkoutTarget}|${data.pr.repo}|${data.pr.number}` : null);
 const visible = $derived([...open, ...(showHandled ? handled : []), ...(showResolved ? resolved : [])]);
 const allFolded = $derived(visible.length > 0 && visible.every((item) => folded[item.id]));
 
@@ -198,7 +201,7 @@ function reply(item: PrCommentItem) {
     replyingTo = null;
     replyText = '';
     store.toast('info', `Replied to #${item.n}`);
-    await load();
+    await Promise.all([load(), onCommentsChanged()]);
   });
 }
 
@@ -206,7 +209,7 @@ function resolve(item: PrCommentItem) {
   void run(`resolve:${item.id}`, async () => {
     await api.post(`/api/scopes/${scopeId}/git/resolve`, { checkout: key, threadId: item.id });
     store.toast('info', `Resolved #${item.n}`);
-    await load();
+    await Promise.all([load(), onCommentsChanged()]);
   });
 }
 

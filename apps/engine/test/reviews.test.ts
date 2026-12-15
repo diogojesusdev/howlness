@@ -17,7 +17,7 @@ import {
   type ReviewGithub,
   type ReviewSessionPort,
 } from '../src/reviews.js';
-import { reviewPrDetails, type GhReviewComment } from '../src/github.js';
+import { reviewPrDetails, toPullRequest, type GhReviewComment } from '../src/github.js';
 
 const SHA = 'a'.repeat(40);
 const NEW_SHA = 'b'.repeat(40);
@@ -395,6 +395,19 @@ describe('review runs', () => {
     });
     expect(details.reviewers).toEqual([{ login: 'reviewer', state: 'APPROVED', url: undefined }]);
     expect(details.checks[0]?.state).toBe('IN_PROGRESS');
+  });
+
+  it('counts each active approval once and does not count dismissed or superseded reviews', () => {
+    const pr = { number: 5, title: 'Widgets', url: '', state: 'OPEN', isDraft: false };
+    const review = (login: string, state: string) => ({ author: { login }, state });
+    expect(toPullRequest({ ...pr, reviews: [
+      review('Alex', 'APPROVED'), review('alex', 'APPROVED'), review('alex', 'COMMENTED'),
+      review('Blair', 'APPROVED'), review('Blair', 'DISMISSED'), review('Blair', 'COMMENTED'),
+      review('Casey', 'APPROVED'), review('Casey', 'CHANGES_REQUESTED'),
+      review('Devon', 'CHANGES_REQUESTED'), review('Devon', 'APPROVED'), review('Devon', 'PENDING'),
+    ] }).approvers).toEqual([{ login: 'alex' }, { login: 'Devon' }]);
+    expect(toPullRequest({ ...pr, reviews: [] }).approvers).toEqual([]);
+    expect(toPullRequest(pr).approvers).toBeUndefined();
   });
   it('a single review runs one read-only reviewer with the pr-review skill and keeps its findings', async () => {
     const t = setup();

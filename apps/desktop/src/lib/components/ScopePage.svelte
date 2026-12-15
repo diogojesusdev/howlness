@@ -3,7 +3,7 @@ import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
-import type { ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { ChangeGitColumn, OpenSpecOverview, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -15,7 +15,9 @@ import IconButton from '../ui/IconButton.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
-import { archiveEarlier } from '../openspec/openspec.svelte';
+import { archiveEarlier, fetchOverview, onOpenSpecChanged } from '../openspec/openspec.svelte';
+import { pickedChange } from '../openspec/changePick';
+import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
@@ -29,9 +31,14 @@ import Lazy from './Lazy.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
+import { sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
 
 let git = $state<ScopeGitRepo[] | null>(null);
+let changeGit = $state<ChangeGitColumn[] | null>(null);
+let changeGitError = $state<string | null>(null);
+let sourceOverview = $state<OpenSpecOverview | null>(null);
+let sourceOverviewError = $state<string | null>(null);
 let openError = $state<string | null>(null);
 let pathCopied = $state(false);
 /** Copies the workspace's full path; the path itself says "Copied" for a moment. */
@@ -102,6 +109,19 @@ const treeName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).po
 /** Only the id: the store replaces the scope object on every state push, which must not restart the polling. */
 const scopeKey = $derived(scope?.id ?? null);
 
+async function loadChangeGit(id: string, change: string, isCurrent: () => boolean, force = false) {
+  const endpoint = `/api/scopes/${id}/openspec/changes/${encodeURIComponent(change)}/git`;
+  try {
+    if (force) api.invalidateReads(endpoint);
+    const data = await api.cachedGet<{ columns: ChangeGitColumn[] }>(endpoint, 10_000);
+    if (!isCurrent()) return;
+    changeGit = remember(`source-git\n${id}\n${change}`, data.columns);
+    changeGitError = null;
+  } catch (error) {
+    if (isCurrent()) changeGitError = error instanceof Error ? error.message : String(error);
+  }
+}
+
 async function loadGit(force = false) {
   const id = untrack(() => scopeKey);
   if (!id) return;
@@ -123,7 +143,11 @@ $effect(() => {
 
 $effect(() => {
   const id = scopeKey;
+  const change = sourceChange;
+  changeGit = id && change ? lastSeen<ChangeGitColumn[]>(`source-git\n${id}\n${change}`) : null;
+  changeGitError = null;
   if (!id || store.tab !== 'workspace') return;
+  let live = true;
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
   const refresh = async () => {
@@ -132,7 +156,7 @@ $effect(() => {
     if (document.hidden || inFlight) return;
     inFlight = true;
     try {
-      await loadGit();
+      await Promise.all([loadGit(), change && loadChangeGit(id, change, () => live)]);
     } finally {
       inFlight = false;
     }
@@ -158,6 +182,7 @@ $effect(() => {
   start();
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
+    live = false;
     stop();
     document.removeEventListener('visibilitychange', onVisibility);
   };
@@ -246,6 +271,40 @@ const showArtifacts = $derived(!store.draft && !!store.activeSession && store.ch
 
 // OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
+const openSpecScope = $derived(scope?.openspec ? scope.id : null);
+$effect(() => {
+  const id = openSpecScope;
+  sourceOverview = id ? lastSeen<OpenSpecOverview>(`overview\n${id}`) : null;
+  sourceOverviewError = null;
+  if (!id) return;
+  let live = true;
+  const load = () => void fetchOverview(id).then((next) => {
+    if (live) {
+      sourceOverview = remember(`overview\n${id}`, next);
+      sourceOverviewError = null;
+    }
+  }, (error) => {
+    if (live) sourceOverviewError = error instanceof Error ? error.message : String(error);
+  });
+  load();
+  const stop = onOpenSpecChanged(id, load, 250);
+  return () => { live = false; stop(); };
+});
+const sourceChange = $derived(openSpecScope ? (
+  current?.id ?? (sourceOverview
+    ? pickedChange(progressView.pick(openSpecScope), sourceOverview.changes, sourceOverview.archived)
+    : progressView.pick(openSpecScope))
+) : null);
+const columns = $derived(sourceColumns(scopeKey ?? '', git, sourceChange ? changeGit : null));
+const warnings = $derived(sourceWarnings(columns));
+const sourceLoading = $derived(sourceChange && !changeGitError ? changeGit === null : git === null);
+
+async function refreshSource() {
+  const id = scopeKey;
+  const change = sourceChange;
+  await Promise.all([loadGit(true), id && change && loadChangeGit(id, change, () => id === scopeKey && change === sourceChange, true)]);
+}
+
 const qa = $derived(scope && progressView.qa?.scopeId === scope.id ? progressView.qa : null);
 // Opening a session (or a draft) brings the chat back, as in MAI.
 let qaSession: string | null | undefined;
@@ -381,8 +440,13 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       <Icon name="messages" size={14} />Sessions
       {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
     </Tab>
-    <Tab selected={tab === 'source'} onclick={() => (store.scopeView = 'source')}>
+    <Tab selected={tab === 'source'} aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => (store.scopeView = 'source')}>
       <Icon name="git-branch" size={14} />Source control
+      {#each warnings as warning (warning.icon)}
+        <span class="scm-warning" class:ci={warning.tone === 'err'} title={warning.label} aria-hidden="true">
+          <Icon name={warning.icon} size={13} />
+        </span>
+      {/each}
     </Tab>
     <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'OpenSpec artifacts: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={14} />{scope?.openspec ? 'OpenSpec artifacts' : 'Files'}
@@ -457,7 +521,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       {/if}
       </div>
     {:else if tab === 'source'}
-      <Lazy load={screens.source} props={{ scopeId: scope?.id ?? '', repos: git, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id) ?? null) : null, onRefresh: () => loadGit(true), onOpenSession: openSession }} />
+      <Lazy load={screens.source} props={{ columns, change: changeGit?.length ? sourceChange : null, loading: sourceLoading, error: changeGitError ?? sourceOverviewError, onRefresh: refreshSource, onOpenSession: openSession }} />
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
     {:else if tab === 'terminal' && store.terminalAvailable}
@@ -494,6 +558,8 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
 {/if}
 
 <style>
+  .scm-warning { display: inline-flex; color: var(--warn); }
+  .scm-warning.ci { color: color-mix(in srgb, var(--error) 75%, var(--text)); }
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The workspace's folder, said once here: a session header used to repeat it under every session. It is the flexible
      part of the header row: it takes the room that is left (at least a stub, at most 72 characters) and is ellipsized

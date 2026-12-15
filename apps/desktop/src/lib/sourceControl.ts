@@ -1,4 +1,5 @@
-import type { PrCommentItem, ScopeGitRepo } from '@howlness/protocol';
+import type { ChangeGitColumn, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
+import type { IconName } from './icons';
 
 /**
  * The pure rules of the Source control tab, ported from MAI Workstation
@@ -14,6 +15,50 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 const isDefault = (repo: Pick<ScopeGitRepo, 'branch' | 'defaultBranch'>) =>
   !!repo.branch && (repo.branch === repo.defaultBranch || repo.branch === 'main' || repo.branch === 'master');
 const prOpen = (repo: ScopeGitRepo) => !!repo.pr && repo.pr.state.toUpperCase() === 'OPEN';
+
+export interface SourceColumn {
+  key: string;
+  name: string;
+  scopeId: string;
+  checkout: string;
+  repo: ScopeGitRepo | null;
+  pr: PullRequest | null;
+  note: string | null;
+}
+
+export function sourceColumns(scopeId: string, repos: ScopeGitRepo[] | null, change: ChangeGitColumn[] | null): SourceColumn[] {
+  const own = (repos ?? []).filter((repo) => !(repo.error && /not a git/i.test(repo.error)));
+  const nameOf = (repo: ScopeGitRepo) => repo.repo ?? repo.path.split(/[\\/]/).filter(Boolean).pop() ?? 'repo';
+  if (!change?.length) {
+    return own.map((repo) => ({
+      key: repo.sessionId ?? 'clone',
+      name: own.length > 1 && repo.branch ? `${nameOf(repo)} · ${repo.branch}` : nameOf(repo),
+      scopeId, checkout: repo.sessionId ?? 'clone', repo, pr: repo.pr, note: null,
+    }));
+  }
+  const columns = change.map((col): SourceColumn => ({
+    key: `change:${col.name}`, name: col.name, scopeId: col.scopeId ?? scopeId,
+    checkout: col.self ? 'clone' : `dir:${col.dir ?? ''}`, repo: col.repo, pr: col.pr ?? col.repo?.pr ?? null, note: col.note,
+  }));
+  const specs = own.find((item) => !item.sessionId);
+  if (specs && !change.some((col) => col.self)) {
+    columns.unshift({ key: 'specs', name: `${nameOf(specs)} · specs`, scopeId, checkout: 'clone', repo: specs, pr: specs.pr, note: null });
+  }
+  return columns;
+}
+
+interface SourceWarning { icon: IconName; label: string; tone: 'warn' | 'err' }
+
+export function sourceWarnings(columns: SourceColumn[]): SourceWarning[] {
+  const open = columns.flatMap(({ pr }) => pr?.state.toUpperCase() === 'OPEN' ? [pr] : []);
+  const checkouts = columns.flatMap(({ repo }) => repo && !repo.error ? [repo] : []);
+  const warnings: SourceWarning[] = [];
+  if (open.some((pr) => pr.hasOpenComments)) warnings.push({ icon: 'message-square', label: 'Open review comments', tone: 'warn' });
+  if (open.some((pr) => (pr.checks?.failing ?? 0) > 0)) warnings.push({ icon: 'circle-x', label: 'Failing CI checks', tone: 'err' });
+  if (checkouts.some((repo) => repo.changed > 0)) warnings.push({ icon: 'circle-dot', label: 'Uncommitted changes', tone: 'warn' });
+  if (checkouts.some((repo) => repo.ahead > 0 || (repo.unpublished && !!repo.repo))) warnings.push({ icon: 'arrow-up', label: 'Unpushed changes', tone: 'warn' });
+  return warnings;
+}
 
 /** What to do next in a checkout, most urgent first; null when nothing is left to do. */
 export function nextAction(repo: ScopeGitRepo): NextAction | null {

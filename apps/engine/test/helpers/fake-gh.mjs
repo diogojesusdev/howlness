@@ -22,7 +22,8 @@ if (args[0] === '--version') {
   // Any branch but a default one has pull request #5 (hosts.prFor never asks for main/master).
   const at = args.indexOf('--head');
   const branch = at >= 0 ? args[at + 1] ?? '' : '';
-  out(branch ? [{ number: 5, title: 'Widgets', url: pr, isDraft: false, state: 'OPEN', headRefName: branch, baseRefName: 'main', statusCheckRollup: [], reviews: [] }] : []);
+  out(branch ? [{ number: 5, title: 'Widgets', url: pr, isDraft: false, state: 'OPEN', headRefName: branch, baseRefName: 'main', statusCheckRollup: [],
+    reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }, { author: { login: 'reviewer' }, state: 'COMMENTED' }] }] : []);
 } else if (args[0] === 'api' && args[1] === 'graphql') {
   const request = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
   if (/resolveReviewThread/.test(request.query ?? '')) {

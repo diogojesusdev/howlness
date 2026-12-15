@@ -61,7 +61,10 @@ describe('source control (fake gh)', () => {
     it('finds the pull request of a folder through its origin', async () => {
       const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${scopeId}/git`);
       expect(repos[0]).toMatchObject({ sessionId: null, branch: 'feature/widgets', host: 'h.example', repo: 'acme/widgets' });
-      expect(repos[0]!.pr).toMatchObject({ number: 5, title: 'Widgets', state: 'OPEN' });
+      expect(repos[0]!.pr).toMatchObject({
+        number: 5, title: 'Widgets', state: 'OPEN',
+        hasOpenComments: true, approvers: [{ login: 'reviewer' }],
+      });
     });
 
     it('lists the review comments, open and handled', async () => {

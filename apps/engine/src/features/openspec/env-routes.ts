@@ -17,7 +17,7 @@ import type {
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { repoStatus } from '../../git.js';
-import type { PrCommentsService } from '../../source-control.js';
+import { withOpenComments, type PrCommentsService } from '../../source-control.js';
 import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
@@ -216,14 +216,18 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const { repos } = await load(params.id!, params.change, true);
       const columns = await Promise.all(repos.repos.map(async (target) => {
         const dir = target.dir && fsSync.existsSync(target.dir) ? target.dir : null;
-        const status = dir ? await repoStatus(dir).catch(() => null) : null;
+        const [status, pr] = await Promise.all([
+          dir ? repoStatus(dir).catch(() => null) : null,
+          withOpenComments(target.host, target.repo, target.pr),
+        ]);
         return {
           name: target.name,
           self: target.self,
           scopeId: target.scopeId,
           dir,
           note: dir ? null : target.note ?? 'No checkout for this change yet: Prepare it in the Code row.',
-          repo: dir && status ? { sessionId: null, path: dir, ...status, pr: target.pr, closedPr: null, host: target.host, repo: target.repo } : null,
+          repo: dir && status ? { sessionId: null, path: dir, ...status, pr, closedPr: null, host: target.host, repo: target.repo } : null,
+          pr,
         };
       }));
       return { change: repos.change, branch: repos.branch, columns };

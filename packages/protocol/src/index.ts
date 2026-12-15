@@ -1327,7 +1327,21 @@ export interface PullRequest {
   checks?: { passing: number; failing: number; pending: number };
   comments?: number;
   unresolved?: number;
+  /** Unique reviewers whose latest decisive review is an active approval; absent when reviews were not loaded. */
+  approvers?: { login: string; name?: string | null }[];
+  /** Whether at least one review comment is still open by Source control's rules. */
+  hasOpenComments?: boolean;
   review?: 'approved' | 'changes_requested' | 'pending' | null;
+}
+
+export interface ChangeGitColumn {
+  name: string;
+  self: boolean;
+  scopeId: string | null;
+  dir: string | null;
+  note: string | null;
+  repo: ScopeGitRepo | null;
+  pr: PullRequest | null;
 }
 
 /** What the hover card of a pull-request chip shows (`GET /api/scopes/:id/refs/pr`). */

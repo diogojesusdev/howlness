@@ -17,7 +17,7 @@ export interface GhPr {
   author?: { login: string };
   assignees?: { login: string }[];
   statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string; status?: string; detailsUrl?: string; targetUrl?: string }[];
-  reviews?: { state: string; author?: { login: string }; url?: string }[];
+  reviews?: { state: string; author?: { login: string; name?: string | null }; url?: string }[];
   reviewThreads?: { isResolved: boolean }[];
   comments?: { totalCount?: number; author?: { login: string }; body?: string; url?: string; createdAt?: string }[];
 }
@@ -134,7 +134,8 @@ export function toPullRequest(pr: GhPr): PullRequest {
     else acc.pending += 1;
     return acc;
   }, { passing: 0, failing: 0, pending: 0 });
-  const reviewStates = (pr.reviews ?? []).map((r) => r.state.toUpperCase());
+  const reviews = [...latestReviews(pr.reviews ?? []).values()];
+  const reviewStates = reviews.map((item) => item.state);
   const review = reviewStates.includes('CHANGES_REQUESTED')
     ? 'changes_requested'
     : reviewStates.includes('APPROVED')
@@ -150,6 +151,10 @@ export function toPullRequest(pr: GhPr): PullRequest {
     baseRef: pr.baseRefName,
     checks,
     review,
+    ...(pr.reviews && { approvers: reviews
+      .flatMap((entry) => entry.state === 'APPROVED'
+        ? [{ login: entry.author.login, ...(entry.author.name && { name: entry.author.name }) }]
+        : []) }),
   };
 }
 
@@ -180,19 +185,26 @@ export async function listPullRequests({ host, repo }: { host: string; repo: str
   return list.map(toPullRequest);
 }
 
-export function reviewPrDetails(pr: GhPr): ReviewPrDetails {
-  const latest = new Map<string, NonNullable<GhPr['reviews']>[number]>();
-  for (const review of pr.reviews ?? []) {
-    if (!review.author?.login || review.state === 'PENDING') continue;
-    const previous = latest.get(review.author.login);
-    if (review.state === 'COMMENTED' && previous && ['APPROVED', 'CHANGES_REQUESTED'].includes(previous.state)) continue;
-    latest.set(review.author.login, review);
+function latestReviews(reviews: NonNullable<GhPr['reviews']>) {
+  const latest = new Map<string, { state: string; author: { login: string; name?: string | null }; url?: string }>();
+  for (const review of reviews) {
+    const state = review.state.toUpperCase();
+    if (!review.author?.login || state === 'PENDING') continue;
+    const key = review.author.login.toLowerCase();
+    const previous = latest.get(key);
+    if (state === 'COMMENTED' && previous && previous.state !== 'COMMENTED') continue;
+    latest.set(key, { ...review, state, author: review.author });
   }
+  return latest;
+}
+
+export function reviewPrDetails(pr: GhPr): ReviewPrDetails {
+  const latest = latestReviews(pr.reviews ?? []);
   return {
     state: pr.state, draft: pr.isDraft, head: pr.headRefName ?? '', base: pr.baseRefName ?? '',
     body: pr.body ?? '', author: pr.author?.login ?? null,
     assignees: (pr.assignees ?? []).map((person) => person.login),
-    reviewers: [...latest].map(([login, review]) => ({ login, state: review.state, url: review.url })),
+    reviewers: [...latest.values()].map((review) => ({ login: review.author.login, state: review.state, url: review.url })),
     checks: (pr.statusCheckRollup ?? []).map((check) => ({
       name: check.name ?? check.context ?? 'Check',
       state: check.conclusion || check.state || check.status || 'PENDING',

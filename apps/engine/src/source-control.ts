@@ -87,6 +87,25 @@ const MORE_GENERAL = `query($owner: String!, $name: String!, $number: Int!, $aft
 type Graphql = <T>(query: string, variables: Record<string, unknown>) => Promise<T>;
 interface FirstPage { viewer?: { login?: string | null }; repository?: { pullRequest?: GqlPullRequest | null } }
 
+type CommentPages = Awaited<ReturnType<typeof fetchPrComments>>;
+const commentPages = new Map<string, { at: number; request: Promise<CommentPages> }>();
+const commentKey = (host: string, repo: string, number: number) => `${host}/${repo}#${number}`.toLowerCase();
+const COMMENTS_TTL = 60_000;
+
+function readPrComments(host: string, repo: string, number: number, fresh = false): Promise<CommentPages> {
+  const key = commentKey(host, repo, number);
+  const now = Date.now();
+  for (const [entryKey, entry] of commentPages) {
+    if (now - entry.at >= COMMENTS_TTL) commentPages.delete(entryKey);
+  }
+  const cached = commentPages.get(key);
+  if (!fresh && cached) return cached.request;
+  const graphql: Graphql = (query, variables) => github.ghGraphql({ host, query, variables });
+  const request = fetchPrComments(graphql, repo, number);
+  commentPages.set(key, { at: now, request });
+  return request;
+}
+
 /** Every page of threads and general comments (up to five each); `complete` is false when more were left. */
 export async function fetchPrComments(graphql: Graphql, repo: string, number: number): Promise<{ viewer: string | null; pr: GqlPullRequest; complete: boolean } | null> {
   const [owner, name] = repo.split('/');
@@ -197,6 +216,20 @@ export function prCommentItems(pr: GqlPullRequest): PrCommentItem[] {
     .map((item, index) => ({ ...item, n: index + 1 }));
 }
 
+/** Read the same definition of “open” as the comments panel. Do not report a failed or incomplete read as clear. */
+export async function withOpenComments(host: string | null, repo: string | null, pr: PullRequest | null): Promise<PullRequest | null> {
+  if (!host || !repo || pr?.state.toUpperCase() !== 'OPEN') return pr;
+  try {
+    const fetched = await readPrComments(host, repo, pr.number);
+    if (!fetched) return pr;
+    const hasOpenComments = prCommentItems(fetched.pr).some((item) => !item.handledBy);
+    return hasOpenComments || fetched.complete ? { ...pr, hasOpenComments } : pr;
+  } catch (error) {
+    console.warn(`[source-control] Could not check open comments for ${repo}#${pr.number}: ${github.ghErrorLine(error)}`);
+    return pr;
+  }
+}
+
 const where = (item: PrCommentItem) => (item.kind === 'thread'
   ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}${item.outdated ? ' (outdated)' : ''}`
   : 'general comment');
@@ -301,10 +334,9 @@ async function prOf(deps: HostsDep, checkout: Checkout): Promise<{ checkout: Che
 
 async function loadComments(deps: HostsDep, checkout: Checkout): Promise<{ comments: PrComments; branch: string | null }> {
   const { checkout: target, branch, pr } = await prOf(deps, checkout);
-  const graphql: Graphql = (query, variables) => github.ghGraphql({ host: target.host, query, variables });
   let fetched: Awaited<ReturnType<typeof fetchPrComments>>;
   try {
-    fetched = await fetchPrComments(graphql, target.repo, pr.number);
+    fetched = await readPrComments(target.host, target.repo, pr.number, true);
   } catch (error) {
     throw new HttpError(502, `Could not read the comments from GitHub: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -432,7 +464,9 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
           : null;
         repos.push({ sessionId: checkout.sessionId, path: checkout.path, ...status, pr, closedPr: null, host: checkout.host, repo: checkout.repo });
       }
-      return { repos };
+      return { repos: await Promise.all(repos.map(async (repo) => ({
+        ...repo, pr: await withOpenComments(repo.host ?? null, repo.repo ?? null, repo.pr),
+      }))) };
     })
     .get('/api/scopes/:id/git/branches', async ({ params, url }): Promise<{ branches: BranchOption[] }> => {
       const scope = scopeOf(deps, params.id);
@@ -503,14 +537,16 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       } else {
         await github.postIssueComment({ ...ref, body: text });
       }
+      commentPages.delete(commentKey(ref.host, ref.repo, ref.number));
       return { ok: true };
     })
     .post('/api/scopes/:id/git/resolve', async ({ params, body }) => {
       const scope = scopeOf(deps, params.id);
       const input = jsonBody<{ checkout?: string | null; threadId: string }>(body);
       if (!input.threadId) throw new HttpError(400, 'Which thread?');
-      const { checkout } = await prOf(deps, await checkoutFor(deps, scope, input.checkout));
+      const { checkout, pr } = await prOf(deps, await checkoutFor(deps, scope, input.checkout));
       await github.resolveReviewThread({ host: checkout.host, threadId: input.threadId });
+      commentPages.delete(commentKey(checkout.host, checkout.repo, pr.number));
       return { ok: true };
     })
     .delete('/api/sessions/:id/worktree', async ({ params }) => {
