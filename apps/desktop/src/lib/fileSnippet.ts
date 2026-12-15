@@ -99,7 +99,7 @@ export async function readSnippet(base: string, path: string, from: number | nul
       const explicit = isOutsideFilePath(path) && base.startsWith('/api/scopes/');
       const file = await (explicit
         ? api.get<Read & { unavailable: boolean; absolutePath: string }>(`${base}/referenced-file?path=${encodeURIComponent(path)}`).then((read) => {
-          if (read.unavailable) throw new Error('Preview unavailable outside added folders. Click to open in VS Code.');
+          if (read.unavailable) throw new Error('Preview unavailable: this file is binary, missing, or looks like a credential. Click to open in VS Code.');
           found = read.absolutePath;
           return read;
         })

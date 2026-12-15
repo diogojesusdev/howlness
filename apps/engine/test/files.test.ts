@@ -52,9 +52,17 @@ describe('files', () => {
     expect(() => referencedFile(current, '../src/missing.ts', scopes)).toThrow(/ENOENT/);
   });
   it('does not read outside added folders, including symlink escapes', () => {
-    expect(referencedFile(dir, 'src/index.ts', [])).toMatchObject({ unavailable: true, scopeId: null });
-    fs.symlinkSync(path.join(dir, 'src'), path.join(dir, 'node_modules', 'escape'), 'junction');
-    expect(referencedFile(dir, 'node_modules/escape/index.ts', [{ id: 'modules', path: path.join(dir, 'node_modules') }])).toMatchObject({ unavailable: true });
+    expect(referencedFile(dir, 'src/index.ts', [])).toMatchObject({ unavailable: false, scopeId: null, content: 'export const a = 1;\n' });
+    fs.mkdirSync(path.join(dir, '.ssh'));
+    fs.writeFileSync(path.join(dir, '.ssh', 'config'), 'Host x');
+    fs.writeFileSync(path.join(dir, '.env.local'), 'KEY=1');
+    fs.writeFileSync(path.join(dir, 'api_token.txt'), 'abc');
+    for (const name of ['.ssh/config', '.env.local', 'api_token.txt', 'missing.txt']) expect(referencedFile(dir, name, [])).toMatchObject({ unavailable: true });
+    fs.writeFileSync(path.join(dir, 'big.txt'), 'x'.repeat(200_000));
+    expect(referencedFile(dir, 'big.txt', [])).toMatchObject({ unavailable: false, truncated: true });
+    // A link is judged by where it ends up: one into a key folder stays unavailable.
+    fs.symlinkSync(path.join(dir, '.ssh'), path.join(dir, 'node_modules', 'escape'), 'junction');
+    expect(referencedFile(dir, 'node_modules/escape/config', [{ id: 'modules', path: path.join(dir, 'node_modules') }])).toMatchObject({ unavailable: true });
   });
   it('lists files without node_modules', () => {
     const entries = listTree(dir, '', 3);

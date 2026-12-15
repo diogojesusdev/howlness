@@ -150,7 +150,7 @@ export function readTextFile(root: string, relative: string): { content: string;
   return { content: buffer.subarray(0, MAX_READ).toString('utf8'), truncated, binary: false, etag: etagOf(buffer) };
 }
 
-/** Hover reads stay within added workspaces. Other explicit destinations can still be opened by the user. */
+/** Hover reads come from added workspaces; a file outside them gets the guarded plain-text preview of `previewOutside`. */
 export function referencedFile(root: string, reference: string, scopes: Array<{ id: string; path: string }>) {
   if (!reference.trim()) throw new SafePathError('A file path is required.');
   const full = path.resolve(root, reference);
@@ -165,7 +165,40 @@ export function referencedFile(root: string, reference: string, scopes: Array<{ 
     const relative = path.relative(scope.path, full).replace(/\\/g, '/');
     return { ...readTextFile(scope.path, relative), path: relative, scopeId: scope.id, absolutePath: full, unavailable: false };
   }
-  return { path: full, absolutePath: full, scopeId: null, unavailable: true };
+  return previewOutside(full);
+}
+
+const OUTSIDE_PREVIEW_MAX = 64 * 1024;
+const SENSITIVE_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.azure', '.docker', '.git', '.password-store', 'gcloud', '.howlness']);
+const SENSITIVE_NAME = /(^\.env|secret|credential|passw|token|apikey|api[-_]key|private|\.(pem|key|pfx|p12|kdbx|keystore|jks|ppk|asc|gpg)$|^id_(rsa|dsa|ecdsa|ed25519)|^\.(npmrc|netrc|pypirc|git-credentials)$|^(cookies|login data|web data|history)$)/i;
+
+/**
+ * A read-only look at a file outside every added folder, for the hover preview. It is plain text only and never
+ * rendered as markup by the engine; the guards are about what it may disclose: the path is resolved through symlinks,
+ * only a regular text file is read, at most the first 64 KB, and anything that looks like a credential or key store
+ * (by folder or file name) stays unavailable, so a path an agent was talked into citing cannot be used to show one.
+ */
+function previewOutside(requested: string) {
+  const unavailable = { path: requested, absolutePath: requested, scopeId: null, unavailable: true as const };
+  try {
+    const real = fs.realpathSync(requested);
+    const parts = real.split(/[\\/]+/).filter(Boolean);
+    if (parts.slice(0, -1).some((part) => SENSITIVE_DIRS.has(part.toLowerCase()) || SENSITIVE_NAME.test(part))) return unavailable;
+    if (SENSITIVE_NAME.test(parts[parts.length - 1] ?? '')) return unavailable;
+    const stat = fs.statSync(real);
+    if (!stat.isFile()) return unavailable;
+    const fd = fs.openSync(real, 'r');
+    try {
+      const buffer = Buffer.alloc(Math.min(stat.size, OUTSIDE_PREVIEW_MAX));
+      fs.readSync(fd, buffer, 0, buffer.length, 0);
+      if (buffer.subarray(0, 4000).includes(0)) return { ...unavailable, content: '', truncated: false, binary: true, etag: '' , unavailable: false as const };
+      return { content: buffer.toString('utf8'), truncated: stat.size > OUTSIDE_PREVIEW_MAX, binary: false, etag: etagOf(buffer), path: real, absolutePath: real, scopeId: null, unavailable: false as const };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return unavailable;
+  }
 }
 
 export class FileConflictError extends Error {

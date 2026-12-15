@@ -15,7 +15,7 @@ describe('readSnippet', () => {
   });
   it('does not read unregistered folders automatically or report them as missing', async () => {
     get.mockResolvedValue({ unavailable: true, absolutePath: 'C:/private/action.yml' });
-    expect(await readSnippet('/api/scopes/other', 'C:/private/action.yml', null, null)).toMatchObject({ status: 'error', message: 'Preview unavailable outside added folders. Click to open in VS Code.' });
+    expect(await readSnippet('/api/scopes/other', 'C:/private/action.yml', null, null)).toMatchObject({ status: 'error', message: 'Preview unavailable: this file is binary, missing, or looks like a credential. Click to open in VS Code.' });
   });
   it('shows a file a session linked from its own state folder as an artifact', async () => {
     get.mockImplementation(async (url: string) => {
