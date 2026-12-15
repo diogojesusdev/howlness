@@ -197,6 +197,9 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           <Button size="sm" disabled={!!env.busy || featureWorking} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`} title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`} onclick={() => env.toggleCluster(link)}>
             {#if env.busy === `cluster:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}
           </Button>
+        {:else if link.canToggle && link.status === 'linked'}
+          <!-- Linked, but env.json holds no value to go back to: say why Unlink is not available instead of hiding it. -->
+          <Button size="sm" disabled aria-label={`Unlink ${link.from} from ${link.to}`} title={`Cannot unlink: env.json has no unlinkValue for ${link.key}, so there is no value to put back. Run "Link services…" again and ask for one.`}>Unlink</Button>
         {:else if link.auto && featureEnv}
           <!-- A detected link names no setting to write, so there is nothing to flip yet: an agent session finds it and records it in env.json, after which this row gets Link / Unlink. -->
           <Button size="sm" disabled={!!env.busy || featureWorking} aria-label={`Set up ${link.from} to ${link.to} so it can be linked and unlinked`} title={`A Feature env session finds the setting where ${link.from} points at ${link.to} and records it in env.json, so this row gets Link and Unlink. Starting it is your confirmation.`} onclick={() => void env.session(`setup:${link.id}`, { kind: 'link-services', from: link.from, to: link.to })}>
