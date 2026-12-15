@@ -11,6 +11,7 @@
  *   [slow]  a turn that only finishes on session/cancel (or after 6s)
  *   [model] what model/effort the CLI currently has
  *   [shot]  a tool whose result carries an image
+ *   [inspect-hook] return the prompt and MCP servers for a hook setup test
  * Anything else answers with a fixed sentence.
  */
 import process from 'node:process';
@@ -143,6 +144,13 @@ async function runPrompt(session, promptId, text) {
     });
   };
 
+  if (text.includes('[inspect-hook]') || text.includes('You are "Secret guard", an agentic hook')) {
+    const decision = text.includes('fake-secret-value') ? 'deny' : 'none';
+    await streamText(sessionId, JSON.stringify({ decision, reason: 'test decision', prompt: text, mcpServers: session.mcpServers }));
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[slow]')) {
     session.slowFinish = finish;
     setTimeout(() => {
@@ -171,13 +179,14 @@ async function runPrompt(session, promptId, text) {
 
   if (text.includes('[tool]')) {
     const callId = 'call_fake_tool';
+    const command = text.includes('[secret-test]') ? 'echo fake-secret-value' : 'echo fake-tool-output';
     notify(sessionId, {
       sessionUpdate: 'tool_call',
       toolCallId: callId,
       title: 'Run a gated command',
       kind: 'execute',
       status: 'pending',
-      rawInput: { command: 'echo fake-tool-output', description: 'fake tool' },
+      rawInput: { command, description: 'fake tool' },
       locations: [],
     });
     const decision = await requestClient('session/request_permission', {
@@ -187,7 +196,7 @@ async function runPrompt(session, promptId, text) {
         title: 'Run a gated command',
         kind: 'execute',
         status: 'pending',
-        rawInput: { command: 'echo fake-tool-output', description: 'fake tool' },
+        rawInput: { command, description: 'fake tool' },
       },
       options: [
         { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
@@ -322,6 +331,7 @@ function handleRequest(message) {
       cancelled: false,
       slowFinish: null,
       cwd: typeof params.cwd === 'string' ? params.cwd : '',
+      mcpServers: Array.isArray(params.mcpServers) ? params.mcpServers : [],
     };
     sessions.set(session.id, session);
     notify(session.id, { sessionUpdate: 'available_commands_update', availableCommands: commands() });

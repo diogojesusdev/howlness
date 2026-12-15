@@ -241,8 +241,9 @@ to.
   - On `before-agent-output` it works as a *redo without a judge*: the reminder sends the agent back once ("before you
     finish, check that …"). It counts against `maxRedo` and fires at most once per turn.
   - On `after-agent-output` it is a `send-message`.
-- **The `oneshot` path on Copilot.** A Copilot model still needs a hidden session, so `oneshot` on Copilot keeps
-  today's behaviour. The card says so.
+- **The `oneshot` path on Copilot.** A Copilot model still needs a hidden session. The built-in Secret guard omits
+  session MCP servers, agent guidance and repository status, but still receives its instructions and trigger values
+  and waits for the model's decision. Other hooks retain their session setup.
 - **Fixed texts in `inline` hooks are filled in.** Today `reason`, `context`, `message`, `notify`, `memory` and
   `command` are sent as written. From now on, references are filled in (§9.4), so an `inline` hook can say "you just
   edited ⟦hookvar:tool.paths⟧; run the tests for it".

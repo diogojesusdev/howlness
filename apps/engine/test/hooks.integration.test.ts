@@ -42,7 +42,10 @@ const save = (definition: HookDefinition) => harness.api<HookInfo>('POST', '/api
 
 describe('agentic hooks', () => {
   beforeAll(async () => {
-    harness = await startEngine(await freePort());
+    harness = await startEngine(await freePort(), { env: {
+      HOWLNESS_COPILOT_ACP_ENTRY: path.resolve(import.meta.dirname, 'helpers', 'fake-copilot-acp.mjs'),
+      HOWLNESS_COPILOT_VERSION: '1.0.115',
+    } });
     scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
   }, 90_000);
 
@@ -110,6 +113,61 @@ describe('agentic hooks', () => {
       });
       expect(run.outcome).toBe('failed');
       expect(run.error).toContain('Choose a Copilot model or auto');
+    } finally {
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
+  it('runs the built-in Secret guard without session setup and still blocks its denial', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    await harness.api('POST', '/api/hooks/secret-guard/enabled', { enabled: true });
+    try {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] [secret-test]' });
+      const row = await waitForItem(harness, session.id, (item) => item.kind === 'hook', 45_000) as Extract<TimelineItem, { kind: 'hook' }>;
+      const run = await harness.waitFor(async () => {
+        const run = await harness.api<{ state: string; answer: string; decision: { decision: string } }>('GET', `/api/hooks/runs/${row.runs[0]!.runId}`);
+        return run.state === 'done' ? run : null;
+      }, 45_000);
+      const answer = JSON.parse(run.answer) as { prompt: string; mcpServers: unknown[] };
+      expect(answer.prompt).toContain('fake-secret-value');
+      expect(answer.prompt).toContain('<hook_input>');
+      expect(answer.prompt).toContain('agentic hook in howlness');
+      expect(answer.prompt).not.toContain('<harness_instructions>');
+      expect(answer.mcpServers).toEqual([]);
+      expect(run.decision.decision).toBe('deny');
+      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false, 45_000);
+      expect(tool.kind === 'tool' && tool.ok).toBe(false);
+    } finally {
+      await harness.api('POST', '/api/hooks/secret-guard/enabled', { enabled: false });
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
+  it('keeps session setup for other Copilot hooks', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    try {
+      const definition = hook({
+        triggers: [{ on: 'before-tool-call', tools: ['bash'] }],
+        actions: ['deny'],
+        prompt: '[inspect-hook] Check {{tool.command}}.',
+      });
+      const dryRun = async (definition: HookDefinition) => {
+        const { run } = await harness.api<{ run: { answer: string; error: string | null } }>('POST', '/api/hooks/dry-run', {
+          hook: definition,
+          values: { tool: 'bash', command: 'echo example' },
+        });
+        expect(run.error).toBeNull();
+        return JSON.parse(run.answer) as { prompt: string; mcpServers: Array<{ name: string }> };
+      };
+      const quick = await dryRun({ ...definition, runAs: 'oneshot' });
+      expect(quick.prompt).toContain('Check echo example.');
+      expect(quick.prompt).toContain('<harness_instructions>');
+      expect(quick.mcpServers.some((server) => server.name === 'howlness')).toBe(true);
+
+      const full = await dryRun({ ...definition, runAs: 'session', tools: 'session' });
+      expect(full.prompt).toContain('Check echo example.');
+      expect(full.prompt).toContain('<harness_instructions>');
+      expect(full.mcpServers.some((server) => server.name === 'howlness')).toBe(true);
     } finally {
       await harness.api('POST', '/api/settings', { backend: 'openrouter' });
     }
