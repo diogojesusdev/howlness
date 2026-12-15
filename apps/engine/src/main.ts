@@ -54,6 +54,7 @@ import { cliToolDef, cliToolPatch } from './cli-tools.js';
 import { CliInstaller, detectTools } from './cli-tools-detect.js';
 import { registerOpenSpec } from './features/openspec/index.js';
 import { customizeDir, migrateToHome } from './home.js';
+import { registerHooks } from './features/hooks/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
 import { parseViewableKind, viewResource } from './resource-view.js';
@@ -178,7 +179,7 @@ async function main(): Promise<void> {
   // The one environment store: a workspace's Run and an OpenSpec change's env use the same code.
   const envs = new LocalEnvs();
   const runs = new RunManager(scopes, sessions, envs);
-  const reviews = new ReviewStore(scopes, reviewSessionPort(sessions));
+  const reviews = new ReviewStore(scopes, reviewSessionPort(sessions), { onFindings: (input) => sessions.hookReviewFindings(input) });
   const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
 
@@ -1067,6 +1068,9 @@ async function main(): Promise<void> {
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),
   });
 
+  // Agentic hooks: the user's ~/.howlness/customize/agentic-hooks, run at the triggers sessions fire.
+  const hooks = registerHooks(server, { hub, sessions, scopes, memory });
+
   const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
   engineUrl = `http://127.0.0.1:${port}`;
   stage('listen');
@@ -1102,6 +1106,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
+    hooks.close();
     terminals.dispose();
     await sessions.dispose();
     await copilot.dispose();

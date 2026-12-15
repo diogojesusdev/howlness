@@ -99,6 +99,9 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
   };
 }
 
+/** Called with a finished run's findings; answers the ids to drop. */
+export type ReviewFindingsHook = (input: { title: string; findings: Finding[]; sessionId: string | null }) => Promise<string[]>;
+
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_RUNS = 10;
 const MAX_CHECKS = 10;
@@ -127,14 +130,17 @@ export class ReviewStore {
   /** Set on shutdown: loops let go without writing, so the next start sees the runs as interrupted. */
   #closed = false;
   #savingDraft = new Set<string>();
+  /** The review-finding agentic hooks: the ids of findings to drop (features/hooks). */
+  #onFindings: ReviewFindingsHook | null;
 
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>,
     sessions: ReviewSessionPort,
-    options: { github?: ReviewGithub; pollMs?: number } = {},
+    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook } = {},
   ) {
     this.#scopes = scopes;
     this.#sessions = sessions;
+    this.#onFindings = options.onFindings ?? null;
     this.#github = options.github ?? github;
     this.#pollMs = options.pollMs ?? 1000;
     this.#data = readJson<ReviewsFile>(paths.reviewsIndex(), { reviews: [], drafts: [] });
@@ -486,6 +492,11 @@ export class ReviewStore {
       run.findings = result.findings;
       run.verdict = result.verdict;
       if (run.focus) run.resolved = readResolved(slotDir(review.id, run.id, only.slot));
+    }
+    if (this.#onFindings && run.findings?.length) {
+      const sessionId = run.judgeSessionId ?? reviewers.find((slot) => slot.sessionId)?.sessionId ?? null;
+      const drop = await this.#onFindings({ title: `${review.repo}#${review.number}`, findings: run.findings, sessionId }).catch(() => [] as string[]);
+      if (drop.length) run.findings = run.findings.filter((finding) => !drop.includes(finding.id));
     }
     this.#finish(run, 'done');
   }

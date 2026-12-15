@@ -1376,7 +1376,7 @@ export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
  * itself (a report on a session that ended its turn), a review, or a resend of the user's own message. `internal` is
  * howlness steering its own agent (the stale-plan nudge, a leaked tool call): the chat hides it and the turn it starts.
  */
-export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'internal' | 'review' | 'resend';
+export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'internal' | 'review' | 'resend' | 'hook';
 
 /**
  * The session behind a message another session wrote (or, for an app report, the session it is about). Structured, so
@@ -2092,6 +2092,10 @@ export type TimelineItem =
       settings?: RequestSettings;
       /** What that one request cost. Absent on items written before the engine recorded it. */
       usage?: RequestUsage;
+      /** An agentic hook rewrote this answer: 	ext is what the user sees, this is what the agent wrote. */
+      original?: string;
+      /** The hooks that rewrote it, by name. */
+      rewrittenBy?: string[];
     }
   | { kind: 'thinking'; id: string; at: string; text: string; }
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
@@ -2103,6 +2107,8 @@ export type TimelineItem =
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
   | { kind: 'error'; id: string; at: string; text: string; }
   | { kind: 'compaction'; id: string; at: string; summary?: string; }
+  /** Agentic hooks that ran at one trigger: one compact row naming each, which opens the run. */
+  | { kind: 'hook'; id: string; at: string; trigger: import('./hooks.js').HookTriggerId; runs: import('./hooks.js').HookRunSummary[]; }
   /**
    * A setting change the thread keeps. Only a deliberate Apply now that stopped a running turn to put the picks in
    * force is recorded here (`reason: 'apply-now'`); a pick made while a turn runs or while the session is idle lives
@@ -2328,7 +2334,13 @@ export type EngineEvent =
   | { type: 'user_memory.changed'; sessionId: ''; seq: number; at: string; }
   /** One workspace switched a capability: a window showing its Capabilities tab reloads it. */
   | { type: 'capabilities.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
-  | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; };
+  | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; }
+  /** A timeline item changed in place (a hook rewrote an answer, a hook row got another run): the chat swaps it by id. */
+  | { type: 'timeline.item'; sessionId: string; seq: number; at: string; item: TimelineItem; }
+  /** An agentic hook asked to tell the user something: a desktop notification and a toast. */
+  | { type: 'hook.notify'; sessionId: string; seq: number; at: string; hook: string; text: string; }
+  /** The hook files changed (saved, toggled, deleted, edited on disk): Configure reloads its list. */
+  | { type: 'hooks.changed'; sessionId: ''; seq: number; at: string; };
 
 export interface RunState {
   scopeId: string;
@@ -2790,3 +2802,4 @@ export * from './refs.js';
 export * from './cli-tools.js';
 export * from './capabilities.js';
 export * from './leaked-tools.js';
+export * from './hooks.js';

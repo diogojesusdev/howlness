@@ -17,6 +17,8 @@ export interface ExecOptions {
   windowsVerbatimArguments?: boolean;
   /** Windows only: do not hide the process's window (a GUI like Explorer would open invisible). */
   visible?: boolean;
+  /** Kills the process when aborted. */
+  signal?: AbortSignal;
 }
 
 /** Run a process without a shell; never throws on a non-zero exit. */
@@ -38,6 +40,12 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
         child.kill();
       }, options.timeoutMs)
       : null;
+    const onAbort = () => {
+      killed = true;
+      child.kill();
+    };
+    if (options.signal?.aborted) onAbort();
+    else options.signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8');
       if (stdout.length > 4_000_000) stdout = stdout.slice(-4_000_000);
@@ -52,6 +60,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     });
     child.on('close', (code) => {
       if (timer) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onAbort);
       resolve({ code: code ?? -1, stdout, stderr, killed });
     });
     if (options.input) child.stdin.write(options.input);

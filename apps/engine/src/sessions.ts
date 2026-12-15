@@ -145,6 +145,8 @@ import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
 import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
+import { emptyResult, gitActionOf, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookSession } from './features/hooks/engine.js';
+import type { HookInfo, HookRunSummary, HookTriggerId } from '@howlness/protocol';
 import {
   effortFromThinking,
   thinkingFromEffort,
@@ -274,6 +276,8 @@ export interface SessionRecord {
   contextWindow?: number | null;
   contextTokens?: number;
   compactions?: number;
+  /** A hidden run of an agentic hook (the hook's model with tools): never listed, opened only from the hook's row. */
+  hookRun?: { hookId: string; hookName: string; sessionId: string | null } | null;
 }
 
 /** The stored attachment numbers: attachment id to a positive whole number; anything else is dropped. */
@@ -396,6 +400,12 @@ interface LiveSession {
   stopBy?: 'user' | 'apply-now';
   /** Tool calls howlness refused in the running Copilot turn, each with why: the CLI stops a turn after a refusal. */
   turnDenials?: string[];
+  /** Notes agentic hooks left for the agent, sent with its next prompt (the Copilot CLI cannot take them mid-turn). */
+  hookNotes?: string[];
+  /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
+  hookFollowUp?: string[];
+  /** Agentic hooks are deciding whether the turn's answer is final (before-agent-output). */
+  hookSettling?: boolean;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -403,6 +413,20 @@ const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
+/** Tools that change files: a successful call fires the `file-changed` hooks. */
+const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'multi_edit', 'apply_patch', 'delete', 'move', 'create', 'str_replace', 'str_replace_editor']);
+/** What `auto` means for a hook (AGENTIC-HOOKS.md H6): fast and cheap, smart enough to judge. First present wins. */
+const PI_FAST_MODELS = [/^anthropic\/claude-haiku/, /^google\/gemini-[\d.]+-flash(?!-lite)/, /^openai\/gpt-[\d.]+-mini/, /^mock\//];
+const COPILOT_FAST_MODELS = [/^copilot\/claude-haiku/, /^copilot\/gpt-[\d.]+-mini/, /^copilot\/gemini-[\d.]+-flash/];
+
+/** The first reference matching the earliest pattern; among several, the highest version (they sort as text). */
+function fastestModel(refs: string[], patterns: RegExp[]): string | null {
+  for (const pattern of patterns) {
+    const hits = refs.filter((ref) => pattern.test(ref)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    if (hits.length) return hits[0]!;
+  }
+  return null;
+}
 /** A long session can read a skill many times; the panel only needs recent history. */
 const MAX_SKILL_USES = 200;
 
@@ -861,6 +885,297 @@ export class SessionHost {
     return this.#reports.addContributor(contributor);
   }
 
+  // ---------- agentic hooks (features/hooks) ----------
+
+  #hooks: HookEngine | null = null;
+
+  /** Turns agentic hooks on: from now on every trigger point asks the engine. */
+  setHooks(engine: HookEngine | null): void {
+    this.#hooks = engine;
+  }
+
+  /** A session as hooks see it; null for a hook's own run, so hooks never fire inside hooks. */
+  #hookSession(record: SessionRecord): HookSession | null {
+    if (record.hookRun) return null;
+    const scope = this.#scopes.get(record.scopeId);
+    const scopePath = scope?.path ?? record.cwd;
+    const internal = !!scope && this.#scopes.isInternal(scope);
+    const repo = scope?.kind === 'repo' && scope.host && scope.repo ? `${scope.host}/${scope.repo}`.toLowerCase() : repoOfFolder(scopePath) ?? repoOfFolder(record.cwd);
+    return {
+      id: record.id,
+      title: record.title,
+      kind: record.kind,
+      subagent: !!record.parentId,
+      scopeId: record.scopeId,
+      scopePath,
+      workspace: scope?.label ?? '',
+      internal,
+      repo,
+      cwd: record.cwd,
+      branch: record.branch ?? null,
+      agent: record.presetId,
+      model: record.model ?? null,
+      backend: record.backend ?? 'openrouter',
+      costUsd: record.costUsd,
+      credits: record.credits ?? null,
+      createdAt: record.createdAt,
+    };
+  }
+
+  /** Fires a trigger for a session; never throws, and returns nothing to do when no hook applies. */
+  async #fireHooks(record: SessionRecord, event: Omit<HookEvent, 'session'>): Promise<HookResult> {
+    const engine = this.#hooks;
+    if (!engine || !engine.any(event.trigger)) return emptyResult();
+    const session = this.#hookSession(record);
+    if (!session) return emptyResult();
+    try {
+      return await engine.fire({ ...event, session });
+    } catch {
+      return emptyResult();
+    }
+  }
+
+  /** The same, for triggers nothing waits on. */
+  #fireHooksLater(record: SessionRecord, event: Omit<HookEvent, 'session'>): void {
+    if (!this.#hooks?.any(event.trigger)) return;
+    void this.#fireHooks(record, event);
+  }
+
+  /** The tool-call part of a hook event, from a call's name and arguments. */
+  #hookTool(name: string, args: Record<string, unknown>, extra: { result?: string; ok?: boolean } = {}): NonNullable<HookEvent['tool']> {
+    const command = toolCommand(name, args);
+    return { name, args, ...(command ? { command } : {}), paths: toolPaths(args), ...extra };
+  }
+
+  /**
+   * The hooks before a tool runs: `before-tool-call`, and `git-before-commit` / `git-before-push` when the shell runs
+   * those. A refusal comes back as its reason; a note the hooks leave is handed to the agent.
+   */
+  async #hooksBeforeTool(live: LiveSession, name: string, args: Record<string, unknown>): Promise<{ deny?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> }> {
+    if (!this.#hooks) return {};
+    const tool = this.#hookTool(name, args);
+    const text = `${tool.command ?? ''}\n${JSON.stringify(args)}`;
+    const results: HookResult[] = [await this.#fireHooks(live.record, { trigger: 'before-tool-call', tool, text })];
+    const git = gitActionOf(tool.command);
+    if (!results[0]!.deny && (git === 'commit' || git === 'push')) {
+      results.push(await this.#fireHooks(live.record, { trigger: git === 'commit' ? 'git-before-commit' : 'git-before-push', tool, text }));
+    }
+    const out: { deny?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> } = {};
+    for (const result of results) {
+      this.#hookNotes(live, result.context);
+      if (result.deny && !out.deny) out.deny = result.deny.reason;
+      if (result.ask) out.ask = true;
+      if (result.allow) out.allow = true;
+      if (result.args) out.args = { ...(out.args ?? {}), ...result.args };
+    }
+    return out;
+  }
+
+  /** Notes hooks left for the agent: PI hears them at once (steering), Copilot with its next prompt. */
+  #hookNotes(live: LiveSession, notes: string[]): void {
+    if (!notes.length) return;
+    const text = `<hook_notes>\n${notes.join('\n')}\n</hook_notes>`;
+    if (live.session && live.running) {
+      live.session.steer(text).catch(() => {
+        (live.hookNotes ??= []).push(...notes);
+      });
+      return;
+    }
+    (live.hookNotes ??= []).push(...notes);
+  }
+
+  /** After a tool ran: `after-tool-call`, `file-changed` for a write, and `git-branch-changed` for a switch. */
+  async #hooksAfterTool(live: LiveSession, name: string, args: Record<string, unknown>, resultText: string, ok: boolean, branchBefore: string | null): Promise<string | undefined> {
+    if (!this.#hooks) return undefined;
+    const tool = this.#hookTool(name, args, { result: resultText, ok });
+    const after = await this.#fireHooks(live.record, { trigger: 'after-tool-call', tool, text: `${tool.command ?? ''}\n${resultText}` });
+    this.#hookNotes(live, after.context);
+    if (ok && tool.paths.length && WRITE_TOOLS.has(name.toLowerCase())) {
+      const changed = await this.#fireHooks(live.record, { trigger: 'file-changed', tool, text: tool.paths.join('\n') });
+      this.#hookNotes(live, changed.context);
+    }
+    if (ok && gitActionOf(tool.command) === 'switch' && this.#hooks.any('git-branch-changed')) {
+      const now = headBranchSync(live.record.cwd);
+      if (now && now !== branchBefore) {
+        const moved = await this.#fireHooks(live.record, { trigger: 'git-branch-changed', branch: { from: branchBefore, to: now }, tool });
+        this.#hookNotes(live, moved.context);
+      }
+    }
+    return after.result;
+  }
+
+  /** What the agentic hooks need from sessions: implemented here, wired by main.ts. */
+  hookHost(extra: { writeMemory: HookHost['writeMemory']; runCommand: HookHost['runCommand']; diff: HookHost['diff'] }): HookHost {
+    return {
+      runModel: (input) => this.#runHookModel(input),
+      runCommand: extra.runCommand,
+      diff: extra.diff,
+      writeMemory: extra.writeMemory,
+      notify: (sessionId, hook, text) => {
+        this.#hub.publish({ type: 'hook.notify', sessionId: sessionId ?? '', hook, text });
+      },
+      addTodos: (sessionId, todos) => {
+        const record = this.#records.get(sessionId);
+        if (!record) return;
+        const meta = this.#meta(record);
+        const existing = meta.plan.todos.map((todo) => ({ id: todo.id, content: todo.content, status: todo.status }));
+        const added = todos.map((content) => ({ content, status: 'pending' as TodoStatus }));
+        meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, [...existing, ...added]) };
+        this.#saveMeta(record, meta);
+        this.#publishPlan(record, meta.plan);
+      },
+      sendMessage: async (sessionId, text, hook) => {
+        await this.message(sessionId, text, [], { from: 'hook', sender: { sessionId, title: hook, kind: 'work' } });
+      },
+      startSession: async (scopeId, prompt, hook) => {
+        const scope = this.#scopes.get(scopeId);
+        if (!scope) throw fail('the workspace is gone', 404);
+        await this.create({ scope, title: `${hook}: ${prompt.slice(0, 50)}`, prompt, from: 'hook' });
+      },
+      createArtifact: (sessionId, scopeId, title, text) => {
+        const filename = `${title.replace(/[^\w-]+/g, '-').slice(0, 60)}.md`;
+        if (sessionId && this.#records.has(sessionId)) {
+          this.publishArtifact(sessionId, { title, content: text, filename });
+          return;
+        }
+        // A scheduled hook has no session: the artifact goes straight to the workspace's collection.
+        this.#artifacts.publish(scopeId, { title, content: text, filename }, { by: 'ai', sessionId: null, sessionTitle: title });
+      },
+      switchModel: async (sessionId, model) => {
+        const record = this.#records.get(sessionId);
+        if (!record) return;
+        await this.configure(sessionId, { model, modelTiming: 'defer' });
+      },
+      compact: async (sessionId) => {
+        const live = this.#live.get(sessionId);
+        if (!live) return;
+        if (live.session) await live.session.compact().catch(() => undefined);
+        else if (live.copilot && !live.running) await live.copilot.prompt('/compact').catch(() => undefined);
+      },
+      pause: (sessionId) => this.abort(sessionId),
+      retry: (sessionId) => this.retry(sessionId),
+      recordRuns: (sessionId, trigger, runs) => this.#recordHookRuns(sessionId, trigger, runs),
+    };
+  }
+
+  /** One chat row per trigger that ran hooks; a row for the same trigger and call is extended instead of repeated. */
+  #recordHookRuns(sessionId: string, trigger: HookTriggerId, runs: HookRunSummary[]): void {
+    if (!this.#records.has(sessionId) || !runs.length) return;
+    const item: TimelineItem = { kind: 'hook', id: timelineItemId('hk'), at: nowIso(), trigger, runs };
+    this.#timeline.append(sessionId, item);
+    this.#hub.publish({ type: 'timeline.item', sessionId, item });
+  }
+
+  /**
+   * The hook's model: one call with no tools on PI when it needs none, else a hidden session (on the backend its model
+   * belongs to) that runs the hook's prompt with the tools its setting allows and is stopped when the hook times out.
+   */
+  async #runHookModel(input: Parameters<HookHost['runModel']>[0]): Promise<{ text: string; costUsd: number; model: string | null; childSessionId?: string | null }> {
+    const { hook, system, prompt, event, signal } = input;
+    const target = await this.#hookModel(hook, event.session?.backend ?? null);
+    if (!target) throw new Error('no model is available for hooks (add an OpenRouter key or sign in to Copilot)');
+    if (target.backend === 'openrouter' && hook.tools === 'none') {
+      const model = withContextLimit(this.#models.find(target.ref), Math.max(8_000, hook.contextLimit));
+      const answer = await this.#models.completeText(model, { system, prompt, signal });
+      return { text: answer.text, costUsd: answer.costUsd, model: target.ref };
+    }
+    const parent = event.session ? this.#records.get(event.session.id) ?? null : null;
+    const scope = this.#scopes.get(event.session?.scopeId ?? event.scope?.scopeId ?? '') ?? this.#scopes.list().find((item) => item.internal) ?? null;
+    if (!scope) throw new Error('hooks need a workspace to run a session in');
+    const cwd = parent?.cwd ?? scope.path;
+    const child = await this.create({
+      scope,
+      title: `Hook · ${hook.name}`,
+      kind: 'temporary',
+      cwd,
+      presetId: hook.agent || (hook.tools === 'session' ? undefined : 'explorer'),
+      model: target.ref,
+      thinking: hook.effort,
+      ...(target.backend === 'openrouter' ? { contextLimit: hook.contextLimit } : {}),
+      backend: target.backend,
+      prompt: `${system}\n\n${prompt}`,
+      // `none` and `read-only` may not write anywhere; `session` works like the session, never with more.
+      writableDirs: hook.tools === 'session' ? null : [],
+      approvals: hook.tools === 'session' ? parent?.approvals ?? null : 'safe',
+      wait: true,
+      from: 'hook',
+      hookRun: { hookId: hook.id, hookName: hook.name, sessionId: parent?.id ?? null },
+    });
+    const onAbort = () => void this.abort(child.record.id);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await child.settled;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+    const live = this.#live.get(child.record.id);
+    const text = live?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+    // A hidden run keeps its transcript (the hook row opens it) but not its process.
+    void this.#closeLive(child.record.id);
+    return { text, costUsd: child.record.costUsd, model: child.record.model ?? target.ref, childSessionId: child.record.id };
+  }
+
+  /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6); an explicit reference is used as given. */
+  async #hookModel(hook: HookInfo, prefer: BackendId | null): Promise<{ backend: BackendId; ref: string } | null> {
+    const ref = hook.model?.trim() || 'auto';
+    if (ref !== 'auto') {
+      if (ref.startsWith('copilot/')) return { backend: 'copilot', ref };
+      return { backend: 'openrouter', ref };
+    }
+    const piReady = !COPILOT_ONLY && !!this.#models.runtime;
+    const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
+      if (backend === 'openrouter') {
+        if (!piReady) return null;
+        const models = await this.#models.list().catch(() => [] as ModelInfo[]);
+        const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
+          ?? this.#models.defaultModelReference(models);
+        return found ? { backend, ref: found } : null;
+      }
+      if (!(await this.#copilot.ready().catch(() => false))) return null;
+      const models = this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
+      const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
+      return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
+    };
+    const order: BackendId[] = prefer === 'copilot' ? ['copilot', 'openrouter'] : ['openrouter', 'copilot'];
+    // A PI one-shot is the cheapest run: prefer it whenever the hook needs no tools and PI has a key.
+    if (hook.tools === 'none' && piReady && (openRouterKey() || this.#models.cached().some((model) => model.provider === 'mock'))) order.sort((a) => (a === 'openrouter' ? -1 : 1));
+    for (const backend of order) {
+      const found = await pick(backend).catch(() => null);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** Closes a live session's process (a hidden hook run that is done). */
+  async #closeLive(sessionId: string): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live) return;
+    this.#live.delete(sessionId);
+    try {
+      live.unsubscribe();
+      if (live.copilot) await live.copilot.close();
+      else live.session?.dispose();
+    } catch {
+      // a run that cannot be closed cleanly is dropped anyway
+    }
+  }
+
+  /** Delete hidden hook runs the run log no longer keeps. */
+  async hookReviewFindings(input: { title: string; findings: Array<{ id: string; severity: string; file: string; line?: number | null; problem: string }>; sessionId: string | null }): Promise<string[]> {
+    const record = input.sessionId ? this.#records.get(input.sessionId) : null;
+    if (!record || !this.#hooks?.any('review-finding')) return [];
+    const text = input.findings.map((finding) => `- [${finding.id}] ${finding.severity} ${finding.file}${finding.line ? `:${finding.line}` : ''}: ${finding.problem}`).join('\n');
+    const result = await this.#fireHooks(record, { trigger: 'review-finding', findings: text, review: input.title, text });
+    return result.drop;
+  }
+
+  /** Deletes hidden hook runs the run log no longer keeps. */
+  pruneHookRuns(keep: Set<string>): void {
+    for (const record of [...this.#records.values()]) {
+      if (record.hookRun && !keep.has(record.id) && !this.#live.get(record.id)?.running) void this.remove(record.id, { system: true });
+    }
+  }
+
   #contributedTools(record: SessionRecord): ToolHostExtensions {
     if (!this.#toolHostContributors.length) return {};
     return collectToolHostExtensions(this.#toolHostContributors, { record, scope: this.#scopes.get(record.scopeId) });
@@ -869,7 +1184,8 @@ export class SessionHost {
   // ---------- queries ----------
 
   records(): SessionRecord[] {
-    return [...this.#records.values()];
+    // A hook's hidden run is not a session the user or a lead works with: only its hook row opens it.
+    return [...this.#records.values()].filter((record) => !record.hookRun);
   }
 
   record(id: string): SessionRecord | null {
@@ -1180,6 +1496,8 @@ export class SessionHost {
     approvals?: ApprovalMode | null;
     depth?: number;
     wait?: boolean;
+    /** A hidden run of an agentic hook (see `#runHookModel`). */
+    hookRun?: SessionRecord['hookRun'];
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
@@ -1298,6 +1616,7 @@ export class SessionHost {
       contextWindow: (cappedModel as { contextWindow?: number }).contextWindow ?? null,
       contextTokens: 0,
       compactions: 0,
+      ...(input.hookRun ? { hookRun: input.hookRun } : {}),
     };
     this.#records.set(record.id, record);
     this.#inheritLinks(record);
@@ -1318,9 +1637,19 @@ export class SessionHost {
     this.#live.set(record.id, live);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
+    if (worktree) this.#fireHooksLater(record, { trigger: 'git-worktree-created', text: branch ?? '' });
 
     let settled: Promise<void> | undefined;
     if (input.prompt) {
+      if (record.openspec && this.#hooks?.any('openspec-before-step')) {
+        const step = record.openspec.stage ?? '';
+        const before = await this.#fireHooks(record, { trigger: 'openspec-before-step', step, change: record.openspec.change, prompt: input.prompt, text: input.prompt });
+        if (before.deny) {
+          this.#timeline.append(record.id, { kind: 'error', id: timelineItemId('err'), at: nowIso(), text: `Not started: ${before.deny.reason}` });
+          throw fail(`An agentic hook refused this OpenSpec step: ${before.deny.reason}`, 409);
+        }
+        this.#hookNotes(live, before.context);
+      }
       const numbered = this.numberAttachments(record.id, input.attachments ?? [], input.prompt);
       // A prompt another session wrote (a change master starting a stage, say) is marked as that session's message even when
       // the caller did not say so, so the chat folds it like every other message between sessions.
@@ -1532,6 +1861,10 @@ export class SessionHost {
             this.#publishSummary(record);
           },
           request: (request) => this.#requestApproval(liveRef.current, request),
+          beforeHook: async (toolName, input) => (liveRef.current ? this.#hooksBeforeTool(liveRef.current, toolName, input) : {}),
+          afterHook: async (toolName, input, resultText, ok) => (liveRef.current
+            ? this.#hooksAfterTool(liveRef.current, toolName, input, resultText, ok, liveRef.current.record.branch ?? null)
+            : undefined),
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
           readOnly: readOnlyScope(record),
@@ -2370,6 +2703,10 @@ export class SessionHost {
         { by: 'ai', sessionId: record.id, sessionTitle: record.title },
       );
       const total = this.#artifacts.list(record.scopeId).artifacts.length;
+      if (!record.hookRun) {
+        const body = typeof input.content === 'string' ? input.content : '';
+        this.#fireHooksLater(record, { trigger: 'artifact-published', artifact: { title: artifact.title, text: body }, text: `${artifact.title}\n${body}` });
+      }
       return {
         text: `${created ? 'Published' : 'Updated'} artifact "${artifact.title}" (id ${artifact.id}, ${artifact.kind}, ${artifact.filename}, etag ${artifact.etag}). `
           + `The user sees it in the Artifacts tab of this repo; link it in your reply as [${artifact.title}](howlness:artifact/${artifact.id}). `
@@ -2414,6 +2751,7 @@ export class SessionHost {
   #publishPlan(record: SessionRecord, plan: SessionPlan): void {
     this.#publishSummary(record);
     this.#hub.publish({ type: 'plan', sessionId: record.id, plan });
+    this.#fireHooksLater(record, { trigger: 'plan-changed', plan: describePlan(plan), text: describePlan(plan) });
   }
 
   /** Re-send the last prompt after a failure or an interruption, keeping the same thread. */
@@ -2569,7 +2907,34 @@ export class SessionHost {
     await this.#applyPendingModel(live);
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
-    let prompt = await this.#composePrompt(live, text, attachments, quotes, note);
+    // The user's own message is in the thread before the hooks judge it, so their row lands under it.
+    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
+    let sentText = text;
+    const hookNotes: string[] = [];
+    if (this.#hooks && !record.hookRun) {
+      const byUser = (!from || from === 'resend') && !retry;
+      if (byUser) this.#hooks.resetTurn(record.id);
+      this.#hooks.idleStop(record.id);
+      if (!retry && live.meta.turns.length === 0) {
+        hookNotes.push(...(await this.#fireHooks(record, { trigger: 'session-start', prompt: text, text })).context);
+      }
+      if (byUser) {
+        const hooked = await this.#fireHooks(record, { trigger: 'user-prompt', prompt: text, text });
+        hookNotes.push(...hooked.context);
+        if (hooked.deny) {
+          const item: TimelineItem = { kind: 'error', id: timelineItemId('err'), at: nowIso(), text: `Not sent to the agent: ${hooked.deny.reason}` };
+          this.#timeline.append(record.id, item);
+          this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+          this.#publishSummary(record);
+          return { settled: Promise.resolve() };
+        }
+        if (hooked.prompt) sentText = hooked.prompt;
+      }
+    }
+    let prompt = await this.#composePrompt(live, sentText, attachments, quotes, note);
+    const pendingNotes = [...hookNotes, ...(live.hookNotes ?? [])];
+    live.hookNotes = [];
+    if (pendingNotes.length) prompt = `<hook_notes>\nNotes from the user's agentic hooks:\n${pendingNotes.join('\n')}\n</hook_notes>\n\n${prompt}`;
     if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
     const notification = from === 'app' && !!sender && isAppNotification(text);
     if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
@@ -2632,7 +2997,6 @@ export class SessionHost {
     live.lastPrompt = text;
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
-    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const bySession = this.#sentBySession.delete(record.id);
     const byUser = !bySession && (!from || from === 'resend');
@@ -2679,6 +3043,8 @@ export class SessionHost {
     live.providerError = null;
     live.transientAttempts = 0;
     this.#beginTurn(live);
+    this.#turnStartedAt.set(record.id, Date.now());
+    this.#hooks?.idleStop(record.id);
     record.state = 'running';
     record.updatedAt = nowIso();
     this.#save();
@@ -2777,6 +3143,60 @@ export class SessionHost {
 
   #settle(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
+    // The agent says it is done: the before-agent-output hooks decide whether that answer is final.
+    if (!aborted && !live.hookSettling && this.#hooks?.any('before-agent-output') && !live.record.hookRun && !live.stopBy) {
+      live.hookSettling = true;
+      void this.#hooksBeforeOutput(live).finally(() => {
+        live.hookSettling = false;
+      });
+      return;
+    }
+    this.#settleNow(live, aborted);
+  }
+
+  async #hooksBeforeOutput(live: LiveSession): Promise<void> {
+    const record = live.record;
+    const reply = live.lastText;
+    const result = await this.#fireHooks(record, { trigger: 'before-agent-output', prompt: live.lastPrompt, reply, text: reply });
+    // Stopped while the hooks ran: the stop settles the turn.
+    if (!live.running) return;
+    if (result.reply && result.reply !== reply) this.#rewriteLastReply(live, reply, result.reply, result.rewrittenBy);
+    if (result.redo) {
+      const feedback = `${result.redo}\n\nContinue the task with this feedback, then give your final answer again.`;
+      const item: TimelineItem = { kind: 'user', id: timelineItemId('u'), at: nowIso(), text: feedback, from: 'hook', sender: { sessionId: record.id, title: 'Agentic hook', kind: 'work' } };
+      this.#timeline.append(record.id, item);
+      this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+      live.lastText = '';
+      try {
+        // The same turn goes on: the session stays running and its clock keeps counting.
+        if (live.session) {
+          await live.session.waitForIdle().catch(() => undefined);
+          live.session.prompt(feedback, { expandPromptTemplates: false, source: 'interactive' }).catch((error: unknown) => this.#failRun(live, error));
+        } else {
+          void this.#copilotPrompt(live, feedback, []);
+        }
+        return;
+      } catch (error) {
+        this.#failRun(live, error);
+        return;
+      }
+    }
+    this.#settleNow(live, false);
+  }
+
+  /** Puts a hook's rewrite in place of the turn's last answer, keeping what the agent wrote one click away. */
+  #rewriteLastReply(live: LiveSession, original: string, text: string, by: string[]): void {
+    const items = this.#timeline.list(live.record.id);
+    const last = [...items].reverse().find((item) => item.kind === 'assistant');
+    if (!last || last.kind !== 'assistant') return;
+    const item: TimelineItem = { ...last, text, original: last.original ?? original, rewrittenBy: [...new Set([...(last.rewrittenBy ?? []), ...by])] };
+    this.#timeline.replace(live.record.id, item);
+    this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
+    live.lastText = text;
+  }
+
+  #settleNow(live: LiveSession, aborted: boolean): void {
+    if (!live.running) return;
     this.#clearTransient(live);
     live.running = false;
     const runId = live.runId ?? '';
@@ -2813,8 +3233,28 @@ export class SessionHost {
     if (!aborted) {
       this.#recoverLeakedCalls(live);
       this.#nudgeStalePlan(live, turn);
+      this.#afterTurnHooks(live, turn);
       setTimeout(() => void this.#drainQueue(live), 0).unref?.();
     }
+  }
+
+  /** Hooks on a finished turn (nothing waits on them), and the Copilot follow-up a hook asked for. */
+  #afterTurnHooks(live: LiveSession, turn: TurnRecord | null): void {
+    const record = live.record;
+    const followUp = live.hookFollowUp ?? [];
+    live.hookFollowUp = [];
+    if (followUp.length) {
+      setTimeout(() => {
+        this.message(record.id, followUp.join('\n'), [], { from: 'hook', sender: { sessionId: record.id, title: 'Agentic hook', kind: 'work' } }).catch(() => undefined);
+      }, 0).unref?.();
+    }
+    if (!this.#hooks || record.hookRun) return;
+    const reply = live.lastText;
+    const turnMinutes = turn ? turn.durationMs / 60_000 : 0;
+    this.#fireHooksLater(record, { trigger: 'after-agent-output', prompt: live.lastPrompt, reply, text: reply, turnMinutes });
+    if (record.openspec) this.#fireHooksLater(record, { trigger: 'openspec-after-step', step: record.openspec.stage ?? '', change: record.openspec.change, reply, text: reply });
+    const session = this.#hookSession(record);
+    if (session) this.#hooks.idleStart(session, reply);
   }
 
   /**
@@ -2981,6 +3421,7 @@ export class SessionHost {
     live.settleResolve = null;
     live.settleReject = null;
     reject?.(error);
+    this.#fireHooksLater(live.record, { trigger: 'error', error: message, text: message });
   }
 
   /**
@@ -3676,6 +4117,10 @@ export class SessionHost {
           durationMs: event.durationMs,
           ...(images.length ? { images } : {}),
         });
+        // Copilot results cannot be changed, but the hooks still see them and can leave the agent a note.
+        if (started && !started.own && this.#hooks) {
+          void this.#hooksAfterTool(live, started.name, started.args, event.resultText ?? '', event.ok, record.branch ?? null);
+        }
         return;
       }
       case 'usage': {
@@ -3713,7 +4158,26 @@ export class SessionHost {
     this.#save();
     this.#hub.publish({ type: 'context', sessionId: record.id, used, size: size || null });
     this.#publishSummary(record);
+    const window = size || record.contextWindow || 0;
+    if (this.#hooks && window > 0 && used > 0) {
+      const percent = Math.round((used / window) * 100);
+      // Below a threshold again (a compaction): it may fire again on the next crossing.
+      this.#hooks.resetContext(record.id, percent);
+      this.#fireHooksLater(record, { trigger: 'context-threshold', context: { percent, used, size: window } });
+    }
+    this.#budgetHooks(record);
   }
+
+  /** The `budget` hooks: cost so far, and how long the running turn has taken. Each fires once per threshold. */
+  #budgetHooks(record: SessionRecord): void {
+    if (!this.#hooks?.any('budget')) return;
+    const turnStart = this.#turnStartedAt.get(record.id);
+    const turnMinutes = turnStart ? (Date.now() - turnStart) / 60_000 : 0;
+    this.#fireHooksLater(record, { trigger: 'budget', turnMinutes, text: `${record.costUsd}` });
+  }
+
+  /** When each running turn started, for the budget hooks' minutes. */
+  #turnStartedAt = new Map<string, number>();
 
   /**
    * The AI credits one Copilot model call cost: the CLI writes a usage record per call to its own log, so a call's
@@ -3751,6 +4215,7 @@ export class SessionHost {
     this.#refreshCredits(record);
     record.updatedAt = nowIso();
     this.#save();
+    this.#budgetHooks(record);
     this.#hub.publish({
       type: 'usage',
       sessionId: record.id,
@@ -3855,14 +4320,24 @@ export class SessionHost {
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
       return 'deny';
     }
+    const hooked = ownTool ? {} : await this.#hooksBeforeTool(live, toolName, args);
+    if (hooked.deny || hooked.args) {
+      // ACP can only allow or reject: a hook that changes the call refuses it and hands the corrected call over once
+      // the CLI has ended the turn (it ends a turn after a refusal), so the agent makes it again (AGENTIC-HOOKS.md §1.1).
+      const reason = hooked.deny ?? `an agentic hook wants this call made with these arguments instead: ${JSON.stringify(hooked.args)}`;
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
+      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason}. ${hooked.deny ? 'Do not repeat it as it was.' : 'Make the call again with those arguments.'}`);
+      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: `Agentic hook: ${reason}` });
+      return 'deny';
+    }
     // The engine's own MCP tools are the ones PI sessions run without asking (see INTERNAL_TOOLS), under the same limits.
     // Injection containment (taint.ts): once untrusted content is in the session these ask even where the mode allows,
     // as in PI sessions — but never in "allow all", the user's standing answer to every card.
     const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);
     const taint = taintAsks(policy.mode) ? taintReason(taintTool, args, live.taint, this.#taintContext(live.record)) : null;
     if (ownTool && !taint && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
-    const decision = taint ? 'ask' : classify(toolName, args, policy, live.sessionAllowed);
-    if (decision === 'allow') {
+    const decision = taint ? 'ask' : hooked.ask ? (classify(toolName, args, policy, live.sessionAllowed) === 'deny' ? 'deny' : 'ask') : classify(toolName, args, policy, live.sessionAllowed);
+    if (decision === 'allow' || (decision === 'ask' && hooked.allow && !hooked.ask && !taint)) {
       noteHosts(live.taint, taintTool, args);
       return 'allow_once';
     }
@@ -4303,6 +4778,19 @@ export class SessionHost {
 
   async #requestApproval(live: LiveSession | null, request: PermissionRequest): Promise<ApprovalDecision> {
     if (!live) return 'deny';
+    // A hook's hidden run has nobody to answer a card: what would ask is refused (AGENTIC-HOOKS.md H13).
+    if (live.record.hookRun) return 'deny';
+    if (this.#hooks?.any('approval-requested')) {
+      const tool = this.#hookTool(request.toolName, request.input);
+      const hooked = await this.#fireHooks(live.record, { trigger: 'approval-requested', tool, text: `${tool.command ?? ''}\n${request.title}` });
+      this.#hookNotes(live, hooked.context);
+      if (hooked.deny) {
+        live.turnDenials?.push(`\`${oneLine(request.title, 160)}\`: ${hooked.deny.reason}`);
+        this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: `Agentic hook: ${hooked.deny.reason}` });
+        return 'deny';
+      }
+      if (hooked.allow) return 'allow_once';
+    }
     const approval: Approval = {
       id: shortId('ap'),
       sessionId: live.record.id,
@@ -4646,6 +5134,10 @@ export class SessionHost {
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+    if (archived) {
+      this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
+      this.#hooks?.forget(record.id);
+    }
   }
 
   /**
@@ -4685,10 +5177,17 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId)) {
       await this.remove(child.id, { system: true });
     }
+    // The hidden runs of its hooks go with it.
+    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId)) {
+      await this.remove(run.id, { system: true });
+    }
     // Forgetting a lead leaves every other session as it is: the fresh lead of the same slot takes over its links.
     const slot = leadSlot(record);
     if (slot) this.#forgottenLeads.set(slot, [...(this.#forgottenLeads.get(slot) ?? []), record.id]);
     this.#notifyRemoved(record);
+    if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
+    this.#hooks?.forget(record.id);
+    this.#turnStartedAt.delete(record.id);
     const live = this.#live.get(sessionId);
     if (live) {
       live.unsubscribe();
@@ -4733,6 +5232,11 @@ export class SessionHost {
       choices = this.validChoices({ model: request.model, effort: request.effort }, backend);
     } catch (error) {
       return { childId: '', ok: false, text: messageOf(error) };
+    }
+    if (this.#hooks?.any('subagent-start')) {
+      const hooked = await this.#fireHooks(parent.record, { trigger: 'subagent-start', subagent: { name, task: request.task }, text: request.task });
+      if (hooked.deny) return { childId: '', ok: false, text: `Not started: an agentic hook refused this sub-agent. ${hooked.deny.reason}` };
+      if (hooked.context.length) request = { ...request, task: `${request.task}\n\n<hook_notes>\n${hooked.context.join('\n')}\n</hook_notes>` };
     }
     this.#spawning.set(parent.record.id, spawning + 1);
     const child = await this.create({
@@ -4835,6 +5339,7 @@ export class SessionHost {
       text,
     });
     this.#publishSummary(parent.record);
+    this.#fireHooksLater(parent.record, { trigger: 'subagent-end', subagent: { name, task, result: text }, text });
     return { childId: childRecord.id, ok, text };
   }
 

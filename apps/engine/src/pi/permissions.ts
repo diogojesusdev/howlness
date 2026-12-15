@@ -38,6 +38,13 @@ export function permissionExtension(options: {
   onApproved?: (toolName: string, input: Record<string, unknown>) => void;
   /** Called when a tool result from outside entered the context: the session is tainted from then on. */
   onUntrusted?: (source: string) => void;
+  /**
+   * Agentic hooks before the call (after the hard gates above, before the policy): a refusal, a forced card, a
+   * pre-approval, or changed arguments (applied in place, the way `shellTimeout` changes `timeout`).
+   */
+  beforeHook?: (toolName: string, input: Record<string, unknown>) => Promise<{ deny?: string; ask?: boolean; allow?: boolean; args?: Record<string, unknown> }>;
+  /** Agentic hooks after the call: the result text the agent should see instead, or undefined to keep it. */
+  afterHook?: (toolName: string, input: Record<string, unknown>, resultText: string, ok: boolean) => Promise<string | undefined>;
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
@@ -53,7 +60,12 @@ export function permissionExtension(options: {
       // The tool takes its timeout from `input`; changing it in place is how a hook changes a call's arguments.
       const timeout = options.shellTimeout?.(toolName, input);
       if (timeout != null) input.timeout = timeout;
-      const classified = options.classify(toolName, input);
+      const hooked = (await options.beforeHook?.(toolName, input).catch(() => undefined)) ?? {};
+      if (hooked.deny) return { block: true, reason: `An agentic hook refused this call. ${hooked.deny}` };
+      if (hooked.args) Object.assign(input, hooked.args);
+      const policyDecision = options.classify(toolName, input);
+      // A hook may pre-approve a call the policy would ask about, never one the policy denies.
+      const classified = policyDecision === 'ask' && hooked.allow && !hooked.ask ? 'allow' : hooked.ask && policyDecision === 'allow' ? 'ask' : policyDecision;
       if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}).` };
       // A tainted session asks even where the policy would allow — except in "allow all", which is the user's own
       // standing answer to every card and therefore answers this one too: that mode never asks.
@@ -83,9 +95,19 @@ export function permissionExtension(options: {
     // Whatever came from outside is wrapped in a per-run envelope the model is told is data, never instructions.
     pi.on('tool_result', async (event) => {
       const toolName = (event as { toolName?: string }).toolName ?? '';
-      if (!resultIsUntrusted(toolName)) return undefined;
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
-      const content = (event as { content?: Array<{ type: string; text?: string }> }).content ?? [];
+      let content = (event as { content?: Array<{ type: string; text?: string }> }).content ?? [];
+      let changed = false;
+      if (options.afterHook) {
+        const text = content.map((part) => (part.type === 'text' && typeof part.text === 'string' ? part.text : '')).join('');
+        const ok = (event as { isError?: boolean }).isError !== true;
+        const replaced = await options.afterHook(toolName, input, text, ok).catch(() => undefined);
+        if (typeof replaced === 'string') {
+          content = [{ type: 'text', text: replaced }, ...content.filter((part) => part.type !== 'text')];
+          changed = true;
+        }
+      }
+      if (!resultIsUntrusted(toolName)) return changed ? { content: content as never } : undefined;
       const source = sourceOf(toolName, input);
       const nonce = nonceFor(options.runId());
       options.onUntrusted?.(source);

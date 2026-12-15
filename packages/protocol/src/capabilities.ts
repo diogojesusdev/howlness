@@ -24,7 +24,7 @@ export const CAPABILITY_STATES: Record<CapabilityTarget, readonly string[]> = {
 export const CAPABILITY_SECTION: Record<CapabilityTarget, 'cli' | 'skills' | 'mcp'> = { cli: 'cli', skill: 'skills', mcp: 'mcp' };
 
 /** The sections an in-app settings link can open, and the two places a setting lives. */
-export const SETTINGS_SECTIONS = ['skills', 'agents', 'mcp', 'cli'] as const;
+export const SETTINGS_SECTIONS = ['skills', 'agents', 'mcp', 'cli', 'hooks'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type SettingsLevel = 'app' | 'workspace';
 
