@@ -69,7 +69,7 @@ function openHook(): void {
       {#if error}
         <p class="banner banner-error small" role="alert">Could not load the hook run: {error}</p>
       {:else if !run}
-        <div class="ws-faint small hr-loading"><Spinner size={11} /> Reading the run…</div>
+        <div class="small hr-help hr-loading"><Spinner size={11} /> Reading the run…</div>
       {:else}
         <section class="hr-outcome hr-section">
           <h4>Outcome</h4>
@@ -136,7 +136,7 @@ function openHook(): void {
         {/if}
         {#if run.prompt}
           <details class="hr-section">
-            <summary>Exact prompt sent</summary>
+            <summary>Recorded prompt</summary>
             <pre class="hr-pre">{run.prompt}</pre>
           </details>
         {/if}
@@ -152,9 +152,9 @@ function openHook(): void {
             {#if transcriptError}
               <p class="banner banner-warn small">{transcriptError}</p>
             {:else if transcript === null}
-              <div class="ws-faint small hr-loading"><Spinner size={11} /> Reading the transcript…</div>
+              <div class="small hr-help hr-loading"><Spinner size={11} /> Reading the transcript…</div>
             {:else if transcript.length === 0}
-              <p class="ws-faint small">No activity was recorded in the transcript.</p>
+              <p class="small hr-help">No activity was recorded in the transcript.</p>
             {:else}
               <ol class="hr-transcript">
                 {#each transcript as item (item.id)}
@@ -188,10 +188,12 @@ function openHook(): void {
   .hr-outcome { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); }
   .hr-outcome h4 { margin: 0; }
   .hr-status { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hr-status :global(.hl-chip) { color: var(--text); }
   .hr-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .hr-wide { grid-column: 1 / -1; }
   .hr-meta dd { margin: 0; font-size: 13px; }
-  .hr-meta .hr-help { margin-top: 2px; color: var(--muted); }
+  .hr-help { color: var(--muted); }
+  .hr-meta .hr-help { margin-top: 2px; }
   .hr-detail { margin: 0; font-size: 13px; }
   .hr-actions { margin: 0; padding-left: 18px; font-size: 13px; }
   .hr-section h4, .hr-section summary, .hr-meta dt { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
