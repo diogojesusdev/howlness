@@ -34,6 +34,17 @@ describe('file destinations in agent replies', () => {
     expect(renderMarkdown('[action](../shared/action.yml#L7)')).toContain('data-hl="howlness:file/..%2Fshared%2Faction.yml#L7"');
     expect(renderMarkdown('[action](action.yml)')).toContain('data-hl="howlness:file/action.yml"');
   });
+  it('links an inline file name only when the workspace has exactly one of it', () => {
+    const resolve = (name: string) => (name === 'PromptEditor.svelte' ? 'apps/desktop/src/lib/components/PromptEditor.svelte' : null);
+    const html = renderMarkdown('See `PromptEditor.svelte`, `package.json` and `src/a.ts`.', { fileNames: { key: 'scope-1', resolve } });
+    expect(html.match(/hl-filecode/g)).toHaveLength(2);
+    expect(html).toContain('/apps/desktop/src/lib/components/PromptEditor.svelte"');
+    expect(html).toContain('<code>PromptEditor.svelte</code>');
+    expect(html).toContain('<code>package.json</code>');
+  });
+  it('does not link a bare name without a workspace index', () => {
+    expect(renderMarkdown('See `PromptEditor.svelte`.')).not.toContain('hl-filecode');
+  });
   it('keeps unsafe URL schemes non-navigable', () => {
     expect(renderMarkdown('[bad](javascript:alert)')).toContain('href="#"');
     expect(renderMarkdown('[bad](javascript:alert)')).not.toContain('data-hl=');

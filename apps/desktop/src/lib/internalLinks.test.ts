@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileCodeHref, fileOfBlobUrl, fileOfCode, fileOfHref, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
+import { bareFilePaths, fileCodeHref, fileOfBlobUrl, fileOfCode, fileOfHref, parseInternalHref, parseRefLine, parseRefs, uniqueBarePath, type BareFileResolver } from './internalLinks';
 import { parseRich } from './rich';
 
 describe('parseInternalHref', () => {
@@ -107,6 +107,52 @@ describe('files written as inline code', () => {
       for (const href of ['https://github.com/o/r/blob/main/action.yml#L320', 'https://example.com/src/a.ts', 'javascript:alert(1)', 'file://remote/share/a.ts', 'mailto:a@example.com']) {
         expect(fileOfHref(href)).toBeNull();
       }
+    });
+  });
+
+  describe('a name written without its folder', () => {
+    const index = bareFilePaths([
+      'apps/desktop/src/lib/components/PromptEditor.svelte',
+      'apps/desktop/src/lib/components/Files.svelte',
+      'apps/engine/src/plan.ts',
+      'apps/engine/package.json',
+      'package.json',
+      'src/a.ts',
+    ]);
+    const resolve: BareFileResolver = (name) => uniqueBarePath(index, name);
+
+    it('resolves through the index to the one file of that name', () => {
+      expect(fileOfCode('PromptEditor.svelte', resolve)).toEqual({ kind: 'file', path: 'apps/desktop/src/lib/components/PromptEditor.svelte', from: null, to: null });
+      expect(fileOfCode('PromptEditor.svelte:34', resolve)).toEqual({ kind: 'file', path: 'apps/desktop/src/lib/components/PromptEditor.svelte', from: 34, to: null });
+      expect(fileOfCode('PromptEditor.svelte:34-40', resolve)?.to).toBe(40);
+      expect(parseInternalHref(fileCodeHref('PromptEditor.svelte', resolve)!)).toEqual({
+        kind: 'file', path: 'apps/desktop/src/lib/components/PromptEditor.svelte', from: null, to: null,
+      });
+    });
+
+    it('leaves an ambiguous or missing name as code, even with a line number', () => {
+      expect(bareFilePaths(['a/index.ts', 'b/index.ts']).get('index.ts')).toHaveLength(2);
+      for (const text of ['index.ts', 'index.ts:12', 'package.json', 'missing.svelte', 'missing.svelte:3']) {
+        expect(fileOfCode(text, resolve), text).toBeNull();
+      }
+      expect(fileCodeHref('index.ts', resolve)).toBeNull();
+    });
+
+    it('keeps the other inline-code cases out of it', () => {
+      for (const text of ['v1.2.3', 'a/b', 'PlanWatch', 'set_goal', 'github.com/a/b.go', 'https://x.com/a.ts', 'src/a.ts foo', 'npm run build.sh now', 'x = a.b']) {
+        expect(fileOfCode(text, resolve), text).toBeNull();
+      }
+    });
+
+    it('takes a path that carries its folder as written, without asking the index', () => {
+      const asked: string[] = [];
+      const spy: BareFileResolver = (name) => {
+        asked.push(name);
+        return null;
+      };
+      expect(fileOfCode('src/a.ts:7', spy)).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: null });
+      expect(fileOfCode('PromptEditor.svelte', spy)).toBeNull();
+      expect(asked).toEqual(['PromptEditor.svelte']);
     });
   });
 

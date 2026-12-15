@@ -126,18 +126,53 @@ export function fileOfHref(href: string): Extract<InternalTarget, { kind: 'file'
 /**
  * A file the agent wrote as inline code: `apps/engine/src/plan.ts`, `src/a.ts:139-169`, `src/a.ts#L10`. It becomes the
  * same link as `howlness:file/...` (click to open, hover to see the lines), so the agent does not have to remember
- * to write one. A local path with an extension counts when it has a folder or a line number:
- * `index.ts` alone, `v1.2.3`, `a/b` and web URLs stay plain code.
+ * to write one. A local path with an extension counts when it has a folder, a line number, or `resolve` names
+ * exactly one workspace file of it: `index.ts` alone (with no resolver, or an ambiguous one), `v1.2.3`, `a/b` and
+ * web URLs stay plain code.
  */
-export function fileOfCode(text: string): Extract<InternalTarget, { kind: 'file' }> | null {
+export function fileOfCode(text: string, resolve?: BareFileResolver): Extract<InternalTarget, { kind: 'file' }> | null {
   const value = String(text ?? '').trim().replace(/\\/g, '/');
   const match = /^((?:[A-Za-z]:\/|\/)?[\w@.+-]+(?:\/[\w@.+-]+)*\/|\/)?([\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?:(?::|#L?)(\d+)(?:-L?(\d+))?)?(?::\d+)?$/.exec(value);
   if (!match) return null;
   const [, folder = '', name = '', from, to] = match;
+  const lines = { from: from ? Number(from) : null, to: to ? Number(to) : null };
+  // A name with no folder is a file only when the workspace has exactly one of it; that path is what opens. With a
+  // resolver its answer is final (a line number does not make an ambiguous `index.ts:12` a file), and without one the
+  // old rule stands: a line number alone is enough.
+  if (!folder && resolve) {
+    const resolved = resolve(name);
+    return resolved ? { kind: 'file', path: resolved, ...lines } : null;
+  }
   if (!folder && !from) return null;
   const path = `${folder}${name}`;
   if (WEB_HOST.test(path.split('/')[0] ?? '')) return null;
-  return { kind: 'file', path: path.replace(/^\.\//, ''), from: from ? Number(from) : null, to: to ? Number(to) : null };
+  return { kind: 'file', path: path.replace(/^\.\//, ''), ...lines };
+}
+
+/**
+ * A file name written without its folder (`PromptEditor.svelte`) resolves through this: the workspace-relative path
+ * of the one file of that name, or null when the workspace has none or several. Exactness lives here, not in the
+ * caller, so a name that is not the only one of its kind stays plain code.
+ */
+export type BareFileResolver = (name: string) => string | null;
+
+/** The map a `BareFileResolver` is built on: a file name → every workspace path that ends in it. Pure. */
+export function bareFilePaths(paths: readonly string[]): Map<string, string[]> {
+  const byName = new Map<string, string[]>();
+  for (const full of paths) {
+    const name = full.slice(full.lastIndexOf('/') + 1);
+    if (!name) continue;
+    const known = byName.get(name);
+    if (known) known.push(full);
+    else byName.set(name, [full]);
+  }
+  return byName;
+}
+
+/** The one workspace path named `name`, or null when the file name is missing or ambiguous there. */
+export function uniqueBarePath(index: Map<string, string[]>, name: string): string | null {
+  const paths = index.get(name);
+  return paths && paths.length === 1 ? paths[0]! : null;
 }
 
 /** Branch names that carry a second segment (`feature/SPRINT-1-x`), so the path of a blob URL starts after both. */
@@ -165,8 +200,8 @@ export function fileOfBlobUrl(href: string): Extract<InternalTarget, { kind: 'fi
 }
 
 /** The `howlness:file` link of a file written as inline code, or null when the text is not one. */
-export function fileCodeHref(text: string): string | null {
-  const file = fileOfCode(text);
+export function fileCodeHref(text: string, resolve?: BareFileResolver): string | null {
+  const file = fileOfCode(text, resolve);
   if (!file) return null;
   return `howlness:file/${file.path}${file.from ? `#L${file.from}${file.to ? `-${file.to}` : ''}` : ''}`;
 }

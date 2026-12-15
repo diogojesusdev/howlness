@@ -14,6 +14,8 @@ export interface FileEntry {
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', 'target', '.next', '.nuxt', '__pycache__', '.venv', 'venv', 'coverage', '.cache', '.idea', '.vscode', 'bin', 'obj']);
 const MAX_TREE = 4000;
 const MAX_READ = 2 * 1024 * 1024;
+const MAX_INDEX_FILES = 20_000;
+const MAX_INDEX_VISITS = 60_000;
 
 export class SafePathError extends Error {
   status = 400;
@@ -85,6 +87,51 @@ export function listTree(root: string, relative = '', depth = 3): FileEntry[] {
 
   walk(start, 0, relative ? relative.replace(/\\/g, '/') : '');
   return entries;
+}
+
+/**
+ * Every file path under a root, for the UI's index of file names written without their folder: a message says
+ * `PromptEditor.svelte`, and making that a link needs to know the workspace holds exactly one of it. `IGNORED`
+ * folders and every dot folder are skipped (this checkout's own `.worktrees` holds tens of thousands of files), and
+ * the walk stops at a cap: `truncated` then says the answer is partial, and the UI links nothing from a partial one
+ * rather than pick between two files.
+ */
+export function listFiles(root: string, limit = MAX_INDEX_FILES): { files: string[]; truncated: boolean } {
+  const files: string[] = [];
+  let visits = 0;
+  let truncated = false;
+
+  const walk = (dir: string, prefix: string): void => {
+    if (truncated) return;
+    let names: fs.Dirent[] = [];
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    names.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of names) {
+      if (entry.isDirectory()) {
+        if (IGNORED.has(entry.name) || entry.name.startsWith('.')) continue;
+        visits += 1;
+        if (visits > MAX_INDEX_VISITS) {
+          truncated = true;
+          return;
+        }
+        walk(path.join(dir, entry.name), prefix ? `${prefix}/${entry.name}` : entry.name);
+      } else if (entry.isFile()) {
+        if (files.length >= limit) {
+          truncated = true;
+          return;
+        }
+        files.push(prefix ? `${prefix}/${entry.name}` : entry.name);
+      }
+      if (truncated) return;
+    }
+  };
+
+  walk(root, '');
+  return { files, truncated };
 }
 
 const MAX_SEARCH_VISITS = 20_000;

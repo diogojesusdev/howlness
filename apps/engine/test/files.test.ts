@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listTree, readTextFile, referencedFile, safeJoin, writeTextFile } from '../src/files.js';
+import { listFiles, listTree, readTextFile, referencedFile, safeJoin, writeTextFile } from '../src/files.js';
 import { tempDir } from './helpers/tmp.js';
 
 let dir = '';
@@ -70,6 +70,25 @@ describe('files', () => {
     expect(paths).toContain('src');
     expect(paths).toContain('src/index.ts');
     expect(paths.some((entry) => entry.startsWith('node_modules'))).toBe(false);
+  });
+
+  it('lists every file path for the UI file-name index, skipping node_modules and dot folders', () => {
+    fs.mkdirSync(path.join(dir, '.worktrees', 'older'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.worktrees', 'older', 'PromptEditor.svelte'), '');
+    fs.writeFileSync(path.join(dir, 'src', 'PromptEditor.svelte'), '');
+    const { files, truncated } = listFiles(dir);
+    expect(files).toContain('src/index.ts');
+    expect(files).toContain('src/PromptEditor.svelte');
+    expect(files.some((file) => file.includes('node_modules') || file.includes('.worktrees'))).toBe(false);
+    expect(truncated).toBe(false);
+  });
+
+  it('says when the file-name walk was cut short rather than past a cap', () => {
+    fs.writeFileSync(path.join(dir, 'src', 'a.ts'), '');
+    const { files, truncated } = listFiles(dir, 1);
+    expect(files).toHaveLength(1);
+    expect(truncated).toBe(true);
+    expect(listFiles(dir, 100).truncated).toBe(false);
   });
 
   it('reads and writes text', () => {

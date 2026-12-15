@@ -2,11 +2,13 @@ import DOMPurify from 'dompurify';
 import { ChatCache } from './chatCache';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
-import { fileCodeHref, fileOfHref, parseInternalHref } from './internalLinks';
+import { fileCodeHref, fileOfHref, parseInternalHref, type BareFileResolver } from './internalLinks';
 import { chipContextVersion, chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
 
 /** The chip context of the render in progress; `marked` renders synchronously, so a module variable is safe. */
 let chipContext: ChipContext = NO_CHIPS;
+/** The bare-file-name resolver of the render in progress, set the same way (see `renderMarkdown`). */
+let fileNameResolver: BareFileResolver | null = null;
 /** Whether the inline element being rendered sits inside a link: a link inside a link is not valid HTML. */
 let insideLink = false;
 
@@ -48,7 +50,7 @@ function createMarked(highlight: boolean, github = false): Marked {
         if (!insideLink && /^https?:\/\/\S+$/i.test(text) && URL.canParse(text)) {
           return `<a href="${escapeAttr(text)}" class="hl-urlcode" target="_blank" rel="noreferrer noopener"><code>${escapeHtml(text)}</code></a>`;
         }
-        const href = insideLink ? null : fileCodeHref(text);
+        const href = insideLink ? null : fileCodeHref(text, fileNameResolver ?? undefined);
         if (!href) return false;
         return `<a href="#" class="hl-ilink hl-filecode" data-hl="${escapeAttr(href)}"><code>${escapeHtml(text)}</code></a>`;
       },
@@ -127,16 +129,23 @@ const CACHED_HTML_LIMIT = 16_000;
 /**
  * Markdown → sanitised HTML, with mermaid blocks left as placeholders and references turned into chips. `github` is
  * for text written on GitHub (comments, descriptions): its raw HTML renders, sanitised, instead of showing as source.
+ * `fileNames` is the workspace's file names, so an inline `PromptEditor.svelte` becomes the link to the one file of
+ * that name; the render stays synchronous, and `key` (scope included) makes the cache tell two indexes apart.
  */
-export function renderMarkdown(text: string, options: { highlight?: boolean; chips?: ChipContext; github?: boolean } = {}): string {
+export function renderMarkdown(
+  text: string,
+  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver } } = {},
+): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
   const chips = options.chips ?? NO_CHIPS;
-  // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key.
-  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${text}`;
+  // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key; so are the
+  // file names, which decide whether an inline code is a link and where it points.
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
+  fileNameResolver = options.fileNames?.resolve ?? null;
   let html: string;
   try {
     html = linkifyText(parser.parse(text) as string, chipContext);
@@ -144,6 +153,7 @@ export function renderMarkdown(text: string, options: { highlight?: boolean; chi
     html = `<p>${escapeHtml(text)}</p>`;
   }
   chipContext = NO_CHIPS;
+  fileNameResolver = null;
   const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,

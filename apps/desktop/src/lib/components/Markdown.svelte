@@ -1,5 +1,6 @@
 <script lang="ts">
 import { parseInternalHref } from '../internalLinks';
+import { fileNames } from '../fileNames.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
 import { store } from '../store.svelte';
@@ -12,7 +13,10 @@ let host = $state<HTMLDivElement | undefined>();
 // list update, so every message on screen re-rendered — and re-parsed and re-sanitised — while a turn streamed.
 const change = $derived(store.changeOfSession(store.sessionId));
 const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
-let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github }));
+// A bare file name (`PromptEditor.svelte`) becomes a link once the scope's file names are known; that read is what
+// makes the message render again with them.
+const names = $derived(fileNames.lookup(store.scopeId));
+let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names }));
 let mermaidReady = false;
 
 /** What each drawn diagram shows, by the figure in the message that shows it. */
@@ -88,6 +92,11 @@ function onKeyDown(event: KeyboardEvent) {
   event.preventDefault();
   openDiagram(figure);
 }
+
+$effect(() => {
+  const scopeId = store.scopeId;
+  if (scopeId) void fileNames.ensure(scopeId);
+});
 
 $effect(() => {
   const html = rendered;

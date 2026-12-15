@@ -21,7 +21,7 @@ import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
-import { gitChanges, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
+import { gitChanges, listFiles, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
@@ -651,6 +651,13 @@ async function main(): Promise<void> {
       const parsed = rawDepth === null ? 3 : Number(rawDepth);
       const depth = Number.isFinite(parsed) ? Math.min(6, Math.max(0, Math.trunc(parsed))) : 3;
       return { root: scope.path, entries: listTree(scope.path, rel, depth) };
+    })
+    // Every file name in the scope, for the UI's links of a name written without its folder (`PromptEditor.svelte`
+    // in a message). Only a complete index can promise a name is the workspace's one file of that name.
+    .get('/api/scopes/:id/file-names', ({ params }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return listFiles(scope.path);
     })
     .get('/api/scopes/:id/file', ({ params, url }) => {
       const scope = scopes.get(params.id);
