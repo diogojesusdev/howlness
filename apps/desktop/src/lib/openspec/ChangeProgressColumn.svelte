@@ -190,9 +190,11 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {/if}
                 {#if detail}
                   {#if !detail.archived}
-                    <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
-                      {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
-                    </ChangeRepos>
+                    {#key `${scopeId}\n${detail.name}`}
+                      <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
+                        {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
+                      </ChangeRepos>
+                    {/key}
                   {:else}
                     <ChecksStrip {scopeId} {detail} />
                   {/if}

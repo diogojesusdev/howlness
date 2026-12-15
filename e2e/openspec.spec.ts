@@ -46,6 +46,69 @@ const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'Ope
 /** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
 
+test('Code detects repos from REPOS.md and adds only the confirmed picks', async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const root = path.join(path.dirname(workspace), `repo-candidates-store-${testInfo.retry}`);
+  const folder = path.join(root, 'equipment-planning-ui');
+  fs.cpSync(fixture, root, { recursive: true });
+  fs.rmSync(path.join(root, 'REPOS.md'), { force: true });
+  fs.rmSync(path.join(root, 'REPOS.local.md'), { force: true });
+  fs.mkdirSync(folder);
+  fs.mkdirSync(path.join(root, 'equipment-aggregator-client'));
+  const scopeId = await addScope(root);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openScope(page, path.basename(root));
+  await pickChange(page, 'harden-auth');
+  const code = openspecPanel(page).getByRole('region', { name: 'Code', exact: true });
+  const detect = code.getByRole('button', { name: 'Auto-detect from REPOS.md' });
+  const form = code.getByRole('form', { name: 'Repositories from REPOS.md' });
+  await detect.click();
+  await expect(form).toContainText('No REPOS.md or REPOS.local.md found.');
+  await form.screenshot({ path: testInfo.outputPath('repo-candidates-empty.png') });
+  await detect.click();
+
+  fs.writeFileSync(path.join(root, 'REPOS.md'), [
+    '| Repo | Local path |', '|---|---|',
+    '| equipment-planning-ui | ./equipment-planning-ui |',
+    '| equipment-aggregator-client-with-a-long-name | ./equipment-aggregator-client |',
+    '| unavailable | ./missing |',
+  ].join('\n'));
+  await detect.click();
+  const item = form.getByRole('checkbox', { name: /^equipment-planning-ui/ });
+  const submit = form.getByRole('button', { name: 'Add selected repos' });
+  await expect(item).not.toBeChecked();
+  await expect(submit).toBeDisabled();
+  await expect(form).toContainText('unavailable: Local folder not found');
+  await detect.focus();
+  await page.keyboard.press('Tab');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(detect).toBeFocused();
+  await detect.press('Enter');
+  await expect(item).toBeVisible();
+  await detect.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(item).toBeChecked();
+  await form.screenshot({ path: testInfo.outputPath('repo-candidates.png') });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await form.screenshot({ path: testInfo.outputPath('repo-candidates-narrow.png') });
+  expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes(`/scopes/${scopeId}/openspec/changes/harden-auth/repos`));
+  await submit.click();
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toEqual({ repos: [{ kind: 'folder', path: folder }] });
+  await expect(form).toBeHidden();
+  await detect.click();
+  await expect(item).toHaveCount(0);
+  await expect(form.getByRole('checkbox')).toHaveCount(1);
+  expect(pageErrors).toEqual([]);
+});
+
 test('Files shows the whole changed file with a change overview', async ({ page }, testInfo) => {
   const repo = path.join(path.dirname(workspace), `files-diff-${testInfo.retry}`);
   fs.mkdirSync(repo, { recursive: true });

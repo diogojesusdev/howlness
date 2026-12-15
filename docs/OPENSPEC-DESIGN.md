@@ -698,7 +698,8 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
   (`legacyRepos`); changes created afterwards start empty.
 - **A plain OpenSpec root** (no `.openspec-store/store.yaml`) is its own code repo: one target (`self`), no setup,
   no worktree, sessions work in the scope folder exactly as before.
-- **`REPOS.md` is only a hint for agents.** The app no longer parses it; `REPOS.local.md` still overrides the paths
+- **`REPOS.md` lists candidates, not the change's picks.** In the Code row, **Auto-detect from REPOS.md** reads
+  the list on demand. Only checked and confirmed candidates are added to that change. `REPOS.local.md` overrides the paths
   (the tdd-workflow schema's convention) for whoever reads it.
 - **Proposal.md keeps its "Affected repos" section** as a human note the Propose prompt keeps in step with the
   tool, so the change reads on its own; it decides nothing.

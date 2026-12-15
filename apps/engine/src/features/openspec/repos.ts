@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import type {
   ChangeRepos, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
 } from '@howlness/protocol';
@@ -39,7 +40,6 @@ const GIT_TIMEOUT_MS = 30_000;
 const WORKTREE_TIMEOUT_MS = 120_000;
 const FETCH_TIMEOUT_MS = 60_000;
 const STORE_TTL_MS = 30_000;
-const MAX_REPOS = 30;
 const MAX_CHANGES = 200;
 const CHANGE_NAME = /^[\w.-]{1,120}$/;
 
@@ -93,7 +93,7 @@ export function sanitizeRepoTargets(value: unknown): RepoTarget[] {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(target);
-    if (out.length >= MAX_REPOS) break;
+    if (out.length >= MAX_CHANGE_REPOS) break;
   }
   return out;
 }

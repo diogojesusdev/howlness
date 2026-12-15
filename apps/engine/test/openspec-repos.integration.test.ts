@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, RepoCandidates, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
@@ -57,6 +57,13 @@ describe('OpenSpec target repos (engine)', () => {
     store = copyFixture('tdd-store');
     app = tempDir('fixture-app-');
     makeRepo(app, null);
+    fs.writeFileSync(path.join(store, 'REPOS.md'), [
+      '| Repo | Local path | Remote |',
+      '|---|---|---|',
+      '| fixture-app | ../not-on-this-machine | |',
+      '| fixture-api | ../not-on-this-machine | [Open](https://github.com/acme/fixture-api.git) |',
+      '| missing | ../not-on-this-machine | |',
+    ].join('\n'));
     fs.writeFileSync(path.join(store, 'REPOS.local.md'), `| Name | Local path |\n|---|---|\n| fixture-app | ${app} |\n`);
     makeRepo(store, 'https://h.example/acme/specs.git');
     storeScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
@@ -94,6 +101,20 @@ describe('OpenSpec target repos (engine)', () => {
     expect(prs).toMatchObject({ host: 'h.example', repo: 'acme/specs' });
     expect(prs.changes['harden-auth']).toMatchObject({ branch: 'feat/harden-auth', pr: { number: 5 } });
     expect(prs.changes['add-dark-mode']).toMatchObject({ branch: 'feat/add-dark-mode', pr: { number: 5 } });
+  });
+
+  it('detects candidates without picking them, honoring local overrides and remote fallbacks', async () => {
+    const result = await harness.api<RepoCandidates>('GET', `${base()}/repo-candidates`);
+    expect(result).toEqual({
+      candidates: [
+        { name: 'fixture-app', target: { kind: 'folder', path: app } },
+        { name: 'fixture-api', target: { kind: 'repo', host: 'github.com', repo: 'acme/fixture-api' } },
+      ],
+      unavailable: [{ name: 'missing', reason: 'Local folder not found; no usable remote' }],
+      note: null,
+    });
+    const untouched = await harness.api<ChangeRepos>('GET', `${base()}/changes/add-dark-mode/repos`);
+    expect(untouched.repos).toEqual([]);
   });
 
   it('prepares the worktree on the branch, once', async () => {

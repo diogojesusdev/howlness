@@ -472,6 +472,14 @@ export interface CodeChange {
  */
 export type RepoTarget = { kind: 'folder'; path: string } | { kind: 'repo'; host: string; repo: string };
 
+export const MAX_CHANGE_REPOS = 30;
+
+export interface RepoCandidates {
+  candidates: Array<{ name: string; target: RepoTarget }>;
+  unavailable: Array<{ name: string; reason: string }>;
+  note: string | null;
+}
+
 /** How a target repo of a change stands (features/openspec, Phase 4.1). */
 export type TargetRepoState =
   /** `dir` is on the change's branch (a worktree, the repo's own folder, or the store itself). */

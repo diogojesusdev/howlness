@@ -10,6 +10,7 @@ import { readSchema } from './schema.js';
 import { openTarget } from '../../open-target.js';
 import { readTextFile } from '../../files.js';
 import { findInCodeRoots, type CodeRoot } from './code-files.js';
+import { readRepoCandidates } from './repo-candidates.js';
 
 const BASE = '/api/scopes/:id/openspec';
 /** gh is asked once per change for the list: keep a big store from fanning out forever. */
@@ -40,6 +41,11 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   };
 
   server
+    .get(`${BASE}/repo-candidates`, ({ params }) => {
+      const { scope, root } = rootOf(params.id!);
+      requireStore(scope);
+      return readRepoCandidates(root);
+    })
     // ---------- a change's repos ----------
     .get(`${BASE}/changes/:change/repos`, async ({ params }): Promise<ChangeRepos> => {
       const { scope, root } = rootOf(params.id!);

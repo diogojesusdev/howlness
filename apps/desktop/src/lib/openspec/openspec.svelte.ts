@@ -20,6 +20,7 @@ import type {
   OpenSpecVersions,
   QuickArchiveResult,
   PrepareReposResult,
+  RepoCandidates,
   RepoTarget,
   SessionSummary,
   SpecDetail,
@@ -282,6 +283,10 @@ export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringif
 /** The change's code repos, its branch, their worktrees and pull requests (Phase 4.1). */
 export async function fetchRepos(scopeId: string, change: string): Promise<ChangeRepos> {
   return api.cachedGet<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, 10_000);
+}
+
+export function fetchRepoCandidates(scopeId: string): Promise<RepoCandidates> {
+  return api.get<RepoCandidates>(`${base(scopeId)}/repo-candidates`);
 }
 
 /** Replaces the repos one change works in (an empty list forgets the choice). */

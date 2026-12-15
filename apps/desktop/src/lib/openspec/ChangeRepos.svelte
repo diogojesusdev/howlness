@@ -1,7 +1,9 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
+import Card from '../ui/Card.svelte';
 import type { Snippet } from 'svelte';
-import type { ChangeRepos, RepoTarget, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeRepos, RepoCandidates, RepoTarget, StageAction, TargetRepo } from '@howlness/protocol';
+import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -13,7 +15,7 @@ import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import PrLine from './PrLine.svelte';
-import { fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
+import { fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
 import { lastSeen, remember } from './lastSeen';
@@ -45,6 +47,11 @@ let repos = $state<ChangeRepos | null>(null);
 let error = $state<string | null>(null);
 let busy = $state<string | null>(null);
 let adding = $state(false);
+let detecting = $state(false);
+let detection = $state<RepoCandidates | null>(null);
+let detectionError = $state<string | null>(null);
+let checked = $state<string[]>([]);
+let detectActions = $state<HTMLDivElement>();
 let shown: string | null = null;
 
 async function load(name: string): Promise<void> {
@@ -139,6 +146,34 @@ function selection(): RepoTarget[] {
 const targetKey = (target: RepoTarget) => (target.kind === 'repo'
   ? `repo:${target.host.toLowerCase()}/${target.repo.toLowerCase()}`
   : `folder:${target.path.toLowerCase()}`);
+const newCandidates = $derived.by(() => {
+  const existing = new Set(selection().map(targetKey));
+  return (detection?.candidates ?? []).filter(({ target }) => !existing.has(targetKey(target)));
+});
+const pickedCandidates = $derived(newCandidates.filter(({ target }) => checked.includes(targetKey(target))));
+const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
+
+function closeDetection(): void {
+  detecting = false;
+  detectActions?.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus();
+}
+
+async function toggleDetection(): Promise<void> {
+  if (busy) return;
+  detecting = !detecting;
+  if (!detecting) return;
+  detection = null;
+  detectionError = null;
+  checked = [];
+  busy = 'detect';
+  try {
+    detection = await fetchRepoCandidates(scopeId);
+  } catch (failure) {
+    detectionError = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    busy = null;
+  }
+}
 
 /** Replaces the change's repos (the engine adds any howlness repo or folder that is not there yet). */
 async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
@@ -148,6 +183,7 @@ async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
     const result = await saveChangeRepos(scopeId, change, next);
     if (change === shown) repos = result;
     adding = false;
+    if (busyKey === 'add-detected') detecting = false;
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   } finally {
@@ -298,9 +334,54 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           onCancel={() => (adding = false)}
           onAdd={addTarget} />
       {:else}
-        <div class="os-repo-actions">
-          <Button size="sm" disabled={!!busy} onclick={() => (adding = true)}><Icon name="plus" size={12} />Add a repo or folder</Button>
+        <div class="os-repo-actions" bind:this={detectActions}>
+          <Button size="sm" disabled={!!busy} onclick={() => { detecting = false; adding = true; }}><Icon name="plus" size={12} />Add a repo or folder</Button>
+          <Button size="sm" icon="file-text" busy={busy === 'detect'} disabled={!!busy} aria-expanded={detecting} onclick={() => void toggleDetection()}>
+            Auto-detect from REPOS.md
+          </Button>
         </div>
+        {#if detecting}
+          <Card
+            as="form"
+            aria-label="Repositories from REPOS.md"
+            onkeydown={(event: KeyboardEvent) => {
+              if (event.key !== 'Escape' || busy) return;
+              event.stopPropagation();
+              closeDetection();
+            }}
+            onsubmit={(event: SubmitEvent) => {
+              event.preventDefault();
+              if (pickedCandidates.length && !tooMany) void save([...selection(), ...pickedCandidates.map(({ target }) => target)], 'add-detected');
+            }}>
+            {#if busy === 'detect'}
+              <p class="ws-faint small" role="status">Reading REPOS.md…</p>
+            {:else if detectionError}
+              <p class="os-banner err small" role="alert">{detectionError}</p>
+            {:else if detection}
+              {#if newCandidates.length}
+                <fieldset class="os-repo-candidates" disabled={!!busy}>
+                  <legend class="ws-faint small">Pick the repos this change touches.</legend>
+                  {#each newCandidates as { name, target } (targetKey(target))}
+                    {@const location = target.kind === 'folder' ? target.path : `${target.host}/${target.repo}`}
+                    <label class="os-repo-candidate">
+                      <input type="checkbox" bind:group={checked} value={targetKey(target)} />
+                      <span>{name}<small title={location}>{location}</small></span>
+                    </label>
+                  {/each}
+                </fieldset>
+              {:else}
+                <p class="ws-faint small" role="status">{detection.note ?? (detection.candidates.length ? 'All available repos are already picked.' : 'No available repos to pick.')}</p>
+              {/if}
+              {#each detection.unavailable as { name, reason } (name)}
+                <p class="ws-faint small os-repo-unavailable">{name}: {reason}.</p>
+              {/each}
+              {#if newCandidates.length}
+                {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
+                <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
+              {/if}
+            {/if}
+          </Card>
+        {/if}
       {/if}
     {/if}
   </section>
@@ -318,6 +399,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .os-repo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .os-repo-candidates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding: 0; margin: 0 0 6px; border: 0; }
+  .os-repo-candidates legend { margin-bottom: 6px; padding: 0; }
+  .os-repo-candidate { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; color: var(--text); cursor: pointer; }
+  .os-repo-candidate span, .os-repo-unavailable { min-width: 0; overflow-wrap: anywhere; }
+  .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
   .os-repos .ws-env-head { min-width: 0; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
