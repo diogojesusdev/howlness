@@ -30,7 +30,9 @@ let { steps, earlier, label, seconds }: { steps: LiveStep[]; earlier: number; la
 </div>
 
 <style>
-  .hl-strip { display: grid; gap: 1px; padding: 4px 8px; border: 1px solid var(--border); border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
+  /* No box: the 2px accent bar on the left says this is the turn running, and the rows sit on the chat with nothing
+     drawn around them. */
+  .hl-strip { display: grid; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
   .hl-strip-row { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); }
   .hl-strip-row.thought .hl-strip-text { font-style: italic; }
   .hl-strip-row.failed { color: var(--danger, inherit); }
