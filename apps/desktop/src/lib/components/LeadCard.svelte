@@ -177,7 +177,7 @@ const activate = (item: SessionSummary) => {
   /* The launched rows' ⋯ menu (drawn by the rail) shows only while its row is hovered, focused or open. */
   .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
   .ws-launched-row :global(.hz-sess-more) { width: 20px; }
-  .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more) { opacity: 1; }
+  .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more), .ws-launched-row :global(.hz-sess-more[aria-expanded='true']) { opacity: 1; }
   /* The row's one control: its body, transparent so the row still reads as a single line with its tick and menu beside it. */
   .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
@@ -205,8 +205,8 @@ const activate = (item: SessionSummary) => {
   .os-lead-right { flex: none; display: grid; grid-template-columns: auto; align-items: center; justify-items: end; }
   .os-lead-right > .os-lead-new { grid-area: 1 / 1; }
   .os-lead-right > .os-lead-menu { grid-area: 1 / 1; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; }
-  .os-lead-card:hover .os-lead-menu, .os-lead-card:focus-within .os-lead-menu, .os-lead-card:has(:global(.ws-menu)) .os-lead-menu { opacity: 1; pointer-events: auto; }
-  .os-lead-card:hover .os-lead-right > :not(.os-lead-menu), .os-lead-card:focus-within .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.ws-menu)) .os-lead-right > :not(.os-lead-menu) { visibility: hidden; }
+  .os-lead-card:hover .os-lead-menu, .os-lead-card:focus-within .os-lead-menu, .os-lead-card:has(:global(.ws-menu)) .os-lead-menu, .os-lead-card:has(:global(.hz-sess-more[aria-expanded='true'])) .os-lead-menu { opacity: 1; pointer-events: auto; }
+  .os-lead-card:hover .os-lead-right > :not(.os-lead-menu), .os-lead-card:focus-within .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.ws-menu)) .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.hz-sess-more[aria-expanded='true'])) .os-lead-right > :not(.os-lead-menu) { visibility: hidden; }
   .os-lead-menu :global(.hz-sess-more) { opacity: 1; width: 20px; }
   .os-lead-card:has(:global(.ws-menu)) { position: relative; z-index: 25; }
 </style>

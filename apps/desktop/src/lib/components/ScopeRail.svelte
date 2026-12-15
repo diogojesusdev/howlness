@@ -618,7 +618,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
     </button>
     {#if menu?.kind === kind && menu.id === session.id}
-      <Menu>
+      <Menu lift>
         {#if kind === 'archived'}
           <MenuItem onclick={() => sessionAction(session, 'restore')}>
             <Icon name="archive-restore" size={14} />Restore
@@ -1008,7 +1008,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <Icon name="more" size={15} stroke={2} />
             </button>
             {#if menu?.kind === 'scope' && menu.id === scope.id}
-              <Menu>
+              <Menu lift>
                 <MenuItem onclick={() => startIn(scope.id)}>
                   <Icon name="message-square-plus" size={14} />New session
                 </MenuItem>
