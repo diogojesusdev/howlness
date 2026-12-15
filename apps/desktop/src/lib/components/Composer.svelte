@@ -209,7 +209,7 @@ function stored(name: string) {
       <div class="hl-composer-end">
         <div class="hl-composer-tools">
           <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-          <IconButton class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+          <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
           <SecretsButton disabled={sending} />
         </div>
         {#if busy && onStop}

@@ -14,7 +14,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
 | `Popover` | a small floating panel opened from a trigger (footer details, a link-target picker, hidden tabs) | a hand-placed absolute panel with its own outside-click code |
 | `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
-| `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent` | `hl-chip`, `ws-count`, `ws-tag` spans |
+| `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent`, `quiet` (no box, plain muted text for header information) | `hl-chip`, `ws-count`, `ws-tag` spans |
 | `Input` / `Textarea` | single- and multi-line text fields (`bind:value`, `bind:el` for the element) | raw `<input>` / `<textarea>` (checkbox, radio, file, range stay native) |
 | `Field` | a caption above any control, plus optional hint | `<label class="hl-field">` |
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
@@ -53,7 +53,7 @@ The arrow **and the title** collapse the panel, and a collapsed strip or row is 
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
 ## Menu, Tab, Chip
-`Menu` wraps `MenuItem`s (`danger`, `disabled`, `title`, `onclick`). `Tab` only styles the tab; pass `role="tab"` / `aria-selected` yourself on a real tab set. `Chip` takes `tone` as a string, so a computed tone works: `<Chip tone={status.cls}>`. `Button` also takes `href` and then renders a link that looks like the button.
+`Menu` wraps `MenuItem`s (`danger`, `disabled`, `title`, `onclick`). `Tab` only styles the tab; pass `role="tab"` / `aria-selected` yourself on a real tab set. `Chip` takes `tone` as a string, so a computed tone works: `<Chip tone={status.cls}>`. `quiet` drops the box for information that is not a badge (a branch, a cost in a header row): plain muted mono text, keeping its title and click handler. `Button` also takes `href` and then renders a link that looks like the button.
 ```svelte
 <Menu>
   <MenuItem onclick={rename}>Rename</MenuItem>

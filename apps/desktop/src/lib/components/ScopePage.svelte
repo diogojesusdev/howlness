@@ -436,7 +436,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         <Chip variant="tag" class="ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</Chip>
       {/if}
       {#if current?.spent && fmtSpent(current.spent)}
-        <Chip tone="accent" class="hz-spent" title={spentTitle(current.spent)}><Icon name="coins" size={12} />{fmtSpent(current.spent)}</Chip>
+        <Chip quiet class="hz-spent" title={spentTitle(current.spent)}><Icon name="coins" size={12} />{fmtSpent(current.spent)}</Chip>
       {/if}
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
     </span>
@@ -444,12 +444,12 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
       <span class="hz-open">
         {#if scope?.path}
-          <IconButton size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
+          <IconButton quiet size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
         {/if}
-        <IconButton size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
-        <IconButton size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
+        <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
+        <IconButton quiet size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
         {#if scope?.kind === 'repo' && scope.host && scope.repo}
-          <IconButton size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
+          <IconButton quiet size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
         {/if}
       </span>
     </span>

@@ -38,9 +38,14 @@
 .ws-btn-icon { padding: 0; width: 30px; min-width: 30px; height: 30px; }
 /* Quiet: the same button with no outline at rest (top bar, sidebar, header actions); hover and focus bring the box back. */
 .ws-btn-quiet, .ws-btn-quiet:hover:not(:disabled) { border-color: transparent; }
-.ws-btn-quiet { color: var(--muted); }
-.ws-btn-quiet:hover:not(:disabled), .ws-btn-quiet.on { color: var(--text); background: rgba(240, 228, 212, 0.08); }
+.ws-btn-quiet { color: var(--muted); background: transparent; }
+.ws-btn-quiet:hover:not(:disabled) { color: var(--text); background: rgba(240, 228, 212, 0.08); }
 .ws-btn-quiet:focus-visible { border-color: var(--border-strong); }
+/* One that is on (the active page in the top bar, an open find box) says so with its colour, not with a filled box. */
+.ws-btn-small.ws-btn-quiet.on, .ws-btn-tiny.ws-btn-quiet.on, .ws-btn-quiet.on { color: var(--accent); border-color: transparent; background: transparent; }
+.ws-btn-small.ws-btn-quiet.on:hover:not(:disabled), .ws-btn-tiny.ws-btn-quiet.on:hover:not(:disabled), .ws-btn-quiet.on:hover:not(:disabled) { color: var(--accent); background: rgba(240, 228, 212, 0.08); }
+/* Keyboard focus still shows its box on an active quiet button (the rule above would otherwise drop it). */
+.ws-btn-small.ws-btn-quiet.on:focus-visible, .ws-btn-tiny.ws-btn-quiet.on:focus-visible, .ws-btn-quiet.on:focus-visible { border-color: var(--border-strong); }
 .ws-btn-tiny.ws-btn-icon { width: 26px; min-width: 26px; height: 26px; }
 /* A bare icon action belongs to the thing beside it: no box at rest, muted, and the hover look of the row it sits in.
    The caller decides when it is revealed (a message's actions show on its hover). */
@@ -1354,7 +1359,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .hz-tree { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; padding-left: 4px; }
 .hz-tree .hz-tree-arm { color: var(--faint); flex: none; }
-.hz-credits { flex: none; color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+/* The scope's spend figure reads like the plain credits figures (.ws-credits): mono, muted, weight 600, no box */
+.hz-credits { flex: none; font: 600 11px var(--mono); color: var(--muted); white-space: nowrap; }
 a.ws-chip { text-decoration: none; }
 a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-scope-icon { flex: none; color: var(--muted); }

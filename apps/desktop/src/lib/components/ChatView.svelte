@@ -1349,15 +1349,15 @@ const kindLabel = $derived(session && !lead
               <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
             </Button>
           {/if}
-          {#if session.branch}<Chip class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
-          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip class="hl-cost" tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
-          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip class="hl-cost" tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
+          {#if session.branch}<Chip quiet class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
+          {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip quiet class="hl-cost" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
+          {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip quiet class="hl-cost" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
         </div>
         <div class="hz-head-actions">
-          <IconButton icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
+          <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
-            <IconButton icon="more" label={lead ? 'Clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
+            <IconButton quiet icon="more" label={lead ? 'Clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
                 {#if !lead}

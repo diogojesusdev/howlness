@@ -120,7 +120,7 @@ async function remove(secret: ScopedSecret) {
 </script>
 
 <div class="ws-secrets" bind:this={box}>
-  <Button size="sm" class="ws-secrets-btn" {disabled}
+  <Button quiet size="sm" class="ws-secrets-btn" {disabled}
     aria-label="Secrets for the agent" aria-expanded={open}
     title="Give the agent a secret (token, password) without typing it in the chat"
     onclick={() => void toggle()}>

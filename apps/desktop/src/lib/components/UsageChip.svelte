@@ -69,7 +69,7 @@ $effect(() => {
 
 {#if total > 0}
   <span class="ws-head-menu hl-usage-wrap">
-    <Button size="sm" title={`Skills, CLI tools and MCP servers this session used (${total})`} aria-expanded={open} onclick={toggle}>
+    <Button quiet size="sm" title={`Skills, CLI tools and MCP servers this session used (${total})`} aria-expanded={open} onclick={toggle}>
       <Icon name="sparkles" size={12} /><span class="hl-usage-count">{total}</span>
     </Button>
     {#if open}
@@ -123,6 +123,9 @@ $effect(() => {
 {/if}
 
 <style>
+  /* The count reads like the quiet chips beside it: the button keeps its height and its target, and only its
+     horizontal padding shrinks to sit in the same rhythm as the branch and cost text. */
+  .hl-usage-wrap > :global(button) { padding-inline: 5px; }
   .hl-usage-layer { position: fixed; z-index: 1000; min-width: 280px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; }
   .hl-usage-layer :global(.hl-usage-pop) { position: static; width: auto; min-width: 0; max-width: none; margin: 0; padding: 4px 0; }
   .hl-usage-count { font: 11.5px var(--mono); }
