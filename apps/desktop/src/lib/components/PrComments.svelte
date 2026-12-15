@@ -27,6 +27,9 @@ import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
+import PrCommentCode from './PrCommentCode.svelte';
+import { FILE_KIND_COLORS, fileKind } from '../fileTypes';
+import { readCommentFolds, writeCommentFolds, type CommentFolds } from '../prCommentState';
 
 let {
   scopeId,
@@ -53,8 +56,7 @@ let showResolved = $state(false);
 let busy = $state<string | null>(null);
 let replyingTo = $state<string | null>(null);
 let replyText = $state('');
-/** Long comments shown in full; the rest are clipped. */
-let expanded = $state<string[]>([]);
+let folded = $state<CommentFolds>({});
 
 const key = $derived(checkoutKey ?? checkout.sessionId ?? 'clone');
 /** The checkout the comments are of; a derived string, so a poll that rebuilds the repo object does not count as a change. */
@@ -66,6 +68,24 @@ const handled = $derived(sorted.filter((item) => item.handledBy && !item.resolve
 const resolved = $derived(sorted.filter((item) => item.resolved));
 $effect(() => { openCount = data ? open.length : null; });
 const chosen = $derived(picked.length ? open.filter((item) => picked.includes(item.id)) : open);
+const viewKey = $derived(data ? `${target}|${data.pr.repo}|${data.pr.number}` : null);
+const visible = $derived([...open, ...(showHandled ? handled : []), ...(showResolved ? resolved : [])]);
+const allFolded = $derived(visible.length > 0 && visible.every((item) => folded[item.id]));
+
+$effect(() => { folded = viewKey ? readCommentFolds(viewKey) : {}; });
+
+function fold(id: string, value = !folded[id]) {
+  folded = { ...folded, [id]: value };
+  if (viewKey) writeCommentFolds(viewKey, folded);
+}
+
+function foldAll() {
+  const value = !allFolded;
+  folded = { ...folded, ...Object.fromEntries(visible.map((item) => [item.id, value])) };
+  if (viewKey) writeCommentFolds(viewKey, folded);
+}
+
+const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~|]/g, '').replace(/\s+/g, ' ').trim();
 
 /** Reads the comments again; what is shown stays until the answer replaces it. */
 async function load() {
@@ -196,12 +216,16 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
 {#snippet comment(item: PrCommentItem)}
   <li class="hl-prc-item" class:handled={!!item.handledBy} data-comment={item.n}>
     <div class="hl-prc-head">
+      <IconButton icon={folded[item.id] ? 'chevron-right' : 'chevron-down'} bare expanded={!folded[item.id]}
+        label={`${folded[item.id] ? 'Expand' : 'Collapse'} comment #${item.n}`} onclick={() => fold(item.id)} />
       {#if !item.handledBy}
-        <input type="checkbox" checked={picked.includes(item.id)} onchange={() => toggle(item.id)} aria-label={`Pick comment #${item.n}`} />
+        <label class="hl-prc-pick"><input type="checkbox" checked={picked.includes(item.id)} onchange={() => toggle(item.id)} aria-label={`Pick comment #${item.n}`} /></label>
       {/if}
       <span class="hl-prc-n">#{item.n}</span>
       <span class="hl-prc-author">{userLabel(item.author, item.authorName)}{item.bot ? ' (bot)' : ''}</span>
-      <span class="hl-prc-where" title={where(item)}>{where(item)}</span>
+      <span class="hl-prc-where" class:hl-prc-file={!!item.path} style={item.path ? `--ft:${FILE_KIND_COLORS[fileKind(item.path)]}` : undefined} title={where(item)}>
+        {#if item.path}<Icon name={fileKind(item.path) === 'other' ? 'file-text' : 'file-code'} size={12} />{/if}{where(item)}
+      </span>
       {#if item.outdated}<Chip tone="warn" title="Later commits moved the code under it">outdated</Chip>{/if}
       {#if item.handledBy}<Chip tone="ok">{HANDLED_LABELS[item.handledBy]}</Chip>{/if}
       {#if item.messages.length > 1}<Chip title="Messages in the thread">{item.messages.length} messages</Chip>{/if}
@@ -211,19 +235,22 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
           {#if busy === `resolve:${item.id}`}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if}Resolve
         </Button>
       {/if}
-      <Button size="sm" title="Write a reply" onclick={() => { replyingTo = replyingTo === item.id ? null : item.id; replyText = ''; }}>
+      <Button size="sm" title="Write a reply" onclick={() => { replyingTo = replyingTo === item.id ? null : item.id; replyText = ''; fold(item.id, false); }}>
         <Icon name="message-square" size={12} />Reply
       </Button>
       {#if item.url}
         <IconButton icon="arrow-up-right" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
       {/if}
     </div>
-    <div class="hl-prc-body" class:clipped={item.body.length > 600 && !expanded.includes(item.id)}><Markdown text={item.body} github /></div>
-    {#if item.body.length > 600}
-      <button type="button" class="hl-prc-more" onclick={() => { expanded = expanded.includes(item.id) ? expanded.filter((id) => id !== item.id) : [...expanded, item.id]; }}>
-        {expanded.includes(item.id) ? 'Show less' : 'Show more'}
-      </button>
+    {#if folded[item.id]}
+      <button type="button" class="hl-prc-peek" onclick={() => fold(item.id, false)} title="Expand the whole comment">{peek(item.body) || 'View comment'}</button>
+    {:else}
+    {#if item.diffHunk}
+      <PrCommentCode {item} />
+    {:else if item.kind === 'thread'}
+      <span class="hl-prc-note small">No code diff provided by GitHub{item.outdated ? ' for this outdated thread' : ''}.</span>
     {/if}
+    <div class="hl-prc-body"><Markdown text={item.body} github /></div>
     {#if item.messages.length > 1}
       <details class="hl-prc-thread">
         <summary>{item.messages.length - 1} more message{item.messages.length === 2 ? '' : 's'}</summary>
@@ -244,14 +271,18 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         </div>
       </div>
     {/if}
+    {/if}
   </li>
 {/snippet}
 
 <section class="hl-prc" aria-label="Review comments">
   <div class="hl-prc-top">
     <h3>{data ? `Review comments · PR #${data.pr.number}` : 'Review comments'}</h3>
-    {#if data}<span class="ws-faint small">{open.length} open · {handled.length} handled · {resolved.length} resolved{data.complete ? '' : ' · more on GitHub'}</span>{/if}
+    {#if data}<span class="hl-prc-note small">{open.length} open · {handled.length} handled · {resolved.length} resolved{data.complete ? '' : ' · more on GitHub'}</span>{/if}
     <span class="grow"></span>
+    {#if visible.length}
+      <Button size="sm" onclick={foldAll}>{allFolded ? 'Expand all' : 'Collapse all'}</Button>
+    {/if}
     <IconButton icon="rotate-cw" label="Refresh the review comments" disabled={loading} onclick={() => void load()} busy={loading} />
   </div>
 
@@ -262,26 +293,34 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {#if !error}<p class="ws-faint small"><Spinner size={10} /> Reading the comments…</p>{/if}
   {:else}
     {#if open.length}
-      <div class="hl-prc-actions">
-        <span class="ws-faint small">{picked.length ? `${picked.length} picked` : `all ${open.length} open`}:</span>
-        <Button disabled={!!busy} onclick={triage} title="A read-only session triages them with the pr-comment-triage skill: meaning, verdict, complexity, bucket and a draft reply">
-          {#if busy === 'triage'}<Spinner size={11} />{:else}<Icon name="scan-search" size={13} />{/if}Triage with agent
-        </Button>
-        <Button disabled={!!busy} onclick={() => handoff('send')} title={owner ? 'Send them to the session that owns this worktree, to change the code' : 'Start a session in this checkout that changes the code'}>
-          {#if busy === 'handoff'}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}Hand off
-        </Button>
-        <Button disabled={!!busy} onclick={() => handoff('edit')} title="Put the hand-off prompt in the message box first">
-          <Icon name="pencil" size={13} />Edit prompt first
-        </Button>
-        <Button disabled={!!busy} onclick={discuss} title="Ask about them without changing anything">
-          <Icon name="message-square" size={13} />Discuss
-        </Button>
-      </div>
+      <section class="hl-prc-ai" aria-label="AI assistance for review comments">
+        <div class="hl-prc-ai-head"><b><Icon name="sparkles" size={13} />AI assistance</b>
+          <span class="hl-prc-scope small">{picked.length ? `${chosen.length} selected ${chosen.length === 1 ? 'comment' : 'comments'}` : `All ${open.length} open comments`} · Pick checkboxes to limit the scope.</span>
+        </div>
+        <div class="hl-prc-actions">
+          <div class="hl-prc-action">
+            <Button variant="primary" disabled={!!busy} onclick={triage} busy={busy === 'triage'} icon="sparkles">Analyze with AI</Button>
+            <span>Read-only analysis and draft replies. No code changes or GitHub posts.</span>
+          </div>
+          <div class="hl-prc-action">
+            <Button disabled={!!busy} onclick={() => handoff('send')} busy={busy === 'handoff'} icon="sparkles">Fix with AI</Button>
+            <span>{owner ? 'Sends comments to the checkout’s agent.' : 'Starts an agent in this workspace.'} The agent can change code.</span>
+          </div>
+          <div class="hl-prc-action">
+            <Button disabled={!!busy} onclick={() => handoff('edit')} icon="pencil">Prepare AI fix prompt</Button>
+            <span>Edit the instructions before sending. Does not start AI yet.</span>
+          </div>
+          <div class="hl-prc-action">
+            <Button disabled={!!busy} onclick={discuss} icon="message-square">Ask AI about comments</Button>
+            <span>Prepares a read-only question in the composer. You choose when to send.</span>
+          </div>
+        </div>
+      </section>
       <ul class="hl-prc-list">
         {#each open as item (item.id)}{@render comment(item)}{/each}
       </ul>
     {:else}
-      <p class="ws-faint small">No open review comments.</p>
+      <p class="hl-prc-note small">No open review comments.</p>
     {/if}
     {#if handled.length}
       <Button size="sm" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
@@ -307,23 +346,37 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
 </section>
 
 <style>
-  .hl-prc { display: grid; gap: 8px; margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
-  .hl-prc-top { display: flex; align-items: center; gap: 8px; }
+  .hl-prc { display: grid; gap: 6px; min-width: 0; }
+  .hl-prc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .hl-prc-top h3 { font-size: 13px; margin: 0; }
-  .hl-prc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .hl-prc-ai { border: 1px solid var(--border); background: var(--surface); padding: 6px; display: grid; gap: 6px; }
+  .hl-prc-ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .hl-prc-ai-head b { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--primary); }
+  .hl-prc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .hl-prc-action { display: grid; align-content: start; justify-items: start; gap: 3px; min-width: 0; }
+  .hl-prc-action > span { font-size: 11.5px; line-height: 1.35; color: var(--text); opacity: .85; }
+  .hl-prc-scope { color: var(--text); opacity: .85; }
+  @container (max-width: 460px) { .hl-prc-actions { grid-template-columns: 1fr; } }
   .hl-prc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .hl-prc-item { border: 1px solid var(--border-strong); padding: 7px 9px; display: grid; gap: 5px; background: #1d1a16; }
+  .hl-prc-item { border: 1px solid var(--border-strong); padding: 4px 6px; display: grid; gap: 4px; background: var(--surface); min-width: 0; }
   .hl-prc-item.handled { opacity: .72; }
   .hl-prc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+  .hl-prc-pick { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: pointer; }
+  .hl-prc-head :global(.ws-btn-tiny) { min-height: 24px; }
+  .hl-prc-note { color: var(--muted); }
   .hl-prc-n { font: 11px var(--mono); color: var(--primary); }
   .hl-prc-author { font-weight: 600; }
   .hl-prc-where { font: 11px var(--mono); color: var(--muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-prc-file { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
+  .hl-prc-file :global(.hl-ico) { flex: none; color: var(--ft); }
   .hl-prc-body, .hl-prc-reply { font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
   .hl-prc-body :global(.hl-prose > :first-child), .hl-prc-reply :global(.hl-prose > :first-child) { margin-top: 0; }
   .hl-prc-body :global(.hl-prose > :last-child), .hl-prc-reply :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .hl-prc-body :global(table) { display: block; max-width: 100%; overflow-x: auto; }
-  .hl-prc-body.clipped { max-height: 16em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 75%, transparent); }
-  .hl-prc-more { justify-self: start; background: none; border: 0; padding: 0; cursor: pointer; font-size: 11.5px; color: var(--accent); }
+  .hl-prc-body :global(th) { color: var(--muted); }
+  .hl-prc-peek { min-width: 0; min-height: 24px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0 0 0 30px; text-align: left; cursor: pointer; font: 12px var(--sans); color: var(--muted); }
+  .hl-prc-peek:hover { color: var(--text); }
+  .hl-prc-peek:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
   .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
   .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
   .hl-prc-replybox { display: grid; gap: 6px; }

@@ -85,7 +85,7 @@ async function rewrite() {
       </Button>
       <Button class={busy ? 'is-busy' : ''} disabled={busy || !request?.enabled} onclick={rewrite} title={requestTitle}>
         {#if busy}<Spinner size={11} />{:else if request?.enabled && request.warnings.length}<Icon name="triangle-alert" size={13} />{:else}<Icon name="pencil" size={13} />{/if}
-        {request?.label ?? 'Rewrite the PR description'}
+        <Icon name="sparkles" size={13} />Rewrite PR with AI
       </Button>
     {/if}
   </header>

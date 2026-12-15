@@ -4,7 +4,7 @@ import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
-import { fileKind } from '../fileTypes';
+import { FILE_KIND_COLORS, fileKind } from '../fileTypes';
 import { SNIPPET_LIMIT, fileQuote, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
@@ -605,7 +605,7 @@ $effect(() => {
               <div class="hl-item" data-path={row.entry.path}>
               <button type="button" class="hl-tree-row" class:is-dir={row.entry.dir} class:on={selected === row.entry.path} data-ft={row.entry.dir ? undefined : fileKind(row.entry.path)}
                 class:m-M={markOf(row) === 'M'} class:m-A={markOf(row) === 'A'} class:m-D={markOf(row) === 'D'}
-                style={`--depth:${row.depth}`} disabled={opening !== null || row.mark === 'D'}
+                style={`--depth:${row.depth};--ft:${FILE_KIND_COLORS[fileKind(row.entry.path)]}`} disabled={opening !== null || row.mark === 'D'}
                 title={row.mark === 'D' ? `${row.entry.path} · deleted on this branch` : undefined}
                 onclick={() => (row.entry.dir ? (row.related ? (folded[row.entry.path] = !folded[row.entry.path]) : row.matched ? void revealDir(row.entry) : void toggleDir(row.entry)) : open(row.entry.path))}>
                 {#if row.entry.dir}
@@ -778,10 +778,6 @@ $effect(() => {
   .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
   .hl-tree-row[data-ft] :global(.hl-ft-icon) { color: var(--ft); }
   .hl-tree-row[data-ft] .hl-file-path { color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
-  .hl-tree-row[data-ft='java'] { --ft: #e58a4b; } .hl-tree-row[data-ft='json'] { --ft: #e5c07b; } .hl-tree-row[data-ft='yaml'] { --ft: #d5688a; }
-  .hl-tree-row[data-ft='script'] { --ft: #5aa9e6; } .hl-tree-row[data-ft='web'] { --ft: #c678dd; } .hl-tree-row[data-ft='markdown'] { --ft: #7fb7a4; }
-  .hl-tree-row[data-ft='shell'] { --ft: #98c379; } .hl-tree-row[data-ft='xml'] { --ft: #d9a35b; } .hl-tree-row[data-ft='config'] { --ft: #9aa5b1; }
-  .hl-tree-row[data-ft='sql'] { --ft: #56b6c2; }
   .hl-tree-row.m-M .hl-file-path { color: var(--warn); }
   .hl-tree-row.m-A .hl-file-path { color: var(--ok); }
   .hl-tree-row.m-D .hl-file-path { color: var(--error); text-decoration: line-through; }

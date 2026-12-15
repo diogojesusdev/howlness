@@ -401,6 +401,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [x] rewrite PR description button (P2) — replaces MAI's commit-and-push `shipRequest`: always a new session on the bundled `pr-description` skill, never a commit or push; off with a reason on a default branch or with no open PR; uncommitted or unpushed work only shows as a warning (tooltip, warning icon and the session's prompt)
 - [x] remove worktree with safety check (P2) — refuses uncommitted files and commits on no remote branch (MAI's rule), and while the session runs; archiving offers it; folder-scope worktrees too
 - [x] PR comment triage + reply/resolve + handoff (P5) — review comments of a checkout's PR; triage in a read-only session with `pr-comment-triage`; reply, resolve, hand off, edit prompt first, discuss
+- Review comments use compact, independently collapsible rows; each fold is remembered per checkout and PR. File colours match Files, and inline highlighted hunks reuse the OpenSpec comments viewer. AI assistance distinguishes read-only analysis, immediate code-fix requests, and prompts prepared for the user to send. Reply and Resolve remain explicit GitHub actions.
 
 ### 11.6 Run/Stop
 - [ ] draft prompt, temporary session, profile/run.json/app.log (P5)

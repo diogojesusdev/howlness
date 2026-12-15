@@ -5,7 +5,7 @@ import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import { highlightDiff, parsePatch, type DiffRow } from '../fileDiff';
+import PrCommentCode from '../components/PrCommentCode.svelte';
 import { openExternal } from '../shell';
 import { HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
 
@@ -49,10 +49,6 @@ function setGroup(list: PrCommentItem[], on: boolean): void {
 const selectOnly = (list: PrCommentItem[]) => { picked = list.map((item) => item.id); };
 const jump = (key: string) => document.getElementById(`pcm-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'Conversation');
-/** The file lines read above and below a comment's hunk, once they were asked for. */
-interface Around { open: boolean; busy: boolean; error: string | null; before: DiffRow[]; after: DiffRow[] }
-let around = $state<Record<string, Around>>({});
-const CONTEXT_LINES = 12;
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
 
 /** Folded comments show one line (author and the start of the comment), so the rest of the list fits on screen. */
@@ -64,44 +60,6 @@ const foldAll = (on: boolean) => { folded = on ? Object.fromEntries(listed.map((
 /** The comment as one plain line: code blocks, markdown marks and line breaks dropped. */
 const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~]/g, '').replace(/\s+/g, ' ').trim();
 
-const newLines = (rows: DiffRow[]) => rows.filter((row) => row.newLine !== undefined).map((row) => row.newLine!);
-/** Current files only: an outdated comment points at code that has moved, so the lines read now would not match. */
-const canExpand = (item: PrCommentItem, rows: DiffRow[]) => !!loadCode && !!item.path && !item.outdated && newLines(rows).length > 0;
-const asRows = (window: PrCodeWindow, keep: (line: number) => boolean): DiffRow[] => window.lines
-  .map((text, index): DiffRow => ({ kind: 'ctx', text, oldLine: window.start + index, newLine: window.start + index }))
-  .filter((row) => keep(row.newLine!));
-
-/** The hunk with the file lines read around it: above its first line and below its last (the commented one). */
-function shown(rows: DiffRow[], extra: Around | undefined): DiffRow[] {
-  if (!extra?.open || (!extra.before.length && !extra.after.length)) return rows;
-  const head = rows[0]?.kind === 'hunk' ? [rows[0]] : [];
-  return [...head, ...extra.before, ...rows.slice(head.length), ...extra.after];
-}
-
-async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void> {
-  const current = around[item.id];
-  if (current?.busy) return;
-  if (current && !current.error) {
-    around[item.id] = { ...current, open: !current.open };
-    return;
-  }
-  const lines = newLines(rows);
-  const first = Math.min(...lines);
-  const last = Math.max(...lines);
-  around[item.id] = { open: true, busy: true, error: null, before: [], after: [] };
-  try {
-    const window = await loadCode!(item.path!, Math.max(1, first - CONTEXT_LINES), last + CONTEXT_LINES);
-    around[item.id] = {
-      open: true,
-      busy: false,
-      error: null,
-      before: asRows(window, (line) => line < first),
-      after: asRows(window, (line) => line > last),
-    };
-  } catch (failure) {
-    around[item.id] = { open: true, busy: false, error: failure instanceof Error ? failure.message : String(failure), before: [], after: [] };
-  }
-}
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
@@ -174,21 +132,7 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
                   </button>
                 {:else}
                 {#if item.diffHunk && showCode}
-                  {@const all = parsePatch(item.diffHunk)}
-                  {@const extra = around[item.id]}
-                  {@const rows = shown(all, extra)}
-                  {@const html = highlightDiff(rows, item.path ?? '')}
-                  <div class="hl-diff pcm-hunk hl-syntax" aria-label="Code of the comment">
-                    {#each rows as row, index (index)}
-                      <div class="hl-diff-line pcm-line hl-diff-{row.kind === 'note' ? 'ctx' : row.kind}" class:pcm-target={row === all[all.length - 1]}><span class="pcm-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span><span class="pcm-text">{#if row.kind === 'hunk' || row.kind === 'note'}{row.text}{:else}{@html html[index]}{/if}</span></div>
-                    {/each}
-                  </div>
-                  {#if canExpand(item, all)}
-                    <button type="button" class="pcm-link pcm-more" disabled={extra?.busy} onclick={() => void toggleAround(item, all)}>
-                      {extra?.busy ? 'Loading…' : extra?.open && !extra.error ? 'Hide surrounding code' : 'Show surrounding code'}
-                    </button>
-                    {#if extra?.error}<span class="pcm-err">{extra.error}</span>{/if}
-                  {/if}
+                  <PrCommentCode {item} {loadCode} />
                 {/if}
                 <div class="pcm-msg">
                   <div class="pcm-who">{userLabel(item.author, item.authorName)} <span class="ws-faint">{when(item.createdAt)}</span></div>
@@ -241,16 +185,7 @@ async function toggleAround(item: PrCommentItem, rows: DiffRow[]): Promise<void>
   .pcm-who { font-size: 11.5px; font-weight: 600; margin-bottom: 2px; }
   .pcm-msg { font-size: 12.5px; }
   .pcm-reply { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); }
-  .pcm-hunk { margin: 0 0 8px; max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; font-size: 11px; line-height: 1.5; }
-  .pcm-line { display: flex; width: max-content; min-width: 100%; white-space: pre; }
-  .pcm-target { box-shadow: inset 2px 0 0 var(--primary); }
-  .pcm-err { margin-left: 8px; font-size: 11.5px; color: var(--error); }
   .pcm-link:disabled { opacity: 0.6; cursor: default; }
-  .pcm-sign { flex: none; width: 2ch; text-align: center; color: var(--faint); user-select: none; }
-  .pcm-line.hl-diff-add .pcm-sign { color: var(--ok); }
-  .pcm-line.hl-diff-del .pcm-sign { color: var(--error); }
-  .pcm-text { padding-left: 6px; }
-  .pcm-more { margin: -4px 0 8px; padding: 0; }
   .pcm-folded .pcm-meta { margin-bottom: 2px; }
   .pcm-peek {
     display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 0 0 0 2px;

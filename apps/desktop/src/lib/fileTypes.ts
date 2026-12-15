@@ -1,6 +1,12 @@
 /** File type of a path: the kind that tints its tree icon, and the highlight.js language of the editor. */
 export type FileKind = 'java' | 'json' | 'yaml' | 'script' | 'web' | 'markdown' | 'shell' | 'xml' | 'config' | 'sql' | 'other';
 
+export const FILE_KIND_COLORS: Record<FileKind, string> = {
+  java: '#e58a4b', json: '#e5c07b', yaml: '#d5688a', script: '#5aa9e6',
+  web: '#c678dd', markdown: '#7fb7a4', shell: '#98c379', xml: '#d9a35b',
+  config: '#9aa5b1', sql: '#56b6c2', other: 'var(--text)',
+};
+
 const BY_EXT: Record<string, FileKind> = {
   java: 'java', kt: 'java', groovy: 'java', gradle: 'java',
   json: 'json', jsonc: 'json',

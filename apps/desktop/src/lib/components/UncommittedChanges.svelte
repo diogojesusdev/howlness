@@ -2,6 +2,7 @@
 import type { UncommittedFile } from '@howlness/protocol';
 import { api } from '../api';
 import { highlightDiff, MARK_WORD, parsePatch } from '../fileDiff';
+import { FILE_KIND_COLORS, fileKind } from '../fileTypes';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -136,11 +137,12 @@ async function openInFiles(path: string) {
       <ul class="ucs-list">
         {#each files as file (file.path)}
           {@const parts = split(file.path)}
-          <li class="ucs-item">
+          <li class="ucs-item" style={`--ft:${FILE_KIND_COLORS[fileKind(file.path)]}`} data-status={file.status}>
             <div class="ucs-line-head">
             <button type="button" class="ucs-row" aria-expanded={!!open[file.path]} onclick={() => toggle(file)} title={file.path}>
               <Icon name={open[file.path] ? 'chevron-down' : 'chevron-right'} size={12} />
               <span class={`ucs-mark ucs-mark-${file.status}`} title={`${MARK_WORD[file.status]}${file.untracked ? ' (not tracked yet)' : file.staged ? ' (staged)' : ''}`}>{file.untracked ? 'U' : file.status}</span>
+              <span class="ucs-icon"><Icon name={fileKind(file.path) === 'other' ? 'file-text' : 'file-code'} size={12} /></span>
               <span class="ucs-path"><span class="ucs-dir">{parts.dir}</span><span class="ucs-name">{parts.name}</span></span>
               <span class="ucs-nums">
                 {#if file.added === null}<span class="ucs-faint">binary</span>
@@ -191,7 +193,7 @@ async function openInFiles(path: string) {
   .ucs-title { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 0; text-align: left; }
   .ucs-count { color: var(--muted); }
   .ucs-plus { color: var(--ok); }
-  .ucs-minus { color: var(--error); margin-left: 4px; }
+  .ucs-minus { color: color-mix(in srgb, var(--error) 65%, var(--text)); margin-left: 4px; }
   .ucs-faint { color: var(--faint); }
   .ucs-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; }
   .ucs-link:hover { color: var(--text); }
@@ -204,11 +206,15 @@ async function openInFiles(path: string) {
   .ucs-mark { flex: none; width: 16px; text-align: center; font-size: 10.5px; font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
   .ucs-mark-M { color: var(--warn, #d9a441); }
   .ucs-mark-A { color: var(--ok); }
-  .ucs-mark-D { color: var(--error); }
-  .ucs-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-  .ucs-path > * { direction: ltr; unicode-bidi: plaintext; }
-  .ucs-dir { color: var(--faint); }
-  .ucs-name { color: var(--text); }
+  .ucs-mark-D { color: color-mix(in srgb, var(--error) 65%, var(--text)); }
+  .ucs-path { display: flex; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: left; }
+  .ucs-dir { flex: 0 10 auto; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
+  .ucs-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
+  .ucs-icon { display: inline-flex; color: var(--ft); }
+  .ucs-item[data-status='M'] .ucs-path { color: var(--warn); }
+  .ucs-item[data-status='A'] .ucs-path { color: var(--ok); }
+  .ucs-item[data-status='D'] .ucs-path { color: color-mix(in srgb, var(--error) 65%, var(--text)); text-decoration: line-through; }
+  .ucs-item:is([data-status='M'], [data-status='A'], [data-status='D']) :is(.ucs-name, .ucs-dir) { color: inherit; }
   .ucs-nums { flex: none; font-size: 11.5px; }
   .ucs-note { margin: 0; padding: 6px 10px 8px 30px; color: var(--muted); font-size: 11.5px; }
   .ucs-err { color: var(--error); }
