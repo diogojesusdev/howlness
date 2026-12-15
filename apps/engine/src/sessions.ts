@@ -1350,6 +1350,7 @@ export class SessionHost {
       ...(record.requestAt ? { requestAt: record.requestAt } : {}),
       ...(record.mcp?.length ? { mcp: record.mcp } : {}),
       hasQuestions: pendingQuestions + pendingApprovals > 0,
+      ...(pendingApprovals > 0 ? { awaitsApproval: true } : {}),
       ...(questionFor ? { questionFor } : {}),
       ...this.#contactField(record),
       ...this.#recoveryField(record),

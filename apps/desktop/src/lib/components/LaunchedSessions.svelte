@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { launchedLine, launchedSessions, launchedState, leadRole, stateMark } from '../orchestration';
+import { awaitsApproval, launchedLine, launchedSessions, launchedState, leadRole, stateMark } from '../orchestration';
 import { store } from '../store.svelte';
 import ContactMark from './ContactMark.svelte';
 import HeaderGroup from './HeaderGroup.svelte';
@@ -60,7 +60,7 @@ $effect(() => {
         </button>
         <button type="button" class="hl-sess-row hl-launched-row" class:needs={launchedState(session) === 'needs'}
           title={`${session.title}\n${line.text}`} onclick={() => openOne(session)}>
-          <StateMark state={stateMark(session)} seed={session.id} />
+          <StateMark state={stateMark(session)} seed={session.id} approval={awaitsApproval(session)} />
           {#if session.emoji}<span class="hl-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <span class="hl-sess-title"><span class="hl-sess-text">{session.title || 'Untitled session'}</span>{#if session.contact}<ContactMark {session} />{/if}</span>
           <span class={`hl-sess-sub ${line.tone}`}>{line.text}</span>

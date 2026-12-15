@@ -1508,7 +1508,12 @@ export interface SessionSummary {
   continuedFrom?: string | null;
   /** For review sessions. */
   reviewId?: string | null;
+  /**
+   * A question or a tool approval waits for the user. `awaitsApproval` says which, so the rail can mark a permission
+   * request with the shield and a question with the question mark.
+   */
   hasQuestions?: boolean;
+  awaitsApproval?: boolean;
   /** When the open question was asked of another session (a launched session's parent), which one answers it. */
   questionFor?: MessageSender | null;
   /**

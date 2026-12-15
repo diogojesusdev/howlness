@@ -10,7 +10,7 @@ import { api } from '../api';
 import { iconOf } from '../refIcons';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { openInternal } from '../openInternal';
-import { stateMark } from '../orchestration';
+import { awaitsApproval, stateMark } from '../orchestration';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
@@ -25,7 +25,7 @@ const mark = $derived(live ? stateMark(live) : '');
 const MARK_TEXT: Record<string, string> = { needs: 'waiting for your answer', running: 'working', failed: 'failed', done: 'finished', '': 'not started' };
 const label = $derived(live ? `${live.emoji ? `${live.emoji} ` : ''}${live.title || 'Untitled session'}` : info?.label ?? refFallbackLabel(ref));
 const broken = $derived(live ? false : info ? !info.ok : false);
-const detail = $derived(live ? `${store.scope(live.scopeId)?.label ?? 'session'} · ${live.archivedAt ? 'archived' : MARK_TEXT[mark]}` : info?.detail);
+const detail = $derived(live ? `${store.scope(live.scopeId)?.label ?? 'session'} · ${live.archivedAt ? 'archived' : mark === 'needs' && awaitsApproval(live) ? 'waiting for a tool permission' : MARK_TEXT[mark]}` : info?.detail);
 const attachment = $derived(ref.kind === 'att' ? scope.attachments.find((item) => String(item.number) === ref.id) ?? null : null);
 const icon = $derived(iconOf(ref, info?.attachment?.kind ?? attachment?.kind));
 const quote = $derived(ref.kind === 'quote' ? parseQuote(ref.id) : null);
@@ -94,7 +94,7 @@ function open(event: MouseEvent) {
 <span bind:this={el} class="hl-pref" class:is-broken={broken} class:is-open={clickable} data-ref-kind={ref.kind}
   role="presentation" onmouseenter={enter} onmouseleave={leaveSoon} onmousedown={leave} onclick={open}>
   {#if live && mark}
-    <StateMark state={mark} seed={live.id} title={MARK_TEXT[mark]} />
+    <StateMark state={mark} seed={live.id} approval={awaitsApproval(live)} title={MARK_TEXT[mark]} />
   {:else}
     <Icon name={broken ? 'triangle-alert' : icon} size={12} />
   {/if}

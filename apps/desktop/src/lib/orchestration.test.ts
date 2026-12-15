@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, inStageOrder } from './orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -86,6 +86,20 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
     expect(stateMark(session('busy', { state: 'running' }))).toBe('running');
     expect(stateMark(session('failed', { state: 'error' }))).toBe('failed');
     expect(stateMark(session('stopped', { state: 'interrupted' }))).toBe('failed');
+  });
+
+  it('tells what a waiting session waits for apart: a question or a tool approval', () => {
+    const question = session('asks', { state: 'needs', hasQuestions: true });
+    const permission = session('asks', { state: 'needs', hasQuestions: true, awaitsApproval: true });
+    expect(stateMark(question)).toBe('needs');
+    expect(stateMark(permission)).toBe('needs');
+    expect(awaitsApproval(question)).toBe(false);
+    expect(awaitsApproval(permission)).toBe(true);
+    expect(waitingText(question)).toBe('Waiting for your answer');
+    expect(launchedLine(question)).toEqual({ text: 'Waiting for your answer', tone: 'amber' });
+    // The mark is still `needs`; the rail draws the shield from this, not the question mark.
+    expect(waitingText(permission)).toBe('Waiting for you to allow a tool');
+    expect(launchedLine(permission)).toEqual({ text: 'Waiting for you to allow a tool', tone: 'amber' });
   });
 
   it('gives a finished turn its own check, and a session that never ran nothing', () => {

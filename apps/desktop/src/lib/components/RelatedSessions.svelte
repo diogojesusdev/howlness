@@ -1,6 +1,6 @@
 <script lang="ts">
 import { fmtTime } from '../format';
-import { stateMark } from '../orchestration';
+import { awaitsApproval, stateMark } from '../orchestration';
 import { RELATION_LABEL, relatedInfo, type RelatedRef, type Relation } from '../related';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -37,7 +37,7 @@ const tooltip = (title: string, info: { stateLabel: string; activityAt: string }
         <button type="button" class="hl-rel-card" class:needs={info.state === 'needs'} class:failed={info.state === 'error'}
           title={tooltip(session.title, info)} onclick={() => store.openSession(session.scopeId, session.id)}>
           <span class="hl-rel-head">
-            <StateMark state={stateMark(session)} seed={session.id} />
+            <StateMark state={stateMark(session)} seed={session.id} approval={awaitsApproval(session)} />
             {#if session.emoji}<span aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hl-rel-title">{session.title || 'Untitled session'}</span>
             {#if compact}

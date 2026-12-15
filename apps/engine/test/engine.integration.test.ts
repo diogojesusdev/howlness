@@ -867,7 +867,14 @@ describe('engine and chat flows (mock provider)', () => {
     const approval = await harness.waitFor(async () => (await pending(asked.id))[0] ?? null);
     expect(approval.toolName).toBe('read');
     expect(approval.reason).toContain('untrusted content');
+    // A tool approval is told apart from a question, so the rail marks it with the shield instead of the question mark.
+    const marked = (await harness.api<{ sessions: Array<{ id: string; hasQuestions?: boolean; awaitsApproval?: boolean }> }>('GET', '/api/state'))
+      .sessions.find((item) => item.id === asked.id);
+    expect(marked).toMatchObject({ hasQuestions: true, awaitsApproval: true });
     await harness.api('POST', `/api/sessions/${asked.id}/approval`, { approvalId: approval.id, decision: 'deny' });
+    const settled = (await harness.api<{ sessions: Array<{ id: string; awaitsApproval?: boolean }> }>('GET', '/api/state'))
+      .sessions.find((item) => item.id === asked.id);
+    expect(settled?.awaitsApproval).toBeUndefined();
   }, 120_000);
 
   it('lets a session rename itself when its name no longer fits the work', async () => {

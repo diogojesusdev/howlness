@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { launchedState, stateMark, subagentsOf, waitingText, workerTitle } from '../orchestration';
+import { awaitsApproval, launchedState, stateMark, subagentsOf, waitingText, workerTitle } from '../orchestration';
 import { store } from '../store.svelte';
 import HeaderGroup from './HeaderGroup.svelte';
 import StateMark from './StateMark.svelte';
@@ -56,7 +56,7 @@ const openOne = (child: SessionSummary) => void store.openSession(child.scopeId,
     <li>
       <button type="button" class="hl-sess-row hl-subagent-row" class:needs={launchedState(child) === 'needs'}
         title={`${workerTitle(child.title) || 'Untitled sub-agent'}\n${line.text}`} onclick={() => openOne(child)}>
-        <StateMark state={stateMark(child)} seed={child.id} />
+        <StateMark state={stateMark(child)} seed={child.id} approval={awaitsApproval(child)} />
         {#if child.emoji}<span class="hl-sess-emoji" aria-hidden="true">{child.emoji}</span>{/if}
         <span class="hl-sess-title"><span class="hl-sess-text">{workerTitle(child.title) || 'Untitled sub-agent'}</span></span>
         <span class={`hl-sess-sub ${line.tone}`}>{line.text}</span>

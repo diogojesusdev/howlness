@@ -577,6 +577,7 @@ class Store {
         if (session) {
           session.state = 'running';
           session.hasQuestions = false;
+          session.awaitsApproval = false;
         }
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
@@ -682,6 +683,8 @@ class Store {
         if (session) {
           session.state = 'needs';
           session.hasQuestions = true;
+          // The session waits on this question, not on a tool permission it was asked about before.
+          session.awaitsApproval = false;
         }
         this.applyTray();
         // A question asked of another session is that session's to answer: the user is not summoned for it.
@@ -745,6 +748,7 @@ class Store {
         if (session) {
           session.state = 'needs';
           session.hasQuestions = true;
+          session.awaitsApproval = true;
         }
         this.applyTray();
         this.#notify(event.sessionId, notifyTitle('approval', session), `${event.approval.toolName}: ${event.approval.title}`, true);
@@ -752,6 +756,10 @@ class Store {
       }
       case 'approval.resolved': {
         this.approvals = this.approvals.filter((a) => a.id !== event.approvalId);
+        // Decided: the shield is done, and the engine sends the session's new summary next. A turn waits on one approval
+        // at a time, and `approvals` holds the open ones of the session on screen (none for any other).
+        const decided = this.session(event.sessionId);
+        if (decided && this.approvals.length === 0) decided.awaitsApproval = false;
         const item = this.timeline.find((entry) => entry.kind === 'approval' && entry.approval.id === event.approvalId);
         if (item && item.kind === 'approval') item.approval.decision = event.decision;
         return;
@@ -857,7 +865,10 @@ class Store {
         const session = this.session(event.sessionId);
         if (session) {
           session.state = event.reason === 'error' ? 'error' : 'idle';
-          if (event.reason === 'error') session.hasQuestions = false;
+          if (event.reason === 'error') {
+            session.hasQuestions = false;
+            session.awaitsApproval = false;
+          }
         }
         if (event.reason === 'done' && event.sessionId !== this.sessionId) {
           const name = session?.title ?? 'A session';

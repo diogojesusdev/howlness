@@ -60,6 +60,12 @@ export function stateMark(session: SessionSummary): SessionMark {
   return session.lastTurnEndedAt ? 'done' : '';
 }
 
+/**
+ * Whether the session marked `needs` waits on a tool approval (a permission request) rather than a question: the mark is
+ * the red shield for one and the question mark for the other.
+ */
+export const awaitsApproval = (session: Pick<SessionSummary, 'awaitsApproval'>): boolean => session.awaitsApproval === true;
+
 const pending = (session: SessionSummary) => {
   const state = launchedState(session);
   return state === 'needs' || state === 'running';
@@ -114,7 +120,8 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  */
 export function waitingText(session: SessionSummary): string {
   const asked = session.questionFor;
-  return asked ? `Waiting for ${asked.title}` : 'Waiting for your answer';
+  if (asked) return `Waiting for ${asked.title}`;
+  return awaitsApproval(session) ? 'Waiting for you to allow a tool' : 'Waiting for your answer';
 }
 
 /** The line under a launched session's name (MAI's `subtitleOf`). */

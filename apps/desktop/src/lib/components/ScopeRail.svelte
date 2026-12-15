@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, leadWorkerIds, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, leadWorkerIds, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -233,14 +233,16 @@ const archivedByScope = $derived.by(() => {
  * to walk every session for this.
  */
 const scopeTotals = $derived.by(() => {
-  const totals = new Map<string, { waiting: number; running: number; agents: number; spend: number }>();
+  const totals = new Map<string, { waiting: number; approvals: number; running: number; agents: number; spend: number }>();
   for (const session of store.app?.sessions ?? []) {
-    const entry = totals.get(session.scopeId) ?? { waiting: 0, running: 0, agents: 0, spend: 0 };
+    const entry = totals.get(session.scopeId) ?? { waiting: 0, approvals: 0, running: 0, agents: 0, spend: 0 };
     // The spend of a workspace covers every session it ever ran, archived and review sessions included.
     entry.spend += session.costUsd ?? 0;
     if (!session.archivedAt) {
       const state = launchedState(session);
       if (state === 'needs') entry.waiting += 1;
+      // The row's own mark is a shield as soon as one of them asks for a tool permission.
+      if (state === 'needs' && awaitsApproval(session)) entry.approvals += 1;
       if (state === 'running') entry.running += 1;
       entry.agents += session.subagentsRunning ?? 0;
     }
@@ -248,7 +250,7 @@ const scopeTotals = $derived.by(() => {
   }
   return totals;
 });
-const NO_TOTALS = { waiting: 0, running: 0, agents: 0, spend: 0 };
+const NO_TOTALS = { waiting: 0, approvals: 0, running: 0, agents: 0, spend: 0 };
 
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
@@ -719,7 +721,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {:else if archived}
             <Icon name="archive" size={11} />
           {:else if mark}
-            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} seed={session.id} title={mark === 'needs' ? waitingText(session) : undefined} />
+            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -780,7 +782,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} seed={session.id} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
@@ -988,7 +990,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 {@const n = countUnread(sessions, store.seenSessions(scope.id))}
                 <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
               {/if}
-              {#if status.waiting > 0}<StateMark state="needs" title="A session waits for you" />
+              {#if status.waiting > 0}<StateMark state="needs" approval={status.approvals > 0} title={status.approvals > 0 ? 'A session asks for a tool permission' : 'A session waits for your answer'} />
               {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
               {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
             </button>
