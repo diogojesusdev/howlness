@@ -305,6 +305,7 @@ export async function detectTool(
     mode,
     defaultMode: def.defaultMode,
     identityNoun: def.identityNoun,
+    docs: def.docs,
     install: { available: install.available, manual: install.manual, ...(install.manager ? { manager: install.manager } : {}) },
   };
   const file = findBinary(def.binary);

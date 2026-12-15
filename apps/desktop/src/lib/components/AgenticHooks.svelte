@@ -35,25 +35,27 @@ onMount(() => {
   void store.loadHooks();
 });
 
-/** Which list shows: the user's hooks, or the ones howlness ships. */
-let origin = $state<HookOrigin>('user');
+/** Which list shows: the hooks howlness ships (as shipped or as edited), or the user's own. */
+let origin = $state<HookOrigin>('builtin');
 
-// A settings link naming a hook (howlness:settings/app/hooks/<id>) opens it: the user's own first, else the shipped one.
+/** Each id once: a shipped hook the user edited is listed as their edit. */
+const listed = $derived(store.hooks.filter((hook) => !hook.shadowed));
+const isHowlness = (hook: HookInfo): boolean => hook.origin === 'builtin' || !!hook.overrides;
+
+// A settings link naming a hook (howlness:settings/app/hooks/<id>) opens it.
 $effect(() => {
   if (!focus) return;
-  const hook = store.hooks.find((item) => item.id === focus && item.origin !== 'builtin') ?? store.hooks.find((item) => item.id === focus);
+  const hook = listed.find((item) => item.id === focus);
   if (!hook) return;
-  origin = hook.origin ?? 'user';
-  editing = keyOf(hook);
+  origin = isHowlness(hook) ? 'builtin' : 'user';
+  editing = hook.id;
 });
 
-const yours = $derived(store.hooks.filter((hook) => hook.origin !== 'builtin'));
-const shipped = $derived(store.hooks.filter((hook) => hook.origin === 'builtin'));
+const yours = $derived(listed.filter((hook) => !isHowlness(hook)));
+const shipped = $derived(listed.filter(isHowlness));
 const groups = $derived(groupHooks(yours, query));
 const shippedGroups = $derived(groupHooks(shipped, query));
 const offCount = $derived(yours.filter((hook) => !hook.enabled).length);
-/** The editor key of a listed hook: a shipped hook and the user's copy share an id. */
-const keyOf = (hook: HookInfo): string => (hook.origin === 'builtin' ? `builtin:${hook.id}` : hook.id);
 const modelOptions = $derived((store.app?.models ?? []).map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name || item.id, hint: item.provider })));
 const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh'].map((value) => ({ value, label: value }));
 const agentOptions = $derived(store.presets.filter((preset) => !preset.hidden && !preset.disabled).map((preset) => ({ value: preset.id, label: preset.name })));
@@ -91,12 +93,6 @@ async function remove(hook: HookInfo): Promise<void> {
   if (editing === hook.id) editing = null;
 }
 
-async function copy(hook: HookInfo): Promise<void> {
-  const made = await store.copyHook(hook.id);
-  if (!made) return;
-  origin = 'user';
-  editing = made.id;
-}
 const triggerNames = (hook: HookInfo) => hook.triggers.map((spec) => hookTrigger(spec.on)?.label ?? spec.on);
 const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).join(' · ')} → ${hook.actions.map((action) => hookAction(action)?.label ?? action).join(', ') || 'nothing yet'}`;
 </script>
@@ -131,7 +127,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 
   <Card as="section" icon="zap" title="Hooks" aria-label="Agentic hooks">
     {#snippet actions()}
-      <Chip variant="count">{store.hooks.length}</Chip>
+      <Chip variant="count">{listed.length}</Chip>
       {#if offCount}<span class="ws-tab-badge warn" title={`${offCount} of your hooks switched off`}>{offCount} off</span>{/if}
       <ResourceFilter bind:value={query} noun="hooks" />
       <span class="grow"></span>
@@ -144,7 +140,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       fails or times out is skipped, never blocking the session. Kept as files in <code>{store.hooksDir || '~/.howlness/customize/agentic-hooks'}</code>.
     </p>
 
-    <ResourceTabs tabs={[{ id: 'user', label: 'Your library', count: yours.length }, { id: 'builtin', label: 'Howlness', count: shipped.length }]}
+    <ResourceTabs tabs={[{ id: 'builtin', label: 'Howlness', count: shipped.length }, { id: 'user', label: 'Your library', count: yours.length }]}
       active={origin} label="Hook source" onpick={(id) => (origin = id as HookOrigin)} />
 
     {#if !store.hooksLoaded}
@@ -152,7 +148,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
     {:else if origin === 'builtin'}
       <p class="ws-faint small hk-origin">
         Hooks that ship with howlness. They start <strong>on</strong>; switch one off here, or per workspace in Workspace settings → Capabilities.
-        Open one to read exactly what it does, or <strong>Copy to my hooks</strong> to change it: your copy replaces the shipped one.
+        Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
       {#if shippedGroups.length === 0}
         <p class="ws-faint small">No shipped hook matches &ldquo;{query.trim()}&rdquo;.</p>
@@ -174,7 +170,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if yours.length === 0}
         {#if editing !== 'new'}
           <Card variant="empty" icon="zap" title="No hooks of your own yet">
-            <p class="ws-faint small">Brainstorm one above, start from <strong>New hook</strong>, or copy one howlness ships from the <strong>Howlness</strong> tab.</p>
+            <p class="ws-faint small">Brainstorm one above, start from <strong>New hook</strong>, or change one howlness ships in the <strong>Howlness</strong> tab.</p>
           </Card>
         {/if}
       {:else if groups.length === 0}
@@ -197,10 +193,10 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 </div>
 
 {#snippet row(hook: HookInfo)}
-  {@const builtin = hook.origin === 'builtin'}
-  {@const key = keyOf(hook)}
+  {@const builtin = isHowlness(hook)}
+  {@const key = hook.id}
   {@const frequency = frequencyLabel(hook)}
-  <ResourceItem name={hook.name || hook.id} desc={summary(hook)} off={!hook.enabled || !!hook.shadowed} selected={editing === key}
+  <ResourceItem name={hook.name || hook.id} desc={summary(hook)} off={!hook.enabled} selected={editing === key}
     title={`${hook.path || 'Ships with howlness'}\n${triggerNames(hook).join(', ')} · ${scopeLine(hook.scope)}`}
     onopen={() => (editing = editing === key ? null : key)}>
     {#snippet badges()}
@@ -209,8 +205,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if waitsOn(hook)}<span class="ri-badge" title="The session waits for this hook">waits</span>{/if}
       {#if frequency}<span class="ri-badge" title="How often it fires">{frequency}</span>{/if}
       {#if hook.tag}<span class="ri-badge hk-tag" title="The sessions it is meant for">{hook.tag}</span>{/if}
-      {#if hook.overrides}<span class="ri-badge" title="Your copy runs instead of the hook howlness ships">replaces shipped</span>{/if}
-      {#if hook.shadowed}<span class="ri-badge" title="You copied this hook: your copy runs instead">your copy runs</span>{/if}
+      {#if hook.edit?.edited || (hook.overrides && !hook.edit)}<span class="ri-badge edited" title="Changed from the hook howlness ships. Open it to revert.">edited</span>{/if}
       {#if hook.scope.mode !== 'all'}<span class="ri-badge" title={scopeLine(hook.scope)}>{hook.scope.mode === 'include' ? 'scoped' : 'excludes'}</span>{/if}
       {#if hook.errors.length}<span class="ri-badge warn" title={hook.errors.join('\n')}>{hook.errors.length} problem{hook.errors.length === 1 ? '' : 's'}</span>{/if}
     {/snippet}
@@ -218,15 +213,11 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if hook.lastRun}
         <Chip tone={outcomeTone(hook.lastRun.outcome)} title={`Last run ${new Date(hook.lastRun.at).toLocaleString()}${hook.lastRun.detail ? `: ${hook.lastRun.detail}` : ''}`}>{outcomeLabel(hook.lastRun.outcome)}</Chip>
       {/if}
-      {#if !builtin && hook.triggers.some((spec) => spec.on === 'schedule')}
+      {#if hook.origin !== 'builtin' && hook.triggers.some((spec) => spec.on === 'schedule')}
         <IconButton icon="play" label={`Run ${hook.name} now`} busy={running === hook.id} disabled={!!running || hook.errors.length > 0} onclick={(event: MouseEvent) => { event.stopPropagation(); void runNow(hook); }} />
       {/if}
-      {#if builtin}
-        <IconButton icon="copy" label={hook.shadowed ? `${hook.name} is already in your hooks` : `Copy ${hook.name} to my hooks`} disabled={!!hook.shadowed}
-          onclick={(event: MouseEvent) => { event.stopPropagation(); void copy(hook); }} />
-      {/if}
-      <Button size="sm" pressed={hook.enabled} disabled={(hook.errors.length > 0 && !hook.enabled) || !!hook.shadowed}
-        title={hook.shadowed ? 'Your copy runs instead: switch that one' : hook.enabled ? 'Switch it off' : 'Switch it on'}
+      <Button size="sm" pressed={hook.enabled} disabled={hook.errors.length > 0 && !hook.enabled}
+        title={hook.enabled ? 'Switch it off' : 'Switch it on'}
         onclick={(event: MouseEvent) => { event.stopPropagation(); void store.setHookEnabled(hook.id, !hook.enabled, hook.origin ?? 'user'); }}>
         <Icon name={hook.enabled ? 'check' : 'circle-slash'} size={12} /> {hook.enabled ? 'On' : 'Off'}
       </Button>
@@ -235,7 +226,12 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {/if}
     {/snippet}
   </ResourceItem>
-  {#if editing === key}<div class="rs-span"><HookEditor {hook} onClose={() => (editing = null)} onCopy={builtin ? () => void copy(hook) : undefined} /></div>{/if}
+  {#if editing === key}
+    <!-- A revert or restore swaps the hook under the form: start the form again from it. -->
+    {#key `${hook.origin}:${hook.edit?.edited}:${hook.edit?.canRestore}`}
+      <div class="rs-span"><HookEditor {hook} onClose={() => (editing = null)} /></div>
+    {/key}
+  {/if}
 {/snippet}
 
 <style>

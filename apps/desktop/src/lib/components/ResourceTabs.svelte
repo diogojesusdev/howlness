@@ -21,7 +21,8 @@ let {
 } = $props();
 </script>
 
-{#if tabs.length > 1}
+<!-- Howlness's own tab always shows, so what ships with howlness is never mistaken for the user's. -->
+{#if tabs.length > 1 || tabs.some((tab) => tab.id === 'howlness')}
   <div class="rt" role="tablist" aria-label={label}>
     {#each tabs as tab (tab.id)}
       <Tab variant="sub" class={filtering && tab.count === 0 ? 'rt-none' : ''} selected={active === tab.id} role="tab" aria-selected={active === tab.id} onclick={() => onpick(tab.id)}>

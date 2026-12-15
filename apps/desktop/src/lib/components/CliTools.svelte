@@ -15,6 +15,7 @@ import { api } from '../api';
 import { everyAccount, installCliTool, toggleAccount } from '../cliTools';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import ResourceTabs from './ResourceTabs.svelte';
 import Spinner from './Spinner.svelte';
 
 let tools = $state<CliToolStatus[]>([]);
@@ -93,6 +94,15 @@ async function install(tool: CliToolStatus): Promise<void> {
   }
 }
 
+async function copyInstall(tool: CliToolStatus): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(tool.install.manual);
+    store.toast('info', `Copied: ${tool.install.manual}`);
+  } catch {
+    store.toast('error', 'Could not copy to the clipboard');
+  }
+}
+
 const authTone = (tool: CliToolStatus) => (tool.auth === 'ok' ? 'ok' : tool.auth === 'none' ? 'warn' : '');
 const modeHint = (tool: CliToolStatus) => MODES.find((item) => item.id === tool.mode)?.hint ?? '';
 
@@ -104,6 +114,9 @@ onMount(() => void load());
     Programs sessions can run in their shell instead of an MCP server: nothing is added to the prompt, and each tool's mode below is
     enforced on every command, whatever a session's approval mode is. Howlness stores no credentials; it uses what each CLI already has.
   </p>
+
+  <!-- Every CLI tool here is one howlness knows how to gate: one source tab, as in the other Customize sections. -->
+  <ResourceTabs tabs={[{ id: 'howlness', label: 'Howlness', count: tools.length }]} active="howlness" label="CLI tool source" onpick={() => undefined} />
 
   {#if !loaded}
     <div class="ws-faint small"><Spinner size={12} /> Looking for the tools on this machine…</div>
@@ -122,6 +135,7 @@ onMount(() => void load());
         {:else}
           <Chip tone="warn">not installed</Chip>
         {/if}
+        <a class="cli-docs" href={tool.docs} target="_blank" rel="noreferrer" title={`${tool.name} documentation`}>Docs</a>
         <IconButton icon="rotate-cw" label="Look for the tools again" size="sm" onclick={() => void load()} />
       {/snippet}
 
@@ -180,6 +194,7 @@ onMount(() => void load());
               Install{tool.install.manager ? ` with ${tool.install.manager}` : ''}
             </Button>
             <span class="ws-faint small">Or by hand: <code>{tool.install.manual}</code></span>
+            <IconButton icon="copy" label="Copy the install command" size="sm" onclick={() => void copyInstall(tool)} />
           </div>
         {/if}
 
@@ -213,6 +228,7 @@ onMount(() => void load());
   .cli-account :global(.cli-make-default) { visibility: hidden; }
   .cli-account:hover :global(.cli-make-default), .cli-account :global(.cli-make-default:focus-visible) { visibility: visible; }
   .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok, #9ece6a); }
+  .cli-docs { font-size: 12px; color: var(--accent); }
   .cli-path { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-install { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .cli-log { margin: 0; padding: 6px 8px; max-height: 150px; overflow: auto; border: 1px solid var(--border); background: var(--panel); font: 11px/1.45 var(--mono); white-space: pre-wrap; }

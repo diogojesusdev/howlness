@@ -4,12 +4,12 @@ import Tab from '../ui/Tab.svelte';
 import { onMount } from 'svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import CopilotCliList, { type ShippedItem } from './CopilotCliList.svelte';
 import Library, { type LibraryItem } from './Library.svelte';
 import McpServers from './McpServers.svelte';
 import CliTools from './CliTools.svelte';
 import AgenticHooks from './AgenticHooks.svelte';
 import type { SettingsSection } from '@howlness/protocol';
+import { unlistedCliRows } from '../resourceSources';
 
 type Section = SettingsSection;
 
@@ -17,17 +17,14 @@ let section = $state<Section>('skills');
 $effect(() => {
   if (!store.configureTarget) return;
   section = store.configureTarget;
-  view = 'copilot';
   store.configureTarget = null;
-  // Only the Copilot CLI lists take a link's entry as their filter; drop it when none is shown, so it cannot linger.
+  // The skill and MCP lists take a link's entry as their filter; drop it anywhere else, so it cannot linger.
   const focus = store.settingsFocus;
   if (focus && section === 'hooks') {
     hookFocus = focus.name;
     store.settingsFocus = null;
-  } else if (focus && !(store.backend === 'copilot' && (section === 'skills' || section === 'mcp'))) store.settingsFocus = null;
+  } else if (focus && section !== 'skills' && section !== 'mcp') store.settingsFocus = null;
 });
-/** On the Copilot backend, Skills and MCP show the CLI's own list first, and howlness's own library second. */
-let view = $state<'copilot' | 'howlness'>('copilot');
 /** The hook a settings link named, opened in the editor. */
 let hookFocus = $state<string | null>(null);
 
@@ -38,6 +35,8 @@ const pluginOf = (file?: string | null): string | null => {
   return name ? `Plugin · ${name}` : null;
 };
 const copilotMode = $derived(store.backend === 'copilot');
+/** A shipped hook the user edited is listed once, as the edit. */
+const activeHooks = $derived(store.hooks.filter((hook) => !hook.shadowed));
 const cli = $derived(store.copilotCli);
 
 const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !preset.hidden).map((preset) => ({
@@ -49,6 +48,8 @@ const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !pre
   path: preset.path ?? null,
   overridesBuiltin: preset.overridesBuiltin,
   disabled: preset.disabled,
+  group: preset.origin === 'copilot' ? pluginOf(preset.path) ?? undefined : undefined,
+  edit: preset.edit,
 })));
 const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
   id: skill.name,
@@ -60,37 +61,47 @@ const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
   overridesBuiltin: skill.overridesBuiltin,
   optIn: skill.optIn,
   disabled: skill.disabled,
+  edit: skill.edit,
 })));
 
-const shippedSkills = $derived<ShippedItem[]>(skillItems.filter((item) => item.origin === 'builtin').map((item) => ({ name: item.name, description: item.description })));
-// The CLI's list replaces howlness's own scan of ~/.copilot, which would show the same entries twice.
-const ownSkillItems = $derived(skillItems.filter((item) => item.origin !== 'copilot'));
-const ownMcp = $derived(store.mcp.filter((server) => server.origin !== 'copilot'));
+/**
+ * On the Copilot backend the CLI's own list replaces howlness's scan of ~/.copilot (it also knows plugin and built-in
+ * skills); a CLI row for a folder howlness already lists (~/.agents, the workspace) is left out so nothing shows twice.
+ */
+const shownSkills = $derived.by<LibraryItem[]>(() => {
+  if (!copilotMode || !cli?.available) return skillItems;
+  const own = skillItems.filter((item) => item.origin !== 'copilot');
+  return [...own, ...unlistedCliRows(cli.skills, own.map((item) => item.path)).map((row) => ({
+    id: row.name,
+    name: row.name,
+    description: row.detail ?? '',
+    origin: 'copilot' as const,
+    source: row.group,
+    group: row.group,
+    path: row.detail,
+    disabled: !row.enabled,
+    cli: true,
+    edit: row.edit,
+  }))];
+});
 
-const skillTab = $derived(copilotMode && cli ? { count: cli.skills.length + shippedSkills.length, off: cli.skills.filter((r) => !r.enabled).length } : { count: skillItems.length, off: skillItems.filter((item) => item.disabled).length });
-const mcpTab = $derived(copilotMode && cli ? { count: cli.mcp.length, off: cli.mcp.filter((r) => !r.enabled).length } : { count: store.mcp.length, off: store.mcp.filter((server) => !server.enabled).length });
+const skillTab = $derived({ count: shownSkills.length, off: shownSkills.filter((item) => item.disabled).length });
+const mcpTab = $derived(copilotMode && cli?.available
+  ? { count: store.mcp.filter((server) => server.origin !== 'copilot').length + unlistedCliRows(cli.mcp, []).length, off: 0 }
+  : { count: store.mcp.length, off: store.mcp.filter((server) => !server.enabled).length });
 
 const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug' | 'terminal' | 'zap'; count?: number; off?: number }>>([
   { id: 'skills', label: 'Skills', icon: 'sparkles', ...skillTab },
   { id: 'agents', label: 'Agents', icon: 'bot', count: agentItems.length, off: agentItems.filter((item) => item.disabled).length },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', ...mcpTab },
   { id: 'cli', label: 'CLI tools', icon: 'terminal' },
-  { id: 'hooks', label: 'Agentic hooks', icon: 'zap', ...(store.hooksLoaded ? { count: store.hooks.length, off: store.hooks.filter((hook) => !hook.enabled).length } : {}) },
+  { id: 'hooks', label: 'Agentic hooks', icon: 'zap', ...(store.hooksLoaded ? { count: activeHooks.length, off: activeHooks.filter((hook) => !hook.enabled).length } : {}) },
 ]);
 
 onMount(() => {
   void store.refreshLibrary();
 });
 </script>
-
-{#snippet viewSwitch()}
-  {#if copilotMode}
-    <div class="subtabs" role="tablist" aria-label="Where to configure">
-      <Tab variant="sub" selected={view === 'copilot'} role="tab" aria-selected={view === 'copilot'} onclick={() => (view = 'copilot')}>Copilot CLI</Tab>
-      <Tab variant="sub" selected={view === 'howlness'} role="tab" aria-selected={view === 'howlness'} onclick={() => (view = 'howlness')}>Howlness library</Tab>
-    </div>
-  {/if}
-{/snippet}
 
 <div class="hl-scroll configure" style="padding:8px 10px;width:100%;box-sizing:border-box;display:grid;gap:6px;max-width:1280px;margin:0 auto;align-content:start">
   <header class="configure-head">
@@ -121,20 +132,15 @@ onMount(() => {
   </div>
 
   {#if section === 'skills'}
-    {@render viewSwitch()}
-    {#if copilotMode && view === 'copilot'}
-      <CopilotCliList kind="skill" shipped={shippedSkills} />
-    {:else}
-      <Library
-        kind="skill"
-        title="Skills"
-        blurb="Instructions loaded only when a task needs them. Upload many at once, or put a skill in .github/skills to share it with the repo."
-        items={copilotMode ? ownSkillItems : skillItems}
-        copilotImport={!copilotMode}
-        cwd={store.cwd}
-        projectCwd={store.cwd}
-        onChanged={() => store.refreshLibrary()} />
-    {/if}
+    <Library
+      kind="skill"
+      title="Skills"
+      blurb="Instructions loaded only when a task needs them. Upload many at once, or put a skill in .github/skills to share it with the repo."
+      items={shownSkills}
+      copilotImport={!copilotMode}
+      cwd={store.cwd}
+      projectCwd={store.cwd}
+      onChanged={() => store.refreshLibrary()} />
   {:else if section === 'agents'}
     {#if copilotMode}
       <p class="ws-faint small configure-note" title="The Copilot CLI has no per-agent switch, so agents are managed here: Off hides one from howlness's agent list (the CLI's own /agent list is not changed).">
@@ -155,17 +161,13 @@ onMount(() => {
   {:else if section === 'hooks'}
     <AgenticHooks focus={hookFocus} />
   {:else}
-    {@render viewSwitch()}
-    {#if copilotMode && view === 'copilot'}
-      <CopilotCliList kind="mcp" />
-    {:else}
-      <McpServers
-        servers={copilotMode ? ownMcp : store.mcp}
-        errors={store.mcpErrors}
-        copilotImport={!copilotMode}
-        cwd={store.cwd}
-        onChanged={() => store.refreshLibrary()} />
-    {/if}
+    <McpServers
+      servers={store.mcp}
+      cliRows={copilotMode && cli?.available ? cli.mcp : null}
+      errors={store.mcpErrors}
+      copilotImport={!copilotMode}
+      cwd={store.cwd}
+      onChanged={() => store.refreshLibrary()} />
   {/if}
 </div>
 

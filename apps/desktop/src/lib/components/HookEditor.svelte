@@ -40,10 +40,10 @@ import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
 import RepoPicker from './RepoPicker.svelte';
 
-let { hook = null, onClose, onCopy }: { hook?: HookInfo | null; onClose: () => void; onCopy?: () => void } = $props();
+let { hook = null, onClose }: { hook?: HookInfo | null; onClose: () => void } = $props();
 
-/** A shipped hook is read, not edited: copy it to change it. */
-const shipped = $derived(hook?.origin === 'builtin');
+/** A hook howlness ships, as shipped or as the user changed it: saving keeps an edit Revert to original undoes. */
+const shipped = $derived(hook?.origin === 'builtin' || !!hook?.overrides);
 
 // The form edits a copy; nothing is written until Save.
 let draft = $state<HookDefinition>(hook ? definitionOf(hook) : blankHook());
@@ -195,6 +195,16 @@ async function save(): Promise<void> {
   }
 }
 
+async function switchVersion(action: 'revert' | 'restore'): Promise<void> {
+  if (!hook) return;
+  busy = true;
+  try {
+    await store.switchHookVersion(hook.id, action);
+  } finally {
+    busy = false;
+  }
+}
+
 async function remove(): Promise<void> {
   if (!hook || !window.confirm(`Delete the hook "${hook.name}"? Its file is removed from ${store.hooksDir}.`)) return;
   await store.deleteHook(hook.id);
@@ -235,11 +245,10 @@ async function discuss(): Promise<void> {
 <form class="hk-editor" aria-label={hook ? `Edit ${hook.name}` : 'New agentic hook'} onsubmit={(event) => { event.preventDefault(); void save(); }}>
   <header class="hk-editor-head">
     <span class="hk-editor-title"><Icon name="zap" size={13} /> {hook ? hook.name : 'New agentic hook'}</span>
-    {#if shipped}<span class="ws-faint small hk-path">Ships with howlness · read only</span>
+    {#if shipped}<span class="ws-faint small hk-path">Ships with howlness{hook?.edit?.edited ? ' · edited' : ''}</span>
     {:else if hook}<span class="ws-faint small hk-path" title={hook.path}>{hook.path}</span>{/if}
     {#if !hook}<span class="grow"></span>{/if}
-    {#if shipped && onCopy}<Button size="sm" icon="copy" disabled={!!hook?.shadowed} title="Your copy replaces the shipped hook and can be changed" onclick={onCopy}>Copy to my hooks</Button>{/if}
-    {#if hook && !shipped}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
+    {#if hook}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
     <Button size="sm" icon="message-square-plus" title="Start a session with no workspace to work this hook out with the agent" onclick={() => void discuss()}>Discuss in a session</Button>
     <IconButton icon="x" label="Close the editor" onclick={onClose} />
   </header>
@@ -253,7 +262,7 @@ async function discuss(): Promise<void> {
       <Button onclick={() => (raw = null)}>Back to the form</Button>
     </div>
   {:else}
-    <fieldset class="hk-fields" disabled={shipped}>
+    <fieldset class="hk-fields">
     <section class="hk-section" aria-label="Name">
       <div class="hk-grid">
         <Field label="Name"><Input bind:value={draft.name} placeholder="Secret guard" /></Field>
@@ -494,16 +503,18 @@ async function discuss(): Promise<void> {
       </div>
     {/if}
     <div class="hk-foot">
-      {#if shipped}
-        {#if onCopy}<Button variant="send" icon="copy" disabled={!!hook?.shadowed} onclick={onCopy}>Copy to my hooks</Button>{/if}
-      {:else}
-        <Button variant="send" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
-        <label class="hk-check"><input type="checkbox" bind:checked={draft.enabled} /> On</label>
+      <Button variant="send" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
+      <label class="hk-check"><input type="checkbox" bind:checked={draft.enabled} /> On</label>
+      {#if hook?.edit?.edited}
+        <Button icon="undo" disabled={busy} title="Back to the hook howlness ships. Restore my edit brings yours back until you save again." onclick={() => void switchVersion('revert')}>Revert to original</Button>
+      {/if}
+      {#if hook?.edit?.canRestore}
+        <Button icon="redo" disabled={busy} title="Put back the edit Revert to original replaced." onclick={() => void switchVersion('restore')}>Restore my edit</Button>
       {/if}
       <Button icon="play" busy={trying} disabled={trying || errors.length > 0} title="Run it once on sample values; nothing it decides is applied" onclick={() => void tryIt()}>Try it</Button>
       <span class="grow"></span>
       {#if hook && !shipped}<Button variant="danger" size="md" icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
-      <Button disabled={busy} onclick={onClose}>{shipped ? 'Close' : 'Cancel'}</Button>
+      <Button disabled={busy} onclick={onClose}>Cancel</Button>
     </div>
   {/if}
 

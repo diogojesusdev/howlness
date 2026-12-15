@@ -130,6 +130,8 @@ export interface ScopeCapabilityRow {
   effective: ScopeCapabilityValue;
   /** A project MCP server runs only once it is trusted: an override alone never starts it. */
   trusted?: boolean;
+  /** A user copy of a howlness resource, or a server installed from a howlness preset: listed under Howlness. */
+  howlness?: boolean;
   /** A name to show when it differs from the id: a hook's name. */
   label?: string;
   description?: string;

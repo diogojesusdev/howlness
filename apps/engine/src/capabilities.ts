@@ -349,6 +349,8 @@ export interface HookCapabilitySource {
   name?: string;
   origin: 'user' | 'builtin';
   enabled: boolean;
+  /** The user's edit of a hook howlness ships. */
+  howlness?: boolean;
   description?: string;
 }
 
@@ -373,17 +375,18 @@ function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin
 export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'], scopeId: string, tools: CliToolStatus[]): ScopeCapabilities {
   return {
     scopeId,
-    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description })),
-    agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description })),
+    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description, ...(skill.overridesBuiltin ? { howlness: true } : {}) })),
+    agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description, ...(agent.overridesBuiltin ? { howlness: true } : {}) })),
     mcp: listMcpServers(cwd).map((server) => row('mcp', server.origin, server.name, scopeId, {
       // A project server runs only once it is trusted; an override alone starts nothing.
       trusted: server.trusted,
+      ...(server.preset ? { howlness: true } : {}),
       description: server.transport === 'stdio' ? server.summary : `${server.transport} ${server.summary}`,
     })),
     hooks: hookSource().map((hook): ScopeCapabilityRow => {
       const inherited = hook.enabled ? 'on' : 'off';
       const override = scopeOverrideValue('hook', hook.origin, hook.id, scopeId);
-      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, ...(hook.name && hook.name !== hook.id ? { label: hook.name } : {}), description: hook.description };
+      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, ...(hook.howlness ? { howlness: true } : {}), ...(hook.name && hook.name !== hook.id ? { label: hook.name } : {}), description: hook.description };
     }),
     cli: tools.map((tool): ScopeCliCapabilityRow => {
       const inherited = cliToolMode(settings, tool.id);

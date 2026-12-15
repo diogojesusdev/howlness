@@ -18,6 +18,7 @@ let {
   /** Ask before enabling the whole group (an MCP server runs a program). */
   confirmEnable = '',
   filtered = false,
+  onSetAll,
 }: {
   kind: ResourceKind;
   origin: AssetOrigin;
@@ -29,6 +30,8 @@ let {
   confirmEnable?: string;
   /** A filter is on: the bar counts what it keeps, and its buttons (which act on the whole group) are left out. */
   filtered?: boolean;
+  /** Switch the group's own items instead of every resource of `origin` (a tab can mix origins). Returns how many changed. */
+  onSetAll?: (disabled: boolean) => Promise<number | null>;
 } = $props();
 
 let busy = $state(false);
@@ -37,9 +40,8 @@ async function setAll(disabled: boolean): Promise<void> {
   if (!disabled && confirmEnable && !window.confirm(confirmEnable)) return;
   busy = true;
   try {
-    const result = await store.toggleResources({ kind, all: true, origin, disabled });
-    if (result) {
-      const n = result.changed.length;
+    const n = onSetAll ? await onSetAll(disabled) : (await store.toggleResources({ kind, all: true, origin, disabled }))?.changed.length ?? null;
+    if (n !== null) {
       store.toast('info', n === 0 ? `Already ${disabled ? 'off' : 'on'}` : `${n} ${disabled ? 'switched off' : 'switched on'}`);
     }
   } finally {

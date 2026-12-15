@@ -20,6 +20,7 @@ import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import Spinner from './Spinner.svelte';
 import { activeTab, matches } from '../resourceFilter';
+import { sourceOf, type SourceTab } from '../resourceSources';
 
 let { scopeId }: { scopeId: string } = $props();
 
@@ -39,13 +40,6 @@ const SECTIONS: SectionDef[] = [
   { id: 'cli', label: 'CLI tools', icon: 'terminal', note: 'Modes are enforced on every shell command, whatever the session approval mode.' },
 ];
 
-/** The same groups Configure shows, in the same order and words, so a row is recognisable in both places. */
-const ORIGINS = [
-  { id: 'project', label: 'This workspace' },
-  { id: 'user', label: 'Your library' },
-  { id: 'copilot', label: 'Copilot' },
-  { id: 'builtin', label: 'Howlness' },
-] as const;
 
 const MODES: Array<{ id: CliToolMode; label: string; hint: string }> = [
   { id: 'disabled', label: 'Off', hint: 'Refuses every command of this tool here' },
@@ -61,7 +55,7 @@ function identityNote(tool: ScopeCliCapabilityRow): string {
 }
 
 let section = $state<Section>('skills');
-let origin = $state<string>('project');
+let origin = $state<string>('howlness');
 let query = $state('');
 // A howlness:settings link names the list and the entry it is about: open that list filtered to it, once.
 $effect(() => {
@@ -108,14 +102,17 @@ $effect(() => {
   return () => { live = false; };
 });
 
-const originLabel = (id: string) => ORIGINS.find((entry) => entry.id === id)?.label ?? id;
+/** The same source tabs Configure shows, in the same order and words, so a row is recognisable in both places. */
+const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row.origin, howlness: row.howlness });
+const cliSource = (row: CopilotCliResource): SourceTab => sourceOf({ origin: 'copilot', group: row.group });
+const originLabel = (row: ScopeCapabilityRow) => ownSource(row).label;
 
 /** What the filter keeps, in every tab and section: the counts and the open list both read these. */
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
   const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
   const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : id === 'hooks' ? caps.hooks : [];
-  return all.filter((row) => (!changedOnly || !!row.override) && matches(query, row.id, row.label, row.description, originLabel(row.origin), row.kind));
+  return all.filter((row) => (!changedOnly || !!row.override) && matches(query, row.id, row.label, row.description, originLabel(row), row.kind));
 }
 
 /** The Copilot CLI's skills or servers this workspace switched off: the only override a CLI entry can have. */
@@ -137,12 +134,19 @@ function toolsKept(): ScopeCliCapabilityRow[] {
 type Group = { id: string; label: string; rows: ScopeCapabilityRow[]; cli: CopilotCliResource[] };
 
 function buildGroups(own: ScopeCapabilityRow[], cli: CopilotCliResource[]): Group[] {
-  const fromCli = new Map<string, CopilotCliResource[]>();
-  for (const row of cli) fromCli.set(row.group, [...(fromCli.get(row.group) ?? []), row]);
-  const mine = ORIGINS.map((entry) => ({ id: entry.id as string, label: entry.label as string, rows: own.filter((row) => row.origin === entry.id), cli: [] as CopilotCliResource[] }));
-  const theirs = [...fromCli].map(([label, items]) => ({ id: `cli:${label}`, label, rows: [] as ScopeCapabilityRow[], cli: items }));
-  // The same order as Configure on this backend: the CLI's own list first, howlness's library after it.
-  return [...theirs, ...mine];
+  const groups = new Map<string, Group & { rank: number }>();
+  const groupOf = (tab: SourceTab) => {
+    const found = groups.get(tab.id);
+    if (found) return found;
+    const next = { id: tab.id, label: tab.label, rank: tab.rank, rows: [] as ScopeCapabilityRow[], cli: [] as CopilotCliResource[] };
+    groups.set(tab.id, next);
+    return next;
+  };
+  for (const row of own) groupOf(ownSource(row)).rows.push(row);
+  // A Copilot CLI entry howlness already lists (a howlness skill or server the CLI was handed) is shown once, as howlness's row.
+  const listed = new Set(own.map((row) => row.id));
+  for (const row of cli) if (!listed.has(row.name)) groupOf(cliSource(row)).cli.push(row);
+  return [...groups.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
 }
 
 const kept = $derived(buildGroups(listFor(section), cliRowsFor(section)));
@@ -155,6 +159,7 @@ const tabs = $derived.by(() => {
 });
 const activeId = $derived(activeTab(tabs, origin, filtering));
 const group = $derived(kept.find((entry) => entry.id === activeId) ?? null);
+const empty = $derived(!group || group.rows.length + group.cli.length === 0);
 const cliLoading = $derived(copilotBackend && (section === 'skills' || section === 'mcp') && cliInventory === null);
 
 function unfilteredRows(): ScopeCapabilityRow[] {
@@ -338,7 +343,8 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           </ResourceItem>
         {/each}
       </div>
-    {:else if group && group.rows.length > 0}
+    {/if}
+    {#if group && group.rows.length > 0}
       <div class="rg">
         {#each group.rows as row (row.id)}
           <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
@@ -374,11 +380,12 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
         {/each}
       </div>
       <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start on.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
-    {:else if cliLoading}
+    {/if}
+    {#if empty && cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
-    {:else if filtering}
+    {:else if empty && filtering}
       <p class="ws-faint small">{changedOnly && !query.trim() ? `This workspace changes no ${noun}.` : `No ${noun === 'skills' || noun === 'agents' || noun === 'hooks' ? noun.slice(0, -1) : 'MCP server'} matches “${query.trim()}”${changedOnly ? ' among the changed ones' : ''}.`}</p>
-    {:else}
+    {:else if empty}
       <Card variant="empty"><p>Nothing of this kind is available here.</p></Card>
     {/if}
   {/if}

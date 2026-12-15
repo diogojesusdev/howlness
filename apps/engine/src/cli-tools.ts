@@ -32,15 +32,17 @@ export interface CliToolDef {
   defaultMode: CliToolMode;
   /** "context", "profile", "account": what the user can pick as the default. */
   identityNoun: string;
+  /** The tool's own documentation. */
+  docs: string;
 }
 
 /** The registry. Adding a tool is an entry here, a classifier below, and a detector in `cli-tools-detect.ts`. */
 export const CLI_TOOLS: readonly CliToolDef[] = [
-  { id: 'kubectl', name: 'kubectl', binary: 'kubectl', description: 'Kubernetes: inspect clusters, workloads and logs.', defaultMode: 'read-only', identityNoun: 'context' },
-  { id: 'aws', name: 'AWS CLI', binary: 'aws', description: 'Amazon Web Services: describe and list resources, read logs.', defaultMode: 'read-only', identityNoun: 'profile' },
-  { id: 'gh', name: 'GitHub CLI', binary: 'gh', description: 'GitHub: pull requests, issues, runs and the API.', defaultMode: 'read-only', identityNoun: 'account' },
+  { id: 'kubectl', name: 'kubectl', binary: 'kubectl', description: 'Kubernetes: inspect clusters, workloads and logs.', defaultMode: 'read-only', identityNoun: 'context', docs: 'https://kubernetes.io/docs/reference/kubectl/' },
+  { id: 'aws', name: 'AWS CLI', binary: 'aws', description: 'Amazon Web Services: describe and list resources, read logs.', defaultMode: 'read-only', identityNoun: 'profile', docs: 'https://docs.aws.amazon.com/cli/' },
+  { id: 'gh', name: 'GitHub CLI', binary: 'gh', description: 'GitHub: pull requests, issues, runs and the API.', defaultMode: 'read-only', identityNoun: 'account', docs: 'https://cli.github.com/manual/' },
   // Git keeps what it always had: sessions commit and branch, behind the normal approvals.
-  { id: 'git', name: 'Git', binary: 'git', description: 'Version control in the session folder.', defaultMode: 'read-write', identityNoun: '' },
+  { id: 'git', name: 'Git', binary: 'git', description: 'Version control in the session folder.', defaultMode: 'read-write', identityNoun: '', docs: 'https://git-scm.com/docs' },
 ];
 
 export function cliToolDef(id: string): CliToolDef | undefined {

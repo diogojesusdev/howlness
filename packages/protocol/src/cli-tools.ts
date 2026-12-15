@@ -66,6 +66,8 @@ export interface CliToolStatus {
   allowed: string[];
   /** What `selected` names for this tool: "context", "profile", "account". Empty for tools without one. */
   identityNoun: string;
+  /** The tool's own documentation. */
+  docs: string;
   install: CliToolInstallInfo;
 }
 

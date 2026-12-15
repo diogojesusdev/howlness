@@ -2081,17 +2081,15 @@ class Store {
     }
   }
 
-  /** Copies a shipped hook into the user's folder: the copy replaces the shipped one and can be changed. */
-  async copyHook(id: string): Promise<HookInfo | null> {
+  /** Back to the hook howlness ships (`revert`), or forward to the edit a revert replaced (`restore`). */
+  async switchHookVersion(id: string, action: 'revert' | 'restore'): Promise<void> {
     try {
-      const copy = await api.post<HookInfo>(`/api/hooks/${encodeURIComponent(id)}/copy`, {});
-      await this.loadHooks();
-      this.toast('info', `Copied ${copy.name} to your hooks`);
-      return copy;
+      await api.post(`/api/hooks/${encodeURIComponent(id)}/${action}`, {});
+      this.toast('info', action === 'revert' ? 'Original hook restored. Restore my edit brings yours back.' : 'Your edit is back');
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
-      return null;
     }
+    await this.loadHooks();
   }
 
   /** Runs a hook as written on sample values without applying anything it decides (Try it). */

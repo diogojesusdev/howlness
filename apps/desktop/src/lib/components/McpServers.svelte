@@ -7,7 +7,7 @@ import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
-import type { BulkInstallResult, BulkOutcome, CopilotImportKind, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
+import type { BulkInstallResult, BulkOutcome, CopilotCliResource, CopilotImportKind, McpExposure, McpPresetInfo, McpServerConfig, McpServerInfo, McpTestResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import GroupBar from './GroupBar.svelte';
@@ -21,16 +21,20 @@ import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import { activeTab, matches } from '../resourceFilter';
+import { sourceOf, sourceTabs, type SourceTab } from '../resourceSources';
 import { loadSubtab, saveSubtab } from '../subtab-store';
 
 let {
   servers,
+  cliRows = null,
   errors = [],
   cwd = '',
   copilotImport = true,
   onChanged,
 }: {
   servers: McpServerInfo[];
+  /** On the Copilot backend, the CLI's own list: rows howlness does not list itself (plugin, built-in) are added. */
+  cliRows?: CopilotCliResource[] | null;
   errors?: string[];
   cwd?: string;
   /** Show "Import from Copilot" (off on the Copilot backend, which uses its servers in place). */
@@ -41,14 +45,49 @@ let {
 type ToolsMode = 'all' | 'only' | 'none';
 
 let query = $state('');
+// A howlness:settings link names the server it is about: show just that one, once.
+$effect(() => {
+  const focus = store.settingsFocus;
+  if (!focus || focus.level !== 'app' || focus.section !== 'mcp') return;
+  query = focus.name ?? '';
+  store.settingsFocus = null;
+});
 const filtering = $derived(query.trim() !== '');
-const visible = $derived(filtering ? servers.filter((server) => matches(query, server.name, server.summary, server.transport, server.source)) : servers);
-const visiblePresets = $derived(filtering ? store.mcpPresets.filter((preset) => matches(query, preset.name, preset.id, preset.description)) : store.mcpPresets);
-const groups = $derived([
-  { origin: 'project' as const, label: 'Current Session Workspace', note: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.' },
-  { origin: 'user' as const, label: 'Your library', note: 'Stored in ~/.howlness/customize/mcp.json and shared by every folder.' },
-  { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from mcp-config.json in ${store.copilotResources.home}. Switching off never touches that file; Delete removes the entry from it.` : 'The GitHub Copilot folder was not found on this machine.' },
-].map((group) => ({ ...group, items: visible.filter((server) => server.origin === group.origin), total: servers.filter((server) => server.origin === group.origin).length })).filter((group) => group.total > 0));
+
+/** A server howlness lists (editable), or a Copilot CLI row it does not (switch only). */
+type Row =
+  | { kind: 'server'; key: string; server: McpServerInfo; origin: string; howlness: boolean; group?: string }
+  | { kind: 'cli'; key: string; row: CopilotCliResource; origin: string; group: string };
+const rows = $derived<Row[]>([
+  ...servers.map((server): Row => ({ kind: 'server', key: `s:${server.name}`, server, origin: server.origin, howlness: Boolean(server.preset) })),
+  ...(cliRows ?? []).filter((row) => !servers.some((server) => server.name === row.name))
+    .map((row): Row => ({ kind: 'cli', key: `c:${row.group}:${row.name}`, row, origin: 'copilot', group: row.group })),
+]);
+const rowMatches = (row: Row): boolean => row.kind === 'server'
+  ? matches(query, row.server.name, row.server.summary, row.server.transport, row.server.source)
+  : matches(query, row.row.name, row.row.group, row.row.detail);
+const visible = $derived(filtering ? rows.filter(rowMatches) : rows);
+/** Presets not installed yet: installed ones are listed as their server. */
+const presetsLeft = $derived(store.mcpPresets.filter((preset) => !servers.some((server) => server.preset === preset.id)));
+const visiblePresets = $derived(filtering ? presetsLeft.filter((preset) => matches(query, preset.name, preset.id, preset.description)) : presetsLeft);
+const notes: Record<string, string> = {
+  howlness: 'Installed from howlness presets into your howlness data folder. Edit one and Revert to original brings back the preset entry.',
+  user: 'Stored in ~/.howlness/customize/mcp.json and shared by every folder.',
+  project: 'Read from .mcp.json, .github/mcp.json or .pi/mcp.json. Enable one to trust and run it; keep secrets in ${VAR} references.',
+  'copilot:personal': 'Read in place from mcp-config.json in your Copilot folder. Edits change that file; Revert to original puts the entry back.',
+};
+const noteOf = (id: string): string => notes[id] ?? (cliRows ? 'Listed by the Copilot CLI: switch it here; its definition is read only.' : '');
+const subtabs = $derived.by(() => {
+  const tabs: Array<SourceTab & { count: number }> = sourceTabs(rows, visible);
+  if (presetsLeft.length) {
+    const own = tabs.find((tab) => tab.id === 'howlness');
+    if (own) own.count += visiblePresets.length;
+    else tabs.unshift({ id: 'howlness', label: 'Howlness', rank: 0, count: visiblePresets.length });
+  }
+  return tabs;
+});
+const total = $derived(rows.length + presetsLeft.length);
+const shown = $derived(visible.length + visiblePresets.length);
 
 let editing = $state<McpServerInfo | null>(null);
 let creating = $state(false);
@@ -80,13 +119,57 @@ let importOutcomes = $state<BulkOutcome[]>([]);
 let importPreview = $state(true);
 let importFileInput = $state<HTMLInputElement | null>(null);
 let installingPreset = $state('');
+let cliWorking = $state<string | null>(null);
 let chosen = $state(loadSubtab('mcp'));
-const subtabs = $derived([
-  ...(store.mcpPresets.length ? [{ id: 'presets', label: 'Howlness', count: visiblePresets.length }] : []),
-  ...groups.map((g) => ({ id: g.origin as string, label: g.label, count: g.items.length })),
-]);
 const activeId = $derived(activeTab(subtabs, chosen, filtering));
+const activeRows = $derived(visible.filter((row) => sourceOf(row).id === activeId));
+const activeLabel = $derived(subtabs.find((tab) => tab.id === activeId)?.label ?? '');
 function pick(id: string): void { chosen = id; saveSubtab('mcp', id); }
+
+const isOn = (row: Row): boolean => row.kind === 'server' ? row.server.enabled : row.row.enabled;
+
+/** Switch the open tab's rows: the CLI's in Copilot, the rest by origin. */
+async function setAll(list: Row[], disabled: boolean): Promise<number | null> {
+  const pending = list.filter((row) => isOn(row) === disabled);
+  let changed = 0;
+  const cli = pending.flatMap((row) => row.kind === 'cli' ? [row.row.name] : []);
+  if (cli.length) changed += (await store.toggleCopilotCli('mcp', cli, !disabled))?.changed.length ?? 0;
+  const own = pending.flatMap((row) => row.kind === 'server' ? [row.server] : []);
+  for (const origin of new Set(own.map((server) => server.origin))) {
+    const ids = own.filter((server) => server.origin === origin).map((server) => server.name);
+    changed += (await store.toggleResources({ kind: 'mcp', ids, origin, disabled }))?.changed.length ?? 0;
+  }
+  return changed;
+}
+
+async function toggleCli(row: CopilotCliResource): Promise<void> {
+  if (!row.enabled && !window.confirm(`Enable ${row.name} in the Copilot CLI? It starts the program its entry names.`)) return;
+  cliWorking = row.name;
+  try {
+    await store.toggleCopilotCli('mcp', [row.name], !row.enabled);
+  } finally {
+    cliWorking = null;
+  }
+}
+
+/** Back to the original entry (the preset's, or Copilot's before howlness changed it), or forward to the edit it replaced. */
+async function switchVersion(action: 'revert' | 'restore'): Promise<void> {
+  const server = editing;
+  if (!server) return;
+  busy = true;
+  try {
+    await api.post(`/api/mcp/${encodeURIComponent(server.name)}/${action}`, { cwd });
+    store.toast('info', action === 'revert' ? 'Original restored. Restore my edit brings your version back.' : 'Your edit is back');
+    await onChanged();
+    const fresh = servers.find((entry) => entry.name === server.name);
+    reset();
+    if (fresh) edit(fresh);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    busy = false;
+  }
+}
 
 async function installPreset(preset: McpPresetInfo): Promise<void> {
   installingPreset = preset.id;
@@ -162,7 +245,7 @@ function edit(server: McpServerInfo): void {
   editing = server;
   creating = false;
   name = server.name;
-  // A Copilot entry is never edited in its own file: saving makes your own copy, which wins by name.
+  // A Copilot entry is edited in its own file (the engine finds it by name).
   target = server.origin === 'copilot' ? 'user' : server.origin;
   transport = server.transport;
   command = server.config.command ?? '';
@@ -359,7 +442,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     <header class="mcp-editor-head">
       <span><Icon name="plug" size={13} /> {editing ? editing.name : 'New MCP server'}</span>
       {#if editing}<span class="ws-faint small">{editing.source}</span>{/if}
-      {#if editing?.origin === 'copilot'}<span class="ws-faint small">Saving makes your own copy that overrides this entry. The Copilot file is not changed.</span>{/if}
+      {#if editing?.origin === 'copilot'}<span class="ws-faint small">Saving changes the entry in Copilot's mcp-config.json; Revert to original puts it back.</span>{/if}
     </header>
 
     <div class="mcp-grid">
@@ -437,6 +520,16 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           {#if testing}<Spinner size={12} />{:else}<Icon name="flask" size={13} />{/if}
           {testing ? 'Connecting…' : 'Test connection'}
         </Button>
+        {#if editing.edit?.edited}
+          <Button disabled={busy || testing} onclick={() => switchVersion('revert')} title="Your edit is kept: Restore my edit brings it back until you save again.">
+            <Icon name="undo" size={12} /> Revert to original
+          </Button>
+        {/if}
+        {#if editing.edit?.canRestore}
+          <Button disabled={busy || testing} onclick={() => switchVersion('restore')} title="Put back the edit Revert to original replaced.">
+            <Icon name="redo" size={12} /> Restore my edit
+          </Button>
+        {/if}
         <Button variant="danger" size="md" disabled={busy || testing} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
         </Button>
@@ -464,7 +557,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
 <Card as="section" class="mcp" aria-label="MCP servers" icon="plug" title="MCP servers">
   {#snippet actions()}
-    <Chip variant="count">{filtering ? `${visible.length}/${servers.length}` : servers.length}</Chip>
+    <Chip variant="count">{filtering ? `${shown}/${total}` : total}</Chip>
     <ResourceFilter bind:value={query} noun="MCP servers" />
     <span class="grow"></span>
     {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
@@ -486,49 +579,40 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
   <ResourceTabs tabs={subtabs} active={activeId} {filtering} label="MCP server source" onpick={pick} />
 
-  {#if store.mcpPresets.length && activeId === 'presets'}
-    <div class="mcp-group-head"><span class="mcp-group-name">Howlness</span><span class="ws-faint small">Installed into your howlness data folder and saved in your library.</span></div>
-    <div class="rg">
-      {#each visiblePresets as preset (preset.id)}
-        <ResourceItem name={preset.name} desc={preset.unavailable ?? preset.description} title={`Attached only to sessions whose preset or OpenSpec stage lists ${preset.id}${preset.disabledTools.length ? `. Disabled tools: ${preset.disabledTools.join(', ')}` : ''}`}>
-          {#snippet badges()}
-            <span class="ri-badge">{preset.version}</span>
-            {#if preset.configured}<span class="ri-badge ok">configured</span>{:else if preset.installed}<span class="ri-badge">installed</span>{/if}
-          {/snippet}
-          {#snippet actions()}
-            <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
-              {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
-              {preset.configured ? 'Reinstall' : 'Install'}
-            </Button>
-          {/snippet}
-        </ResourceItem>
-      {/each}
-    </div>
-  {/if}
-
-  {#each groups.filter((g) => g.origin === activeId) as group (group.origin)}
+  {#if activeId && activeRows.length > 0}
     <GroupBar
       kind="mcp"
-      origin={group.origin}
-      label={group.label}
-      note={group.note}
-      total={group.items.length}
-      off={group.items.filter((entry) => !entry.enabled).length}
+      origin={activeRows.find((row) => row.kind === 'server')?.origin as McpServerInfo['origin'] ?? 'copilot'}
+      label={activeLabel}
+      note={noteOf(activeId)}
+      total={activeRows.length}
+      off={activeRows.filter((row) => !isOn(row)).length}
       filtered={filtering}
-      confirmEnable={group.origin === 'copilot' ? 'Switch on every Copilot MCP server? Each one starts the program its entry names, and counts as trusted.' : group.origin === 'project' ? 'Switch on every MCP server in the current session workspace? Each one starts the program its entry names, and counts as trusted.' : ''} />
-    <div class="rg">
-      {#each group.items as server (server.name)}
+      onSetAll={(disabled) => setAll(activeRows, disabled)}
+      confirmEnable={activeId === 'user' || activeId === 'howlness' ? '' : `Switch on every ${activeLabel} MCP server? Each one starts the program its entry names, and counts as trusted.`} />
+  {/if}
+  <div class="rg">
+    {#each activeRows as entry (entry.key)}
+      {#if entry.kind === 'server'}
+        {@const server = entry.server}
         <ResourceItem name={server.name} desc={server.summary} mono selected={editing?.name === server.name} off={server.disabled}
           title={`${server.summary}\n${server.tools.includes('*') ? 'all tools' : server.tools.length ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}` : 'no tools'} · ${server.exposure}`}
           onopen={() => edit(server)}>
           {#snippet badges()}
             <span class="ri-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
+            {#if server.edit?.edited}<span class="ri-badge edited" title="Changed from its original. Open it to revert.">edited</span>{/if}
             {#if server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">not trusted</span>{/if}
             {#if server.disabled}<span class="ri-badge warn">off</span>{/if}
             {#if server.onRequest}<span class="ri-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
           {/snippet}
           {#snippet actions()}
             <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }} />
+            {#if server.preset}
+              {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
+              {#if preset}
+                <IconButton icon="arrow-down" label={`Reinstall ${preset.name}`} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} busy={installingPreset === preset.id} onclick={() => installPreset(preset)} />
+              {/if}
+            {/if}
             {#if server.origin !== 'user' && !server.trusted}
               <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
                 <Icon name="shield-check" size={12} /> Trust
@@ -542,13 +626,40 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           {/snippet}
         </ResourceItem>
         {#if editing?.name === server.name}<div class="rs-span">{@render editor()}</div>{/if}
+      {:else}
+        {@const row = entry.row}
+        <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
+          {#snippet badges()}{#if !row.enabled}<span class="ri-badge warn">off</span>{/if}{#if row.definedOff}<span class="ri-badge" title={row.definedOff}>{row.enabled ? 'howlness sessions only' : 'ships off'}</span>{/if}{/snippet}
+          {#snippet actions()}
+            {#if cliWorking === row.name}<Spinner size={12} />{/if}
+            <Button size="sm" disabled={cliWorking !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => toggleCli(row)}>
+              <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
+            </Button>
+          {/snippet}
+        </ResourceItem>
+      {/if}
+    {/each}
+    {#if activeId === 'howlness'}
+      {#each visiblePresets as preset (preset.id)}
+        <ResourceItem name={preset.name} desc={preset.unavailable ?? preset.description} title={`Attached only to sessions whose preset or OpenSpec stage lists ${preset.id}${preset.disabledTools.length ? `. Disabled tools: ${preset.disabledTools.join(', ')}` : ''}`}>
+          {#snippet badges()}
+            <span class="ri-badge">{preset.version}</span>
+            {#if preset.installed}<span class="ri-badge">installed</span>{:else}<span class="ri-badge">not installed</span>{/if}
+          {/snippet}
+          {#snippet actions()}
+            <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
+              {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
+              Install
+            </Button>
+          {/snippet}
+        </ResourceItem>
       {/each}
-    </div>
-    {#if filtering && group.items.length === 0}<p class="ws-faint small">Nothing here matches &ldquo;{query.trim()}&rdquo;.</p>{/if}
-  {/each}
-  {#if servers.length === 0}
+    {/if}
+  </div>
+  {#if filtering && activeRows.length === 0 && (activeId !== 'howlness' || visiblePresets.length === 0)}<p class="ws-faint small">Nothing here matches &ldquo;{query.trim()}&rdquo;.</p>{/if}
+  {#if total === 0}
     <p class="ws-faint small">No MCP servers here yet. Add one, import a GitHub <code>mcpServers</code> block, or drop a <code>.mcp.json</code> in the folder.</p>
-  {:else if filtering && visible.length === 0 && visiblePresets.length === 0}
+  {:else if filtering && shown === 0}
     <p class="ws-faint small">No MCP server matches &ldquo;{query.trim()}&rdquo;.</p>
   {/if}
 
@@ -605,8 +716,6 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
   .chip-x { all: unset; cursor: pointer; margin-left: 4px; color: var(--muted); }
   .chip-x:hover { color: var(--text); }
-  .mcp-group-head { display: flex; gap: 8px; align-items: center; min-width: 0; }
-  .mcp-group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
   .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
   .mcp-editor { display: grid; gap: 6px; border: 1px solid var(--border-strong); padding: 8px; }
   .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }

@@ -6,7 +6,7 @@ import Tab from '../ui/Tab.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
-import type { AssetContent, AssetInstallResult, AssetOrigin } from '@howlness/protocol';
+import type { AssetContent, AssetInstallResult, AssetOrigin, ResourceEditState, TrackedFileContent } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import BulkUpload from './BulkUpload.svelte';
@@ -20,6 +20,7 @@ import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { activeTab, matches } from '../resourceFilter';
+import { sourceOf, sourceTabs } from '../resourceSources';
 import { loadSubtab, saveSubtab } from '../subtab-store';
 
 export interface LibraryItem {
@@ -35,6 +36,11 @@ export interface LibraryItem {
   optIn?: boolean;
   /** Switched off in Configure: listed, but not offered to sessions. */
   disabled?: boolean;
+  /** Listed by the Copilot CLI only: switched in Copilot's own settings, edited by its file path. */
+  cli?: boolean;
+  /** The Copilot group (`Plugin · x`, `Copilot built in`, ...) that picks its source tab. */
+  group?: string;
+  edit?: ResourceEditState;
 }
 
 let {
@@ -64,22 +70,23 @@ const base = $derived(kind === 'skill' ? '/api/skills' : '/api/agents');
 let query = $state('');
 const filtering = $derived(query.trim() !== '');
 const visible = $derived(filtering ? items.filter((item) => matches(query, item.name, item.id, item.description, item.source)) : items);
-const defs = $derived([
-  { origin: 'project' as const, label: 'Current Session Workspace', note: 'From .github in the working folder. Edit it here or commit it with the repo.' },
-  { origin: 'user' as const, label: 'Your library', note: kind === 'skill' ? 'Installed or written by you, plus the skills already in ~/.agents/skills.' : 'Installed or written by you.' },
-  { origin: 'copilot' as const, label: 'Copilot', note: store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Switching off never touches those files; Remove deletes them.` : 'The GitHub Copilot CLI folder was not found on this machine.' },
-  { origin: 'builtin' as const, label: 'Howlness', note: 'Ships with howlness and is always on, except the CLI skills (kubernetes, aws, github), which start off. Editing one keeps your copy; revert restores the embedded version.' },
-]);
+const copilotNote = $derived(store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Edits change those files; Revert to original puts the file back.` : 'Listed by the Copilot CLI.');
+const notes: Record<string, string> = {
+  howlness: 'Ships with howlness. Edit one and it stays under Howlness, marked edited; Revert to original brings back the embedded version.',
+  user: 'Installed or written by you.',
+  project: 'From .github in the working folder. Edit it here or commit it with the repo.',
+};
+const noteOf = (id: string): string => notes[id] ?? (id === 'copilot:builtin' ? 'Built into the Copilot CLI: read only.' : copilotNote);
 /** Every source that has resources, each counting what the filter keeps. */
-const tabs = $derived(defs
-  .filter((def) => items.some((item) => item.origin === def.origin))
-  .map((def) => ({ id: def.origin as string, label: def.label, count: visible.filter((item) => item.origin === def.origin).length })));
+const tabs = $derived(sourceTabs(items, visible));
 
 let chosen = $state(loadSubtab(kind));
 const activeId = $derived(activeTab(tabs, chosen, filtering));
 const activeGroup = $derived.by(() => {
-  const def = defs.find((entry) => entry.origin === activeId);
-  return def ? { ...def, items: visible.filter((item) => item.origin === def.origin), total: items.filter((item) => item.origin === def.origin).length } : null;
+  const tab = tabs.find((entry) => entry.id === activeId);
+  if (!tab) return null;
+  const inTab = (item: LibraryItem): boolean => sourceOf(item).id === tab.id;
+  return { id: tab.id, label: tab.label, note: noteOf(tab.id), items: visible.filter(inTab), total: items.filter(inTab).length };
 });
 /** The source most rows of the open group share: a row says where it is from only when it differs (a plugin among personal ones). */
 const dominantSource = $derived.by(() => {
@@ -101,15 +108,37 @@ let installing = $state(false);
 let uploading = $state(false);
 let working = $state<string | null>(null);
 let installOpen = $state(false);
+/** The open file's edit state and whether it can be saved, as the engine last reported them. */
+let editState = $state<ResourceEditState | undefined>(undefined);
+let readOnly = $state(false);
+/** The open item as currently listed (its badges change after a save or revert). */
+const current = $derived(editing ? items.find((item) => item.id === editing!.id) ?? editing : null);
+
+const fileUrl = (item: LibraryItem): string => `/api/edits/file?path=${encodeURIComponent(item.path ?? '')}`;
+
+async function load(item: LibraryItem): Promise<void> {
+  if (item.cli) {
+    const data = await api.get<TrackedFileContent>(fileUrl(item));
+    content = data.content;
+    editState = data.edit;
+    readOnly = data.readOnly;
+  } else {
+    const data = await api.get<AssetContent>(`${base}/${encodeURIComponent(item.id)}/content?cwd=${encodeURIComponent(cwd)}`);
+    content = data.content;
+    editState = data.edit;
+    readOnly = false;
+  }
+}
 
 async function open(item: LibraryItem): Promise<void> {
   if (editing?.id === item.id) { editing = null; return; }
   editing = item;
   loading = item.id;
   content = '';
+  editState = undefined;
+  readOnly = false;
   try {
-    const data = await api.get<AssetContent>(`${base}/${encodeURIComponent(item.id)}/content?cwd=${encodeURIComponent(cwd)}`);
-    content = data.content;
+    await load(item);
   } catch (error) {
     editing = null;
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -120,9 +149,13 @@ async function open(item: LibraryItem): Promise<void> {
 
 function startNew(): void {
   if (kind === 'skill') {
+    editState = undefined;
+    readOnly = false;
     editing = { id: '', name: 'New skill', description: '', origin: 'user', source: 'Your library', path: null };
     content = '---\nname: new-skill\ndescription: What this skill does and when an agent should load it.\n---\n\n# New skill\n\nWrite the instructions here. Reference files in this folder with relative paths.\n';
   } else {
+    editState = undefined;
+    readOnly = false;
     editing = { id: '', name: 'New agent', description: '', origin: 'user', source: 'Your library', path: null };
     content = '---\nname: New agent\ndescription: What this agent is for and when to use it.\nmodel: \nthinking: medium\n---\n\nYou are a focused agent. Say what you do, the rules that matter, and how to report back.\n';
   }
@@ -137,7 +170,8 @@ async function save(): Promise<void> {
       target: editing.origin === 'project' ? 'project' : 'user',
       cwd,
     };
-    if (editing.id) await api.put<AssetContent>(`${base}/${encodeURIComponent(editing.id)}/content`, body);
+    if (editing.cli) await api.put<TrackedFileContent>('/api/edits/file', { path: editing.path, content });
+    else if (editing.id) await api.put<AssetContent>(`${base}/${encodeURIComponent(editing.id)}/content`, body);
     else await api.post<AssetContent>(base, body);
     store.toast('info', `${kind === 'skill' ? 'Skill' : 'Agent'} saved`);
     editing = null;
@@ -149,15 +183,20 @@ async function save(): Promise<void> {
   }
 }
 
-async function revert(): Promise<void> {
-  if (!editing) return;
-  if (!window.confirm(`Discard your copy and use howlness's version of "${editing.name}" again?`)) return;
+/**
+ * Back to the original (howlness's embedded version, or the Copilot file as it was before howlness changed it), or
+ * forward to the edit that discarded. Neither asks first: each undoes the other. The editor stays open on the result.
+ */
+async function switchVersion(action: 'revert' | 'restore'): Promise<void> {
+  const item = editing;
+  if (!item) return;
   saving = true;
   try {
-    await api.post(`${base}/${encodeURIComponent(editing.id)}/revert`, {});
-    store.toast('info', 'Howlness version restored');
-    editing = null;
+    if (item.cli) await api.post(`/api/edits/file/${action}`, { path: item.path });
+    else await api.post(`${base}/${encodeURIComponent(item.id)}/${action}?cwd=${encodeURIComponent(cwd)}`, {});
+    store.toast('info', action === 'revert' ? 'Original restored. Restore my edit brings your version back.' : 'Your edit is back');
     await onChanged();
+    await load(item);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -167,7 +206,7 @@ async function revert(): Promise<void> {
 
 async function remove(): Promise<void> {
   if (!editing) return;
-  if (editing.origin === 'builtin') return;
+  if (editing.origin === 'builtin' || editing.cli) return;
   if (!window.confirm(`Delete "${editing.name}" from ${editing.origin === 'project' ? 'the current session workspace' : 'your library'}?`)) return;
   saving = true;
   try {
@@ -185,11 +224,28 @@ async function remove(): Promise<void> {
 async function toggleItem(item: LibraryItem): Promise<void> {
   working = item.id;
   try {
-    await store.toggleResources({ kind: resourceKind, ids: [item.id], origin: item.origin, disabled: !item.disabled });
+    if (item.cli) await store.toggleCopilotCli('skill', [item.id], !!item.disabled);
+    else await store.toggleResources({ kind: resourceKind, ids: [item.id], origin: item.origin, disabled: !item.disabled });
   } finally {
     working = null;
   }
 }
+
+/** Switch every item of the open tab: the Copilot CLI's rows in Copilot, the rest by origin. */
+async function setAll(group: LibraryItem[], disabled: boolean): Promise<number | null> {
+  const pending = group.filter((item) => !!item.disabled !== disabled && (item.origin !== 'builtin' || item.optIn));
+  const cli = pending.filter((item) => item.cli).map((item) => item.id);
+  let changed = 0;
+  if (cli.length) changed += (await store.toggleCopilotCli('skill', cli, !disabled))?.changed.length ?? 0;
+  for (const origin of new Set(pending.filter((item) => !item.cli).map((item) => item.origin))) {
+    const ids = pending.filter((item) => !item.cli && item.origin === origin).map((item) => item.id);
+    changed += (await store.toggleResources({ kind: resourceKind, ids, origin, disabled: disabled }))?.changed.length ?? 0;
+  }
+  return changed;
+}
+
+/** Edited from howlness, or a user copy of a howlness resource. */
+const isEdited = (item: LibraryItem | null): boolean => !!item && (item.edit?.edited === true || (item.overridesBuiltin === true && item.edit === undefined));
 
 async function removeItem(item: LibraryItem): Promise<void> {
   const where = item.origin === 'project' ? 'the current session workspace' : item.origin === 'copilot' ? 'the Copilot folder (the CLI loses it too)' : 'your library';
@@ -254,24 +310,39 @@ async function install(overwrite = false): Promise<void> {
         <code>SKILL.md</code> format: <code>name</code> and <code>description</code> in the frontmatter, then the instructions. Supporting text files can sit next to it.
       {/if}
     </small>
+    {#if editState?.upstreamUpdated}
+      <div class="banner banner-warn small">
+        <Icon name="triangle-alert" size={12} /> The plugin updated this file. Your edit was kept; Revert to original takes the plugin's new version.
+      </div>
+    {/if}
     <div class="library-editor-actions">
-      <Button variant="send" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
-        {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-        Save {editing.origin === 'builtin' ? 'my copy' : ''}
-      </Button>
-      <Button disabled={saving} onclick={() => (editing = null)}>Cancel</Button>
-      {#if editing.overridesBuiltin}
-        <Button disabled={saving} onclick={revert}>
-          <Icon name="undo" size={12} /> Revert to howlness version
+      {#if !readOnly}
+        <Button variant="send" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
+          {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+          Save
         </Button>
-      {:else if editing.origin !== 'builtin' && editing.id}
+      {/if}
+      <Button disabled={saving} onclick={() => (editing = null)}>{readOnly ? 'Close' : 'Cancel'}</Button>
+      {#if editState?.edited || isEdited(current)}
+        <Button disabled={saving} onclick={() => switchVersion('revert')} title="Your edit is kept: Restore my edit brings it back until you save again.">
+          <Icon name="undo" size={12} /> Revert to original
+        </Button>
+      {/if}
+      {#if editState?.canRestore ?? current?.edit?.canRestore}
+        <Button disabled={saving} onclick={() => switchVersion('restore')} title="Put back the edit Revert to original replaced.">
+          <Icon name="redo" size={12} /> Restore my edit
+        </Button>
+      {/if}
+      {#if editing.id && editing.origin !== 'builtin' && !editing.overridesBuiltin && !editing.cli}
         <Button variant="danger" size="md" disabled={saving} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
         </Button>
       {/if}
     </div>
-    {#if editing.origin === 'builtin'}
-      <small class="ws-faint">Saving writes your copy to your library; the embedded version stays untouched.</small>
+    {#if readOnly}
+      <small class="ws-faint">Read only: this file is not in your Copilot folder.</small>
+    {:else if editing.origin === 'builtin'}
+      <small class="ws-faint">Saving keeps your edit under Howlness; Revert to original brings back the embedded version.</small>
     {/if}
   </div>
 {/if}
@@ -320,29 +391,32 @@ async function install(overwrite = false): Promise<void> {
     {@const group = activeGroup}
     <GroupBar
       kind={resourceKind}
-      origin={group.origin}
+      origin={group.items[0]?.origin ?? 'user'}
+      onSetAll={(disabled) => setAll(group.items, disabled)}
       label={group.label}
       note={group.note}
       total={group.items.length}
       off={group.items.filter((entry) => entry.disabled).length}
       filtered={filtering}
-      locked={group.origin === 'builtin' && !group.items.some((entry) => entry.optIn)} />
+      locked={group.items.every((entry) => entry.origin === 'builtin' && !entry.optIn)} />
     <div class="rg">
-      {#each group.items as item (item.id)}
+      {#each group.items as item (`${item.cli ? 'cli' : item.origin}:${item.id}`)}
         <ResourceItem name={item.name} desc={item.description || 'No description'} title={item.path ?? 'Embedded in howlness'} off={item.disabled} selected={editing?.id === item.id} onopen={() => open(item)}>
           {#snippet badges()}
             {#if item.disabled}<span class="ri-badge warn">off</span>{/if}
-            {#if item.overridesBuiltin}<span class="ri-badge edited">howlness · edited</span>{:else if item.source && item.source !== dominantSource}<span class="ri-badge">{item.source}</span>{/if}
+            {#if isEdited(item)}<span class="ri-badge edited" title="Changed from its original. Open it to revert.">edited</span>{/if}
+            {#if item.edit?.upstreamUpdated}<span class="ri-badge warn" title="The plugin updated this file; your edit was kept">plugin updated</span>{/if}
+            {#if item.source && item.source !== dominantSource}<span class="ri-badge">{item.source}</span>{/if}
           {/snippet}
           {#snippet actions()}
             {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
-            <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />
+            {#if !item.cli}<ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />{/if}
             {#if item.origin !== 'builtin' || item.optIn}
               <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
                 <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
               </Button>
             {/if}
-            {#if item.origin !== 'builtin'}
+ {#if item.origin !== 'builtin' && !item.overridesBuiltin && !item.cli}
               <IconButton icon="trash" label={`Delete ${item.name}`} disabled={working === item.id} onclick={() => removeItem(item)} />
             {:else if !item.optIn}
               <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
