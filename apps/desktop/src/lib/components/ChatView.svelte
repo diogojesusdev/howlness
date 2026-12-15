@@ -1993,7 +1993,8 @@ const kindLabel = $derived(session && !lead
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   /* The context line and the verbose toggle sit above the composer's attach and Send buttons and take only their width:
      the 0 width with a 100% minimum lets the block follow that width instead of widening it. */
-  .hl-meta { display: grid; gap: 2px; width: 0; min-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  /* Its own column beside the writing area, as wide as it needs: it used to fill the stacked column it sat in. */
+  .hl-meta { display: grid; gap: 2px; width: max-content; max-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .hl-meta :global(.ws-pop-wrap) { display: block; min-width: 0; }
   .hl-meta-ctx { width: 100%; padding: 2px 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; line-height: 16px; }
   /* The bar takes what is left between the percentage and the token count: the row ends where the attach button starts. */
