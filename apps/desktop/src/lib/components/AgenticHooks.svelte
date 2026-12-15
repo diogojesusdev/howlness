@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import { hookAction, hookTrigger, type HookInfo, type HookOrigin } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { brainstormPrompt, frequencyLabel, groupHooks, modeLabel, outcomeLabel, outcomeTone, scopeLine, waitsOn } from '../hooks';
@@ -17,7 +17,12 @@ import ResourceTabs from './ResourceTabs.svelte';
 import HookEditor from './HookEditor.svelte';
 import Spinner from './Spinner.svelte';
 
-let { focus = null }: { focus?: string | null } = $props();
+let { focus = null, onFocusHandled }: { focus?: string | null; onFocusHandled: () => void } = $props();
+
+type CreationView = 'brainstorm' | 'manual';
+let creation = $state<CreationView | null>(null);
+let creationPanel = $state<HTMLDivElement>();
+let newHookButton: HTMLButtonElement | undefined;
 
 let when = $state('');
 let what = $state('');
@@ -27,7 +32,6 @@ let thinking = $state(store.picks.thinking || 'medium');
 let presetId = $state(store.picks.presetId ?? '');
 let starting = $state(false);
 let query = $state('');
-/** The hook open in the editor: its id, `new` for a new one, or null. */
 let editing = $state<string | null>(null);
 let running = $state<string | null>(null);
 
@@ -49,6 +53,8 @@ $effect(() => {
   if (!hook) return;
   origin = isHowlness(hook) ? 'builtin' : 'user';
   editing = hook.id;
+  creation = null;
+  onFocusHandled();
 });
 
 const yours = $derived(listed.filter((hook) => !isHowlness(hook)));
@@ -59,6 +65,29 @@ const offCount = $derived(yours.filter((hook) => !hook.enabled).length);
 const modelOptions = $derived((store.app?.models ?? []).map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name || item.id, hint: item.provider })));
 const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh'].map((value) => ({ value, label: value }));
 const agentOptions = $derived(store.presets.filter((preset) => !preset.hidden && !preset.disabled).map((preset) => ({ value: preset.id, label: preset.name })));
+
+async function showCreation(view: CreationView): Promise<void> {
+  creation = view;
+  await tick();
+  creationPanel?.querySelector<HTMLElement>(view === 'brainstorm' ? 'button' : 'input')?.focus();
+}
+
+function startCreation(event: MouseEvent): void {
+  if (event.currentTarget instanceof HTMLButtonElement) newHookButton = event.currentTarget;
+  void showCreation('brainstorm');
+}
+
+async function closeCreation(): Promise<void> {
+  creation = null;
+  await tick();
+  newHookButton?.focus();
+}
+
+function finishCreation(): void {
+  origin = 'user';
+  query = '';
+  void closeCreation();
+}
 
 async function brainstorm(): Promise<void> {
   starting = true;
@@ -98,8 +127,29 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 </script>
 
 <div class="hk-page">
+  {#if creation}
+    <div bind:this={creationPanel}>
+      {#if creation === 'manual'}
+        <HookEditor onClose={closeCreation} onSaved={finishCreation} />
+      {:else}
+        {@render brainstormForm()}
+      {/if}
+    </div>
+  {/if}
+
+  <!-- Keep any open inline editor mounted while visiting the creation view. -->
+  <div hidden={creation !== null}>
+    {@render hookList()}
+  </div>
+</div>
+
+{#snippet brainstormForm()}
   <Card as="section" icon="sparkles" title="Brainstorm a hook" aria-label="Brainstorm an agentic hook">
-    <p class="ws-faint small hk-blurb">
+    {#snippet actions()}
+      <span class="grow"></span>
+      <Button icon="arrow-left" disabled={starting} onclick={closeCreation}>Back to hooks</Button>
+    {/snippet}
+    <p class="muted small hk-blurb">
       Say what you want in plain words; leave a box empty if you are not sure. A new session with no workspace works the
       rest out with you and writes the hook.
     </p>
@@ -120,11 +170,13 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
         <Select options={efforts} value={thinking} onchange={(next) => (thinking = next)} ariaLabel="Effort" />
         <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Persona" placeholder="Default persona" />
       </div>
-      <Button icon="pencil" pressed={editing === 'new'} title="Skip the brainstorm and fill in the hook editor yourself" onclick={() => { origin = 'user'; editing = 'new'; }}>Build a hook manually instead</Button>
+      <Button icon="pencil" disabled={starting} title="Skip the brainstorm and fill in the hook editor yourself" onclick={() => void showCreation('manual')}>Build manually</Button>
       <Button variant="primary" icon="message-square-plus" busy={starting} disabled={starting} onclick={() => void brainstorm()}>Brainstorm agentic hook</Button>
     </div>
   </Card>
+{/snippet}
 
+{#snippet hookList()}
   <Card as="section" icon="zap" title="Hooks" aria-label="Agentic hooks">
     {#snippet actions()}
       <Chip variant="count">{listed.length}</Chip>
@@ -133,9 +185,9 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <span class="grow"></span>
       {#if store.hooksDir}<IconButton icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
       <IconButton icon="rotate-cw" label="Read the hook files again" onclick={() => void store.loadHooks()} />
-      <Button icon="plus" pressed={editing === 'new'} onclick={() => { origin = 'user'; editing = editing === 'new' ? null : 'new'; }}>New hook</Button>
+      <Button variant="primary" icon="plus" onclick={startCreation}>New hook</Button>
     {/snippet}
-    <p class="ws-faint small hk-blurb">
+    <p class="muted small hk-blurb">
       Prompts or commands that run at moments of a session and may allow, deny, rewrite, send back or act. A hook that
       fails or times out is skipped, never blocking the session. Kept as files in <code>{store.hooksDir || '~/.howlness/customize/agentic-hooks'}</code>.
     </p>
@@ -144,19 +196,19 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       active={origin} label="Hook source" onpick={(id) => (origin = id as HookOrigin)} />
 
     {#if !store.hooksLoaded}
-      <div class="ws-faint small hk-loading"><Spinner size={11} /> Reading your hooks…</div>
+      <div class="muted small hk-loading"><Spinner size={11} /> Reading your hooks…</div>
     {:else if origin === 'builtin'}
-      <p class="ws-faint small hk-origin">
+      <p class="muted small hk-origin">
         Hooks that ship with howlness. They start <strong>on</strong>; switch one off here, or per workspace in Workspace settings → Capabilities.
         Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
       {#if shippedGroups.length === 0}
-        <p class="ws-faint small">No shipped hook matches &ldquo;{query.trim()}&rdquo;.</p>
+        <p class="muted small">No shipped hook matches &ldquo;{query.trim()}&rdquo;.</p>
       {/if}
       {#each shippedGroups as group (group.id)}
         <div class="hk-group-head">
           <span class="hk-group-name">{group.label}</span>
-          <span class="ws-faint small">{group.description}</span>
+          <span class="muted small">{group.description}</span>
         </div>
         <div class="rg">
           {#each group.hooks as hook (hook.id)}
@@ -165,21 +217,17 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
         </div>
       {/each}
     {:else}
-      {#if editing === 'new'}<HookEditor onClose={() => (editing = null)} />{/if}
-
       {#if yours.length === 0}
-        {#if editing !== 'new'}
-          <Card variant="empty" icon="zap" title="No hooks of your own yet">
-            <p class="ws-faint small">Brainstorm one above, start from <strong>New hook</strong>, or change one howlness ships in the <strong>Howlness</strong> tab.</p>
-          </Card>
-        {/if}
+        <Card variant="empty" icon="zap" title="No hooks of your own yet">
+          <p class="muted small">Choose <strong>New hook</strong> to brainstorm one or build it manually. To edit a shipped hook, open the <strong>Howlness</strong> tab.</p>
+        </Card>
       {:else if groups.length === 0}
-        <p class="ws-faint small">No hook matches &ldquo;{query.trim()}&rdquo;.</p>
+        <p class="muted small">No hook matches &ldquo;{query.trim()}&rdquo;.</p>
       {:else}
         {#each groups as group (group.id)}
           <div class="hk-group-head">
             <span class="hk-group-name">{group.label}</span>
-            <span class="ws-faint small">{group.description}</span>
+            <span class="muted small">{group.description}</span>
           </div>
           <div class="rg">
             {#each group.hooks as hook (hook.id)}
@@ -190,7 +238,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {/if}
     {/if}
   </Card>
-</div>
+{/snippet}
 
 {#snippet row(hook: HookInfo)}
   {@const builtin = isHowlness(hook)}
@@ -235,7 +283,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 {/snippet}
 
 <style>
-  .hk-page { display: grid; gap: 8px; }
+  .hk-page { min-width: 0; }
   .hk-blurb { margin: 0 0 6px; }
   .hk-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px 10px; }
   .hk-start { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }

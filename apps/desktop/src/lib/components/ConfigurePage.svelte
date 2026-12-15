@@ -159,7 +159,7 @@ onMount(() => {
   {:else if section === 'cli'}
     <CliTools />
   {:else if section === 'hooks'}
-    <AgenticHooks focus={hookFocus} />
+    <AgenticHooks focus={hookFocus} onFocusHandled={() => (hookFocus = null)} />
   {:else}
     <McpServers
       servers={store.mcp}

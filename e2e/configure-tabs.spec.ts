@@ -62,3 +62,56 @@ test('configuration source tabs look interactive and switch sources', async ({ p
     await expect(page.getByRole('button', { name: new RegExp(`^project-${item}\\b`) })).toBeVisible();
   }
 });
+
+test('Agentic hooks lists existing hooks and opens a separate creation view', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('tab', { name: /^Agentic hooks/ }).click();
+
+  const list = page.getByRole('region', { name: 'Agentic hooks', exact: true });
+  const newHook = list.getByRole('button', { name: 'New hook' });
+  const brainstorm = page.getByRole('region', { name: 'Brainstorm an agentic hook' });
+  const when = brainstorm.getByRole('textbox', { name: 'When should it run?' });
+  await expect(brainstorm).toBeHidden();
+
+  const filter = list.getByPlaceholder('Filter hooks');
+  await filter.fill('Secret');
+  await list.getByRole('button', { name: /^Secret guard/ }).click();
+  const inlineEditor = list.getByRole('form', { name: 'Edit Secret guard' });
+  await inlineEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Unsaved guard name');
+
+  await newHook.press('Enter');
+  await expect(list).toBeHidden();
+  const back = brainstorm.getByRole('button', { name: 'Back to hooks' });
+  await expect(back).toBeFocused();
+  await when.fill('Before a final answer');
+  await back.click();
+  await expect(newHook).toBeFocused();
+  await expect(filter).toHaveValue('Secret');
+  await expect(inlineEditor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Unsaved guard name');
+
+  await newHook.click();
+  await expect(when).toHaveValue('Before a final answer');
+  await brainstorm.getByRole('button', { name: 'Build manually' }).click();
+  const manual = page.getByRole('form', { name: 'New agentic hook' });
+  await expect(brainstorm).toBeHidden();
+  await expect(list).toBeHidden();
+  const name = manual.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(name).toBeFocused();
+  await name.fill('Review reminder');
+  await manual.getByRole('button', { name: 'Add a note' }).click();
+  await manual.getByRole('button', { name: 'Create hook' }).click();
+  await expect(manual).toBeHidden();
+  await expect(list.getByRole('tab', { name: /^Your library/ })).toHaveAttribute('aria-selected', 'true');
+  await list.getByRole('button', { name: /^Review reminder/ }).click();
+  await expect(list.getByRole('form', { name: 'Edit Review reminder' })).toBeVisible();
+
+  await newHook.click();
+  const started = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/scopes\/[^/]+\/sessions$/.test(new URL(request.url()).pathname));
+  await brainstorm.getByRole('button', { name: 'Brainstorm agentic hook' }).click();
+  expect((await started).postDataJSON()).toMatchObject({ title: 'Agentic hook', prompt: expect.stringContaining('Before a final answer') });
+  await expect(page.getByRole('tab', { name: /^Agentic hooks/ })).toBeHidden();
+});

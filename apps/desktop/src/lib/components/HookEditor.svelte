@@ -40,7 +40,7 @@ import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
 import RepoPicker from './RepoPicker.svelte';
 
-let { hook = null, onClose }: { hook?: HookInfo | null; onClose: () => void } = $props();
+let { hook = null, onClose, onSaved }: { hook?: HookInfo | null; onClose: () => void; onSaved?: () => void } = $props();
 
 /** A hook howlness ships, as shipped or as the user changed it: saving keeps an edit Revert to original undoes. */
 const shipped = $derived(hook?.origin === 'builtin' || !!hook?.overrides);
@@ -187,7 +187,7 @@ async function save(): Promise<void> {
   try {
     const saved = await store.saveHook(hook?.id ?? null, $state.snapshot(draft) as HookDefinition);
     store.toast('info', `Saved ${saved.name}`);
-    onClose();
+    (onSaved ?? onClose)();
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   } finally {
