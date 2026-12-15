@@ -86,7 +86,12 @@ const sourcePresets = $derived(store.scopePickersFor === store.scopeId ? store.s
 const sourceSkills = $derived(store.scopePickersFor === store.scopeId ? store.scopeSkills : store.skills);
 const listedPresets = $derived(sourcePresets.filter((item) => !item.hidden && (!item.disabled || item.id === store.picks.presetId)));
 const presetCounts = $derived(countByTab(listedPresets));
-const presetItems = $derived(listedPresets.filter((item) => tabOfOrigin(item.origin) === presetTabs.current));
+const presetItems = $derived.by(() => {
+  const query = search.trim().toLowerCase();
+  return listedPresets
+    .filter((item) => tabOfOrigin(item.origin) === presetTabs.current)
+    .filter((item) => !query || `${item.name} ${item.description ?? ''}`.toLowerCase().includes(query));
+});
 
 const listedSkills = $derived.by(() => {
   const rank: Record<AssetOrigin, number> = { project: 0, user: 1, copilot: 2, builtin: 3 };
@@ -217,6 +222,7 @@ async function chooseModel(item: ModelInfo) {
       </button>
       {#if open === 'preset'}
         <div class="hl-picker-pop" role="menu" use:floating>
+          <Input placeholder="Filter personas" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
           {@render originTabs('preset', presetCounts, presetTabs.current)}
           {#each presetItems as item (item.id)}
             <div class="hl-picker-row">
@@ -230,6 +236,8 @@ async function chooseModel(item: ModelInfo) {
           {/each}
           {#if presetCounts[presetTabs.current] === 0}
             <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
+          {:else if presetItems.length === 0}
+            <div class="hl-picker-item"><small>No personas match.</small></div>
           {/if}
           <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openCustomize('agents'); }}>
             <span><Icon name="settings" size={12} /> Manage skills & agents</span>
