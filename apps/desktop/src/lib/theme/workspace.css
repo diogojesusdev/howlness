@@ -279,8 +279,9 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-state.is-now { color: #1f1b18; border-color: var(--primary); background: var(--primary); }
 .ws-check-state.is-wait { color: var(--muted); border-style: dashed; }
 .ws-check-item.is-queued .ws-run-bubble { opacity: .6; border-style: dashed; }
-.ws-btn-small.ws-checks-go { color: #1f1b18; font-weight: 700; border-color: var(--primary); background: var(--primary); }
-.ws-btn-small.ws-checks-go:hover:not(:disabled) { background: #e6b857; color: #1f1b18; }
+/* A quiet outline in the accent colour, not a solid block: the strip's ticks are the loud part. */
+.ws-btn-small.ws-checks-go { min-height: 26px; padding: 3px 10px; font-size: 12px; font-weight: 500; color: var(--accent); border-color: color-mix(in srgb, var(--primary) 50%, transparent); background: transparent; }
+.ws-btn-small.ws-checks-go:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 14%, transparent); border-color: var(--primary); color: var(--accent); }
 .ws-btn-small.ws-checks-go:disabled { opacity: .6; cursor: default; }
 .ws-run-bubble .ws-check-mark { margin-right: 5px; line-height: 1; }
 .ws-run-bubble .ws-check-spin { margin: 0 5px 0 0; }

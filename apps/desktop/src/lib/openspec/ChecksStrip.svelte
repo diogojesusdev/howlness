@@ -1,5 +1,7 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
+import Icon from '../components/Icon.svelte';
+import Spinner from '../components/Spinner.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import StageDialog from './StageDialog.svelte';
@@ -225,7 +227,7 @@ async function run() {
       <div class="ws-checks-actions" role="group" aria-label="Run the ticked checks">
         {#if picked.length > 0}
           <Button class="ws-checks-go" disabled={running} title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(' → ')}), one after the other, top to bottom: the checks never run side by side`} onclick={() => void run()}>
-            <span aria-hidden="true">{running ? '⏳' : '🚀'}</span> {running ? 'Starting…' : `Start ${picked.length} session${picked.length === 1 ? '' : 's'}`}
+            {#if running}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}{running ? 'Starting…' : `Run ${picked.length} check${picked.length === 1 ? '' : 's'}`}
           </Button>
           {#if picked.length === 1}
             <Button size="sm" quiet title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
