@@ -27,6 +27,7 @@ import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
+import WorkspaceSecrets from './WorkspaceSecrets.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
@@ -330,7 +331,13 @@ $effect(() => {
 });
 /** How many capabilities this workspace switched for itself: the Capabilities tab's badge. */
 /** The subtab Workspace settings shows: a workspace without OpenSpec has only Capabilities. */
-const settingsSub = $derived(scope?.openspec ? store.scopeSettingsSub : 'capabilities');
+/**
+ * The settings section on screen. A folder without OpenSpec has no stages section, so it never lands on one; Secrets is
+ * a section of every workspace, OpenSpec root or not.
+ */
+const settingsSub = $derived(
+  scope?.openspec ? store.scopeSettingsSub : store.scopeSettingsSub === 'secrets' ? 'secrets' : 'capabilities',
+);
 const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.id] ?? 0 : 0);
 
 // An OpenSpec update (the folder's skills are older than the CLI) is shown as a badge on the Workspace settings tab, where the
@@ -545,20 +552,28 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'settings' && !scope?.internal}
       <div class="hz-settings">
-        {#if scope?.openspec}
+        {#if scope}
           <div class="hz-settings-top">
             <div class="ws-seg hz-settings-nav" role="group" aria-label="Workspace settings sections">
-              <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
+              <!-- Stages belong to an OpenSpec root; Capabilities and Secrets every workspace has. -->
+              {#if scope.openspec}
+                <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
+              {/if}
               <button type="button" aria-pressed={settingsSub === 'capabilities'} onclick={() => (store.scopeSettingsSub = 'capabilities')}>Capabilities{#if capabilityBadge > 0} <span class="ws-tab-badge">{capabilityBadge}</span>{/if}</button>
+              <button type="button" aria-pressed={settingsSub === 'secrets'} onclick={() => (store.scopeSettingsSub = 'secrets')}>Secrets</button>
             </div>
-            <span class="hz-settings-version">
-              <span class="ws-faint small">OpenSpec version</span>
-              <StoreVersion scopeId={scope.id} align="right" onavailable={(available) => (updateAvailable = available)} />
-            </span>
+            {#if scope.openspec}
+              <span class="hz-settings-version">
+                <span class="ws-faint small">OpenSpec version</span>
+                <StoreVersion scopeId={scope.id} align="right" onavailable={(available) => (updateAvailable = available)} />
+              </span>
+            {/if}
           </div>
         {/if}
         {#if scope?.openspec && settingsSub === 'stages'}
           <div class="hz-settings-body"><WorkspaceStageSettings scopeId={scope.id} /></div>
+        {:else if settingsSub === 'secrets'}
+          <div class="hz-settings-body"><WorkspaceSecrets scopeId={scope?.id ?? ''} /></div>
         {:else}
           <Lazy load={screens.capabilities} props={{ scopeId: scope?.id ?? '' }} />
         {/if}

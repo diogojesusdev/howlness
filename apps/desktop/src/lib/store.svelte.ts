@@ -160,8 +160,8 @@ class Store {
     this.openCustomize(section);
   }
   scopeView = $state<Tab>('sessions');
-  /** The Workspace settings tab's subtab. */
-  scopeSettingsSub = $state<'stages' | 'capabilities'>('stages');
+  /** The Workspace settings tab's subtab; a folder without OpenSpec only has the last two (`ScopePage` picks those). */
+  scopeSettingsSub = $state<'stages' | 'capabilities' | 'secrets'>('stages');
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
   pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);
   scopeId = $state<string | null>(null);
@@ -1158,6 +1158,8 @@ class Store {
     this.scopeId = id;
     this.sessionId = null;
     this.draft = null;
+    // Settings are per workspace: the section a folder opens on is its own (a folder without OpenSpec has no stages).
+    this.scopeSettingsSub = 'stages';
     const scope = this.app?.scopes.find((entry) => entry.id === id);
     this.cwd = scope?.path ?? '';
     void this.loadAgents(this.cwd);
