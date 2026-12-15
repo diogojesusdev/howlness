@@ -277,7 +277,21 @@ export interface HookDefinition {
   timeoutSec: number;
   maxRedo: number;
   priority: number;
+  /** How the hook runs; `auto` (unset) picks from the prompt and tools (`resolveRunAs`). */
+  runAs?: HookRunAs;
+  /** Whether the session waits for it; `auto` (unset) waits only when it can change what happens next. */
+  wait?: HookWait;
+  /** How often it fires in one session; `always` when unset. */
+  frequency?: HookFrequency;
+  /** For `frequency: every-n`: fires on the 1st, (N+1)th, … matching event. */
+  everyN?: number;
 }
+
+/** Where a listed hook comes from: the user's folder, or the hooks howlness ships (all off until switched on). */
+export type HookOrigin = 'user' | 'builtin';
+
+/** Which sessions a shipped hook is meant for. */
+export type HookTag = 'any session' | 'coding' | 'openspec';
 
 /** One hook as Configure lists it. */
 export interface HookInfo extends HookDefinition {
@@ -288,6 +302,86 @@ export interface HookInfo extends HookDefinition {
   errors: string[];
   /** The last time it ran, and how. */
   lastRun?: HookRunSummary | null;
+  /** `user` when unset. */
+  origin?: HookOrigin;
+  /** A user hook with the id of a shipped hook: it replaces the shipped one. */
+  overrides?: boolean;
+  /** A shipped hook the user has copied: their copy runs instead. */
+  shadowed?: boolean;
+  /** Shipped hooks: who it is for. */
+  tag?: HookTag;
+}
+
+/**
+ * How a hook runs. `inline` sends its fixed texts (no model); `self-check` hands the prompt to the session's own agent
+ * as a reminder; `self-check-wait` does the same but holds the session until the agent has dealt with it;
+ * `context-check` is one side call with the session's conversation; `oneshot` one call with the trigger's values;
+ * `session` a hidden session with tools.
+ */
+export type HookRunAs = 'auto' | 'inline' | 'oneshot' | 'session' | 'self-check' | 'self-check-wait' | 'context-check';
+export type HookMode = Exclude<HookRunAs, 'auto'>;
+export type HookWait = 'auto' | 'yes' | 'no';
+export type HookFrequency = 'always' | 'once-per-turn' | 'once-per-session' | 'every-n';
+
+export interface HookRunModeInfo {
+  id: HookMode;
+  /** The card title. */
+  label: string;
+  /** One plain line: what happens. */
+  summary: string;
+  /** Cost and delay, in words. */
+  cost: string;
+  /** Needs a prompt (the text the model or the agent reads). */
+  needsPrompt: boolean;
+  /** It only advises: its answer cannot refuse, allow or rewrite anything. */
+  advisory: boolean;
+}
+
+/** The run modes, cheapest first, with the words the editor shows on each card. */
+export const HOOK_RUN_MODES: readonly HookRunModeInfo[] = [
+  { id: 'inline', label: 'Reminder', summary: 'No model. The hook\'s fixed texts, with the values filled in, go straight to the agent (or to you).', cost: 'Free, instant', needsPrompt: false, advisory: false },
+  { id: 'self-check', label: 'Ask the agent', summary: 'The prompt goes to the session\'s own agent as a reminder note. It cannot refuse or rewrite anything, and the session never waits for it.', cost: 'A few tokens of the session model; no wait', needsPrompt: true, advisory: true },
+  { id: 'self-check-wait', label: 'Ask the agent and wait', summary: 'Like Ask the agent, but the agent must deal with it before it goes on: a tool call is held back once with the reminder, an answer is sent back once. On PI a reminder on other moments is steered into the running turn.', cost: 'A few tokens of the session model; one extra step', needsPrompt: true, advisory: true },
+  { id: 'context-check', label: 'Context check', summary: 'One call to the hook model that also reads the session\'s recent conversation, so it judges with context. No tools, no new session. PI models only: on Copilot it runs as a Quick check.', cost: 'Small model plus context; about 2–5 s', needsPrompt: true, advisory: false },
+  { id: 'oneshot', label: 'Quick check', summary: 'One call to the hook model with the trigger\'s values, no tools. On Copilot it runs in a hidden session.', cost: 'Small model; about 1–3 s', needsPrompt: true, advisory: false },
+  { id: 'session', label: 'Full check', summary: 'A hidden session with the hook\'s tools: it can read files and run commands before it answers.', cost: 'Slowest; tools and a transcript', needsPrompt: true, advisory: false },
+];
+
+export const hookRunMode = (id: string): HookRunModeInfo | undefined => HOOK_RUN_MODES.find((mode) => mode.id === id);
+
+export const HOOK_FREQUENCIES: ReadonlyArray<{ id: HookFrequency; label: string }> = [
+  { id: 'always', label: 'Every time' },
+  { id: 'once-per-turn', label: 'Once per turn' },
+  { id: 'once-per-session', label: 'Once per session' },
+  { id: 'every-n', label: 'Every Nth time' },
+];
+
+/** The mode a hook runs in: its `runAs`, or for `auto` no prompt → Reminder, no tools → Quick check, else Full check. */
+export function resolveRunAs(hook: Pick<HookDefinition, 'runAs' | 'prompt' | 'tools'>): HookMode {
+  if (hook.runAs && hook.runAs !== 'auto') return hook.runAs;
+  if (!hook.prompt?.trim()) return 'inline';
+  return hook.tools === 'none' ? 'oneshot' : 'session';
+}
+
+/** Actions that change what happens next, so the session must wait for them. */
+const BLOCKING_ACTIONS = new Set<HookActionId>(['allow', 'deny', 'ask', 'modify-args', 'rewrite-prompt', 'rewrite-reply', 'edit-result', 'redo', 'drop-findings']);
+
+/** Whether an action changes what happens next on this trigger (a command before a commit must finish first). */
+export function isBlockingAction(action: HookActionId, trigger: HookTriggerId): boolean {
+  if (BLOCKING_ACTIONS.has(action)) return true;
+  return action === 'run-command' && !!hookTrigger(trigger)?.blocking;
+}
+
+/** Whether the session waits for this hook on this trigger. */
+export function hookWaits(hook: Pick<HookDefinition, 'runAs' | 'prompt' | 'tools' | 'wait' | 'actions'>, trigger: HookTriggerId): boolean {
+  const info = hookTrigger(trigger);
+  if (!info?.blocking) return false;
+  const mode = resolveRunAs(hook);
+  if (mode === 'self-check') return false;
+  if (mode === 'self-check-wait') return true;
+  if (hook.wait === 'yes') return true;
+  if (hook.wait === 'no') return false;
+  return hook.actions.some((action) => isBlockingAction(action, trigger));
 }
 
 export const HOOK_DEFAULTS = {
@@ -328,6 +422,14 @@ export interface HookRunSummary {
   detail?: string;
   durationMs: number;
   at: string;
+  /** `running` while the hook runs (the chat row shows a live timer); `done` when unset. */
+  state?: 'running' | 'done';
+  startedAt?: string;
+  runAs?: HookMode;
+  /** The session waited for it. */
+  waited?: boolean;
+  /** A dry run (Try it): nothing it decided was applied. */
+  dry?: boolean;
 }
 
 /** The whole record of one hook run, for the inspect dialog. */
@@ -367,6 +469,157 @@ export function variablesFor(triggers: readonly HookTriggerId[]): string[] {
   return [...names];
 }
 
+/** The values every one of these triggers fills: what the editor's value palette offers. */
+export function commonVariablesFor(triggers: readonly HookTriggerId[]): string[] {
+  if (!triggers.length) return [...HOOK_SESSION_VARIABLES];
+  const [first, ...rest] = triggers.map((id) => variablesFor([id]));
+  return (first ?? []).filter((name) => rest.every((list) => list.includes(name)));
+}
+
+/** What each value holds, for the palette's hover and the agent's skill. */
+export const HOOK_VARIABLE_INFO: Record<string, string> = {
+  'session.id': 'The session id.',
+  'session.title': 'The session title.',
+  'session.kind': 'work, review, orchestrator, temporary or subagent.',
+  'session.cwd': 'The session folder.',
+  'session.branch': 'The checked-out branch.',
+  'session.repo': 'host/owner/name of the repo.',
+  'session.workspace': 'The workspace name.',
+  'session.agent': 'The agent (preset) id.',
+  'session.model': 'The session model.',
+  'session.backend': 'openrouter or copilot.',
+  'session.costUsd': 'What the session cost so far, in USD.',
+  'session.credits': 'Copilot credits spent so far.',
+  'session.minutes': 'Minutes since the session started.',
+  trigger: 'The trigger id.',
+  'hook.name': 'This hook\'s name.',
+  prompt: 'The message the user sent.',
+  reply: 'The agent\'s answer.',
+  diff: 'Uncommitted changes in the session folder (read only when used).',
+  'tool.name': 'The tool name.',
+  'tool.args': 'The tool call\'s arguments, as JSON.',
+  'tool.command': 'The shell command, for shell tools.',
+  'tool.paths': 'The files the call touches.',
+  'tool.result': 'What the tool returned.',
+  'tool.ok': 'true or false: whether the tool succeeded.',
+  'turn.minutes': 'How long the turn ran.',
+  plan: 'The goal and todo list.',
+  'subagent.name': 'The sub-agent.',
+  'subagent.task': 'The task given to the sub-agent.',
+  'subagent.result': 'What the sub-agent answered.',
+  'artifact.title': 'The artifact title.',
+  'artifact.text': 'The artifact text.',
+  findings: 'The review findings, as JSON.',
+  'review.title': 'The review title.',
+  step: 'The OpenSpec step (propose, apply, verify…).',
+  change: 'The OpenSpec change name.',
+  'context.percent': 'How full the context is, in %.',
+  'context.used': 'Context tokens used.',
+  'context.size': 'The context window.',
+  error: 'The error message.',
+  'branch.from': 'The branch before.',
+  'branch.to': 'The branch after.',
+  now: 'The local date and time.',
+  'command.output': 'The output of the hook\'s own command, when it has one.',
+};
+
+/** A value token in a prompt or fixed text: `⟦hookvar:tool.args⟧`; files may also say `{{tool.args}}`. */
+export const hookVarToken = (name: string): string => `⟦hookvar:${name}⟧`;
+const HOOK_VAR_ANY = /⟦hookvar:([\w.]+)⟧|\{\{\s*([\w.]+)\s*\}\}/g;
+
+/** The value names a text uses, in either form. */
+export function hookVarsIn(text: string): string[] {
+  const names = new Set<string>();
+  for (const match of String(text ?? '').matchAll(HOOK_VAR_ANY)) names.add(match[1] ?? match[2]!);
+  return [...names];
+}
+
+/** `{{name}}` written as `⟦hookvar:name⟧`, so the editor shows chips. */
+export const hookVarsToTokens = (text: string): string => String(text ?? '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, name: string) => hookVarToken(name));
+
+const TRIGGER_PHRASE: Partial<Record<HookTriggerId, string>> = {
+  'session-start': 'When a session starts',
+  'session-idle': 'When a session goes idle',
+  'session-end': 'When a session ends',
+  'user-prompt': 'When you send a message',
+  'before-tool-call': 'Before a tool call',
+  'approval-requested': 'When a call asks for approval',
+  'after-tool-call': 'After a tool call',
+  'file-changed': 'When a file changes',
+  'before-agent-output': 'Before the agent\'s answer is final',
+  'after-agent-output': 'After the agent answers',
+  schedule: 'On a schedule',
+};
+
+/** One plain-English sentence for a hook: the editor's summary, the list's description, the skill's words. */
+export function describeHook(hook: Pick<HookDefinition, 'triggers' | 'actions' | 'prompt' | 'tools' | 'runAs' | 'wait' | 'frequency' | 'everyN' | 'timeoutSec' | 'scope'>): string {
+  const triggers = hook.triggers.filter((spec) => isHookTrigger(spec.on));
+  if (!triggers.length) return 'Pick when it runs.';
+  const when = triggers.map((spec) => {
+    const base = TRIGGER_PHRASE[spec.on] ?? hookTrigger(spec.on)!.label;
+    const filter = spec.tools?.length ? ` (${spec.tools.join(', ')})` : spec.command ? ` (${spec.command})` : spec.paths?.length ? ` (${spec.paths.join(', ')})` : spec.steps?.length ? ` (${spec.steps.join(', ')})` : '';
+    return `${base}${filter}`;
+  }).join(' or ');
+  const where = hook.scope?.mode === 'include' && hook.scope.repos?.length ? ` in ${hook.scope.repos.join(', ')}` : '';
+  const mode = resolveRunAs(hook);
+  const effects = hook.actions.filter(isHookAction).map((action) => hookAction(action)!.label.toLowerCase());
+  const may = effects.length ? ` and may ${effects.join(', ')}` : '';
+  const what = mode === 'inline' ? `it ${effects.length ? effects.join(', ') : 'does nothing yet'}`
+    : mode === 'self-check' ? 'it reminds the agent'
+    : mode === 'self-check-wait' ? 'the agent must deal with a reminder before it goes on'
+    : mode === 'context-check' ? `a small model checks it with the conversation${may}`
+    : mode === 'oneshot' ? `a small model checks it${may}`
+    : `a hidden session checks it with tools${may}`;
+  const waits = triggers.some((spec) => hookWaits(hook, spec.on));
+  const wait = waits ? `The session waits up to ${hook.timeoutSec || HOOK_DEFAULTS.timeoutSec} s.` : 'It runs in the background.';
+  const often = hook.frequency === 'once-per-turn' ? 'Once per turn.' : hook.frequency === 'once-per-session' ? 'Once per session.'
+    : hook.frequency === 'every-n' ? `Every ${hook.everyN ?? 2}th time.` : 'Every time.';
+  return `${when}${where}, ${what}. ${wait} ${often}`;
+}
+
+export interface HookLint {
+  level: 'error' | 'warn';
+  /** The editor field it is about. */
+  field: 'triggers' | 'actions' | 'prompt' | 'mode' | 'wait' | 'frequency' | 'general';
+  text: string;
+}
+
+const BUSY_TRIGGERS = new Set<HookTriggerId>(['before-tool-call', 'after-tool-call', 'file-changed', 'approval-requested']);
+
+/** `validateHook`'s errors plus the advice the editor shows next to each field. */
+export function lintHook(hook: HookDefinition): HookLint[] {
+  const out: HookLint[] = validateHook(hook).map((text) => ({ level: 'error' as const, field: fieldOf(text), text }));
+  const triggers = hook.triggers.map((spec) => spec.on).filter(isHookTrigger);
+  const filled = new Set(commonVariablesFor(triggers));
+  const texts = [hook.prompt, hook.reason, hook.context, hook.notify, hook.message, hook.memory, hook.command].filter(Boolean).join('\n');
+  for (const name of hookVarsIn(texts)) {
+    if (!filled.has(name)) out.push({ level: 'error', field: 'prompt', text: `"${name}" is not filled by ${triggers.length > 1 ? 'every trigger' : 'this trigger'}.` });
+  }
+  const mode = resolveRunAs(hook);
+  const model = mode === 'oneshot' || mode === 'session' || mode === 'context-check';
+  const unfiltered = hook.triggers.filter((spec) => BUSY_TRIGGERS.has(spec.on) && !spec.tools?.length && !spec.command && !spec.paths?.length && !spec.textMatches);
+  if (model && unfiltered.some((spec) => hookWaits(hook, spec.on))) {
+    out.push({ level: 'warn', field: 'triggers', text: 'A waited-for model check on every tool call adds about 2 s to each one: add a tool, command or path filter.' });
+  }
+  if ((mode === 'inline' || mode === 'self-check' || mode === 'self-check-wait') && unfiltered.length && (hook.frequency ?? 'always') === 'always') {
+    out.push({ level: 'warn', field: 'frequency', text: 'A reminder on every tool call repeats a lot: pick Once per turn, or add a filter.' });
+  }
+  if (model && hook.prompt.trim() && !/\bnone\b/i.test(hook.prompt)) {
+    out.push({ level: 'warn', field: 'prompt', text: 'Say when to answer "none" (do nothing), so the check does not act on every run.' });
+  }
+  return out;
+}
+
+function fieldOf(text: string): HookLint['field'] {
+  if (/trigger|schedule|percentage|idle minutes|amount/i.test(text)) return 'triggers';
+  if (/action|offered/i.test(text)) return 'actions';
+  if (/prompt/i.test(text)) return 'prompt';
+  if (/wait/i.test(text)) return 'wait';
+  if (/frequency|Nth/i.test(text)) return 'frequency';
+  if (/mode|only reminds/i.test(text)) return 'mode';
+  return 'general';
+}
+
 /** The settings link that opens Configure on the agentic hooks tab (optionally on one hook). */
 export const hooksHref = (id?: string): string => `howlness:settings/app/hooks${id ? `/${encodeURIComponent(id)}` : ''}`;
 
@@ -397,15 +650,30 @@ export function validateHook(hook: Partial<HookDefinition>): string[] {
   if (hook.when?.textMatches && !validRegex(hook.when.textMatches)) errors.push(`"${hook.when.textMatches}" is not a valid regular expression.`);
   const allowed = actionsFor(triggers.map((spec) => spec.on).filter(isHookTrigger));
   const actions = hook.actions ?? [];
-  if (!actions.length) errors.push('Pick at least one action.');
+  const prompt = hook.prompt?.trim() ?? '';
+  const mode = resolveRunAs({ runAs: hook.runAs, prompt, tools: hook.tools ?? 'none' });
+  const advisory = mode === 'self-check' || mode === 'self-check-wait';
+  if (hook.runAs && !(['auto', ...HOOK_RUN_MODES.map((item) => item.id)] as string[]).includes(hook.runAs)) errors.push(`Unknown run mode "${String(hook.runAs)}".`);
+  if (!actions.length && !advisory) errors.push('Pick at least one action.');
   for (const action of actions) {
     if (!isHookAction(action)) errors.push(`Unknown action "${String(action)}".`);
     else if (triggers.length && !allowed.includes(action)) errors.push(`"${hookAction(action)!.label}" is not offered on every trigger of this hook.`);
   }
-  const prompt = hook.prompt?.trim() ?? '';
+  const blocking = actions.filter((action) => isHookAction(action) && triggers.some((spec) => isHookTrigger(spec.on) && hookTrigger(spec.on)!.blocking && isBlockingAction(action, spec.on)));
+  if (advisory && blocking.length) {
+    errors.push(`${hookRunMode(mode)!.label} only reminds the agent: it cannot ${blocking.map((action) => hookAction(action)!.label.toLowerCase()).join(', ')}. Pick a check mode or drop those actions.`);
+  }
+  if (hook.wait === 'no' && blocking.length && !advisory) errors.push('A hook that may refuse, allow or rewrite must wait: set Wait to auto or yes.');
+  if (hook.wait && !['auto', 'yes', 'no'].includes(hook.wait)) errors.push(`Unknown wait "${String(hook.wait)}".`);
+  if (hook.frequency && !HOOK_FREQUENCIES.some((item) => item.id === hook.frequency)) errors.push(`Unknown frequency "${String(hook.frequency)}".`);
+  if (hook.frequency === 'every-n' && !(Number(hook.everyN) >= 2)) errors.push('Every Nth time needs N of 2 or more.');
   if (!prompt) {
+    if (hookRunMode(mode)?.needsPrompt) errors.push(`${hookRunMode(mode)!.label} needs a prompt.`);
     const needs = actions.filter((action) => hookAction(action)?.needsModel);
     if (needs.length) errors.push(`${needs.map((action) => hookAction(action)!.label).join(', ')} need${needs.length === 1 ? 's' : ''} a prompt.`);
+  } else if (mode === 'inline') {
+    const needs = actions.filter((action) => hookAction(action)?.needsModel);
+    if (needs.length) errors.push(`${needs.map((action) => hookAction(action)!.label).join(', ')} need${needs.length === 1 ? 's' : ''} a model: pick a check mode.`);
   }
   if (actions.includes('run-command') && !hook.command?.trim()) errors.push('Run a command needs the command.');
   if (actions.includes('switch-model') && !prompt && !hook.switchTo?.trim()) errors.push('Switch model needs the model to switch to.');

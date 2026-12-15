@@ -7,11 +7,14 @@ import {
   type BackendId,
   type HookActionId,
   type HookDefinition,
+  type HookFrequency,
+  type HookRunAs,
   type HookScope,
   type HookSchedule,
   type HookSessionKind,
   type HookTools,
   type HookTriggerSpec,
+  type HookWait,
   type HookWhen,
 } from '@howlness/protocol';
 import { readFrontmatter, writeFrontmatter } from '../../frontmatter.js';
@@ -132,6 +135,10 @@ export function parseHook(raw: string): { hook: HookDefinition; errors: string[]
     timeoutSec: num(data.timeoutSec) ?? HOOK_DEFAULTS.timeoutSec,
     maxRedo: Math.max(0, Math.min(10, Math.round(num(data.maxRedo) ?? HOOK_DEFAULTS.maxRedo))),
     priority: Math.round(num(data.priority) ?? HOOK_DEFAULTS.priority),
+    ...(text(data.runAs) && text(data.runAs) !== 'auto' ? { runAs: text(data.runAs) as HookRunAs } : {}),
+    ...(text(data.wait) && text(data.wait) !== 'auto' ? { wait: text(data.wait) as HookWait } : {}),
+    ...(text(data.frequency) && text(data.frequency) !== 'always' ? { frequency: text(data.frequency) as HookFrequency } : {}),
+    ...(num(data.everyN) != null ? { everyN: Math.round(num(data.everyN)!) } : {}),
   };
   const errors = [...(front.error ? [`The frontmatter is not valid YAML: ${front.error}`] : []), ...validateHook(hook)];
   // Keep only what the catalog knows, so a typo is reported but never run.
@@ -166,6 +173,10 @@ export function serializeHook(hook: HookDefinition): string {
     timeoutSec: hook.timeoutSec === HOOK_DEFAULTS.timeoutSec ? undefined : hook.timeoutSec,
     maxRedo: hook.maxRedo === HOOK_DEFAULTS.maxRedo ? undefined : hook.maxRedo,
     priority: hook.priority === HOOK_DEFAULTS.priority ? undefined : hook.priority,
+    runAs: hook.runAs && hook.runAs !== 'auto' ? hook.runAs : undefined,
+    wait: hook.wait && hook.wait !== 'auto' ? hook.wait : undefined,
+    frequency: hook.frequency && hook.frequency !== 'always' ? hook.frequency : undefined,
+    everyN: hook.frequency === 'every-n' ? hook.everyN : undefined,
   };
   return writeFrontmatter(data, hook.prompt ?? '');
 }

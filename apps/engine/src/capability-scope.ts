@@ -5,6 +5,7 @@ import type {
   CliToolMode,
   ResourceKind,
   ScopeCapabilityOverrides,
+  ScopeResourceKind,
   ScopeCapabilityValue,
   ScopeCliSetting,
 } from '@howlness/protocol';
@@ -27,7 +28,8 @@ import { readJson, writeJson } from './store.js';
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 const CACHE_TTL_MS = 600;
 
-const FIELD: Record<ResourceKind, 'skills' | 'agents' | 'mcp'> = { skill: 'skills', agent: 'agents', mcp: 'mcp' };
+const FIELD: Record<ScopeResourceKind, 'skills' | 'agents' | 'mcp' | 'hooks'> = { skill: 'skills', agent: 'agents', mcp: 'mcp', hook: 'hooks' };
+const KINDS = ['skill', 'agent', 'mcp', 'hook'] as const;
 
 export function scopeCapabilitiesFile(scopeId: string): string {
   if (!SCOPE_ID.test(scopeId)) throw new Error('Invalid scope id');
@@ -40,7 +42,7 @@ export function overrideKey(origin: AssetOrigin, id: string): string {
 }
 
 function emptyOverrides(): ScopeCapabilityOverrides {
-  return { skills: {}, agents: {}, mcp: {}, cli: {} };
+  return { skills: {}, agents: {}, mcp: {}, hooks: {}, cli: {} };
 }
 
 function valueOf(raw: unknown): ScopeCapabilityValue | null {
@@ -50,7 +52,7 @@ function valueOf(raw: unknown): ScopeCapabilityValue | null {
 function readFile(scopeId: string): ScopeCapabilityOverrides {
   const raw = readJson<Partial<Record<keyof ScopeCapabilityOverrides, unknown>>>(scopeCapabilitiesFile(scopeId), {});
   const overrides = emptyOverrides();
-  for (const kind of ['skill', 'agent', 'mcp'] as const) {
+  for (const kind of KINDS) {
     const list = raw[FIELD[kind]];
     if (!list || typeof list !== 'object' || Array.isArray(list)) continue;
     for (const [key, value] of Object.entries(list as Record<string, unknown>)) {
@@ -70,7 +72,7 @@ function readFile(scopeId: string): ScopeCapabilityOverrides {
 
 function isEmpty(overrides: ScopeCapabilityOverrides): boolean {
   return !Object.keys(overrides.skills).length && !Object.keys(overrides.agents).length
-    && !Object.keys(overrides.mcp).length && !Object.keys(overrides.cli).length;
+    && !Object.keys(overrides.mcp).length && !Object.keys(overrides.hooks).length && !Object.keys(overrides.cli).length;
 }
 
 /** Every write tells the callers whose caches hold the old answer (skills and agents are cached per folder and
@@ -116,7 +118,7 @@ export function scopeOverrides(scopeId?: string | null): ScopeCapabilityOverride
 }
 
 /** What this workspace stores for one resource, or null when it inherits Configure. */
-export function scopeOverrideValue(kind: ResourceKind, origin: AssetOrigin, id: string, scopeId?: string | null): ScopeCapabilityValue | null {
+export function scopeOverrideValue(kind: ScopeResourceKind, origin: AssetOrigin, id: string, scopeId?: string | null): ScopeCapabilityValue | null {
   return scopeOverrides(scopeId)?.[FIELD[kind]][overrideKey(origin, id)] ?? null;
 }
 
@@ -143,7 +145,7 @@ export function scopeCliMode(scopeId: string | null | undefined, toolId: string)
  */
 export function setScopeCapability(
   scopeId: string,
-  kind: ResourceKind,
+  kind: ScopeResourceKind,
   origin: AssetOrigin,
   id: string,
   value: ScopeCapabilityValue | null,
@@ -176,22 +178,24 @@ export function setScopeCliMode(scopeId: string, toolId: string, mode: CliToolMo
  */
 export function pruneScopeOverrides(
   scopeId: string,
-  known: { skills: Set<string>; agents: Set<string>; mcp: Set<string>; cli: Set<string> },
+  known: Partial<Record<'skills' | 'agents' | 'mcp' | 'hooks' | 'cli', Set<string>>>,
 ): void {
   const overrides = scopeOverrides(scopeId);
   if (!overrides) return;
   let changed = false;
-  for (const kind of ['skill', 'agent', 'mcp'] as const) {
+  for (const kind of KINDS) {
     const list = overrides[FIELD[kind]];
+    const have = known[FIELD[kind]];
+    if (!have) continue;
     for (const key of Object.keys(list)) {
-      if (!known[FIELD[kind]].has(key)) {
+      if (!have.has(key)) {
         delete list[key];
         changed = true;
       }
     }
   }
-  for (const tool of Object.keys(overrides.cli)) {
-    if (!known.cli.has(tool)) {
+  for (const tool of known.cli ? Object.keys(overrides.cli) : []) {
+    if (!known.cli!.has(tool)) {
       delete overrides.cli[tool];
       changed = true;
     }
@@ -210,7 +214,7 @@ export function scopeOverrideCount(scopeId: string): number {
   const overrides = scopeOverrides(scopeId);
   if (!overrides) return 0;
   return Object.keys(overrides.skills).length + Object.keys(overrides.agents).length
-    + Object.keys(overrides.mcp).length + Object.keys(overrides.cli).length;
+    + Object.keys(overrides.mcp).length + Object.keys(overrides.hooks).length + Object.keys(overrides.cli).length;
 }
 
 /** Follow Configure again for everything in this workspace. */

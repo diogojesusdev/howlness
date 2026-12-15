@@ -2108,7 +2108,13 @@ export type TimelineItem =
   | { kind: 'error'; id: string; at: string; text: string; }
   | { kind: 'compaction'; id: string; at: string; summary?: string; }
   /** Agentic hooks that ran at one trigger: one compact row naming each, which opens the run. */
-  | { kind: 'hook'; id: string; at: string; trigger: import('./hooks.js').HookTriggerId; runs: import('./hooks.js').HookRunSummary[]; }
+  | {
+    kind: 'hook'; id: string; at: string; trigger: import('./hooks.js').HookTriggerId; runs: import('./hooks.js').HookRunSummary[];
+    /** When the first hook on the trigger started, and when the last one ended (unset while any still runs). */
+    startedAt?: string; endedAt?: string;
+    /** The session was held until the waited-for hooks answered. */
+    waited?: boolean;
+  }
   /**
    * A setting change the thread keeps. Only a deliberate Apply now that stopped a running turn to put the picks in
    * force is recorded here (`reason: 'apply-now'`); a pick made while a turn runs or while the session is idle lives

@@ -5,6 +5,7 @@ import { customizeDir } from '../../home.js';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { parseHook, serializeHook } from './format.js';
+import { builtinDefinition, builtinHooks } from './builtin.js';
 
 export const HOOK_SUFFIX = '.hook.md';
 /** Hooks are read at every trigger: the folder is re-read at most this often. */
@@ -14,7 +15,14 @@ export const hooksDir = (): string => path.join(customizeDir(), 'agentic-hooks')
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
-/** The user's hook files in `~/.howlness/customize/agentic-hooks`, one `<id>.hook.md` each. */
+/** Which shipped hooks the user switched on (they all start off). */
+const builtinStateFile = (): string => path.join(paths.root(), 'builtin-hooks.json');
+
+/**
+ * The user's hook files in `~/.howlness/customize/agentic-hooks`, one `<id>.hook.md` each, plus the hooks howlness
+ * ships (`origin: 'builtin'`). A user hook with a shipped hook's id replaces it: the shipped one is listed as
+ * `shadowed` and never runs.
+ */
 export class HookStore {
   #cache: { at: number; dir: string; hooks: HookInfo[] } | null = null;
   #onChange: () => void;
@@ -47,21 +55,42 @@ export class HookStore {
         continue;
       }
       const { hook, errors } = parseHook(raw);
-      hooks.push({ ...hook, id: name.slice(0, -HOOK_SUFFIX.length), path: file, errors });
+      hooks.push({ ...hook, id: name.slice(0, -HOOK_SUFFIX.length), path: file, errors, origin: 'user' });
     }
+    const userIds = new Set(hooks.map((hook) => hook.id));
+    const shipped = builtinHooks(this.#builtinState());
+    for (const hook of hooks) if (shipped.some((item) => item.id === hook.id)) hook.overrides = true;
+    for (const hook of shipped) hooks.push(userIds.has(hook.id) ? { ...hook, shadowed: true } : hook);
     this.#cache = { at: now, dir, hooks };
     return hooks;
   }
 
-  get(id: string): HookInfo | null {
-    return this.list().find((hook) => hook.id === id) ?? null;
+  /** The hooks that can run: everything listed except shipped hooks a user copy replaces. */
+  active(): HookInfo[] {
+    return this.list().filter((hook) => !hook.shadowed);
   }
 
-  /** The file's text, for "edit the file". */
+  /** A hook by id: the user's own first, unless `origin` says which. */
+  get(id: string, origin?: 'user' | 'builtin'): HookInfo | null {
+    const matches = this.list().filter((hook) => hook.id === id && (!origin || (hook.origin ?? 'user') === origin));
+    return matches.find((hook) => hook.origin !== 'builtin') ?? matches[0] ?? null;
+  }
+
+  /** The file's text, for "edit the file". A shipped hook has no file: its text is what a copy would hold. */
   raw(id: string): string {
     const hook = this.get(id);
     if (!hook) throw fail('hook not found', 404);
+    if (hook.origin === 'builtin') return serializeHook(builtinDefinition(id)!);
     return fs.readFileSync(hook.path, 'utf8');
+  }
+
+  /** Copies a shipped hook into the user's hooks, with the same id, so it replaces the shipped one. */
+  copyBuiltin(id: string): HookInfo {
+    const shipped = this.get(id, 'builtin');
+    const definition = builtinDefinition(id);
+    if (!shipped || !definition) throw fail('shipped hook not found', 404);
+    if (this.get(id, 'user')) throw fail('you already have a hook with this id', 409);
+    return this.save(id, { ...definition, enabled: shipped.enabled });
   }
 
   /** Saves a hook. A new one (no id) gets an id from its name, made unique. Returns it as listed. */
@@ -73,11 +102,13 @@ export class HookStore {
     if (!target) {
       const base = hookIdOf(hook.name);
       target = base;
-      for (let n = 2; fs.existsSync(path.join(dir, `${target}${HOOK_SUFFIX}`)); n += 1) target = `${base}-${n}`;
+      // A new hook never takes a shipped hook's id by accident: that would replace the shipped one.
+      const taken = (name: string) => fs.existsSync(path.join(dir, `${name}${HOOK_SUFFIX}`)) || !!builtinDefinition(name);
+      for (let n = 2; taken(target); n += 1) target = `${base}-${n}`;
     }
     fs.writeFileSync(path.join(dir, `${target}${HOOK_SUFFIX}`), serializeHook(hook), 'utf8');
     this.#changed();
-    return this.get(target)!;
+    return this.get(target, 'user')!;
   }
 
   /** Writes the file's text as given (the raw editor); the result may have errors, which the list shows. */
@@ -87,18 +118,23 @@ export class HookStore {
     fs.mkdirSync(hooksDir(), { recursive: true });
     fs.writeFileSync(path.join(hooksDir(), `${target}${HOOK_SUFFIX}`), text, 'utf8');
     this.#changed();
-    return this.get(target)!;
+    return this.get(target, 'user')!;
   }
 
-  setEnabled(id: string, enabled: boolean): HookInfo {
-    const hook = this.get(id);
+  setEnabled(id: string, enabled: boolean, origin?: 'user' | 'builtin'): HookInfo {
+    const hook = this.get(id, origin);
     if (!hook) throw fail('hook not found', 404);
-    const { id: _id, path: _path, errors: _errors, lastRun: _last, ...definition } = hook;
+    if (hook.origin === 'builtin') {
+      writeJson(builtinStateFile(), { ...this.#builtinState(), [id]: enabled });
+      this.#changed();
+      return this.get(id, 'builtin')!;
+    }
+    const { id: _id, path: _path, errors: _errors, lastRun: _last, origin: _origin, overrides: _overrides, shadowed: _shadowed, tag: _tag, ...definition } = hook;
     return this.save(id, { ...definition, enabled });
   }
 
   remove(id: string): void {
-    const hook = this.get(id);
+    const hook = this.get(id, 'user');
     if (!hook) throw fail('hook not found', 404);
     fs.rmSync(hook.path, { force: true });
     this.#changed();
@@ -107,6 +143,11 @@ export class HookStore {
   #changed(): void {
     this.#cache = null;
     this.#onChange();
+  }
+
+  #builtinState(): Record<string, boolean> {
+    const stored = readJson<Record<string, unknown>>(builtinStateFile(), {});
+    return Object.fromEntries(Object.entries(stored ?? {}).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean>;
   }
 }
 
@@ -179,4 +220,9 @@ export const summaryOf = (run: HookRunRecord): HookRunSummary => ({
   ...(run.detail ? { detail: run.detail } : {}),
   durationMs: run.durationMs,
   at: run.at,
+  ...(run.state ? { state: run.state } : {}),
+  ...(run.startedAt ? { startedAt: run.startedAt } : {}),
+  ...(run.runAs ? { runAs: run.runAs } : {}),
+  ...(run.waited != null ? { waited: run.waited } : {}),
+  ...(run.dry ? { dry: true } : {}),
 });

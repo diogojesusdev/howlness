@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { HOOK_ACTIONS, HOOK_FILTERS, HOOK_GROUPS, HOOK_SESSION_VARIABLES, HOOK_TRIGGERS } from '@howlness/protocol';
+import { HOOK_ACTIONS, HOOK_FILTERS, HOOK_FREQUENCIES, HOOK_GROUPS, HOOK_RUN_MODES, HOOK_SESSION_VARIABLES, HOOK_TRIGGERS } from '@howlness/protocol';
 import { customizeDir } from '../../home.js';
 
 /**
@@ -12,17 +12,26 @@ export function agenticHooksSkill(): string {
     `| ${group.label} | \`${trigger.id}\` | ${trigger.description} | ${trigger.actions.map((action) => `\`${action}\``).join(', ')} | ${trigger.filters.map((filter) => `\`${filter}\``).join(', ') || '—'} | ${trigger.variables.map((name) => `\`${name}\``).join(', ') || '—'} |`));
   const actions = HOOK_ACTIONS.map((action) => `| \`${action.id}\` | ${action.description}${action.needsModel ? ' Needs a prompt.' : ''} |`);
   const filters = HOOK_FILTERS.map((filter) => `- \`${filter.id}\`: ${filter.description}`);
+  const modes = HOOK_RUN_MODES.map((mode) => `| \`${mode.id}\` | ${mode.label} | ${mode.summary} | ${mode.cost} |`);
+  const frequencies = HOOK_FREQUENCIES.map((item) => `\`${item.id}\` (${item.label.toLowerCase()})`).join(', ');
   return `# Agentic hooks
 
 Agentic hooks are the user's own checks and follow-ups, run by howlness at moments of a session. A hook has one or
 more **triggers**, the **actions** it may take there, an optional **prompt** (a small model judges the moment and
-decides), and a **scope** (where it runs). howlness ships none: every hook is one the user wanted.
+decides), a **run mode** (how it runs, from a free reminder to a hidden session with tools) and a **scope** (where it
+runs). howlness ships a few hooks (generic, coding, OpenSpec), all **off** until the user switches one on; a user hook
+with the same id replaces the shipped one (Configure's copy button makes that copy).
 
 Facts to keep straight when you explain them:
 - A hook that fails, times out or answers nonsense is **skipped** (fail-open). It never blocks a session by breaking.
-- With a prompt, a fast cheap model (\`model: auto\`: Claude Haiku, then Gemini Flash, then GPT mini; effort low, 64k
-  context, no tools, 60 s) reads only what the trigger hands it, not the session's history. Without a prompt the hook
-  takes its actions as written (a fixed \`reason\`, a \`command\`, a \`notify\` text): no model, no cost.
+- With a prompt and \`runAs: oneshot\` (Quick check, the default for a prompt and no tools), a fast cheap model
+  (\`model: auto\`: Claude Haiku, then Gemini Flash, then GPT mini; effort low, 64k context, no tools, 60 s) reads only
+  what the trigger hands it, not the session's history; \`context-check\` also reads the recent conversation. Without a
+  prompt the hook takes its actions as written (a fixed \`reason\`, a \`command\`, a \`notify\` text): no model, no cost.
+- The hook model always gets every value of the trigger and the session (ids, folder, repo) in a values block, whether
+  or not the prompt names them.
+- The session waits only for hooks that can change what happens next (deny, rewrite, …) unless \`wait\` says otherwise;
+  the rest run in the background and their notes reach the agent at its next step.
 - A hook's own runs never fire hooks. \`redo\` and \`send-message\` are capped per prompt (\`maxRedo\`, default 2).
 - Hooks never widen permissions: \`tools: session\` works like the session, never more; a hook run cannot answer
   an approval card, so a call that would ask is refused.
@@ -82,11 +91,25 @@ tools: none                # none | read-only | session
 timeoutSec: 60
 maxRedo: 2
 priority: 0                # higher runs first; a deny stops the rest
+runAs: auto                # auto | inline | self-check | self-check-wait | context-check | oneshot | session
+wait: auto                 # auto | yes | no
+frequency: always          # always | once-per-turn | once-per-session | every-n
+everyN: 3                  # for every-n
 ---
-Look at {{tool.args}}. If it writes a real credential (not a placeholder), deny it and say which line.
+Look at ⟦hookvar:tool.args⟧. If it writes a real credential (not a placeholder), deny it and say which line.
 \`\`\`
 
-Defaults can be left out. A trigger with no filters can be written as a bare id: \`triggers: [after-agent-output]\`.
+Defaults can be left out. Values are written \`⟦hookvar:name⟧\` (what the editor's value buttons insert) or \`{{name}}\`.
+
+## Run modes
+
+| runAs | Name | What happens | Cost |
+|---|---|---|---|
+${modes.join('\n')}
+
+\`auto\` picks Reminder with no prompt, Quick check with a prompt and \`tools: none\`, else Full check. \`self-check\` and
+\`self-check-wait\` only advise: they cannot use blocking actions (deny, rewrite, …). \`wait: no\` cannot be combined with a
+blocking action. Frequency: ${frequencies}. A trigger with no filters can be written as a bare id: \`triggers: [after-agent-output]\`.
 
 ## What the hook model answers
 

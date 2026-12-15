@@ -104,17 +104,22 @@ export interface ScopeCliSetting {
   mode?: CliToolMode;
 }
 
+/** What a workspace can switch on or off for itself: the resources, plus agentic hooks (user or shipped). */
+export type ScopeResourceKind = ResourceKind | 'hook';
+
 /** What one workspace keeps for itself: only its differences from Configure, keyed `<origin>:<id>` (CLI: tool id). */
 export interface ScopeCapabilityOverrides {
   skills: Record<string, ScopeCapabilityValue>;
   agents: Record<string, ScopeCapabilityValue>;
   mcp: Record<string, ScopeCapabilityValue>;
+  /** Agentic hooks, keyed `user:<id>` or `builtin:<id>`. */
+  hooks: Record<string, ScopeCapabilityValue>;
   cli: Record<string, ScopeCliSetting>;
 }
 
 /** One resource as one workspace sees it: what Configure says, what this workspace says, and what that comes to. */
 export interface ScopeCapabilityRow {
-  kind: ResourceKind;
+  kind: ScopeResourceKind;
   /** The resource's name: a skill or agent id, or an MCP server's name. */
   id: string;
   origin: AssetOrigin;
@@ -149,6 +154,8 @@ export interface ScopeCapabilities {
   skills: ScopeCapabilityRow[];
   agents: ScopeCapabilityRow[];
   mcp: ScopeCapabilityRow[];
+  /** Agentic hooks: yours and the ones howlness ships. */
+  hooks: ScopeCapabilityRow[];
   cli: ScopeCliCapabilityRow[];
   /**
    * On the Copilot backend, the skills and MCP servers of the Copilot CLI's own list that this workspace switched off
@@ -160,7 +167,7 @@ export interface ScopeCapabilities {
 
 /** `POST /api/scopes/:scopeId/capabilities`: `value: null` drops the override and inherits Configure again. */
 export interface ScopeCapabilityRequest {
-  kind: ResourceKind | 'cli';
+  kind: ScopeResourceKind | 'cli';
   ids: string[];
   value: ScopeCapabilityValue | CliToolMode | null;
 }

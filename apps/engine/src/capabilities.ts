@@ -343,6 +343,21 @@ function card(change: CapabilityChange, reason: string, scopeId?: string): Capab
   };
 }
 
+/** One agentic hook as the Capabilities tab needs it: the hooks feature registers the list (it owns the store). */
+export interface HookCapabilitySource {
+  id: string;
+  origin: 'user' | 'builtin';
+  enabled: boolean;
+  description?: string;
+}
+
+let hookSource: () => HookCapabilitySource[] = () => [];
+
+/** The hooks feature hands over its list, so a workspace can switch a hook on or off for itself. */
+export function provideHookCapabilities(list: () => HookCapabilitySource[]): void {
+  hookSource = list;
+}
+
 /** What one row of a workspace's Capabilities tab says: Configure's answer, this workspace's, and the result. */
 function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin'], id: string, scopeId: string, extra: Partial<ScopeCapabilityRow> = {}): ScopeCapabilityRow {
   const inherited = configuredOn(kind, origin, id) ? 'on' : 'off';
@@ -364,6 +379,11 @@ export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'
       trusted: server.trusted,
       description: server.transport === 'stdio' ? server.summary : `${server.transport} ${server.summary}`,
     })),
+    hooks: hookSource().map((hook): ScopeCapabilityRow => {
+      const inherited = hook.enabled ? 'on' : 'off';
+      const override = scopeOverrideValue('hook', hook.origin, hook.id, scopeId);
+      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, description: hook.description };
+    }),
     cli: tools.map((tool): ScopeCliCapabilityRow => {
       const inherited = cliToolMode(settings, tool.id);
       const override = scopeCliMode(scopeId, tool.id);
@@ -416,6 +436,17 @@ export function applyScopeCapability(input: {
     return { changed, skipped };
   }
 
+  if (request.kind === 'hook') {
+    if (value !== null && value !== 'on' && value !== 'off') throw new AssetError('Say whether to switch it on or off.');
+    const hooks = new Map(hookSource().map((hook) => [hook.id, hook.origin]));
+    for (const id of ids) {
+      const origin = hooks.get(id);
+      if (!origin) skipped.push(id);
+      else if (setScopeCapability(scopeId, 'hook', origin, id, value)) changed.push(id);
+    }
+    pruneScopeOverrides(scopeId, { hooks: new Set([...hooks].map(([id, origin]) => overrideKey(origin, id))) });
+    return { changed, skipped };
+  }
   if (request.kind !== 'skill' && request.kind !== 'agent' && request.kind !== 'mcp') throw new AssetError('Unknown resource kind.');
   if (value !== null && value !== 'on' && value !== 'off') throw new AssetError('Say whether to switch it on or off.');
   const kind = request.kind;

@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { actionsFor, globMatch, repoKeyOf, validateHook, wildcardMatch, type HookDefinition, type HookRunSummary } from '@howlness/protocol';
+import { actionsFor, describeHook, globMatch, hookVarsIn, hookWaits, lintHook, repoKeyOf, resolveRunAs, validateHook, wildcardMatch, type HookDefinition, type HookRunSummary } from '@howlness/protocol';
+import { setScopeCapability } from '../src/capability-scope.js';
 import { tempDir } from './helpers/tmp.js';
 import { parseHook, serializeHook } from '../src/features/hooks/format.js';
 import { HookRunStore, HookStore, hooksDir } from '../src/features/hooks/store.js';
-import { gitActionOf, HookEngine, inScope, parseDecision, render, type HookEvent, type HookHost, type HookSession } from '../src/features/hooks/engine.js';
+import { gitActionOf, HookEngine, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
 import { HookScheduler } from '../src/features/hooks/index.js';
 
 let root = '';
@@ -63,12 +64,16 @@ const session = (patch: Partial<HookSession> = {}): HookSession => ({
   ...patch,
 });
 
-function host(answer: (prompt: string) => Promise<string> | string = () => '{"decision":"none"}'): HookHost & { notes: string[]; recorded: HookRunSummary[][] } {
+function host(answer: (prompt: string) => Promise<string> | string = () => '{"decision":"none"}'): HookHost & { notes: string[]; recorded: HookRunSummary[][]; agentNotes: string[]; rows: HookRow[] } {
   const notes: string[] = [];
   const recorded: HookRunSummary[][] = [];
+  const agentNotes: string[] = [];
+  const rows: HookRow[] = [];
   return {
     notes,
     recorded,
+    agentNotes,
+    rows,
     runModel: async ({ prompt }) => ({ text: await answer(prompt), costUsd: 0.001, model: 'mock/x' }),
     runCommand: async (_cwd, command) => ({ code: 0, output: `ran ${command}` }),
     diff: async () => 'diff --git a/x b/x',
@@ -82,7 +87,12 @@ function host(answer: (prompt: string) => Promise<string> | string = () => '{"de
     compact: async () => undefined,
     pause: async () => undefined,
     retry: async () => undefined,
-    recordRuns: (_id, _trigger, runs) => recorded.push(runs),
+    // One chat row per trigger, updated in place while its hooks run.
+    recordRuns: (_id, _trigger, runs, row) => {
+      const index = rows.findIndex((item) => item.itemId === row.itemId);
+      if (index < 0) { rows.push({ ...row }); recorded.push(runs); } else { rows[index] = { ...row }; recorded[index] = runs; }
+    },
+    note: (_id, texts) => agentNotes.push(...texts),
   };
 }
 
@@ -155,7 +165,7 @@ describe('hook files', () => {
     expect(hooksDir()).toBe(path.join(root, 'data', 'home', 'customize', 'agentic-hooks'));
     expect(store.setEnabled('guard', false).enabled).toBe(false);
     store.remove('guard-2');
-    expect(store.list().map((hook) => hook.id)).toEqual(['guard']);
+    expect(store.list().filter((hook) => hook.origin === 'user').map((hook) => hook.id)).toEqual(['guard']);
   });
 });
 
@@ -277,5 +287,133 @@ describe('hook helpers', () => {
     expect(HookScheduler.due({ at: '09:00' }, new Date(2026, 11, 13, 9, 0).getTime(), now)).toBe(true);
     expect(HookScheduler.due({ at: '09:00' }, new Date(2026, 11, 14, 9, 1).getTime(), now)).toBe(false);
     expect(HookScheduler.due({ at: '09:00', day: 2 }, 0, now)).toBe(false);
+  });
+});
+
+describe('hook run modes', () => {
+  const notify = (patch: Partial<HookDefinition> = {}) => base({ name: 'Ping', actions: ['notify'], reason: undefined, notify: 'saw {{tool.name}}', ...patch });
+
+  it('picks a mode from the prompt and tools, and waits only when it can change what happens', () => {
+    expect(resolveRunAs(base())).toBe('inline');
+    expect(resolveRunAs(base({ prompt: 'x' }))).toBe('oneshot');
+    expect(resolveRunAs(base({ prompt: 'x', tools: 'read-only' }))).toBe('session');
+    expect(hookWaits(base(), 'before-tool-call')).toBe(true);
+    expect(hookWaits(notify(), 'before-tool-call')).toBe(false);
+    expect(hookWaits(notify({ wait: 'yes' }), 'before-tool-call')).toBe(true);
+    expect(hookWaits(base(), 'after-agent-output')).toBe(false);
+    expect(describeHook(base())).toContain('The session waits up to 60 s.');
+  });
+
+  it('refuses a reminder mode or wait: no with a blocking action', () => {
+    expect(validateHook(base({ runAs: 'self-check', prompt: 'x' })).join(' ')).toContain('only reminds the agent');
+    expect(validateHook(base({ wait: 'no' })).join(' ')).toContain('must wait');
+    expect(validateHook(base({ runAs: 'self-check', prompt: 'x', actions: [] }))).toEqual([]);
+    expect(validateHook(base({ frequency: 'every-n', everyN: 1 })).join(' ')).toContain('N of 2');
+  });
+
+  it('reads values in both forms and flags one the trigger does not fill', () => {
+    expect(hookVarsIn('a ⟦hookvar:tool.name⟧ b {{ reply }}')).toEqual(['tool.name', 'reply']);
+    expect(render('ran ⟦hookvar:tool.name⟧ and {{tool.name}}', new Map([['tool.name', 'bash']]))).toBe('ran bash and bash');
+    expect(lintHook(base({ reason: 'bad ⟦hookvar:reply⟧' })).some((item) => item.level === 'error' && item.text.includes('"reply"'))).toBe(true);
+  });
+
+  it('gates by frequency: once per turn, once per session, every Nth time', async () => {
+    const { engine, host: h } = engineWith([
+      notify({ name: 'Turn', frequency: 'once-per-turn' }),
+      notify({ name: 'Session', frequency: 'once-per-session' }),
+      notify({ name: 'Third', frequency: 'every-n', everyN: 3 }),
+    ]);
+    const fire = async () => { await engine.fire(toolEvent('bash', { command: 'ls' })); await new Promise((done) => setTimeout(done, 5)); };
+    for (let i = 0; i < 4; i += 1) await fire();
+    engine.beginTurn('s1');
+    await fire();
+    const count = (name: string) => h.notes.filter((note) => note.startsWith(`${name}:`)).length;
+    expect(count('Turn')).toBe(2);
+    expect(count('Session')).toBe(1);
+    expect(count('Third')).toBe(2);
+  });
+
+  it('runs hooks nothing waits for in the background and hands their notes over when they end', async () => {
+    let release = () => undefined as void;
+    const gate = new Promise<void>((done) => { release = done; });
+    const slow = base({ name: 'Slow', actions: ['inject-context'], reason: undefined, prompt: 'judge', runAs: 'oneshot' });
+    const { engine, host: h } = engineWith([slow], host(async () => { await gate; return '{"context":"mind the tests"}'; }));
+    const result = await engine.fire(toolEvent('bash', { command: 'ls' }));
+    expect(result.runs).toEqual([]);
+    expect(h.recorded[0]![0]).toMatchObject({ name: 'Slow', state: 'running', waited: false });
+    expect(h.rows[0]!.endedAt).toBeUndefined();
+    release();
+    await new Promise((done) => setTimeout(done, 10));
+    expect(h.agentNotes).toEqual(['Slow: mind the tests']);
+    expect(h.recorded[0]![0]).toMatchObject({ state: 'done', outcome: 'noted' });
+    expect(h.rows[0]!.endedAt).toBeTruthy();
+  });
+
+  it('hands an Ask the agent hook\'s prompt to the agent as a reminder', async () => {
+    const { engine } = engineWith([base({ name: 'Docs', runAs: 'self-check', actions: [], reason: undefined, prompt: 'update the docs for ⟦hookvar:tool.name⟧' })]);
+    const result = await engine.fire(toolEvent('bash', { command: 'ls' }));
+    expect(result.deny).toBeUndefined();
+    expect(result.context).toEqual(['<hook_reminder hook="Docs">\nupdate the docs for bash\n</hook_reminder>']);
+    expect(hookNoteText(['plain', result.context[0]!], 'Intro:')).toBe('<hook_notes>\nIntro:\nplain\n</hook_notes>\n<hook_reminder hook="Docs">\nupdate the docs for bash\n</hook_reminder>');
+  });
+
+  it('holds a call back once per turn for Ask the agent and wait', async () => {
+    const { engine } = engineWith([base({ name: 'Tests', runAs: 'self-check-wait', actions: [], reason: undefined, prompt: 'run the tests first' })]);
+    const first = await engine.fire(toolEvent('bash', { command: 'git commit' }));
+    expect(first.deny?.reason).toContain('a reminder, not a refusal');
+    expect((await engine.fire(toolEvent('bash', { command: 'git commit' }))).deny).toBeUndefined();
+    engine.beginTurn('s1');
+    expect((await engine.fire(toolEvent('bash', { command: 'git commit' }))).deny).toBeDefined();
+  });
+
+  it('tries a hook without applying anything', async () => {
+    const { engine, host: h } = engineWith([]);
+    const hook = { ...base({ actions: ['run-command', 'deny'], command: 'rm -rf x' }), id: 'try', path: '', errors: [] };
+    const run = await engine.dryRun(hook, toolEvent('bash', { command: 'ls' }));
+    expect(run).toMatchObject({ dry: true, outcome: 'denied' });
+    expect(run.actions.join(' ')).toContain('would run rm -rf x');
+    expect(h.recorded).toEqual([]);
+  });
+
+  it('gives up a waited-for hook when the session is stopped', async () => {
+    const { engine } = engineWith([base({ prompt: 'judge none' })], host(() => new Promise(() => undefined)));
+    const pending = engine.fire(toolEvent('bash', { command: 'ls' }));
+    await new Promise((done) => setTimeout(done, 10));
+    engine.cancel('s1');
+    const result = await pending;
+    expect(result.deny).toBeUndefined();
+    expect(result.runs[0]).toMatchObject({ outcome: 'nothing', detail: 'stopped' });
+  });
+
+  it('lets a workspace switch a hook off, or a shipped one on', async () => {
+    const { engine } = engineWith([base()]);
+    setScopeCapability('sc1', 'hook', 'user', 'guard', 'off');
+    expect((await engine.fire(toolEvent('bash', { command: 'ls' }))).deny).toBeUndefined();
+    expect((await engine.fire(toolEvent('bash', { command: 'ls' }, { session: session({ scopeId: 'other' }) }))).deny).toBeDefined();
+  });
+
+  it('gives the hook model the session\'s recent conversation for a Context check', () => {
+    const text = recentConversation([
+      { kind: 'user', id: 'u', at: '', text: 'fix the bug' },
+      { kind: 'tool', id: 't', at: '', callId: 'c', name: 'bash', title: 'npm test', ok: false },
+    ] as never, 1000);
+    expect(text).toBe('[user] fix the bug\n[tool bash] npm test (failed)');
+  });
+});
+
+describe('shipped hooks', () => {
+  it('lists them off, and a user copy replaces the shipped one', () => {
+    const store = new HookStore();
+    const shipped = store.list().filter((hook) => hook.origin === 'builtin');
+    expect(shipped.length).toBe(12);
+    expect(shipped.every((hook) => !hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
+    const id = shipped[0]!.id;
+    expect(store.setEnabled(id, true, 'builtin').enabled).toBe(true);
+    const copy = store.copyBuiltin(id);
+    expect(copy).toMatchObject({ id, origin: 'user', overrides: true, enabled: true });
+    expect(store.list().find((hook) => hook.id === id && hook.origin === 'builtin')?.shadowed).toBe(true);
+    expect(store.active().filter((hook) => hook.id === id)).toEqual([expect.objectContaining({ origin: 'user' })]);
+    expect(() => store.copyBuiltin(id)).toThrow();
+    expect(store.save(null, { ...base(), name: shipped[1]!.name }).id).not.toBe(shipped[1]!.id);
   });
 });

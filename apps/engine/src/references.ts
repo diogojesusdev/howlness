@@ -53,6 +53,8 @@ export interface RefSources {
   skills: () => Array<{ name: string; description: string }>;
   /** Models a session can run on: `id` is the `model` of start_session (`provider/model` or `copilot/model`). */
   models: () => Array<{ id: string; name: string; detail?: string }>;
+  /** Agentic hooks (the user's and the shipped ones), for `/hooks`. */
+  hooks?: () => Array<{ id: string; name: string; description: string; enabled: boolean }>;
   searchFiles: (query: string) => Array<{ path: string; dir: boolean; size: number }>;
   git: {
     branches: () => Promise<string[]>;
@@ -190,6 +192,14 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
         ? { ref, ok: true, label: stepLabel(id, step.text).slice(0, 60), detail: `${change} step ${id}: ${step.text} (${step.done ? 'done' : 'open'})` }
         : broken(ref, `${change} has no step ${id}`);
     }
+    case 'hook': {
+      const found = sources.hooks?.().find((item) => item.id === ref.id);
+      return found
+        ? { ref, ok: true, label: found.name, detail: `agentic hook \`${found.id}\` (${found.enabled ? 'on' : 'off'})${found.description ? ` · ${found.description}` : ''}` }
+        : broken(ref, 'there is no such agentic hook');
+    }
+    case 'hookvar':
+      return { ref, ok: true, label: ref.id, detail: `hook value \`${ref.id}\`: filled in when an agentic hook runs` };
   }
 }
 
@@ -401,6 +411,9 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
     },
     models: () => {
       sources.models().forEach((item, order) => items.push({ group: 'models', ref: { kind: 'model', id: item.id }, label: item.name, detail: item.detail ?? item.id, match: [item.name, item.id], order }));
+    },
+    hooks: () => {
+      (sources.hooks?.() ?? []).forEach((item, order) => items.push({ group: 'hooks', ref: { kind: 'hook', id: item.id }, label: item.name, detail: `${item.enabled ? 'on' : 'off'}${item.description ? ` · ${item.description}` : ''}`, match: [item.name, item.id], order }));
     },
     attachments: () => {
       // Only a draft attachment makes this group worth offering: then `#1`, `#2` are numbers the prompt can name.

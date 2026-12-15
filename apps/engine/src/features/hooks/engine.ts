@@ -5,20 +5,25 @@ import {
   hookAction,
   hookRegex,
   hookTrigger,
+  hookWaits,
   repoKeyOf,
+  resolveRunAs,
   wildcardMatch,
   type BackendId,
   type HookActionId,
   type HookDecision,
   type HookInfo,
+  type HookMode,
   type HookOutcomeKind,
   type HookRunRecord,
   type HookRunSummary,
   type HookTriggerId,
   type HookTriggerSpec,
+  type TimelineItem,
   type SessionKind,
 } from '@howlness/protocol';
 import { shortId } from '../../paths.js';
+import { scopeOverrideValue } from '../../capability-scope.js';
 import { summaryOf, type HookRunStore, type HookStore } from './store.js';
 
 /** The session a trigger fired in, as hooks see it. */
@@ -81,6 +86,7 @@ export interface HookResult {
   reply?: string;
   result?: string;
   redo?: string;
+  /** Notes for the agent (`inject-context`, Reminder hooks); Ask the agent hooks add a wrapped `<hook_reminder>`. */
   context: string[];
   drop: string[];
   rewrittenBy: string[];
@@ -91,9 +97,14 @@ export const emptyResult = (): HookResult => ({ context: [], drop: [], rewritten
 
 /** What the hooks need from the rest of the engine. Every call is best-effort: a failure only fails that hook. */
 export interface HookHost {
-  /** Runs the hook model: one call with no tools, or a hidden session for `read-only`/`session` tools. */
+  /**
+   * Runs the hook model. `oneshot`: one call with no tools (a hidden session on Copilot); `session`: a hidden session
+   * with the hook's tools; `context-check`: one call that also sees the session's recent conversation (PI only, else
+   * as `oneshot`).
+   */
   runModel(input: {
     hook: HookInfo;
+    mode: Extract<HookMode, 'oneshot' | 'session' | 'context-check'>;
     system: string;
     prompt: string;
     event: HookEvent;
@@ -111,8 +122,33 @@ export interface HookHost {
   compact(sessionId: string): Promise<void>;
   pause(sessionId: string): Promise<void>;
   retry(sessionId: string): Promise<void>;
-  /** The chat row of the hooks that ran at one trigger. */
-  recordRuns(sessionId: string, trigger: HookTriggerId, runs: HookRunSummary[]): void;
+  /**
+   * The chat row of the hooks that ran at one trigger. It is written when they start (runs `running`) and again each
+   * time one ends, under the same `itemId`.
+   */
+  recordRuns(sessionId: string, trigger: HookTriggerId, runs: HookRunSummary[], row: HookRow): void;
+  /**
+   * Hands notes to the session's agent after the trigger already moved on (a hook it did not wait for). PI hears them
+   * at once, Copilot with its next prompt. Reminders arrive already wrapped (`reminderText`).
+   */
+  note(sessionId: string, notes: string[]): void;
+}
+
+/** The chat row a trigger's hooks share. */
+export interface HookRow {
+  itemId: string;
+  startedAt: string;
+  /** Unset while any hook on the row still runs. */
+  endedAt?: string;
+  waited: boolean;
+}
+
+/** Options for one firing. */
+export interface FireOptions {
+  /** Only this hook (a schedule tick, Run now, an idle timer). */
+  only?: string;
+  /** False: no chat row (Run now from Configure). */
+  record?: boolean;
 }
 
 const MAX_TEXT = 40_000;
@@ -127,6 +163,12 @@ export class HookEngine {
   /** `redo` and `send-message` per session and hook since the user last wrote. */
   #redos = new Map<string, number>();
   #idle = new Map<string, ReturnType<typeof setTimeout>[]>();
+  /** `session|hook` that ran this turn (`once-per-turn`, and Ask the agent and wait's one refusal). */
+  #perTurn = new Set<string>();
+  /** `session|hook` → how often it matched (`once-per-session`, `every-n`). */
+  #counts = new Map<string, number>();
+  /** The waited-for runs per session, so Stop can end them. */
+  #active = new Map<string, Set<AbortController>>();
 
   constructor(options: { store: HookStore; runs: HookRunStore; host: HookHost }) {
     this.#store = options.store;
@@ -142,24 +184,36 @@ export class HookEngine {
     return this.#runs;
   }
 
-  /** The hooks that would run for this event (enabled, valid, in scope, filters passing), highest priority first. */
+  /** The hooks that would run for this event (on, valid, in scope, filters passing), highest priority first. */
   matching(event: HookEvent): HookInfo[] {
-    return this.#store.list()
-      .filter((hook) => hook.enabled && hook.errors.length === 0)
+    const scopeId = event.session?.scopeId ?? event.scope?.scopeId ?? null;
+    return this.#store.active()
+      .filter((hook) => hookOn(hook, scopeId) && hook.errors.length === 0)
       .filter((hook) => hook.triggers.some((spec) => spec.on === event.trigger && this.#specMatches(hook, spec, event)))
       .filter((hook) => conditionsMatch(hook, event))
       .filter((hook) => inScope(hook, event))
       .sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
   }
 
-  /** Cheap check for hot paths: is any enabled hook on this trigger at all? */
-  any(trigger: HookTriggerId): boolean {
-    return this.#store.list().some((hook) => hook.enabled && hook.errors.length === 0 && hook.triggers.some((spec) => spec.on === trigger));
+  /** Cheap check for hot paths: is any hook that is on (in this workspace) on this trigger at all? */
+  any(trigger: HookTriggerId, scopeId?: string | null): boolean {
+    return this.#store.active().some((hook) => hookOn(hook, scopeId) && hook.errors.length === 0 && hook.triggers.some((spec) => spec.on === trigger));
   }
 
   /** The user wrote again: redo and message budgets start over. */
   resetTurn(sessionId: string): void {
     for (const key of [...this.#redos.keys()]) if (key.startsWith(`${sessionId}|`)) this.#redos.delete(key);
+  }
+
+  /** A prompt starts a turn (the user's or a hook's): `once-per-turn` hooks may run again. */
+  beginTurn(sessionId: string): void {
+    for (const key of [...this.#perTurn]) if (key.startsWith(`${sessionId}|`)) this.#perTurn.delete(key);
+  }
+
+  /** Stop: the hooks the session is waiting for give up, so the turn can end. */
+  cancel(sessionId: string): void {
+    for (const controller of this.#active.get(sessionId) ?? []) controller.abort(new Error('stopped'));
+    this.#active.delete(sessionId);
   }
 
   /** A session's context went back down (compaction): context thresholds may fire again. */
@@ -173,6 +227,8 @@ export class HookEngine {
   forget(sessionId: string): void {
     this.idleStop(sessionId);
     for (const key of [...this.#fired]) if (key.startsWith(`${sessionId}|`)) this.#fired.delete(key);
+    for (const key of [...this.#counts.keys()]) if (key.startsWith(`${sessionId}|`)) this.#counts.delete(key);
+    this.beginTurn(sessionId);
     this.resetTurn(sessionId);
   }
 
@@ -180,8 +236,8 @@ export class HookEngine {
   idleStart(session: HookSession, reply: string): void {
     this.idleStop(session.id);
     const timers: ReturnType<typeof setTimeout>[] = [];
-    for (const hook of this.#store.list()) {
-      if (!hook.enabled || hook.errors.length) continue;
+    for (const hook of this.#store.active()) {
+      if (!hookOn(hook, session.scopeId) || hook.errors.length) continue;
       for (const spec of hook.triggers) {
         if (spec.on !== 'session-idle' || !(Number(spec.idleMinutes) > 0)) continue;
         const timer = setTimeout(() => {
@@ -200,35 +256,111 @@ export class HookEngine {
   }
 
   /**
-   * Runs every matching hook, in priority order, each seeing what the ones before it changed. Never throws: a hook that
-   * fails or times out is skipped (fail-open) and its run says why.
+   * Runs every matching hook, in priority order, each seeing what the ones before it changed. On a trigger that can
+   * wait, the hooks it does not wait for (H9 `wait`) start first and run alongside; their notes reach the agent when
+   * they end. Never throws: a hook that fails or times out is skipped (fail-open) and its run says why.
    */
-  async fire(event: HookEvent, options: { only?: string; record?: boolean } = {}): Promise<HookResult> {
+  async fire(event: HookEvent, options: FireOptions = {}): Promise<HookResult> {
     const result = emptyResult();
     let hooks: HookInfo[];
     try {
-      hooks = this.matching(event).filter((hook) => !options.only || hook.id === options.only);
+      hooks = this.matching(event).filter((hook) => !options.only || hook.id === options.only).filter((hook) => this.#due(hook, event));
     } catch {
       return result;
     }
     if (!hooks.length) return result;
-    const current: HookEvent = { ...event, ...(event.tool ? { tool: { ...event.tool, args: { ...event.tool.args } } } : {}) };
-    for (const hook of hooks) {
-      const run = await this.#runOne(hook, current, result);
-      result.runs.push(run);
-      // A deny ends it: nothing after it can undo the refusal.
-      if (result.deny) break;
-    }
-    if (options.record !== false && event.session && result.runs.length) {
+    const session = event.session;
+    const blocking = !!hookTrigger(event.trigger)?.blocking;
+    const background = hooks.filter((hook) => blocking && session && !hookWaits(hook, event.trigger) && !isInstant(hook));
+    const waited = hooks.filter((hook) => !background.includes(hook));
+    const startedAt = new Date().toISOString();
+    const rows = new Map<string, HookRunSummary>();
+    const row: HookRow | null = options.record !== false && session
+      ? { itemId: shortId('hk'), startedAt, waited: waited.some((hook) => hookWaits(hook, event.trigger)) }
+      : null;
+    const plan = [...background, ...waited].map((hook) => {
+      const runId = shortId('hr');
+      const waits = !background.includes(hook) && blocking && hookWaits(hook, event.trigger);
+      rows.set(runId, {
+        runId, hookId: hook.id, name: hook.name, trigger: event.trigger, outcome: 'nothing', durationMs: 0, at: startedAt,
+        state: 'running', startedAt, runAs: resolveRunAs(hook), waited: waits,
+      });
+      return { hook, runId, waits };
+    });
+    const publish = () => {
+      if (!row || !session) return;
+      const runs = [...rows.values()];
+      const done = runs.every((run) => run.state !== 'running');
       try {
-        this.#host.recordRuns(event.session.id, event.trigger, result.runs);
+        this.#host.recordRuns(session.id, event.trigger, runs, { ...row, ...(done ? { endedAt: new Date().toISOString() } : {}) });
       } catch {
         // the chat row is a convenience
       }
+    };
+    publish();
+    const finish = (runId: string, summary: HookRunSummary | null) => {
+      if (summary) rows.set(runId, summary);
+      else rows.delete(runId);
+      publish();
+    };
+
+    // The ones nothing waits for: each on its own copy of the event, their notes handed over when they end.
+    const later = plan.filter((item) => background.includes(item.hook)).map(async ({ hook, runId }) => {
+      const own = emptyResult();
+      const copy: HookEvent = { ...event, ...(event.tool ? { tool: { ...event.tool, args: { ...event.tool.args } } } : {}) };
+      const record = await this.#runOne(hook, copy, own, { runId, waited: false });
+      finish(runId, summaryOf(record));
+      if (session && own.context.length) {
+        try {
+          this.#host.note(session.id, own.context);
+        } catch {
+          // the session is gone
+        }
+      }
+    });
+
+    const current: HookEvent = { ...event, ...(event.tool ? { tool: { ...event.tool, args: { ...event.tool.args } } } : {}) };
+    for (const { hook, runId, waits } of plan.filter((item) => !background.includes(item.hook))) {
+      if (result.deny) {
+        // A deny ends it: nothing after it can undo the refusal.
+        finish(runId, null);
+        continue;
+      }
+      const record = await this.#runOne(hook, current, result, { runId, waited: waits });
+      const summary = summaryOf(record);
+      result.runs.push(summary);
+      finish(runId, summary);
     }
+    void Promise.all(later);
     return result;
   }
 
+  /**
+   * Tries a hook without its effects: the model is asked (when the hook has one), but no command runs, nothing is
+   * sent, written or refused, and no counters move. The run is kept, marked as a try.
+   */
+  async dryRun(hook: HookInfo, event: HookEvent): Promise<HookRunRecord> {
+    const result = emptyResult();
+    const record = await this.#runOne(hook, { ...event }, result, { runId: shortId('hr'), waited: false, dry: true });
+    return record;
+  }
+
+  /** The frequency gate (H9): skipped fires leave no trace. Only session events count. */
+  #due(hook: HookInfo, event: HookEvent): boolean {
+    const session = event.session;
+    const frequency = hook.frequency ?? 'always';
+    if (!session || frequency === 'always') return true;
+    const key = `${session.id}|${hook.id}`;
+    if (frequency === 'once-per-turn') {
+      if (this.#perTurn.has(key)) return false;
+      this.#perTurn.add(key);
+      return true;
+    }
+    if (frequency === 'once-per-session') return this.#once(`${key}|session`);
+    const count = (this.#counts.get(key) ?? 0) + 1;
+    this.#counts.set(key, count);
+    return (count - 1) % Math.max(2, Math.floor(Number(hook.everyN) || 2)) === 0;
+  }
   #specMatches(hook: HookInfo, spec: HookTriggerSpec, event: HookEvent): boolean {
     const tool = event.tool;
     if (spec.tools?.length && !(tool && spec.tools.some((pattern) => wildcardMatch(pattern, tool.name)))) return false;
@@ -270,17 +402,23 @@ export class HookEngine {
     return true;
   }
 
-  async #runOne(hook: HookInfo, event: HookEvent, result: HookResult): Promise<HookRunSummary> {
+  async #runOne(hook: HookInfo, event: HookEvent, result: HookResult, run: { runId: string; waited: boolean; dry?: boolean }): Promise<HookRunRecord> {
     const started = Date.now();
+    const sessionId = event.session?.id ?? null;
     const record: HookRunRecord = {
-      runId: shortId('hr'),
+      runId: run.runId,
       hookId: hook.id,
       name: hook.name,
       trigger: event.trigger,
       outcome: 'nothing',
       durationMs: 0,
       at: new Date(started).toISOString(),
-      sessionId: event.session?.id ?? null,
+      startedAt: new Date(started).toISOString(),
+      state: 'running',
+      runAs: resolveRunAs(hook),
+      waited: run.waited,
+      ...(run.dry ? { dry: true } : {}),
+      sessionId,
       scopeId: event.session?.scopeId ?? event.scope?.scopeId ?? null,
       model: null,
       prompt: '',
@@ -292,53 +430,81 @@ export class HookEngine {
       error: null,
     };
     const controller = new AbortController();
+    const active = sessionId && !run.dry ? (this.#active.get(sessionId) ?? new Set<AbortController>()) : null;
+    if (active && sessionId) {
+      active.add(controller);
+      this.#active.set(sessionId, active);
+    }
     const timeoutMs = Math.max(5, hook.timeoutSec) * 1000;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeout = new Promise<never>((_, reject) => {
+    const stopped = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error(`timed out after ${hook.timeoutSec} s`));
+        controller.abort(new Error(`timed out after ${hook.timeoutSec} s`));
       }, timeoutMs);
       timer.unref?.();
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason ?? new Error('stopped')), { once: true });
     });
+    stopped.catch(() => undefined);
     try {
-      await Promise.race([this.#execute(hook, event, result, record, controller.signal), timeout]);
+      // Once the hook has decided, Stop no longer applies: what it does then is quick (and may be the stop itself).
+      const detach = () => active?.delete(controller);
+      await Promise.race([this.#execute(hook, event, result, record, controller.signal, !!run.dry, detach), stopped]);
     } catch (error) {
-      record.outcome = 'failed';
-      record.error = error instanceof Error ? error.message : String(error);
-      record.detail = oneLine(record.error, 160);
+      const message = error instanceof Error ? error.message : String(error);
+      if (message === 'stopped') {
+        record.outcome = 'nothing';
+        record.detail = 'stopped';
+      } else {
+        record.outcome = 'failed';
+        record.error = message;
+        record.detail = oneLine(message, 160);
+      }
     } finally {
       if (timer) clearTimeout(timer);
+      active?.delete(controller);
+      if (active && sessionId && !active.size && this.#active.get(sessionId) === active) this.#active.delete(sessionId);
     }
     record.durationMs = Date.now() - started;
+    record.state = 'done';
     this.#runs.add(record);
-    return summaryOf(record);
+    return record;
   }
 
-  async #execute(hook: HookInfo, event: HookEvent, result: HookResult, record: HookRunRecord, signal: AbortSignal): Promise<void> {
+  async #execute(hook: HookInfo, event: HookEvent, result: HookResult, record: HookRunRecord, signal: AbortSignal, dry: boolean, detach: () => void): Promise<void> {
     const allowed = new Set<HookActionId>(hook.actions.filter((action) => hookTrigger(event.trigger)?.actions.includes(action)));
     const session = event.session;
     const cwd = session?.cwd ?? event.scope?.scopePath ?? '';
     const vars = await this.#variables(hook, event);
+    const mode = resolveRunAs(hook);
     let commandOutput = '';
     if (allowed.has('run-command') && hook.command && cwd) {
       const command = render(hook.command, vars);
-      const ran = await this.#host.runCommand(cwd, command, signal);
-      commandOutput = clip(ran.output, 8000);
-      vars.set('command.output', commandOutput);
-      vars.set('command.code', String(ran.code ?? ''));
-      record.actions.push(`run-command (${ran.code === 0 ? 'ok' : `exit ${ran.code ?? '?'}`})`);
-      record.answer = commandOutput;
-      if (record.outcome === 'nothing') record.outcome = 'acted';
-      if (!hook.prompt.trim()) record.detail = oneLine(`ran ${command}${ran.code === 0 ? '' : ` (exit ${ran.code ?? '?'})`}`, 160);
+      if (dry) {
+        record.actions.push(`would run ${oneLine(command, 80)}`);
+      } else {
+        const ran = await this.#host.runCommand(cwd, command, signal);
+        commandOutput = clip(ran.output, 8000);
+        vars.set('command.output', commandOutput);
+        vars.set('command.code', String(ran.code ?? ''));
+        record.actions.push(`run-command (${ran.code === 0 ? 'ok' : `exit ${ran.code ?? '?'}`})`);
+        record.answer = commandOutput;
+        if (record.outcome === 'nothing') record.outcome = 'acted';
+        if (!hook.prompt.trim()) record.detail = oneLine(`ran ${command}${ran.code === 0 ? '' : ` (exit ${ran.code ?? '?'})`}`, 160);
+      }
+    }
+    if (mode === 'self-check' || mode === 'self-check-wait') {
+      this.#remind(hook, event, mode, render(hook.prompt, vars).trim(), result, record, dry);
+      detach();
+      await this.#apply(hook, event, { decision: 'none' }, allowed, false, result, record, vars, dry);
+      return;
     }
     let decision: HookDecision;
-    const prompted = !!hook.prompt.trim();
+    const prompted = mode !== 'inline' && !!hook.prompt.trim();
     if (prompted) {
       const prompt = render(hook.prompt, vars);
       const system = systemPrompt(hook, event, [...allowed]);
       record.prompt = prompt;
-      const answer = await this.#host.runModel({ hook, system, prompt: `${prompt}\n\n${contextBlock(event, vars)}`, event, signal });
+      const answer = await this.#host.runModel({ hook, mode: mode as 'oneshot' | 'session' | 'context-check', system, prompt: `${prompt}\n\n${contextBlock(event, vars)}`, event, signal });
       record.answer = answer.text + (commandOutput ? `\n\n--- command output ---\n${commandOutput}` : '');
       record.model = answer.model;
       record.costUsd = answer.costUsd;
@@ -348,9 +514,50 @@ export class HookEngine {
       decision = staticDecision(hook, allowed);
     }
     record.decision = decision;
-    await this.#apply(hook, event, decision, allowed, prompted, result, record);
+    detach();
+    await this.#apply(hook, event, decision, allowed, prompted, result, record, vars, dry);
   }
 
+  /**
+   * Ask the agent (and wait): no model, the prompt goes to the session's own agent as a `<hook_reminder>`. Waiting
+   * means once per turn a tool call (or git step) is held back with the reminder as the reason, or the answer is sent
+   * back for another pass; anywhere else the reminder is handed over at once (steered into a running PI turn).
+   */
+  #remind(hook: HookInfo, event: HookEvent, mode: 'self-check' | 'self-check-wait', text: string, result: HookResult, record: HookRunRecord, dry: boolean): void {
+    if (!text) return;
+    record.prompt = text;
+    const session = event.session;
+    const reminder = reminderText(hook.name, text);
+    const info = hookTrigger(event.trigger);
+    if (mode === 'self-check-wait' && session && info?.blocking) {
+      const key = `${session.id}|${hook.id}|wait`;
+      const holds = event.trigger === 'before-agent-output' || info.actions.includes('deny');
+      if (holds) {
+        if (this.#perTurn.has(key)) {
+          record.outcome = 'nothing';
+          record.detail = 'already asked this turn';
+          return;
+        }
+        if (!dry) this.#perTurn.add(key);
+        if (event.trigger === 'before-agent-output') {
+          result.redo = result.redo ? `${result.redo}\n\n${reminder}` : reminder;
+          record.actions.push('redo');
+          record.outcome = 'redo';
+          record.detail = oneLine(dry ? `would send the answer back: ${text}` : text, 200);
+        } else {
+          result.deny = { reason: `${hook.name} (a reminder, not a refusal: deal with it, then try again): ${text}`, hooks: [...(result.deny?.hooks ?? []), hook.name] };
+          record.actions.push('hold back once');
+          record.outcome = 'denied';
+          record.detail = oneLine(dry ? `would hold it back once: ${text}` : text, 200);
+        }
+        return;
+      }
+    }
+    result.context.push(reminder);
+    record.actions.push('remind');
+    record.outcome = 'noted';
+    record.detail = oneLine(dry ? `would remind the agent: ${text}` : text, 200);
+  }
   async #apply(
     hook: HookInfo,
     event: HookEvent,
@@ -359,15 +566,23 @@ export class HookEngine {
     prompted: boolean,
     result: HookResult,
     record: HookRunRecord,
+    vars: Map<string, string>,
+    dry: boolean,
   ): Promise<void> {
     const session = event.session;
     const scopeId = session?.scopeId ?? event.scope?.scopeId ?? '';
     const acting = decision.decision !== 'none' && decision.decision !== undefined;
-    // A prompted hook takes its static texts only where it decided to act and left the field empty.
+    const reminderMode = resolveRunAs(hook) === 'inline' && !!hook.prompt.trim();
+    // A prompted hook takes its static texts only where it decided to act and left the field empty. Static texts are
+    // filled in like the prompt; a Reminder hook with a prompt and no note uses the prompt as its note.
     const pick = (field: 'reason' | 'context' | 'notify' | 'memory' | 'message'): string => {
       const given = typeof decision[field] === 'string' ? decision[field]!.trim() : '';
       if (given) return given;
-      if (!prompted || acting) return (hook[field] ?? '').trim();
+      if (!prompted || acting) {
+        const text = render(hook[field] ?? '', vars).trim();
+        if (!text && field === 'context' && reminderMode) return render(hook.prompt, vars).trim();
+        return text;
+      }
       return '';
     };
     const set = (outcome: HookOutcomeKind, detail?: string) => {
@@ -419,7 +634,7 @@ export class HookEngine {
       const key = `${session.id}|${hook.id}`;
       const count = this.#redos.get(key) ?? 0;
       if (count < hook.maxRedo) {
-        this.#redos.set(key, count + 1);
+        if (!dry) this.#redos.set(key, count + 1);
         const feedback = decision.text?.trim() || pick('reason') || 'Check your work against the request before finishing.';
         result.redo = result.redo ? `${result.redo}\n\n${label}: ${feedback}` : `${label}: ${feedback}`;
         record.actions.push(`redo ${count + 1}/${hook.maxRedo}`);
@@ -453,7 +668,7 @@ export class HookEngine {
       const key = `${session.id}|${hook.id}|msg`;
       const count = this.#redos.get(key) ?? 0;
       if (count < Math.max(1, hook.maxRedo)) {
-        this.#redos.set(key, count + 1);
+        if (!dry) this.#redos.set(key, count + 1);
         effects.push(['send-message', () => this.#host.sendMessage(session.id, message, label), message]);
       }
     }
@@ -470,6 +685,11 @@ export class HookEngine {
       if (allowed.has('retry')) effects.push(['retry', () => this.#host.retry(session.id), 'retried']);
     }
     for (const [action, run, detail] of effects) {
+      if (dry) {
+        record.actions.push(`would ${hookAction(action)?.label.toLowerCase() ?? action}`);
+        if (record.outcome === 'nothing' || record.outcome === 'noted') set('acted', `would ${hookAction(action)?.label.toLowerCase() ?? action}: ${detail}`);
+        continue;
+      }
       try {
         await run();
         record.actions.push(action);
@@ -543,7 +763,8 @@ export class HookEngine {
     }
     if (event.turnMinutes !== undefined) put('turn.minutes', String(Math.round(event.turnMinutes * 10) / 10));
     // The diff is read only when the hook uses it: it can be large and slow.
-    const wantsDiff = /\{\{\s*diff\s*\}\}/.test(`${hook.prompt}\n${hook.command ?? ''}`);
+    const texts = [hook.prompt, hook.command, hook.reason, hook.context, hook.notify, hook.memory, hook.message].filter(Boolean).join('\n');
+    const wantsDiff = /⟦hookvar:diff⟧|\{\{\s*diff\s*\}\}/.test(texts);
     const cwd = session?.cwd ?? event.scope?.scopePath ?? '';
     if (wantsDiff && cwd) {
       try {
@@ -556,9 +777,62 @@ export class HookEngine {
   }
 }
 
-/** Fills `{{name}}`; an unknown name becomes empty, so a typo cannot leak the braces into a prompt. */
+/**
+ * Fills the values in a hook's text, written `⟦hookvar:name⟧` (the editor's chips) or `{{name}}`; an unknown name
+ * becomes empty, so a typo cannot leak the markers into a prompt.
+ */
 export function render(template: string, vars: Map<string, string>): string {
-  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, name: string) => vars.get(name) ?? '');
+  return template.replace(/⟦hookvar:([\w.]+)⟧|\{\{\s*([\w.]+)\s*\}\}/g, (_, token: string | undefined, braces: string | undefined) => vars.get(token ?? braces ?? '') ?? '');
+}
+
+/** What an Ask the agent hook hands the session's agent. */
+export function reminderText(hook: string, text: string): string {
+  return `<hook_reminder hook="${hook.replace(/"/g, "'")}">\n${text}\n</hook_reminder>`;
+}
+
+/**
+ * The text a batch of hook notes becomes for the agent: plain notes inside one `<hook_notes>` block, reminders as
+ * their own `<hook_reminder>` blocks after it.
+ */
+export function hookNoteText(notes: string[], intro = ''): string {
+  const reminders = notes.filter((note) => note.startsWith('<hook_reminder'));
+  const plain = notes.filter((note) => !note.startsWith('<hook_reminder'));
+  return [plain.length ? `<hook_notes>\n${intro ? `${intro}\n` : ''}${plain.join('\n')}\n</hook_notes>` : '', ...reminders].filter(Boolean).join('\n');
+}
+
+/**
+ * The session's recent conversation for a Context check: the latest messages and tool calls, newest kept, at most
+ * `maxChars`.
+ */
+export function recentConversation(items: readonly TimelineItem[], maxChars: number): string {
+  const lines: string[] = [];
+  let size = 0;
+  for (let index = items.length - 1; index >= 0 && size < maxChars; index -= 1) {
+    const item = items[index]!;
+    let line = '';
+    if (item.kind === 'user') line = `[user] ${item.text}`;
+    else if (item.kind === 'assistant' && item.text.trim()) line = `[agent] ${item.text}`;
+    else if (item.kind === 'tool') line = `[tool ${item.name}] ${item.title}${item.ok === false ? ' (failed)' : ''}`;
+    if (!line) continue;
+    line = clip(line, 4_000);
+    size += line.length;
+    lines.push(line);
+  }
+  return lines.reverse().join('\n');
+}
+
+/** Modes with no model call: they finish at once, so the trigger always takes their result directly. */
+function isInstant(hook: HookInfo): boolean {
+  const mode = resolveRunAs(hook);
+  return mode === 'inline' || mode === 'self-check' || mode === 'self-check-wait';
+}
+
+/** On for this workspace: its override in Workspace settings → Capabilities, else its own switch. */
+function hookOn(hook: HookInfo, scopeId: string | null | undefined): boolean {
+  const override = scopeId ? scopeOverrideValue('hook', hook.origin ?? 'user', hook.id, scopeId) : undefined;
+  if (override === 'on') return true;
+  if (override === 'off') return false;
+  return hook.enabled;
 }
 
 /** What a hook with no prompt does: its single blocking action, if any; the texts are taken as written. */
@@ -669,13 +943,20 @@ function systemPrompt(hook: HookInfo, event: HookEvent, allowed: HookActionId[])
   ].filter((line) => line !== '').join('\n');
 }
 
+/**
+ * Every value the trigger has, and the session it happened in, whether or not the prompt inserted them: the hook model
+ * always judges with the whole picture.
+ */
 function contextBlock(event: HookEvent, vars: Map<string, string>): string {
-  const keys = ['tool.name', 'tool.command', 'tool.paths', 'tool.args', 'tool.result', 'prompt', 'reply', 'error', 'plan', 'step', 'artifact.title', 'subagent.task', 'findings', 'context.percent', 'command.output'];
   const parts = [`trigger: ${event.trigger}`];
-  if (event.session) parts.push(`session: ${event.session.title} (${event.session.subagent ? 'sub-agent' : event.session.kind}, ${event.session.internal ? 'no workspace' : event.session.workspace}${event.session.branch ? `, branch ${event.session.branch}` : ''})`);
-  for (const key of keys) {
-    const value = vars.get(key);
-    if (value) parts.push(`${key}:\n${clip(value, 12_000)}`);
+  const session = event.session;
+  if (session) {
+    parts.push(`session: ${session.title} (${session.subagent ? 'sub-agent' : session.kind}, ${session.internal ? 'no workspace' : session.workspace}${session.branch ? `, branch ${session.branch}` : ''})`);
+    parts.push(`session id: ${session.id}${session.cwd ? `, folder: ${session.cwd}` : '}${session.repo ? `, repo: ${session.repo}` : '}`);
+  }
+  for (const [key, value] of vars) {
+    if (!value || key === 'trigger' || key === 'hook.name' || key === 'now') continue;
+    parts.push(value.includes('\n') ? `${key}:\n${clip(value, key === 'diff' ? 40_000 : 12_000)}` : `${key}: ${clip(value, 2_000)}`);
   }
   return `<hook_input>\n${parts.join('\n\n')}\n</hook_input>`;
 }

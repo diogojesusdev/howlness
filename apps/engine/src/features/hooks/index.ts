@@ -1,4 +1,4 @@
-import { HOOK_TRIGGERS, validateHook, type HookDefinition, type HookInfo, type HookRunSummary, type Scope } from '@howlness/protocol';
+import { HOOK_FREQUENCIES, HOOK_RUN_MODES, HOOK_TRIGGERS, validateHook, type HookDefinition, type HookInfo, type HookRunSummary, type Scope } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from '../../server.js';
 import { exec } from '../../exec.js';
 import { git } from '../../exec.js';
@@ -11,6 +11,7 @@ import { listMcpServers } from '../../mcp.js';
 import { openTarget } from '../../open-target.js';
 import fs from 'node:fs';
 import { HookEngine, inScope, repoOfFolder, type HookEvent } from './engine.js';
+import { provideHookCapabilities } from '../../capabilities.js';
 import { HookRunStore, HookStore, hooksDir } from './store.js';
 
 /** The tools a hook's tool filter can name, besides each MCP server's `mcp__<server>__*`. */
@@ -21,6 +22,16 @@ const KNOWN_TOOLS = [
 ];
 
 const OPENSPEC_STEPS = ['explore', 'propose', 'apply', 'verify', 'review', 'archive', 'sync'];
+
+/** A Try it run's tool arguments: the JSON the user typed, or none. */
+const argsOf = (text: string | undefined): Record<string, unknown> => {
+  try {
+    const parsed: unknown = text ? JSON.parse(text) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+};
 
 /** How often the scheduler looks for due schedule hooks. */
 const TICK_MS = 30_000;
@@ -65,6 +76,8 @@ export function registerHooks(server: ApiServer, deps: {
   const prune = setInterval(() => sessions.pruneHookRuns(runs.childSessions()), 10 * 60_000);
   prune.unref?.();
 
+  provideHookCapabilities(() => store.active().map((hook) => ({ id: hook.id, origin: hook.origin ?? 'user', enabled: hook.enabled, ...(hook.description ? { description: hook.description } : {}) })));
+
   const scheduler = new HookScheduler(engine, scopes);
   scheduler.start();
 
@@ -96,6 +109,10 @@ export function registerHooks(server: ApiServer, deps: {
       timeoutSec: Number(raw.timeoutSec) || 60,
       maxRedo: Number.isFinite(Number(raw.maxRedo)) ? Number(raw.maxRedo) : 2,
       priority: Number(raw.priority) || 0,
+      ...(raw.runAs && raw.runAs !== 'auto' && HOOK_RUN_MODES.some((mode) => mode.id === raw.runAs) ? { runAs: raw.runAs } : {}),
+      ...(raw.wait === 'yes' || raw.wait === 'no' ? { wait: raw.wait } : {}),
+      ...(raw.frequency && raw.frequency !== 'always' && HOOK_FREQUENCIES.some((item) => item.id === raw.frequency) ? { frequency: raw.frequency } : {}),
+      ...(raw.frequency === 'every-n' ? { everyN: Math.max(2, Math.floor(Number(raw.everyN) || 2)) } : {}),
     };
     const errors = validateHook(hook);
     if (errors.length) throw new HttpError(400, errors.join(' '));
@@ -140,7 +157,34 @@ export function registerHooks(server: ApiServer, deps: {
       if (typeof input.text !== 'string') throw new HttpError(400, 'the file text is required');
       return withLastRun(store.saveRaw(params.id, input.text));
     })
-    .post('/api/hooks/:id/enabled', ({ params, body }) => withLastRun(store.setEnabled(params.id, jsonBody<{ enabled?: boolean }>(body).enabled !== false)))
+    .post('/api/hooks/dry-run', async ({ body }) => {
+      const input = jsonBody<{ hook?: unknown; values?: Record<string, string> }>(body);
+      const definition = definitionOf(input.hook);
+      const hook: HookInfo = { ...definition, id: 'dry-run', path: '', errors: [] };
+      const trigger = definition.triggers[0]?.on ?? 'manual';
+      const scope = scopes.list().find((item) => item.internal) ?? scopes.list()[0] ?? null;
+      const values = input.values ?? {};
+      const event: HookEvent = {
+        trigger,
+        session: null,
+        scope: scope ? { scopeId: scope.id, scopePath: scope.path, workspace: scope.label, internal: !!scope.internal, repo: repoOfFolder(scope.path) } : null,
+        text: values.text ?? values.prompt ?? values.reply ?? values.command ?? '',
+        ...(values.tool || values.command ? { tool: { name: values.tool ?? 'bash', args: argsOf(values.args), ...(values.command ? { command: values.command } : {}), paths: values.paths ? values.paths.split(/\s*,\s*/).filter(Boolean) : [], ...(values.result ? { result: values.result } : {}) } } : {}),
+        ...(values.prompt ? { prompt: values.prompt } : {}),
+        ...(values.reply ? { reply: values.reply } : {}),
+        ...(values.error ? { error: values.error } : {}),
+        ...(values.step ? { step: values.step } : {}),
+        ...(values.change ? { change: values.change } : {}),
+        ...(values.plan ? { plan: values.plan } : {}),
+      };
+      return { run: await engine.dryRun(hook, event) };
+    })
+    .post('/api/hooks/:id/copy', ({ params }) => withLastRun(store.copyBuiltin(params.id)))
+    .post('/api/hooks/:id/enabled', ({ params, body }) => {
+      const input = jsonBody<{ enabled?: boolean; origin?: string }>(body);
+      const origin = input.origin === 'builtin' || input.origin === 'user' ? input.origin : undefined;
+      return withLastRun(store.setEnabled(params.id, input.enabled !== false, origin));
+    })
     .post('/api/hooks/:id/run', async ({ params }) => {
       const hook = store.get(params.id);
       if (!hook) throw new HttpError(404, 'hook not found');
@@ -203,7 +247,7 @@ export class HookScheduler {
   }
 
   async tick(now = new Date()): Promise<void> {
-    for (const hook of this.#engine.store.list()) {
+    for (const hook of this.#engine.store.active()) {
       if (!hook.enabled || hook.errors.length) continue;
       const spec = hook.triggers.find((item) => item.on === 'schedule');
       if (!spec?.schedule) continue;
