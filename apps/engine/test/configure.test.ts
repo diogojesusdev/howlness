@@ -163,16 +163,16 @@ describe('enable and disable', () => {
 });
 
 describe('opt-in built-in skills', () => {
-  it('ships kubernetes, aws and github switched off, and lets the user switch them on and off', () => {
+  it('ships optional CLI and PR skills switched off, and lets the user switch them on and off', () => {
     const state = () => Object.fromEntries(listSkills(cwd).filter((entry) => entry.optIn).map((entry) => [entry.name, Boolean(entry.disabled)]));
-    expect(state()).toEqual({ aws: true, github: true, kubernetes: true });
-    expect(disabledSkillFiles(cwd).size).toBeGreaterThanOrEqual(3);
+    expect(state()).toEqual({ aws: true, github: true, kubernetes: true, 'pr-description': true });
+    expect(disabledSkillFiles(cwd).size).toBeGreaterThanOrEqual(4);
     // Everything else built in stays on, and cannot be switched.
     expect(listSkills(cwd).find((entry) => entry.name === 'ui-check')?.disabled).toBeFalsy();
     expect(toggleResources({ kind: 'skill', ids: ['ui-check'], disabled: true, cwd }).skipped).toEqual(['ui-check']);
 
     expect(toggleResources({ kind: 'skill', ids: ['kubernetes'], disabled: false, cwd }).changed).toEqual(['kubernetes']);
-    expect(state()).toEqual({ aws: true, github: true, kubernetes: false });
+    expect(state()).toEqual({ aws: true, github: true, kubernetes: false, 'pr-description': true });
     expect(forceSkillPrompt(cwd, ['kubernetes'])).toContain('kubectl');
     expect(toggleResources({ kind: 'skill', ids: ['kubernetes'], disabled: true, cwd }).changed).toEqual(['kubernetes']);
     expect(state().kubernetes).toBe(true);
