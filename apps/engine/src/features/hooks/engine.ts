@@ -128,7 +128,7 @@ export interface HookHost {
     prompt: string;
     event: HookEvent;
     signal: AbortSignal;
-  }): Promise<{ text: string; costUsd: number; model: string | null; childSessionId?: string | null }>;
+  }): Promise<{ text: string; costUsd: number; model: string | null; childSessionId?: string | null; effort?: string | null; contextWindow?: number | null; contextTier?: 'default' | 'long_context' | null; credits?: number | null }>;
   runCommand(cwd: string, command: string, signal: AbortSignal): Promise<{ code: number | null; output: string }>;
   diff(cwd: string): Promise<string>;
   notify(sessionId: string | null, hook: string, text: string): void;
@@ -529,6 +529,10 @@ export class HookEngine {
       record.answer = answer.text + (commandOutput ? `\n\n--- command output ---\n${commandOutput}` : '');
       record.model = answer.model;
       record.costUsd = answer.costUsd;
+      record.effort = answer.effort;
+      record.contextWindow = answer.contextWindow;
+      record.contextTier = answer.contextTier;
+      record.credits = answer.credits;
       record.childSessionId = answer.childSessionId ?? null;
       decision = parseDecision(answer.text) ?? { decision: 'none' };
     } else {

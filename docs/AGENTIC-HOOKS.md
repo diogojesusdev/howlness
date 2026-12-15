@@ -13,7 +13,7 @@ checked against, not built-in content.
 | # | Question | Decision |
 |---|---|---|
 | H1 | Where do hooks live? | One Markdown file per hook in `~/.howlness/customize/agentic-hooks/<id>.hook.md` (YAML frontmatter + the prompt as the body). `~/.howlness` is the new home of everything the user adds: agents, skills, MCP servers and hooks (§5). |
-| H2 | How does a hook that uses a model run? | As a hidden **hook run**: a one-shot model call when it needs no tools, else a hidden child session. The chat shows one compact row per trigger that fired, naming every hook; a click opens the run (prompt, answer, decision, cost) and, for a session run, its whole transcript. |
+| H2 | How does a hook that uses a model run? | As a hidden **hook run**: a one-shot model call when it needs no tools, else a hidden child session. The chat shows one compact row per trigger that fired, naming every hook; a click opens the outcome, response, prompt, and available model usage. |
 | H3 | A hook rewrote the reply: what does the user see? | The rewritten text. The original stays on the message, shown by a button next to the info and quote buttons. |
 | H4 | Which triggers? | All of §2, in the first version. |
 | H5 | What if a hook fails, times out or answers nonsense? | **Fail-open**: the hook is skipped, the session carries on, and the hook row says why (`timed out`, `failed: …`). No hook can block a session by breaking. |
@@ -181,7 +181,7 @@ The hook model answers with one JSON object (anywhere in its reply, a fenced blo
 | H2 | Hook model, file store, catalog, API | `packages/protocol/src/hooks.ts` (triggers, actions, filters, variables, matrix); `features/hooks` store with parse/validate/save/toggle/delete; `/api/hooks*` routes; unit tests |
 | H3 | Hook engine | Dispatcher with scope + filter matching, fail-open runner (one-shot or hidden session), decisions applied, loop guard, run records; every trigger of §2 wired into the session host, reviews, OpenSpec and the scheduler; unit + integration tests |
 | H4 | Configure → Agentic hooks | Brainstorm composer, list grouped by trigger group, editor that shows only valid actions/filters, scope picker (remote repo picker + folders, include/exclude), autocomplete for tools/agents/models/variables, enable switch, Run now |
-| H5 | Chat | Compact hook rows naming each hook; run dialog labels the outcome, trigger, run mode, whether the session waited, and recorded actions, with the recorded prompt, response, decision, and transcript when available; original-reply button on a rewritten message; hook runs hidden from the rail |
+| H5 | Chat | Compact hook rows naming each hook; run dialog labels the outcome, trigger, run mode, whether the session waited, recorded actions, response, prompt, and available model usage; original-reply button on a rewritten message; hook runs hidden from the rail |
 | H6 | Sessions know hooks | Built-in `agentic-hooks` skill, `howlness:settings/app/hooks` links, brainstorm session |
 
 ## 8. As built (2026-12-15)
@@ -194,8 +194,9 @@ All of H1–H6 are in. Where the code went, and what differs from the plan:
   `packages/protocol/src/hooks.ts`. `SessionHost` calls the engine at each trigger (`#fireHooks`, `#hooksBeforeTool`,
   `#hooksAfterTool`, `#hooksBeforeOutput`, `#afterTurnHooks`), and `hookHost()` gives it the session-side actions.
 - **Hook runs:** a hook with `tools: none` on PI is one `completeText` call, kept only as a run record (prompt, answer,
-  decision). Any other run is a hidden session (`SessionRecord.hookRun`, left out of `records()`), which the run dialog
-  shows step by step; it is deleted with its session or once the run log forgets it.
+  decision). Any other run is a hidden session (`SessionRecord.hookRun`, left out of `records()`), deleted with its
+  session or once the run log forgets it. The dialog omits the raw decision and transcript; model settings and credits
+  are shown when recorded, so older runs may not have them.
 - **Redo** continues the same turn (the session stays running); its feedback is a `from: 'hook'` message in the chat.
   `before-agent-output` runs while the session still reads as running, so Stop during it settles the turn.
 - **Copilot:** results cannot be changed (`edit-result` does nothing) and `after-tool-call` notes arrive with the next

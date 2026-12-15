@@ -384,6 +384,18 @@ describe('hook run modes', () => {
     expect(h.recorded).toEqual([]);
   });
 
+  it('records the model settings and credits returned for a hook run', async () => {
+    const h = host();
+    h.runModel = async () => ({
+      text: '{"decision":"none"}', costUsd: 0, model: 'copilot/example',
+      effort: 'high', contextWindow: 200_000, contextTier: 'long_context', credits: 0.25,
+    });
+    const { engine } = engineWith([], h);
+    const hook = { ...base({ prompt: 'Check the call' }), id: 'check', path: '', errors: [] };
+    const run = await engine.dryRun(hook, toolEvent('bash', { command: 'ls' }));
+    expect(run).toMatchObject({ model: 'copilot/example', effort: 'high', contextWindow: 200_000, contextTier: 'long_context', credits: 0.25 });
+  });
+
   it('gives up a waited-for hook when the session is stopped', async () => {
     const { engine } = engineWith([base({ prompt: 'judge none' })], host(() => new Promise(() => undefined)));
     const pending = engine.fire(toolEvent('bash', { command: 'ls' }));

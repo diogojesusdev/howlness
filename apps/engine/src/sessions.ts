@@ -1106,7 +1106,7 @@ export class SessionHost {
    * The hook's model: one call with no tools on PI when it needs none, else a hidden session (on the backend its model
    * belongs to) that runs the hook's prompt with the tools its setting allows and is stopped when the hook times out.
    */
-  async #runHookModel(input: Parameters<HookHost['runModel']>[0]): Promise<{ text: string; costUsd: number; model: string | null; childSessionId?: string | null }> {
+  async #runHookModel(input: Parameters<HookHost['runModel']>[0]): ReturnType<HookHost['runModel']> {
     const { hook, system, event, signal } = input;
     let { prompt } = input;
     const backend = event.session?.backend ?? this.#settings.get().backend ?? 'openrouter';
@@ -1123,7 +1123,7 @@ export class SessionHost {
       }
       const model = withContextLimit(this.#models.find(target.ref), Math.max(8_000, hook.contextLimit));
       const answer = await this.#models.completeText(model, { system, prompt, signal });
-      return { text: answer.text, costUsd: answer.costUsd, model: target.ref };
+      return { text: answer.text, costUsd: answer.costUsd, model: target.ref, contextWindow: (model as { contextWindow?: number }).contextWindow };
     }
     const parent = event.session ? this.#records.get(event.session.id) ?? null : null;
     const scope = this.#scopes.get(event.session?.scopeId ?? event.scope?.scopeId ?? '') ?? this.#scopes.list().find((item) => item.internal) ?? null;
@@ -1161,9 +1161,14 @@ export class SessionHost {
     }
     const live = this.#live.get(child.record.id);
     const text = live?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+    this.#refreshCredits(child.record);
     // A hidden run keeps its transcript (the hook row opens it) but not its process.
     void this.#closeLive(child.record.id);
-    return { text, costUsd: child.record.costUsd, model: child.record.model ?? target.ref, childSessionId: child.record.id };
+    return {
+      text, costUsd: child.record.costUsd, model: child.record.model ?? target.ref, childSessionId: child.record.id,
+      effort: child.record.thinking, contextWindow: child.record.contextWindow, contextTier: child.record.contextTier,
+      credits: child.record.credits,
+    };
   }
 
   /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6). */

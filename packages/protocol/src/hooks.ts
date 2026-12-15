@@ -439,6 +439,11 @@ export interface HookRunRecord extends HookRunSummary {
   sessionId: string | null;
   scopeId: string | null;
   model: string | null;
+  /** Model settings and usage captured for this run, when reported by the backend. */
+  effort?: string | null;
+  contextWindow?: number | null;
+  contextTier?: 'default' | 'long_context' | null;
+  credits?: number | null;
   /** The prompt as sent, variables filled in. */
   prompt: string;
   /** The model's answer, or the command's output. */
