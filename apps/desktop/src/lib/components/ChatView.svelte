@@ -1350,7 +1350,6 @@ const kindLabel = $derived(session && !lead
             </Button>
           {/if}
           {#if session.branch}<Chip class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
-          {#if session.model}<Chip class="hl-model" tone="info" title={session.model}><Icon name="cpu" size={12} /><span class="hl-chip-text">{shortModel(session.model)}</span></Chip>{/if}
           {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip class="hl-cost" tone="ok" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip class="hl-cost" tone="ok" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
@@ -1927,7 +1926,7 @@ const kindLabel = $derived(session && !lead
   /* The header's one line: the title takes what it needs and the chips keep their size, so a long title ellipsises
      instead of pushing the actions out of the window (the row never wraps). */
   .ws-chat-head .hz-id { flex-wrap: nowrap; }
-  /* Branch, model, cost and the session's preset, right up against its actions. Below these widths the branch keeps
+  /* Branch, cost and the session's preset, right up against its actions. Below these widths the branch keeps
      its icon and its tooltip, then the preset gives way, so the row stays one line down to the narrowest window. */
   .hl-head-chips { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
   .hl-head-chips > :global(*) { flex: none; }
@@ -1935,15 +1934,12 @@ const kindLabel = $derived(session && !lead
   .hl-chip-text { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The branch name is shown whole: it only ends in an ellipsis when the row has no room left for it. */
   .hl-chip-text.hl-branch-text { max-width: none; }
-  /* A long model id ends in an ellipsis; the full id is the tooltip. */
-  :global(.hl-model) .hl-chip-text { max-width: 18ch; }
   .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
   /* The row answers to its own width, not the window: side panels make the chat pane narrow on a wide window. Each step
      drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
   .ws-chat-head { container: chat-head / inline-size; }
   .ws-chat-head .hz-head-actions { flex: none; }
   @container chat-head (max-width: 1100px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
-  @container chat-head (max-width: 900px) { :global(.hl-model) .hl-chip-text { display: none; } }
   @container chat-head (max-width: 720px) {
     .hl-lead-text { display: none; }
     .hl-lead-badge { padding: 2px 5px; }
@@ -1952,7 +1948,7 @@ const kindLabel = $derived(session && !lead
     .hl-head-chips > :global(.hl-cost) { display: none; }
     .hl-kind-stack > .ws-key { display: none; }
   }
-  @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-model), .hl-head-chips > :global(.hl-branch) { display: none; } }
+  @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: 13px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.hl-title-edit) { flex: none; }
