@@ -1866,7 +1866,10 @@ const kindLabel = $derived(session && !lead
 
 {#snippet metricsBar()}
   <div class="hl-meta">
-    <div class="hl-meta-top">
+    <button type="button" class="hl-toggle" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>
+      <span>verbose</span><span class="hl-toggle-track" aria-hidden="true"><i></i></span>
+    </button>
+    <div class="hl-meta-ctx" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use` : 'Tokens in the context window'}>
       <Popover label="Session details" align="end" class="hl-metrics-pop">
         {#snippet trigger({ open, toggle })}
           <IconButton quiet size="sm" icon="info" label="Token and session details" expanded={open} onclick={toggle} />
@@ -1881,17 +1884,12 @@ const kindLabel = $derived(session && !lead
           {/if}
         </dl>
       </Popover>
-      <div class="ws-seg hl-density" role="group" aria-label="Detail">
-        <button type="button" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>verbose</button>
-      </div>
-    </div>
-    {#if contextPct !== null}
-      <div class="hl-meta-ctx" title={`Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use`}>
+      {#if contextPct !== null}
         <span>{contextPct}%</span><span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span><span>{fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
-      </div>
-    {:else}
-      <div class="hl-meta-ctx" title="Tokens in the context window"><span>ctx {fmtTokens(metrics.contextTokens)}</span></div>
-    {/if}
+      {:else}
+        <span class="hl-ctx-fill">ctx {fmtTokens(metrics.contextTokens)}</span>
+      {/if}
+    </div>
   </div>
 {/snippet}
 
@@ -2001,13 +1999,18 @@ const kindLabel = $derived(session && !lead
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   /* The context line and the verbose toggle sit above the composer's attach and Send buttons and take only their width:
      the 0 width with a 100% minimum lets the block follow that width instead of widening it. */
-  .hl-meta { display: grid; gap: 1px; width: 0; min-width: 100%; justify-items: end; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
-  .hl-meta-top { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
-  .hl-meta-ctx { display: flex; align-items: center; justify-content: flex-end; gap: 5px; max-width: 100%; white-space: nowrap; overflow: hidden; line-height: 14px; }
-  .hl-meta-ctx .hl-ctx { width: auto; min-width: 14px; flex: 1 1 28px; max-width: 48px; }
-  .hl-density { text-transform: none; }
-  .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
-  .hl-density button[aria-checked='true'] { color: #1f1b18; background: var(--primary); border-color: var(--primary); font-weight: 600; }
+  .hl-meta { display: grid; gap: 2px; width: 0; min-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .hl-meta-ctx { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; line-height: 16px; }
+  /* The bar takes what is left between the info button and the token count: the row ends where the attach button starts. */
+  .hl-meta-ctx .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
+  .hl-ctx-fill { flex: 1; text-align: right; }
+  .hl-toggle { justify-self: end; display: inline-flex; align-items: center; gap: 7px; padding: 1px 2px; font: inherit; text-transform: none; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+  .hl-toggle:hover { color: var(--text); }
+  .hl-toggle-track { position: relative; width: 26px; height: 14px; border: 1px solid var(--border-strong); background: rgba(240, 228, 212, 0.06); transition: background .14s, border-color .14s; }
+  .hl-toggle-track i { position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; background: var(--muted); transition: transform .14s, background .14s; }
+  .hl-toggle[aria-checked='true'] { color: var(--accent); }
+  .hl-toggle[aria-checked='true'] .hl-toggle-track { background: color-mix(in srgb, var(--primary) 35%, transparent); border-color: var(--primary); }
+  .hl-toggle[aria-checked='true'] .hl-toggle-track i { transform: translateX(12px); background: var(--primary); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
