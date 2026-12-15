@@ -429,4 +429,16 @@ describe('shipped hooks', () => {
     expect(() => store.copyBuiltin(id)).toThrow();
     expect(store.save(null, { ...base(), name: shipped[1]!.name }).id).not.toBe(shipped[1]!.id);
   });
+
+  it('runs an OpenSpec hook only in an OpenSpec workspace or for a session linked to a change', () => {
+    delete process.env.HOWLNESS_SHIPPED_HOOKS;
+    const engine = new HookEngine({ store: new HookStore(), runs: new HookRunStore(() => path.join(root, 'runs.json')), host: host() });
+    const event = (patch: Partial<HookSession>): HookEvent => ({ trigger: 'openspec-before-step', session: session(patch), step: 'archive', change: 'c1' });
+    const ids = (patch: Partial<HookSession>) => engine.matching(event(patch)).map((hook) => hook.id);
+    expect(ids({})).not.toContain('dont-archive-unverified');
+    expect(ids({ openspec: true })).toContain('dont-archive-unverified');
+    fs.mkdirSync(path.join(root, 'repo', 'openspec'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'repo', 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+    expect(ids({})).toContain('dont-archive-unverified');
+  });
 });

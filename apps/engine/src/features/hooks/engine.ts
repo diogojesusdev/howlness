@@ -24,6 +24,7 @@ import {
 } from '@howlness/protocol';
 import { shortId } from '../../paths.js';
 import { scopeOverrideValue } from '../../capability-scope.js';
+import { findRoot } from '../openspec/detect.js';
 import { summaryOf, type HookRunStore, type HookStore } from './store.js';
 
 /** The session a trigger fired in, as hooks see it. */
@@ -49,6 +50,8 @@ export interface HookSession {
   costUsd: number;
   credits: number | null;
   createdAt: string;
+  /** Linked to an OpenSpec change, wherever its folder is (a change's code repo has no `openspec/` of its own). */
+  openspec?: boolean;
 }
 
 /** What happened, with whatever the trigger carries. */
@@ -205,6 +208,7 @@ export class HookEngine {
     const scopeId = event.session?.scopeId ?? event.scope?.scopeId ?? null;
     return this.#store.active()
       .filter((hook) => hookOn(hook, scopeId) && hook.errors.length === 0)
+      .filter((hook) => hook.tag !== 'openspec' || openspecHere(event.session, event.scope))
       .filter((hook) => hook.triggers.some((spec) => spec.on === event.trigger && this.#specMatches(hook, spec, event)))
       .filter((hook) => conditionsMatch(hook, event))
       .filter((hook) => inScope(hook, event))
@@ -254,6 +258,7 @@ export class HookEngine {
     const timers: ReturnType<typeof setTimeout>[] = [];
     for (const hook of this.#store.active()) {
       if (!hookOn(hook, session.scopeId) || hook.errors.length) continue;
+      if (hook.tag === 'openspec' && !openspecHere(session, null)) continue;
       for (const spec of hook.triggers) {
         if (spec.on !== 'session-idle' || !(Number(spec.idleMinutes) > 0)) continue;
         const timer = setTimeout(() => {
@@ -849,6 +854,12 @@ function hookOn(hook: HookInfo, scopeId: string | null | undefined): boolean {
   if (override === 'on') return true;
   if (override === 'off') return false;
   return hook.enabled;
+}
+
+/** An OpenSpec hook only applies to a session linked to a change, or in a workspace that holds `openspec/`. */
+function openspecHere(session: HookSession | null | undefined, scope: HookEvent['scope']): boolean {
+  if (session?.openspec) return true;
+  return !!findRoot(session?.scopePath ?? scope?.scopePath ?? '');
 }
 
 /** What a hook with no prompt does: its single blocking action, if any; the texts are taken as written. */

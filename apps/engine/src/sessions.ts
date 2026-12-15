@@ -922,6 +922,7 @@ export class SessionHost {
       costUsd: record.costUsd,
       credits: record.credits ?? null,
       createdAt: record.createdAt,
+      openspec: !!record.openspec,
     };
   }
 
