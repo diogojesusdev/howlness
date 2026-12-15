@@ -85,6 +85,7 @@ import {
   Play,
   Lock,
   Plug,
+  Unlink2,
   Plus,
   Power,
   Quote,
@@ -195,6 +196,8 @@ export const ICONS = {
   'key-round': KeyRound,
   layers: Layers,
   'link-2': Link2,
+  /** Breaking a link a row has (the setting goes back to its unlinked value). */
+  'unlink-2': Unlink2,
   'list-checks': ListChecks,
   'loader-circle': LoaderCircle,
   'maximize-2': Maximize2,

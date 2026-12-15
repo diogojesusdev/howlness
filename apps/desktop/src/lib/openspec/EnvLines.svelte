@@ -1,5 +1,4 @@
 <script lang="ts">
-import Button from '../ui/Button.svelte';
 import type { LocalEnvLink, LocalEnvService, StageAction } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -14,10 +13,10 @@ import { shortEnvName } from './repoGroups';
 /**
  * The environment of one repo, under its name in the Code row: one line per
  * service (local or the feature deployment in the cluster) with its state, its
- * address, Start / Stop and its log, then the links that start from those
- * services with Link / Unlink. Every row is a line of its own: the services used
- * to sit inline on the repo's own line, where a repo with two of them turned
- * that line into a strip of eight glyphs.
+ * address and Start / Stop and its log, then the links that start from those
+ * services with an icon to link or unlink them. Every row is a line of its own:
+ * the services used to sit inline on the repo's own line, where a repo with two
+ * of them turned that line into a strip of eight glyphs.
  */
 let { env, group: all, featureEnv = null, named = false, mode = null, shortNames = new Map<string, string>(), part = 'all' }: {
   env: ChangeEnv;
@@ -191,21 +190,31 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           <IconButton icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
         {/if}
         {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
-          <Button size="sm" disabled={!!env.busy} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`} title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`} onclick={() => env.toggle(link)}>
-            {#if env.busy === `link:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}
-          </Button>
+          <!-- One icon says what pressing it does: the unlink glyph while it is linked, the link glyph while it is not. -->
+          <IconButton quiet icon={link.status === 'linked' ? 'unlink-2' : 'link-2'} disabled={!!env.busy} busy={env.busy === `link:${link.id}`}
+            label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`}
+            title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`}
+            onclick={() => env.toggle(link)} />
         {:else if link.type === 'configmap' && featureEnv && (link.status !== 'linked' || link.canUnlink)}
-          <Button size="sm" disabled={!!env.busy || featureWorking} aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`} title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`} onclick={() => env.toggleCluster(link)}>
-            {#if env.busy === `cluster:${link.id}`}<Spinner size={10} />{/if}{link.status === 'linked' ? 'Unlink' : 'Link'}
-          </Button>
+          <IconButton quiet icon={link.status === 'linked' ? 'unlink-2' : 'link-2'} disabled={!!env.busy || featureWorking} busy={env.busy === `cluster:${link.id}`}
+            label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`}
+            title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`}
+            onclick={() => env.toggleCluster(link)} />
         {:else if link.canToggle && link.status === 'linked'}
-          <!-- Linked, but env.json holds no value to go back to: say why Unlink is not available instead of hiding it. -->
-          <Button size="sm" disabled aria-label={`Unlink ${link.from} from ${link.to}`} title={`Cannot unlink: env.json has no unlinkValue for ${link.key}, so there is no value to put back. Run "Link services…" again and ask for one.`}>Unlink</Button>
-        {:else if link.auto && featureEnv}
-          <!-- A detected link names no setting to write, so there is nothing to flip yet: an agent session finds it and records it in env.json, after which this row gets Link / Unlink. -->
-          <Button size="sm" disabled={!!env.busy || featureWorking} aria-label={`Set up ${link.from} to ${link.to} so it can be linked and unlinked`} title={`A Feature env session finds the setting where ${link.from} points at ${link.to} and records it in env.json, so this row gets Link and Unlink. Starting it is your confirmation.`} onclick={() => void env.session(`setup:${link.id}`, { kind: 'link-services', from: link.from, to: link.to })}>
-            {#if env.busy === `setup:${link.id}`}<Spinner size={10} />{:else}<Icon name="link-2" size={11} />{/if}Set up link
-          </Button>
+          <!-- Linked, but env.json holds no value to go back to: the icon stays, disabled, and says why. -->
+          <IconButton quiet icon="unlink-2" disabled
+            label={`Unlink ${link.from} from ${link.to}`}
+            title={`Cannot unlink: env.json has no unlinkValue for ${link.key}, so there is no value to put back. Run "Link services…" again and ask for one.`} />
+        {:else if link.auto}
+          <!-- A detected link names no setting to write, so there is nothing to flip yet: an agent session finds it and records it in env.json, after which this row gets Link and Unlink. It needs env.json, and nothing else (no stage has to be set up). -->
+          {#if env.env?.manifest}
+            <IconButton quiet icon="plug" disabled={!!env.busy || featureWorking} busy={env.busy === `setup:${link.id}`}
+              label={`Set up ${link.from} to ${link.to} so it can be linked and unlinked`}
+              title={`An agent session finds the setting where ${link.from} points at ${link.to} and records it in env.json, so this row gets a Link and an Unlink. Starting it is your confirmation.`}
+              onclick={() => void env.session(`setup:${link.id}`, { kind: 'link-services', from: link.from, to: link.to })} />
+          {:else}
+            <span class="ws-faint small" title="There is no environment description (env.json) yet: run the Local env or Feature env stage first, and this row can then record the link so it can be switched.">no env.json</span>
+          {/if}
         {:else if link.type === 'configmap'}
           <span class="ws-faint small" title="A cluster setting: only a Feature env session changes it (the stage is off for this folder)">cluster</span>
         {/if}
