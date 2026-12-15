@@ -12,18 +12,19 @@ import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
 
 /**
- * The environment of one repo, under its name in the Code row: one short line
- * per service (local or the feature deployment in the cluster) with Start /
- * Stop, its log and its address, then the links that start from those services
- * with Link / Unlink. Under a repo the service name is left out unless the repo
- * has two of a kind; under "Other services" (`named`) every line names it.
+ * The environment of one repo, under its name in the Code row: one line per
+ * service (local or the feature deployment in the cluster) with its state, its
+ * address, Start / Stop and its log, then the links that start from those
+ * services with Link / Unlink. Every row is a line of its own: the services used
+ * to sit inline on the repo's own line, where a repo with two of them turned
+ * that line into a strip of eight glyphs.
  */
 let { env, group: all, featureEnv = null, named = false, mode = null, shortNames = new Map<string, string>(), part = 'all' }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
   named?: boolean;
-  /** 'services' draws only the services, inline on the repo row; 'links' only the links under it; 'all' both (Other services). */
+  /** 'services' draws only the services (under the repo's own line); 'links' only the links under them; 'all' both (Other services). */
   part?: 'all' | 'services' | 'links';
   /** Only this environment's rows ('local' or 'feature'); null shows both. */
   mode?: 'local' | 'feature' | null;
@@ -57,7 +58,8 @@ const kindCount = $derived({
   local: group.services.filter((service) => !service.remote).length,
   feature: group.services.filter((service) => service.remote).length,
 });
-const showName = (service: LocalEnvService) => named || kindCount[service.remote ? 'feature' : 'local'] > 1;
+/** A service on a line of its own always names itself: its row no longer shares the repo's line. */
+const showName = (service: LocalEnvService) => named || part === 'services' || kindCount[service.remote ? 'feature' : 'local'] > 1;
 
 const serviceTip = (service: LocalEnvService) => [
   `${service.name} (${service.remote ? 'feature env, in the cluster: the app only checks its address' : 'local'})`,
@@ -99,7 +101,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
 </script>
 
 {#if (part !== 'links' && group.services.length) || (part !== 'services' && rows.length)}
-  <ul class="os-env-list os-repo-env" class:os-svc-inline={part === 'services'} aria-label={named ? 'Other services' : 'Environment'}>
+  <ul class="os-env-list os-repo-env" aria-label={named ? 'Other services' : 'Environment'}>
     {#if part !== 'links'}
     {#each group.services as service (service.name)}
       {@const live = service.status === 'running' || service.status === 'unhealthy' || service.status === 'starting'}
@@ -111,10 +113,9 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           </span>
         {/if}
         {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
-        <!-- With the services inline on the repo row the dot says it; the word stays for screen readers. -->
-        <span class={`os-env-state ${service.status}`} class:os-sr={part === 'services'}>{statusText[service.status]}</span>
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
-        {#if part !== 'services'}<span class="grow"></span>{/if}
+        <span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>
+        <span class="grow"></span>
         <!-- Actions are always visible and outline-free (see parity-env.css). -->
         <span class="os-svc-actions">
         {#if service.url && (service.remote || service.status === 'running' || service.status === 'unhealthy')}

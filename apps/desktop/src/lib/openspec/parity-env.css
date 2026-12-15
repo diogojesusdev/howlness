@@ -54,11 +54,9 @@
 .os-env-head:not(:has(*)) { display: none; }
 .os-env-choice > .os-env-name { flex: 0 1 auto; }
 
-/* Code & services redesign: the services sit inline on the repo row, the row's actions show on hover or focus. */
+/* A service row: a line of its own under the repo, its actions at the far end of it. */
 .os-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.os-svc-inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-.os-svc-inline .os-env-svc { flex-wrap: nowrap; gap: 5px; }
-.os-svc-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.os-svc-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
 /* Every button of a Code row is always visible and has no outline: a fill on hover is the only feedback. */
 .os-repo .ws-btn-icon, .os-repo .hz-play, .os-repo .hz-stop { border-color: transparent; background: transparent; }
 .os-repo .ws-btn-icon:hover:not(:disabled) { background: rgba(240, 228, 212, 0.08); border-color: transparent; }

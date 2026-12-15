@@ -393,11 +393,15 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {#each repos.repos as target (target.target ? targetKey(target.target) : target.name)}
       {@const mark = status(target, repos.branch)}
       <div class="os-repo" data-state={target.state}>
-        <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
+        <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
+             a repo with two of them no longer turns this line into a strip of glyphs. -->
+        <div class="os-repo-head" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
-          {#if envShown}
-            {@const group = groups.byRepo.get(target.name)}
-            {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="services" />{/if}
+          <span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>
+          {#if target.state === 'no-scope' && target.suggest}
+            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
+              {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
+            </Button>
           {/if}
           <span class="ws-env-repo-actions">
             <IconButton quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
@@ -408,19 +412,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {#if env.env}
               <IconButton quiet icon="file-text" label={`Runbook of ${nameOf(target)}`} onclick={() => env.openRepoRunbook(target.repo ?? target.name, target.dir ?? target.worktree)} />
             {/if}
+            <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
             {#if !target.self && !repos?.single}
-              <IconButton quiet icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+              <IconButton quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
             {/if}
           </span>
         </div>
-        <div class="os-repo-line" title={tooltip(target, repos.branch)}>
-          <span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>
-          {#if target.state === 'no-scope' && target.suggest}
-            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
-              {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
-            </Button>
-          {/if}
-        </div>
+        {#if envShown}
+          {@const group = groups.byRepo.get(target.name)}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="services" />{/if}
+        {/if}
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
           {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="links" />{/if}
@@ -431,15 +432,15 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {#if !repos.repos.some((target) => target.self)}
       {#if storeShown}
         <div class="os-repo">
-          <div class="ws-env-repo" title="This folder: the change's OpenSpec files">
+          <div class="os-repo-head" title="This folder: the change's OpenSpec files">
             <span class="ws-env-repo-name">this folder</span>
-            {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="services" />{/if}
             {#if env.env}
               <span class="ws-env-repo-actions">
                 <IconButton quiet icon="file-text" label="Runbook of this folder" onclick={() => env.openRepoRunbook(repos!.store.repo ?? 'this folder', null)} />
               </span>
             {/if}
           </div>
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="services" />{/if}
           {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="links" />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
@@ -529,13 +530,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
   .os-repos .ws-env-head { min-width: 0; }
-  .os-repo :global(.ws-env-repo) { flex-wrap: nowrap; }
-  .os-repo :global(.ws-env-repo > .os-svc-inline) { flex: 1 1 auto; min-width: 0; margin-left: 6px; font-weight: 400; color: var(--muted); }
-  .os-repo :global(.ws-env-repo > .ws-env-repo-actions) { margin-left: auto; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
-  .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
-  .os-repo-state { min-width: 0; overflow-wrap: anywhere; }
+  /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. */
+  .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+  .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
+  /* Remove is destructive and its neighbours are used all the time: a wider gap keeps a slip of the hand harmless. */
+  .os-repo-head :global(.os-repo-remove) { margin-left: 8px; }
+  .os-repo-state { min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
   .os-repo-state.ok { color: var(--ok); }
+  /* Services and links sit one step in from the repo's own line, so they read as its parts, not as more repos. */
+  .os-repo :global(.os-repo-env) { padding-left: 10px; }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
   .os-envtabs { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; flex: none; margin-left: 6px; }
