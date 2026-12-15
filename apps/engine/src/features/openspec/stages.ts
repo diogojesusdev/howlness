@@ -677,6 +677,18 @@ export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
 }
 
 /** A session that ended its turn well: not working, not waiting for the user, not failed or stopped. */
+/**
+ * The one check the CHECKS strip offers when both code checks exist: the fixer writes the code the verdict then reads, so
+ * quality runs first and the review second, as one operation. It is a grouping of two stages, not a stage of its own.
+ */
+export const MERGED_CHECK = 'Code review & quality';
+
+/** The two stage names the merged check runs, quality first; null when the folder has not got both. */
+export function mergedCheckStages(stages: StageDef[] = STAGES): [string, string] | null {
+  const names = new Set(stages.filter((stage) => stage.check).map((stage) => stage.name));
+  return names.has('Code quality') && names.has('Code review') ? ['Code quality', 'Code review'] : null;
+}
+
 export const stageFinished = (session: SessionSummary): boolean => {
   const kind = stateKind(session);
   return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
@@ -687,7 +699,9 @@ export const stageFinished = (session: SessionSummary): boolean => {
  * checks, when one of them can; otherwise it carries the first reason that one waits.
  */
 export function nextOf(raw: { name: string; text: string; checks?: string[] }, actions: StageAction[]): StageNext {
-  const named = raw.checks ?? [raw.name];
+  // A check made of several stages is offered by its own name, but can start when one of its stages can.
+  const pair = mergedCheckStages();
+  const named = (raw.checks ?? [raw.name]).flatMap((name) => (name === MERGED_CHECK && pair ? [...pair] : [name]));
   const own = actions.filter((action) => named.includes(action.name));
   const enabled = own.some((action) => action.enabled);
   return {

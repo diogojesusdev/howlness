@@ -24,6 +24,8 @@ let created: CreateInput[];
 let state: OpenSpecState;
 let runner: StageRunner;
 let code: CodeReading[];
+/** What the runner asked the archive to do, as `[sessionId, archived]`. */
+let archived: [string, boolean][];
 
 const NOW = '2026-12-08T12:00:00.000Z';
 
@@ -56,15 +58,23 @@ beforeEach(() => {
       return { record: {} as never, summary: made };
     },
   };
+  archived = [];
   runner = new StageRunner({
     sessions: fake as unknown as RunnerDeps['sessions'],
     state,
+    // The rail's own reversible archive, as the engine passes it.
+    archive: (id, archived_) => {
+      const target = sessions.find((session) => session.id === id);
+      if (target) target.archivedAt = archived_ ? NOW : undefined;
+      archived.push([id, archived_]);
+    },
     settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
     skills: () => [],
     branch: async () => 'main',
     codeChanges: async () => code,
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
+    checksFolder: (scopeId, change) => path.join(stateDir, 'checks', scopeId, `${change}.json`),
   });
 });
 
@@ -106,8 +116,8 @@ describe('the openspec_status digest', () => {
     expect(text).toMatch(/review\.md: APPROVE_WITH_CHANGES, changes applied: yes \(passes: Apply is allowed\)/);
     expect(text).toContain('Stages running: Apply (waits for the user)');
     expect(text).toMatch(/Stages that can start: .*Code review/);
-    expect(text).toContain('- Code review: OUT OF DATE (the code changed 2026-12-08 11:00, after the run at 2026-12-08 10:00)');
-    expect(text).toContain('- Code quality: never run');
+    // One check for both code stages: the later of their runs is the operation's code state.
+    expect(text).toContain('- Code review & quality: OUT OF DATE (the code changed 2026-12-08 11:00, after the run at 2026-12-08 10:00)');
     expect(text).toMatch(/Open tasks \(4\): /);
     expect(text).toContain('Sessions (3), 1 waiting for the user:');
     expect(text).toContain('- `orch` · change master · "orch" · idle · updated 2026-12-08 10:00 · this is you');
@@ -377,6 +387,55 @@ describe('the change master', () => {
 });
 
 describe('running checks', () => {
+  it('runs the merged check as one operation: quality first, then the review, and one code state', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review & quality'] });
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
+    expect(result.queued).toEqual(['Code review']);
+    // The fixer wrote code while it ran: that belongs to the operation, not to the code it is judged against.
+    code = [{ name: 'store', changedAt: NOW, what: null, error: null }];
+    // The host marks the session idle before it reports the turn as finished.
+    sessions.find((session) => session.id === result.started[0]!.id)!.state = 'idle';
+    const next = await runner.checkFinished(result.started[0]!.id, true);
+    expect(next?.started?.openspec?.stage).toBe('Code review');
+    const running = await runner.checks(scope, root, schema(), 'harden-auth');
+    expect(running.checks[0]).toMatchObject({ stagesDone: 1, running: { sessionId: next!.started!.id } });
+    sessions.find((session) => session.id === next!.started!.id)!.state = 'idle';
+    await runner.checkFinished(next!.started!.id, true);
+    const operations = runner.operationsOf(scope.id, 'harden-auth');
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ stages: ['Code quality', 'Code review'], done: ['Code quality', 'Code review'] });
+    expect(operations[0]!.endedAt).toBeTruthy();
+    // The operation's end is the code state: the fixer's own edit inside it does not make it stale.
+    expect((await runner.checks(scope, root, schema(), 'harden-auth')).checks[0]?.run.kind).toBe('fresh');
+    code = [];
+  });
+
+  it('does not start the second half when the first fails or is stopped', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review & quality'] });
+    sessions.find((session) => session.id === result.started[0]!.id)!.state = 'error';
+    const next = await runner.checkFinished(result.started[0]!.id, false);
+    expect(next).toMatchObject({ started: null, dropped: ['Code review'] });
+    const operations = runner.operationsOf(scope.id, 'harden-auth');
+    expect(operations[0]?.endedAt).toBeTruthy();
+    expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual([]);
+  });
+
+  it('puts the previous operation away when a new run starts, never a running or another change\'s session', async () => {
+    const old = [
+      summary({ id: 'old-quality', openspec: { change: 'harden-auth', stage: 'Code quality' }, lastTurnEndedAt: '2026-12-08T10:00:00Z' }),
+      summary({ id: 'old-review', openspec: { change: 'harden-auth', stage: 'Code review' }, lastTurnEndedAt: '2026-12-08T10:05:00Z' }),
+      summary({ id: 'still-running', openspec: { change: 'harden-auth', stage: 'Code review' }, state: 'running' }),
+      summary({ id: 'other-change', openspec: { change: 'add-dark-mode', stage: 'Code review' }, lastTurnEndedAt: '2026-12-08T10:00:00Z' }),
+      summary({ id: 'plain', openspec: null, lastTurnEndedAt: '2026-12-08T10:00:00Z' }),
+    ];
+    sessions.push(...old);
+    await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review & quality'] });
+    expect(archived).toEqual([['old-quality', true], ['old-review', true]]);
+    // Reversible, and the transcript stays: the archived sessions keep their record.
+    expect(old[0]!.archivedAt).toBe(NOW);
+    expect(old[2]!.archivedAt).toBeUndefined();
+  });
+
   it('starts only the first picked check, queues the rest, and refuses names that are not checks', async () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code quality', 'Code review', 'Apply'] });
     expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code review']);
@@ -388,8 +447,8 @@ describe('running checks', () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(report.queued).toEqual(['Code quality']);
-    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['Code review', false], ['Code quality', false]]);
-    expect(report.checks.find((check) => check.name === 'Code quality')?.waitText).toMatch(/queued/);
+    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['Code review & quality', false]]);
+    expect(report.checks[0]?.waitText).toMatch(/running|queued/);
     await expect(runner.start(scope, root, schema(), 'harden-auth', 'Code quality')).rejects.toThrow(/already queued/);
     sessions.forEach((session) => { session.state = 'idle'; });
     await runner.checkFinished(result.started[0]!.id, false);
@@ -425,7 +484,7 @@ describe('running checks', () => {
     state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'Code review'] });
-    expect(report.checks.map((check) => check.run.kind)).toEqual(['never', 'never']);
+    expect(report.checks.map((check) => check.run.kind)).toEqual(['never']);
     expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
   });
 });

@@ -189,9 +189,11 @@ describe('StageRunner.preview and detail', () => {
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
     fs.writeFileSync(path.join(dir, 'verify.md'), '# Verify\n\nAll good.\n');
     const next = async () => (await runner.detail(scope, root, schema(), 'harden-auth')).next;
-    expect(await next()).toMatchObject({ name: 'Code review', text: 'Run code checks', enabled: true, checks: ['Code review', 'Code quality'] });
+    // The two code checks are one operation: Next offers it once, by its own name.
+    expect(await next()).toMatchObject({ name: 'Code review & quality', text: 'Run Code review & quality', enabled: true, checks: ['Code review & quality'] });
     sessions.push(tagged('r', 'Code review', 'idle'), tagged('q', 'Code quality', 'running'));
-    expect(await next()).toMatchObject({ name: 'Code quality', text: 'Run Code quality', enabled: false });
+    // While a half runs the pair cannot start again: Next still offers it, disabled.
+    expect(await next()).toMatchObject({ name: 'Code review & quality', enabled: false });
     sessions[1]!.state = 'idle';
     expect(await next()).toMatchObject({ name: 'Sync', text: 'Sync the specs', enabled: true });
     expect((await next())?.checks).toBeUndefined();

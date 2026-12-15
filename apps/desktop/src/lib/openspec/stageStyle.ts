@@ -11,6 +11,8 @@ const ICONS: Record<string, string> = {
   'Open PR': '🔀',
   'Code review': '🔍',
   'Code quality': '✨',
+  /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the fixer, then the verdict. */
+  'Code review & quality': '🔍✨',
   SonarQube: '📡',
   'Local env': '🧪',
 };

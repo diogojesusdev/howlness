@@ -159,23 +159,24 @@ describe('OpenSpec orchestration (engine)', () => {
   it('reports a finished Code review as fresh, then stale once the code is committed again', async () => {
     const fresh = await harness.waitFor(async () => {
       const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-      const review = report.checks.find((check) => check.name === 'Code review');
+      // One row for both code stages: a review that ran on its own is the unit, until a merged run records one.
+      const review = report.checks.find((check) => !!check.stages);
       return review?.run.kind === 'fresh' && !review.running ? report : null;
     }, 60_000);
     expect(fresh.code[0]).toMatchObject({ changedAt: '2026-01-01T00:00:00.000Z', error: null });
-    expect(fresh.checks.find((check) => check.name === 'Code quality')?.run.kind).toBe('never');
+    expect(fresh.checks.find((check) => !!check.stages)?.stagesDone).toBe(1);
 
     // Ticking a task is not code: it stays fresh.
     fs.appendFileSync(path.join(store, 'openspec/changes/harden-auth/tasks.md'), '- [ ] 9.9 later\n');
     const ticked = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    expect(ticked.checks.find((check) => check.name === 'Code review')?.run.kind).toBe('fresh');
+    expect(ticked.checks.find((check) => !!check.stages)?.run.kind).toBe('fresh');
 
     fs.writeFileSync(path.join(store, 'src', 'auth.ts'), 'export const login = () => false;\n');
     const seconds = Math.floor(Date.now() / 1000) + 60;
     git(['add', 'src'], `@${seconds} +0000`);
     git(['commit', '-q', '-m', 'fix'], `@${seconds} +0000`);
     const stale = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
-    const review = stale.checks.find((check) => check.name === 'Code review')!;
+    const review = stale.checks.find((check) => !!check.stages)!;
     expect(review.run.kind).toBe('stale');
     expect(review.run.kind === 'stale' && Date.parse(review.run.changedAt)).toBe(seconds * 1000);
     expect(stale.code[0]!.what).toMatch(/^commit /);

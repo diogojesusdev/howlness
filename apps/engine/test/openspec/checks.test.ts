@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
 import {
   actionRunState,
+  MERGED_CHECK,
+  supersededSessions,
   CHANGE_SLACK_MS,
   CODE_CHECKS,
   checkNames,
@@ -94,25 +96,81 @@ describe('lastFinishedRuns', () => {
 });
 
 describe('checkStates', () => {
+  const pair = ['Code quality', 'Code review'];
+  const iso = (ms: number) => new Date(ms).toISOString();
+
   it('is empty until there is code to check, and once the change is archived', () => {
     expect(checkStates({ ...applying, step: 2 }, [])).toEqual([]);
     expect(checkStates({ ...applying, allDone: true, step: 5 }, [])).toEqual([]);
     expect(checkStates(null, [])).toEqual([]);
   });
 
-  it('reports each check in the saved order with its run state, enabled flag and running session', () => {
+  it('offers one check for both code stages, quality first', () => {
+    const checks = checkStates(applying, []);
+    expect(checks.map((check) => check.name)).toEqual([MERGED_CHECK]);
+    expect(checks[0]).toMatchObject({ name: 'Code review & quality', icon: '🔍✨', stages: pair, stagesDone: 0, run: { kind: 'never' }, enabled: true, running: null });
+  });
+
+  it('is one operation: what the fixer changed inside it does not make its review stale', () => {
+    const operation = { id: 'op', startedAt: iso(T0), endedAt: iso(T0 + 120_000), stages: pair, done: [...pair] };
     const sessions = [
-      session('cr', 'Code review', 'idle', T0),
-      session('cq', 'Code quality', 'running', T0 + 1000),
+      session('cq', 'Code quality', 'idle', T0 + 100_000, { lastTurnEndedAt: iso(T0 + 100_000) }),
+      session('cr', 'Code review', 'idle', T0 + 120_000, { lastTurnEndedAt: iso(T0 + 120_000) }),
     ];
-    const checks = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 30_000 }], ['Code quality', 'Nope']);
-    expect(checks.map((check) => check.name)).toEqual(['Code quality', 'Code review']);
-    const [quality, review] = checks;
-    expect(quality).toMatchObject({ run: { kind: 'never' }, enabled: false, waitText: 'Code quality is already running', running: { sessionId: 'cq', state: 'running' }, icon: '✨' });
-    expect(review).toMatchObject({ run: { kind: 'stale', sessionId: 'cr' }, enabled: false, waitText: 'waits until Code quality finishes: the checks run one at a time', running: null, icon: '🔍' });
-    // Nothing can start while another check runs: they never run side by side.
-    expect(checksToRun(checks)).toEqual([]);
-    expect(checksToRun(checkStates(applying, [session('cr', 'Code review', 'idle', T0)], [])).map((check) => check.name)).toEqual(['Code quality']);
+    // The fixer wrote code at T0+60s, inside the operation: the pair stays fresh and the review's session is the result.
+    const inside = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [operation]);
+    expect(inside).toHaveLength(1);
+    expect(inside[0]!.run).toMatchObject({ kind: 'fresh', sessionId: 'cr' });
+    expect(inside[0]!.stagesDone).toBe(2);
+    // A code change after the operation finished marks the whole check out of date.
+    const later = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 180_000 }], [], CODE_CHECKS, STAGES, [], [operation]);
+    expect(later[0]!.run).toMatchObject({ kind: 'stale', sources: ['repo'], sessionId: 'cr' });
+  });
+
+  it('falls back to the later of two separate runs when the change has no operation record', () => {
+    const sessions = [
+      session('cq', 'Code quality', 'idle', T0, { lastTurnEndedAt: iso(T0) }),
+      session('cr', 'Code review', 'idle', T0 + 10_000, { lastTurnEndedAt: iso(T0 + 10_000) }),
+    ];
+    const checks = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 5000 }]);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]!.run).toMatchObject({ kind: 'fresh', sessionId: 'cr' });
+    expect(checks[0]!.stagesDone).toBe(2);
+  });
+
+  it('shows the half that is running, counts the halves of the operation and cannot start again', () => {
+    const operation = { id: 'op', startedAt: iso(T0), endedAt: null, stages: pair, done: ['Code quality'] };
+    const [row] = checkStates(applying, [session('cr', 'Code review', 'running', T0 + 10_000)], [], [], CODE_CHECKS, STAGES, [], [operation]);
+    expect(row).toMatchObject({ enabled: false, stagesDone: 1, running: { sessionId: 'cr', state: 'running' } });
+    expect(row!.waitText).toContain('running');
+    // Waiting for the user counts as running, so the strip says so instead of starting another one.
+    const [waiting] = checkStates(applying, [session('cq', 'Code quality', 'needs', T0)]);
+    expect(waiting).toMatchObject({ enabled: false, running: { sessionId: 'cq', state: 'needs' } });
+  });
+
+  it('keeps a custom check stage as its own row beside the merged one', () => {
+    const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
+    const checks = checkStates(applying, [session('sq1', 'SonarQube', 'idle', T0, { lastTurnEndedAt: iso(T0) })], [], [], checkNames(stages), stages);
+    expect(checks.map((check) => check.name)).toEqual([MERGED_CHECK, 'SonarQube']);
+    expect(checks[1]).toMatchObject({ run: { kind: 'fresh', sessionId: 'sq1' } });
+  });
+});
+
+describe('supersededSessions', () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it('takes the finished sessions of the same change and stages, never a running or waiting one, another change or a plain session', () => {
+    const sessions = [
+      session('old-review', 'Code review', 'idle', T0),
+      session('old-quality', 'Code quality', 'idle', T0),
+      session('running', 'Code review', 'running', T0),
+      session('needs', 'Code quality', 'needs', T0),
+      session('other-change', 'Code review', 'idle', T0, { openspec: { change: 'other', stage: 'Code review' } }),
+      session('plain', null, 'idle', T0, { openspec: undefined }),
+      session('already', 'Code review', 'idle', T0, { archivedAt: iso(T0), lastTurnEndedAt: iso(T0) }),
+    ];
+    expect(supersededSessions(sessions, 'c', ['Code quality', 'Code review'])).toEqual(['old-review', 'old-quality']);
+    expect(supersededSessions(sessions, 'c', ['Code review'])).toEqual(['old-review']);
   });
 });
 

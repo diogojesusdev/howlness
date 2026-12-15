@@ -23,7 +23,7 @@ import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
 import { pairRenames } from './rename.js';
-import { checkNames, checkStates, orderChecks, readCodeChange } from './checks.js';
+import { checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
@@ -82,6 +82,8 @@ export interface RunnerDeps {
   envFolder?: (scopeId: string, change: string) => string;
   /** Where Code review writes one review file per repo: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
   reviewFolder?: (scopeId: string, change: string) => string;
+  /** Where the merged check's runs are recorded (default: `<dataDir>/openspec/checks/<scope>/<change>.json`). */
+  checksFolder?: (scopeId: string, change: string) => string;
   /** When the code of a change last changed, per place (default: the target repos, else git in the scope's folder). */
   codeChanges?: (scope: Scope, root: string) => Promise<CodeReading[]>;
   /**
@@ -110,7 +112,13 @@ interface QueuedChecks {
   root: string;
   change: string;
   rest: string[];
+  /** The run of the merged check these stages belong to, so its record knows when the last half finishes. */
+  operation?: string;
 }
+
+/** `<dataDir>/openspec/checks/<scope>/<change>.json`: the runs of the merged check, oldest first. */
+const defaultOperationsFile = (scopeId: string, change: string) =>
+  path.join(paths.root(), 'openspec', 'checks', scopeId, `${change}.json`);
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_NOTES = 20_000;
@@ -143,6 +151,8 @@ export class StageRunner {
   #deps: RunnerDeps;
   /** Check runs, by the session of the check that runs now (in memory: an engine restart drops them). */
   #checkQueue = new Map<string, QueuedChecks>();
+  /** The merged check's operations by `<scope>|<change>`, as last read or written (the file is the durable copy). */
+  #operations = new Map<string, CheckOperation[]>();
   #leads = new LeadLocks();
 
   constructor(deps: RunnerDeps) {
@@ -535,7 +545,7 @@ export class StageRunner {
     const queued = this.queuedChecks(scope.id, files.name);
     return {
       change: files.name,
-      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages, queued),
+      checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages, queued, this.operationsOf(scope.id, files.name)),
       order: orderChecks(saved.checkOrder, names),
       code: code.map((place) => ({ name: place.name, changedAt: place.changedAt, what: place.what, error: place.error })),
       queued,
@@ -545,6 +555,68 @@ export class StageRunner {
   /** Checks that wait for the one before them, in start order. */
   queuedChecks(scopeId: string, change: string): string[] {
     return [...this.#checkQueue.values()].filter((entry) => entry.scope.id === scopeId && entry.change === change).flatMap((entry) => entry.rest);
+  }
+
+  /** The merged check's operations of a change, oldest first: read from its file once, kept in step from then on. */
+  operationsOf(scopeId: string, change: string): CheckOperation[] {
+    const key = `${scopeId}|${change}`;
+    const known = this.#operations.get(key);
+    if (known) return known;
+    let read: CheckOperation[] = [];
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.#operationsFile(scopeId, change), 'utf8')) as { operations?: CheckOperation[] };
+      if (Array.isArray(raw.operations)) read = raw.operations.filter((item) => !!item && typeof item.id === 'string');
+    } catch {
+      read = [];
+    }
+    this.#operations.set(key, read);
+    return read;
+  }
+
+  #writeOperations(scopeId: string, change: string, operations: CheckOperation[]): void {
+    this.#operations.set(`${scopeId}|${change}`, operations);
+    const file = this.#operationsFile(scopeId, change);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ operations }, null, 2));
+    } catch {
+      // A read-only data folder must not stop a check from running: the record is a convenience for the strip.
+    }
+  }
+
+  #operationsFile(scopeId: string, change: string): string {
+    return (this.#deps.checksFolder ?? defaultOperationsFile)(scopeId, change);
+  }
+
+  /** Appends a started operation (bounded, so a long-lived change does not grow without end). */
+  #openOperation(scopeId: string, change: string, stages: string[]): CheckOperation {
+    const operation: CheckOperation = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, startedAt: new Date().toISOString(), endedAt: null, stages, done: [] };
+    const kept = [...this.operationsOf(scopeId, change), operation].slice(-20);
+    this.#writeOperations(scopeId, change, kept);
+    return operation;
+  }
+
+  /** Marks one half of an operation done; the last half ends it, which is the code state its review is judged against. */
+  #advanceOperation(scopeId: string, change: string, id: string, stage: string): void {
+    const operations = this.operationsOf(scopeId, change);
+    const current = operations.find((item) => item.id === id);
+    if (!current) return;
+    current.done = current.done.includes(stage) ? current.done : [...current.done, stage];
+    if (current.stages.every((name) => current.done.includes(name))) current.endedAt = new Date().toISOString();
+    this.#writeOperations(scopeId, change, operations);
+  }
+
+  /**
+   * Puts this change's finished check sessions of `stages` away before a new run starts: the rail keeps one operation per
+   * change, not one session per run. A session that is running or waiting for the user is left alone (the strip queues
+   * behind it). Reversible: the same archived kind the rail's Archive uses, transcript kept.
+   */
+  #archiveSuperseded(scopeId: string, change: string, stages: string[]): string[] {
+    if (!this.#deps.archive) return [];
+    const sessions = this.#deps.sessions.summaries().filter((session) => session.scopeId === scopeId);
+    const ids = supersededSessions(sessions, change, stages);
+    for (const id of ids) this.#deps.archive(id, true);
+    return ids;
   }
 
   /** Starts the first of `names` that can start; the rest of them stay in `rest`. */
@@ -573,15 +645,26 @@ export class StageRunner {
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
     const checks = checkNames(this.#deps.state.stages(scope.id));
-    for (const name of wanted) if (!checks.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
-    const names = orderChecks(this.#deps.state.get(scope.id).checkOrder, checks).filter((name) => wanted.includes(name));
+    const pair = mergedPair(this.#deps.state.stages(scope.id));
+    // The strip offers the merged check; the engine runs it as its two stages, quality first.
+    const merged = !!pair && wanted.includes(MERGED_CHECK);
+    for (const name of wanted) {
+      if (name === MERGED_CHECK && pair) continue;
+      if (!checks.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
+    }
+    const names = merged
+      ? [...pair!]
+      : orderChecks(this.#deps.state.get(scope.id).checkOrder, checks).filter((name) => wanted.includes(name));
     if (!names.length) {
       if (!result.refused.length) throw fail('Pick at least one check');
       return result;
     }
+    // A new run supersedes the change's finished check sessions (both halves of the previous operation).
+    this.#archiveSuperseded(scope.id, files.name, names);
+    const operation = merged ? this.#openOperation(scope.id, files.name, [...pair!]) : null;
     const first = await this.#startFirst(scope, root, files.name, names, result);
     if (first && first.rest.length) {
-      this.#checkQueue.set(first.session.id, { scope, root, change: files.name, rest: first.rest });
+      this.#checkQueue.set(first.session.id, { scope, root, change: files.name, rest: first.rest, ...(operation ? { operation: operation.id } : {}) });
       result.queued = first.rest;
     }
     return result;
@@ -596,11 +679,37 @@ export class StageRunner {
     const entry = this.#checkQueue.get(sessionId);
     if (!entry) return null;
     this.#checkQueue.delete(sessionId);
-    if (!ok) return { scopeId: entry.scope.id, change: entry.change, started: null, dropped: entry.rest };
+    // The half that just ended advances its operation: the first half finishing is what starts the second, and the last
+    // one ends the operation, whose end is the code state its review is judged against.
+    const endedStage = this.summaryOf(sessionId)?.openspec?.stage;
+    if (entry.operation && endedStage) this.#advanceOperation(entry.scope.id, entry.change, entry.operation, endedStage);
+    if (!ok) {
+      // The first half failing or being stopped ends the operation: the second half never starts.
+      if (entry.operation) this.#closeOperation(entry.scope.id, entry.change, entry.operation);
+      return { scopeId: entry.scope.id, change: entry.change, started: null, dropped: entry.rest };
+    }
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
     const next = await this.#startFirst(entry.scope, entry.root, entry.change, entry.rest, result);
     if (next && next.rest.length) this.#checkQueue.set(next.session.id, { ...entry, rest: next.rest });
+    else if (next && entry.operation) {
+      // The last half of an operation: keep its entry so its own end can close the operation.
+      this.#checkQueue.set(next.session.id, { ...entry, rest: [], operation: entry.operation });
+    } else if (entry.operation && !next) this.#closeOperation(entry.scope.id, entry.change, entry.operation);
     return { scopeId: entry.scope.id, change: entry.change, started: next?.session ?? null, dropped: next ? [] : result.refused.map((item) => item.name) };
+  }
+
+  /** A session's record, for the stage of the check half that just ended. */
+  private summaryOf(sessionId: string): SessionSummary | null {
+    return this.#deps.sessions.summaries().find((session) => session.id === sessionId) ?? null;
+  }
+
+  /** Ends an operation whose last half could not start at all (the rest was refused): it is over either way. */
+  #closeOperation(scopeId: string, change: string, id: string): void {
+    const operations = this.operationsOf(scopeId, change);
+    const current = operations.find((item) => item.id === id);
+    if (!current || current.endedAt) return;
+    current.endedAt = new Date().toISOString();
+    this.#writeOperations(scopeId, change, operations);
   }
 
   /**

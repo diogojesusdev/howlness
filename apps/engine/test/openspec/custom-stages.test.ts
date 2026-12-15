@@ -120,8 +120,9 @@ describe('custom check stages in the Checks strip', () => {
     expect(names).toEqual(['Code review', 'Code quality', 'SonarQube']);
     const finished = session('sq1', 'SonarQube', 'idle');
     const checks = checkStates(at(3), [finished], [], [], names, stages);
-    expect(checks.map((check) => check.name)).toEqual(names);
-    expect(checks[2]).toMatchObject({ name: 'SonarQube', icon: '📡', enabled: true, run: { kind: 'fresh', sessionId: 'sq1' }, running: null });
+    // The two built-in code checks are one row now; a custom check stage keeps its own.
+    expect(checks.map((check) => check.name)).toEqual(['Code review & quality', 'SonarQube']);
+    expect(checks[1]).toMatchObject({ name: 'SonarQube', icon: '📡', enabled: true, run: { kind: 'fresh', sessionId: 'sq1' }, running: null });
     const stale = checkStates(at(3), [finished], [{ name: 'repo', changedAt: T0 + 60_000 }], ['SonarQube'], names, stages);
     expect(stale[0]).toMatchObject({ name: 'SonarQube', run: { kind: 'stale', sources: ['repo'] } });
   });
@@ -129,7 +130,7 @@ describe('custom check stages in the Checks strip', () => {
   it('wait like the other checks when they cannot start', () => {
     const names = checkNames(stages);
     const checks = checkStates(at(3), [session('sq1', 'SonarQube', 'running')], [], [], names, stages);
-    expect(checks[2]).toMatchObject({ enabled: false, waitText: 'SonarQube is already running', running: { sessionId: 'sq1', state: 'running' } });
+    expect(checks[1]).toMatchObject({ enabled: false, waitText: 'SonarQube is already running', running: { sessionId: 'sq1', state: 'running' } });
   });
 });
 

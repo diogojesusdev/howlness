@@ -110,15 +110,16 @@ const lastSession = (check: CheckState) => (check.run.kind !== 'never' ? check.r
 
 function tooltip(check: CheckState): string {
   const run = check.run;
+  const pair = check.stages ? `Runs ${check.stages.join(', then ')} as one operation: what the fixer changes inside it does not make the review out of date.\n` : '';
   const places = report?.code.map((place) => place.name).join(', ') ?? '';
   const head = run.kind === 'never'
     ? 'Never run for this change'
     : run.kind === 'fresh'
       ? `Up to date: nothing changed outside openspec/${places ? ` in ${places}` : ''} since the run at ${new Date(run.at).toLocaleString()}`
       : `Out of date: ${run.sources.length ? `${run.sources.join(', ')} changed` : 'changed'} after the last run at ${new Date(run.at).toLocaleString()} (the code changed ${new Date(run.changedAt).toLocaleString()})`;
-  if (check.running) return `${check.name}: ${check.running.state === 'needs' ? 'it waits for you' : 'a session is working on it'}. Click to open its session`;
-  if (!check.enabled) return `${check.name}: ${check.waitText ?? 'not available yet'}`;
-  return `${check.name}: tick it to run it again in a new session, apart from the one that wrote the code\n${head}`;
+  if (check.running) return `${pair}${check.name}: ${check.running.state === 'needs' ? 'it waits for you' : 'a session is working on it'}. Click to open its session`;
+  if (!check.enabled) return `${pair}${check.name}: ${check.waitText ?? 'not available yet'}`;
+  return `${pair}${check.name}: tick it to run it again in a new session, apart from the one that wrote the code\n${head}`;
 }
 
 function toggle(check: CheckState) {
@@ -195,6 +196,10 @@ async function run() {
                 <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
               {/if}
               <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
+              {#if check.stages}
+                <!-- One check, two stages: how far into the pair this run is (quality first, then the review). -->
+                <span class="ws-check-steps" title={`${check.stages.map((stage, index) => `${index < (check.stagesDone ?? 0) ? '✓' : '·'} ${stage}`).join('\n')}\n\nOne operation: quality first, then the review, so the verdict reads the code the fixer left.`}>{check.stagesDone ?? 0}/{check.stages.length}</span>
+              {/if}
             </button>
             {#if check.running}
               {#if check.running.state === 'needs'}

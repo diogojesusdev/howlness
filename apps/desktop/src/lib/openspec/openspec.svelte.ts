@@ -67,9 +67,11 @@ export async function startNext(scopeId: string, detail: ChangeDetail): Promise<
     await startStage(scopeId, detail.id, next.name);
     return;
   }
+  // A check may have no stage button of its own (the merged Code quality + Code review run): it can start when the
+  // engine says so, which is what its check row is.
   const names = next.checks.filter((name) => {
     const action = detail.actions.find((item) => item.name === name);
-    return !!action?.enabled && !action.running;
+    return action ? action.enabled && !action.running : true;
   });
   const result = await runChecks(scopeId, detail.id, names);
   for (const session of result.started) store.upsertSession(session);

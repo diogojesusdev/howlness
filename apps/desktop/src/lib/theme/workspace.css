@@ -86,6 +86,8 @@
 .ws-action-bubble.run-stale .ws-run-badge { color: #ffc766; }
 .ws-action-bubble.run-never { border-style: dotted; }
 .ws-action-bubble.run-never .ws-run-badge { color: var(--faint); }
+/* The merged check's two stages: a quiet 1/2 in the bubble, its order on hover. */
+.ws-check-steps { margin-left: 6px; font: 10.5px var(--mono); color: var(--faint); }
 .ws-action-bubble:disabled .ws-run-badge { opacity: .6; }
 .ws-action-bubble:disabled, .ws-action-bubble:disabled:hover, .ws-action-bubble:disabled[aria-pressed="true"] { opacity: .38; cursor: not-allowed; border-color: rgba(214, 196, 172, 0.24); background: rgba(214, 196, 172, 0.04); color: var(--faint); }
 .ws-tool-bubble { border-style: dashed; border-color: rgba(224, 184, 101, 0.5); color: var(--accent); }

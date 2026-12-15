@@ -431,16 +431,16 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
     sessions = [tagged('review', 'Code review', '2026-03-01T00:00:00Z')];
     const report = await runner.checks(storeScope, store, readSchema(store), 'harden-auth');
     expect(report.code.map((place) => place.name)).toEqual(['fixture-app', 'other-app']);
-    const review = report.checks.find((check) => check.name === 'Code review')!;
+    // One row for both code stages; the review's run is the code state it is judged against.
+    const review = report.checks.find((check) => !!check.stages)!;
     expect(review.run).toMatchObject({ kind: 'stale', sources: ['other-app'] });
-    expect(report.checks.find((check) => check.name === 'Code quality')!.run.kind).toBe('never');
     // A commit in the other worktree after a fresh run makes it stale again, from that repo.
     sessions = [tagged('review', 'Code review', '2026-07-01T00:00:00Z')];
-    expect((await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => check.name === 'Code review')!.run.kind).toBe('fresh');
+    expect((await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => !!check.stages)!.run.kind).toBe('fresh');
     const worktree = path.join(worktrees, scopeIdOfTarget({ kind: 'folder', path: app }), 'openspec-harden-auth');
     fs.writeFileSync(path.join(worktree, 'src', 'index.ts'), 'export const a = 2;\n');
     git(worktree, ['commit', '-q', '-am', 'change'], '2026-08-01T00:00:00Z');
-    const later = (await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => check.name === 'Code review')!;
+    const later = (await runner.checks(storeScope, store, readSchema(store), 'harden-auth')).checks.find((check) => !!check.stages)!;
     expect(later.run).toMatchObject({ kind: 'stale', sources: ['fixture-app'] });
   });
 

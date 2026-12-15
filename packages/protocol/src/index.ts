@@ -454,6 +454,13 @@ export interface CheckState {
   name: string;
   icon: string | null;
   run: CheckRun;
+  /**
+   * A check made of several stages (the merged Code quality + Code review run): the stage names it runs, in order. Absent
+   * for a check that is one stage.
+   */
+  stages?: string[];
+  /** How many of `stages` have finished in its current or last run. */
+  stagesDone?: number;
   enabled: boolean;
   /** Why it cannot start now, or null. */
   waitText: string | null;

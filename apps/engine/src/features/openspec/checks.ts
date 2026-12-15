@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, clashText, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+import { actionClashes, actionEnabled, actionWaitText, clashText, MERGED_CHECK, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+export { MERGED_CHECK };
 
 /**
  * The code checks of a change (the stages flagged `check`: Code review and
@@ -26,6 +27,61 @@ const GIT_TIMEOUT_MS = 15_000;
 /** The check names, in stage order. */
 export const checkNames = (stages: StageDef[] = visibleStages()): string[] => stages.filter((stage) => stage.check).map((stage) => stage.name);
 export const CODE_CHECKS: string[] = checkNames();
+
+/** The pair the merged check runs (quality first), or null when the folder has not got both code checks. */
+export const mergedPair = (stages: StageDef[] = visibleStages()): [string, string] | null => mergedCheckStages(stages);
+
+/**
+ * One run of the merged check: the two stages it started, in order, and when it ended. Its code state is the moment it
+ * ends: what the fixer changed inside it never makes its own review out of date, and only a later code change does.
+ */
+export interface CheckOperation {
+  id: string;
+  startedAt: string;
+  endedAt: string | null;
+  /** The stages of the pair, quality first. */
+  stages: string[];
+  /** The stages that have finished so far. */
+  done: string[];
+}
+
+/**
+ * How the merged check stands: `never` before its first run, `fresh` once an operation ended and nothing changed
+ * after it, `stale` when the code changed after the operation finished (with the places). Without an operation record
+ * (a change whose two stages ran separately before the merge) the later of their two last runs is the unit.
+ */
+export function mergedRun(
+  pair: [string, string],
+  operation: CheckOperation | null,
+  last: Map<string, { at: number; sessionId: string }>,
+  codeChanges: CodeChangeAt[] = [],
+): CheckRun {
+  const ended = operation?.endedAt ? Date.parse(operation.endedAt) : 0;
+  const first = last.get(pair[0]);
+  const second = last.get(pair[1]);
+  // The verdict is the review's: it reads the code the fixer left, so its session (and its document) is the result.
+  const sessionId = ended ? (second?.sessionId ?? first?.sessionId ?? '') : (second?.sessionId ?? first?.sessionId ?? '');
+  const at = ended || Math.max(first?.at ?? 0, second?.at ?? 0);
+  if (!at) return { kind: 'never' };
+  const iso = new Date(at).toISOString();
+  const later = codeChanges.filter((change) => change.changedAt > at + CHANGE_SLACK_MS);
+  if (!later.length) return { kind: 'fresh', at: iso, sessionId };
+  const newest = Math.max(...later.map((change) => change.changedAt));
+  return { kind: 'stale', at: iso, sessionId, changedAt: new Date(newest).toISOString(), sources: later.map((change) => change.name) };
+}
+
+/**
+ * The finished sessions a new run of these checks supersedes: same change, one of those stages, not archived already.
+ * A session that is running or waiting for the user is left alone (the strip queues behind it and says so).
+ */
+export function supersededSessions(sessions: SessionSummary[], change: string, stages: string[]): string[] {
+  return sessions
+    .filter((session) => !session.archivedAt
+      && session.openspec?.change === change
+      && stages.includes(session.openspec?.stage ?? '')
+      && session.state !== 'running' && session.state !== 'needs')
+    .map((session) => session.id);
+}
 
 /** When one place the code lives last changed (ms since the epoch). */
 export interface CodeChangeAt {
@@ -101,6 +157,7 @@ export function checkStates(
   checks: string[] = CODE_CHECKS,
   stages: StageDef[] = STAGES,
   queued: string[] = [],
+  operations: CheckOperation[] = [],
 ): CheckState[] {
   if (!change || change.allDone || change.step < 3) return [];
   const live = sessions.filter((session) => !session.archivedAt);
@@ -108,7 +165,47 @@ export function checkStates(
   const last = lastFinishedRuns(sessions);
   // Checks run one at a time: while one runs or waits in the queue, the others cannot start by hand.
   const busyNames = new Set([...runs.keys(), ...queued]);
-  return orderChecks(order, checks).map((name) => {
+  const pair = mergedPair(stages);
+  if (pair && checks.includes(pair[0]) && checks.includes(pair[1])) {
+    // One check: the pair runs quality first and review second, as one operation with one code state.
+    const operation = newestOperation(operations);
+    const running = runs.get(pair[0]) ?? runs.get(pair[1]) ?? null;
+    const queuedHalf = queued.find((name) => pair.includes(name));
+    const enabled = !running && !queuedHalf && !change.allDone && change.step >= 3;
+    const done = operation && !operation.endedAt
+      ? operation.done.length
+      : (last.get(pair[0]) ? 1 : 0) + (last.get(pair[1]) ? 1 : 0);
+    const start = operation && !operation.endedAt
+      ? operation.stages.indexOf(running?.stage ?? '') >= 0
+        ? `operation ${operation.done.length + 1}/2`
+        : null
+      : null;
+    const mergedRow: CheckState = ({
+      name: MERGED_CHECK,
+      // Both stage icons: the bubble draws a check's icon as text, like the other stages' emoji.
+      icon: '🔍✨',
+      run: mergedRun(pair, operation, last, codeChanges),
+      enabled,
+      waitText: enabled ? null : running
+        ? `the ${running.stage?.toLowerCase() ?? 'check'} half is running${start ? ` (${start})` : ''}`
+        : queuedHalf ? 'it starts when the check before it finishes'
+          : actionWaitText(pair[0], change, stages),
+      running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
+      stages: pair,
+      stagesDone: Math.min(done, 2),
+    });
+    // The pair is one row where the first of its stages would be; any other check keeps its own.
+    const ordered = orderChecks(order, checks).filter((name) => !pair.includes(name));
+    const at = orderChecks(order, checks).findIndex((name) => pair.includes(name));
+    ordered.splice(at < 0 ? 0 : at, 0, MERGED_CHECK);
+    return ordered.map((name) => {
+      if (name === MERGED_CHECK) return mergedRow;
+      return singleRow(name);
+    });
+  }
+  return orderChecks(order, checks).map((name) => singleRow(name));
+
+  function singleRow(name: string): CheckState {
     const busy = actionClashes(name, busyNames, checks);
     const enabled = actionEnabled(name, change, busy, stages);
     const running = runs.get(name);
@@ -121,8 +218,11 @@ export function checkStates(
       waitText: enabled ? null : running ? `${name} is already running` : queued.includes(name) ? `${name} is queued: it starts when the check before it finishes` : busy ? clashText(name, busyNames, checks) : actionWaitText(name, change, stages),
       running: running ? { sessionId: running.sessionId, state: running.kind === 'needs' ? 'needs' : 'running' } : null,
     };
-  });
+  }
 }
+
+/** The newest operation of a change (the array is kept oldest first). */
+export const newestOperation = (operations: CheckOperation[]): CheckOperation | null => operations.at(-1) ?? null;
 
 /** The checks that were never run or are out of date, and can start now. */
 export const checksToRun = (checks: CheckState[]): CheckState[] =>
