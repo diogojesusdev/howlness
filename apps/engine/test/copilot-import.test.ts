@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import { invalidateAgents, listAgents } from '../src/agents.js';
 import { importFromCopilot } from '../src/copilot/import.js';
-import { listMcpServers } from '../src/mcp.js';
-import { invalidateSkills, listSkills } from '../src/skills.js';
+import { listMcpServers, restoreMcpServer, revertMcpServer, saveMcpServer } from '../src/mcp.js';
+import { invalidateSkills, listSkills, readSkill, restoreSkill, revertSkill, saveSkill } from '../src/skills.js';
 
 let root: string;
 let home: string;
@@ -61,5 +61,41 @@ describe('importFromCopilot', () => {
     fs.rmSync(home, { recursive: true, force: true });
     expect(() => importFromCopilot({ kind: 'skills' })).toThrow(/No Copilot CLI/);
     expect(() => importFromCopilot({ kind: 'mcp' })).toThrow(/No Copilot CLI/);
+  });
+});
+
+describe('editing Copilot resources in place', () => {
+  const skillFile = () => path.join(home, 'skills', 'demo', 'SKILL.md');
+
+  it('reverts a skill to its original text and restores the edit', () => {
+    const original = fs.readFileSync(skillFile(), 'utf8');
+    const edited = '---\nname: demo\ndescription: A demo skill\n---\nChanged\n';
+    saveSkill({ cwd: '', name: 'demo', content: edited });
+    expect(fs.readFileSync(skillFile(), 'utf8')).toBe(edited);
+    expect(readSkill('', 'demo').edit).toMatchObject({ edited: true, canRestore: false });
+
+    expect(revertSkill('demo')).toBe(true);
+    expect(fs.readFileSync(skillFile(), 'utf8')).toBe(original);
+    expect(readSkill('', 'demo').edit).toMatchObject({ edited: false, canRestore: true });
+
+    expect(restoreSkill('demo')).toBe(true);
+    expect(fs.readFileSync(skillFile(), 'utf8')).toBe(edited);
+  });
+
+  it('edits a Copilot MCP server in its own file, keeping fields howlness does not model', () => {
+    const file = path.join(home, 'mcp-config.json');
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw.mcpServers.echo.extra = 'kept';
+    fs.writeFileSync(file, JSON.stringify(raw));
+
+    saveMcpServer({ cwd: '', name: 'echo', config: { type: 'local', command: 'node', args: ['y.js'], tools: ['*'] } });
+    const echo = () => JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.echo;
+    expect(echo()).toMatchObject({ args: ['y.js'], extra: 'kept' });
+    expect(listMcpServers('').find((server) => server.name === 'echo')).toMatchObject({ origin: 'copilot', edit: { edited: true } });
+
+    revertMcpServer('', 'echo');
+    expect(echo().args).toEqual(['x.js']);
+    restoreMcpServer('', 'echo');
+    expect(echo().args).toEqual(['y.js']);
   });
 });

@@ -1589,6 +1589,8 @@ export interface CopilotCliResource {
    * start it, but howlness sessions do when the switch is on. A short note for the user; present only then.
    */
   definedOff?: string;
+  /** A skill file the user changed from howlness. */
+  edit?: ResourceEditState;
 }
 
 /** `GET /api/copilot/cli-resources`: the Copilot CLI's own inventory. */
@@ -1742,6 +1744,8 @@ export interface Preset {
   editable?: boolean;
   /** True when a user copy replaces the howlness version of the same id. */
   overridesBuiltin?: boolean;
+  /** The user changed a howlness or Copilot agent: whether it can be reverted or an edit restored. */
+  edit?: ResourceEditState;
   /** On-request MCP servers (`McpServerConfig.onRequest`) its sessions get, by name. */
   mcp?: string[];
   /** Switched off in Configure: still listed, but not offered to new sessions. */
@@ -1763,6 +1767,31 @@ export interface SkillInfo {
   disabled?: boolean;
   /** A built-in that ships switched off: the user turns it on in Configure. */
   optIn?: boolean;
+  /** The user changed a howlness or Copilot skill: whether it can be reverted or an edit restored. */
+  edit?: ResourceEditState;
+}
+
+/**
+ * A resource the user edited that is not theirs: a howlness builtin (kept as their copy) or a Copilot file (changed in
+ * place). "Revert to original" puts the original back and keeps the edit, so "Restore my edit" can bring it back until
+ * the next save.
+ */
+export interface ResourceEditState {
+  /** It differs from the original. */
+  edited: boolean;
+  /** A revert kept the user's edit: it can be written back. */
+  canRestore: boolean;
+  /** A plugin update replaced the file; howlness put the user's edit back on top. Reverting takes the plugin's version. */
+  upstreamUpdated?: boolean;
+}
+
+/** `GET /api/edits/file?path=`: a Copilot file (a plugin skill, say) opened in the editor. */
+export interface TrackedFileContent {
+  path: string;
+  content: string;
+  /** Files outside the Copilot home (its built-in skills) are shown, never written. */
+  readOnly: boolean;
+  edit?: ResourceEditState;
 }
 
 /** One moment a session used a skill. */
@@ -1819,6 +1848,7 @@ export interface AssetContent {
   content: string;
   editable: boolean;
   overridesBuiltin?: boolean;
+  edit?: ResourceEditState;
 }
 
 export interface AssetInstallRequest {
@@ -1893,6 +1923,10 @@ export interface McpServerInfo {
   disabledTools?: string[];
   /** Switched off in Configure (not in the server's own file); `enabled` is already false then. */
   disabled?: boolean;
+  /** Set when a howlness preset installed it: the preset's id. Listed under Howlness. */
+  preset?: string;
+  /** A Copilot entry or a preset the user changed: whether it can be reverted or an edit restored. */
+  edit?: ResourceEditState;
 }
 
 /** A one-click MCP server howlness can install and configure (`GET /api/mcp-presets`). */
@@ -1925,6 +1959,8 @@ export interface McpServerInput {
   config: McpServerConfig;
   target?: 'user' | 'project';
   cwd?: string;
+  /** Written by a howlness preset's install: the entry becomes the original "Revert to original" goes back to. */
+  preset?: string;
 }
 
 export interface McpTestResult {

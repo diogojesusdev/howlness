@@ -160,6 +160,7 @@ export async function installJiraPreset(options: {
       confluenceUrl: options.confluenceUrl ?? (env.CONFLUENCE_URL?.trim() ? '${CONFLUENCE_URL}' : undefined),
     }),
     target: 'user',
+    preset: 'jira',
     cwd: '',
   });
   return { preset: jiraPresetInfo(options), server };

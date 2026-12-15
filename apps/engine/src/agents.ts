@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AssetContent, AssetInstallResult, AssetOrigin, Preset } from '@howlness/protocol';
+import type { AssetContent, AssetInstallResult, AssetOrigin, Preset, ResourceEditState } from '@howlness/protocol';
 import { AssetError, assertAssetName, slugify } from './assets.js';
 import { BUILTIN_PRESETS } from './config.js';
 import { boolField, listField, readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
@@ -11,6 +11,7 @@ import { paths } from './paths.js';
 import { resourceOn, scopeOverrideValue } from './capability-scope.js';
 import { forget, isDisabled } from './resource-state.js';
 import { readJson } from './store.js';
+import { fileEditState, overrideReverted, overrideSaved, overrideState, restoreTrackedFile, revertTrackedFile, takeDiscarded, writeTrackedFile } from './resource-edits.js';
 
 const CACHE_TTL_MS = 1200;
 /**
@@ -237,12 +238,24 @@ export function listAgents(cwd: string, scopeId?: string | null): Preset[] {
   for (const preset of copilot) result.push(preset);
   const copilotOff = new Set(copilotDisabledSubagents());
   for (const preset of result) {
+    const edit = agentEditState(preset);
+    if (edit) preset.edit = edit;
     if (preset.origin && !resourceOn('agent', preset.origin, preset.id, scopeId)) preset.disabled = true;
     // Off in the Copilot CLI is off app-wide here too; only a workspace override switches it back on.
     else if (preset.origin === 'copilot' && copilotOff.has(copilotSubagentName(preset)) && scopeOverrideValue('agent', 'copilot', preset.id, scopeId) !== 'on') preset.disabled = true;
   }
   agentCaches.set(cacheKey, { at: now, agents: result });
   return result;
+}
+
+const builtinAgentKey = (id: string) => `builtin-agent:${id}`;
+
+/** A howlness agent the user changed (their copy) or a Copilot agent file changed in place. */
+function agentEditState(preset: Preset): ResourceEditState | undefined {
+  if (preset.overridesBuiltin) return overrideState(builtinAgentKey(preset.id), true);
+  if (preset.origin === 'builtin') return overrideState(builtinAgentKey(preset.id), false);
+  if (preset.origin === 'copilot' && preset.path) return fileEditState(preset.path);
+  return undefined;
 }
 
 /**
@@ -284,6 +297,7 @@ export function readAgent(cwd: string, id: string): AssetContent {
     content,
     editable: true,
     overridesBuiltin: agent.overridesBuiltin,
+    ...(agent.edit ? { edit: agent.edit } : {}),
   };
 }
 
@@ -316,7 +330,7 @@ export function saveAgent(input: {
     // A Copilot CLI agent is edited where it lives.
     const existing = listAgents(input.cwd).find((entry) => entry.id === input.id);
     if (!existing?.path) throw new AssetError(`No agent named "${input.id}" is available here.`, 404);
-    fs.writeFileSync(existing.path, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+    writeTrackedFile(existing.path, input.content.endsWith('\n') ? input.content : `${input.content}\n`);
     invalidateAgents();
     return readAgent(input.cwd, input.id);
   }
@@ -335,6 +349,7 @@ export function saveAgent(input: {
   }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+  if (target === 'user' && BUILTIN_PRESETS.some((preset) => preset.id === id)) overrideSaved(builtinAgentKey(id));
   invalidateAgents();
   return readAgent(input.cwd, target === 'project' ? `project:${id}` : id);
 }
@@ -369,11 +384,40 @@ export function installAgentContent(input: {
   return { id, name, description, path: file, replaced };
 }
 
-export function revertAgent(id: string): boolean {
+/**
+ * Back to the original: the howlness version of an agent the user copied, or a Copilot agent's text before howlness
+ * changed it. The user's text is kept for `restoreAgent` until they save again.
+ */
+export function revertAgent(id: string, cwd = ''): boolean {
+  if (id.startsWith('copilot:')) {
+    const agent = listAgents(cwd).find((entry) => entry.id === id);
+    if (!agent?.path || !revertTrackedFile(agent.path)) return false;
+    invalidateAgents();
+    return true;
+  }
   if (!BUILTIN_PRESETS.some((preset) => preset.id === id)) return false;
   const file = path.join(userAgentDir(), `${id}.agent.md`);
   if (!fs.existsSync(file)) return false;
+  overrideReverted(builtinAgentKey(id), fs.readFileSync(file, 'utf8'));
   fs.rmSync(file, { force: true });
+  invalidateAgents();
+  return true;
+}
+
+/** Write back the edit `revertAgent` kept. */
+export function restoreAgent(id: string, cwd = ''): boolean {
+  if (id.startsWith('copilot:')) {
+    const agent = listAgents(cwd).find((entry) => entry.id === id);
+    if (!agent?.path || !restoreTrackedFile(agent.path)) return false;
+    invalidateAgents();
+    return true;
+  }
+  if (!BUILTIN_PRESETS.some((preset) => preset.id === id)) return false;
+  const text = takeDiscarded(builtinAgentKey(id));
+  if (text === undefined) return false;
+  const file = path.join(userAgentDir(), `${id}.agent.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
   invalidateAgents();
   return true;
 }

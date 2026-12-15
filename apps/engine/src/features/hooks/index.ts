@@ -180,6 +180,8 @@ export function registerHooks(server: ApiServer, deps: {
       return { run: await engine.dryRun(hook, event) };
     })
     .post('/api/hooks/:id/copy', ({ params }) => withLastRun(store.copyBuiltin(params.id)))
+    .post('/api/hooks/:id/revert', ({ params }) => withLastRun(store.revertBuiltin(params.id)))
+    .post('/api/hooks/:id/restore', ({ params }) => withLastRun(store.restoreBuiltin(params.id)))
     .post('/api/hooks/:id/enabled', ({ params, body }) => {
       const input = jsonBody<{ enabled?: boolean; origin?: string }>(body);
       const origin = input.origin === 'builtin' || input.origin === 'user' ? input.origin : undefined;

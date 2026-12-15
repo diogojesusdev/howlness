@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AssetContent, AssetInstallResult, AssetOrigin, SkillInfo } from '@howlness/protocol';
+import type { AssetContent, AssetInstallResult, AssetOrigin, ResourceEditState, SkillInfo } from '@howlness/protocol';
 import { AssetError, assertAssetName } from './assets.js';
 import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './builtin.js';
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
@@ -11,6 +11,7 @@ import { copilotSkillRoot } from './copilot/resources.js';
 import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
 import { forget } from './resource-state.js';
+import { fileEditState, overrideReverted, overrideSaved, overrideState, restoreTrackedFile, revertTrackedFile, takeDiscarded, writeTrackedFile } from './resource-edits.js';
 
 interface SkillRoot {
   origin: AssetOrigin;
@@ -158,6 +159,8 @@ export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
   for (const skill of skills) {
     const managed = skill.origin === 'user' && path.resolve(skill.path).startsWith(`${userRoot}${path.sep}`);
     if (managed && BUILTIN_SKILL_NAMES.has(skill.name)) skill.overridesBuiltin = true;
+    const edit = skillEditState(skill);
+    if (edit) skill.edit = edit;
   }
   const sorted = skills.sort((a, b) => a.name.localeCompare(b.name));
   skillCache = { cwd, scopeId: scope, at: now, skills: sorted };
@@ -241,6 +244,16 @@ export function disabledSkillFiles(cwd: string, scopeId?: string | null): Set<st
   return files;
 }
 
+/** A howlness skill the user changed (their copy) or a Copilot skill file changed in place. */
+function skillEditState(skill: SkillInfo): ResourceEditState | undefined {
+  if (skill.overridesBuiltin) return overrideState(builtinSkillKey(skill.name), true);
+  if (skill.origin === 'builtin') return overrideState(builtinSkillKey(skill.name), false);
+  if (skill.origin === 'copilot') return fileEditState(skill.path);
+  return undefined;
+}
+
+const builtinSkillKey = (name: string) => `builtin-skill:${name}`;
+
 function findSkill(cwd: string, name: string): SkillInfo {
   const skill = listSkills(cwd).find((entry) => entry.name === name);
   if (!skill) throw new AssetError(`No skill named "${name}" is available here.`, 404);
@@ -263,6 +276,7 @@ export function readSkill(cwd: string, name: string): AssetContent {
     content,
     editable: true,
     overridesBuiltin: skill.overridesBuiltin,
+    ...(skill.edit ? { edit: skill.edit } : {}),
   };
 }
 
@@ -325,8 +339,14 @@ export function saveSkill(input: {
   if (existed && input.overwrite !== true && input.name === undefined) {
     throw new AssetError(`A skill named "${name}" already exists.`, 409);
   }
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
+  const text = input.content.endsWith('\n') ? input.content : `${input.content}\n`;
+  if (target === 'user' && isUnder(copilotSkillRoot(), file)) {
+    writeTrackedFile(file, text);
+  } else {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, text, 'utf8');
+  }
+  if (target === 'user' && BUILTIN_SKILL_NAMES.has(name) && isManagedUserSkill(file)) overrideSaved(builtinSkillKey(name));
   invalidateSkills();
   return readSkill(input.cwd, name);
 }
@@ -348,10 +368,40 @@ export function deleteSkill(cwd: string, name: string, target?: 'user' | 'projec
   invalidateSkills();
 }
 
-export function revertSkill(name: string): boolean {
+/**
+ * Back to the original: the howlness version of a skill the user copied, or a Copilot skill's text before howlness
+ * changed it. The user's text is kept for `restoreSkill` until they save again.
+ */
+export function revertSkill(name: string, cwd = ''): boolean {
   const dir = path.join(userSkillRoot().dir, name);
-  if (!BUILTIN_SKILL_NAMES.has(name) || !fs.existsSync(dir)) return false;
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (BUILTIN_SKILL_NAMES.has(name) && fs.existsSync(dir)) {
+    try {
+      overrideReverted(builtinSkillKey(name), fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'));
+    } catch {
+      // A copy without a SKILL.md has nothing to restore.
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    invalidateSkills();
+    return true;
+  }
+  const skill = listSkills(cwd).find((entry) => entry.name === name);
+  if (skill?.origin !== 'copilot' || !revertTrackedFile(skill.path)) return false;
+  invalidateSkills();
+  return true;
+}
+
+/** Write back the edit `revertSkill` kept. */
+export function restoreSkill(name: string, cwd = ''): boolean {
+  const text = BUILTIN_SKILL_NAMES.has(name) ? takeDiscarded(builtinSkillKey(name)) : undefined;
+  if (text !== undefined) {
+    const file = path.join(userSkillRoot().dir, name, 'SKILL.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, 'utf8');
+    invalidateSkills();
+    return true;
+  }
+  const skill = listSkills(cwd).find((entry) => entry.name === name);
+  if (skill?.origin !== 'copilot' || !restoreTrackedFile(skill.path)) return false;
   invalidateSkills();
   return true;
 }

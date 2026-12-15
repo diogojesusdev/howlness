@@ -34,15 +34,16 @@ import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { parseDraftAttachments } from './references.js';
 import { GitHubHosts } from './hosts.js';
 import { userName } from './github.js';
-import { deleteAgent, installAgentFromGithub, listAgents, migrateLegacyPresets, readAgent, revertAgent, saveAgent } from './agents.js';
+import { deleteAgent, installAgentFromGithub, invalidateAgents, listAgents, migrateLegacyPresets, readAgent, restoreAgent, revertAgent, saveAgent } from './agents.js';
 import { applyScopeCapability, clearScopeCapabilities, scopeCapabilitiesView } from './capabilities.js';
 import { removeScopeCapabilities, scopeCopilotOff, scopeOverrideCount } from './capability-scope.js';
-import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, listSkills, readSkill, revertSkill, saveSkill } from './skills.js';
-import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
+import { deleteSkill, ensureBuiltinSkills, installSkillFromGithub, invalidateSkills, listSkills, readSkill, restoreSkill, revertSkill, saveSkill } from './skills.js';
+import { deleteMcpServer, getMcpServer, importMcpDetailed, importMcpServers, listMcpServers, mcpConfigErrors, restoreMcpServer, revertMcpServer, saveMcpServer, toggleMcpServer, trustMcpServer } from './mcp.js';
 import { probeMcpServer } from './pi/mcp.js';
 import { copilotHome, copilotResourceStatus } from './copilot/resources.js';
 import { copilotAppInstalled, copyAppSessionState, folderOfAppSession, listAppFolders, readAppSession } from './copilot/app-sessions.js';
-import { listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli } from './copilot/cli-resources.js';
+import { invalidateCopilotCli, listCopilotCli, syncToggleIntoCopilot, toggleCopilotCli } from './copilot/cli-resources.js';
+import { readCopilotFile, restoreCopilotFile, revertCopilotFile, saveCopilotFile, withEditState } from './copilot/edit-files.js';
 import { importFromCopilot } from './copilot/import.js';
 import { resourceOrigins, toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
@@ -269,8 +270,12 @@ async function main(): Promise<void> {
       deleteSkill(url.searchParams.get('cwd') ?? '', params.name, target === 'project' ? 'project' : undefined);
       return { ok: true };
     })
-    .post('/api/skills/:name/revert', ({ params }) => {
-      if (!revertSkill(params.name)) throw new HttpError(404, 'there is no user copy of that builtin skill');
+    .post('/api/skills/:name/revert', ({ params, url }) => {
+      if (!revertSkill(params.name, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that skill has no edit to revert');
+      return { ok: true };
+    })
+    .post('/api/skills/:name/restore', ({ params, url }) => {
+      if (!restoreSkill(params.name, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that skill has no edit to restore');
       return { ok: true };
     })
     .post('/api/skills/bulk', ({ body }) => bulkInstallSkills(jsonBody<BulkInstallRequest>(body)))
@@ -302,8 +307,12 @@ async function main(): Promise<void> {
       deleteAgent(url.searchParams.get('cwd') ?? '', params.id);
       return { ok: true };
     })
-    .post('/api/agents/:id/revert', ({ params }) => {
-      if (!revertAgent(params.id)) throw new HttpError(404, 'there is no user copy of that builtin agent');
+    .post('/api/agents/:id/revert', ({ params, url }) => {
+      if (!revertAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that agent has no edit to revert');
+      return { ok: true };
+    })
+    .post('/api/agents/:id/restore', ({ params, url }) => {
+      if (!restoreAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that agent has no edit to restore');
       return { ok: true };
     })
     .post('/api/agents/bulk', ({ body }) => bulkInstallAgents(jsonBody<BulkInstallRequest>(body)))
@@ -328,6 +337,8 @@ async function main(): Promise<void> {
       deleteMcpServer(url.searchParams.get('cwd') ?? '', params.name);
       return { ok: true };
     })
+    .post('/api/mcp/:name/revert', ({ params, body }) => revertMcpServer(jsonBody<{ cwd?: string }>(body).cwd ?? '', params.name))
+    .post('/api/mcp/:name/restore', ({ params, body }) => restoreMcpServer(jsonBody<{ cwd?: string }>(body).cwd ?? '', params.name))
     .post('/api/mcp/:name/toggle', ({ params, body }) => {
       const input = jsonBody<{ enabled?: boolean; cwd?: string }>(body);
       return toggleMcpServer(input.cwd ?? '', params.name, input.enabled === true);
@@ -404,7 +415,19 @@ async function main(): Promise<void> {
       return result;
     })
     // Copilot backend: the CLI's own skills and MCP servers, switched through the CLI itself
-    .get('/api/copilot/cli-resources', async ({ url }) => listCopilotCli(copilot, url.searchParams.get('cwd') ?? ''))
+    .get('/api/copilot/cli-resources', async ({ url }) => {
+      const resources = await listCopilotCli(copilot, url.searchParams.get('cwd') ?? '');
+      return { ...resources, skills: withEditState(resources.skills) };
+    })
+    // A Copilot skill or agent file the editor opens by path (plugin and personal skills the CLI lists).
+    .get('/api/edits/file', ({ url }) => readCopilotFile(url.searchParams.get('path') ?? ''))
+    .put('/api/edits/file', ({ body }) => {
+      const input = jsonBody<{ path?: string; content?: string }>(body);
+      if (!input.content) throw new HttpError(400, 'the file content is required');
+      return editedCopilotFile(saveCopilotFile(input.path ?? '', input.content));
+    })
+    .post('/api/edits/file/revert', ({ body }) => editedCopilotFile(revertCopilotFile(jsonBody<{ path?: string }>(body).path ?? '')))
+    .post('/api/edits/file/restore', ({ body }) => editedCopilotFile(restoreCopilotFile(jsonBody<{ path?: string }>(body).path ?? '')))
     .post('/api/copilot/cli-resources/toggle', async ({ body }) => {
       try {
         return await toggleCopilotCli(copilot, jsonBody<CopilotCliToggleRequest>(body));
@@ -1118,6 +1141,14 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown());
   process.on('uncaughtException', (error) => console.error('[engine] uncaught', error));
   process.on('unhandledRejection', (error) => console.error('[engine] unhandled', error));
+}
+
+/** A Copilot file changed: every list that shows it is read again. */
+function editedCopilotFile<T>(result: T): T {
+  invalidateSkills();
+  invalidateAgents();
+  invalidateCopilotCli();
+  return result;
 }
 
 function installInput(body: AssetInstallRequest): { url: string; target: 'user' | 'project'; cwd: string; overwrite: boolean } {

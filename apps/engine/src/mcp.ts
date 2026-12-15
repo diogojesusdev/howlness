@@ -17,6 +17,7 @@ import { userResourcePath } from './home.js';
 import { paths } from './paths.js';
 import { forget, isDisabled, setDisabled } from './resource-state.js';
 import { readJson, writeJson } from './store.js';
+import { discardedOf, forgetEdits, originalOf, overrideReverted, overrideSaved, rememberOriginal, takeDiscarded } from './resource-edits.js';
 
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const EXPOSURES: McpExposure[] = ['direct', 'deferred', 'codemode', 'hidden'];
@@ -295,7 +296,74 @@ function infoFor(entry: RawEntry, scopeId?: string | null): McpServerInfo {
     ...(switchedOff ? { disabled: true } : {}),
     ...(config.onRequest ? { onRequest: true } : {}),
     ...(config.disabledTools?.length ? { disabledTools: config.disabledTools } : {}),
+    ...(entry.origin === 'user' && PRESET_SERVERS[entry.name] ? { preset: PRESET_SERVERS[entry.name] } : {}),
+    ...editOf(entry),
   };
+}
+
+const MODELLED_FIELDS = new Set(['type', 'command', 'args', 'env', 'cwd', 'url', 'headers', 'tools', 'enabled', 'description', 'timeout',
+  'exposure', 'toolExposure', 'oauth', 'auth', 'onRequest', 'disabledTools']);
+
+/** The servers howlness presets install into the user's mcp.json, by server name: listed under Howlness. */
+const PRESET_SERVERS: Record<string, string> = { kubernetes: 'kubernetes', jira: 'jira' };
+
+/** Edits are tracked for Copilot's own entries (changed in place) and for preset installs (changed after install). */
+function editKey(origin: McpOrigin, name: string): string | null {
+  if (origin === 'copilot') return `copilot-mcp:${name}`;
+  if (origin === 'user' && PRESET_SERVERS[name]) return `preset-mcp:${name}`;
+  return null;
+}
+
+function rawEntry(file: string, name: string): unknown {
+  return serversOf(readRoot(file))[name];
+}
+
+/** The on/off switch is not an edit. */
+function withoutSwitch(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { enabled: _enabled, ...rest } = value as Record<string, unknown>;
+  return rest;
+}
+
+/** `value` with the switch of `current`, so reverting or restoring does not turn a server on or off. */
+function keepSwitch(value: unknown, current: unknown): unknown {
+  const rest = withoutSwitch(value);
+  const enabled = current && typeof current === 'object' ? (current as Record<string, unknown>).enabled : undefined;
+  return rest && typeof rest === 'object' && enabled !== undefined ? { ...rest, enabled } : rest;
+}
+
+function editOf(entry: RawEntry): { edit?: McpServerInfo['edit'] } {
+  const key = editKey(entry.origin, entry.name);
+  if (!key) return {};
+  const original = originalOf(key);
+  const edited = original !== undefined && original !== null && stable(withoutSwitch(JSON.parse(original))) !== stable(withoutSwitch(rawEntry(entry.source, entry.name)));
+  const canRestore = discardedOf(key) !== undefined;
+  return edited || canRestore ? { edit: { edited, canRestore } } : {};
+}
+
+/**
+ * Back to the original entry: Copilot's before howlness changed it, or the one the preset installed. The user's entry is
+ * kept for `restoreMcpServer` until they save again.
+ */
+export function revertMcpServer(cwd: string, name: string): McpServerInfo {
+  const server = getMcpServer(cwd, name);
+  const key = editKey(server.origin, name);
+  const original = key ? originalOf(key) : undefined;
+  if (!key || original === undefined || original === null) throw new AssetError('That MCP server has no edit to revert.', 404);
+  const current = rawEntry(server.source, name);
+  overrideReverted(key, JSON.stringify(current));
+  writeRawServer(server.source, name, keepSwitch(JSON.parse(original), current));
+  return getMcpServer(cwd, name);
+}
+
+/** Write back the entry `revertMcpServer` kept. */
+export function restoreMcpServer(cwd: string, name: string): McpServerInfo {
+  const server = getMcpServer(cwd, name);
+  const key = editKey(server.origin, name);
+  const text = key ? takeDiscarded(key) : undefined;
+  if (text === undefined) throw new AssetError('That MCP server has no edit to restore.', 404);
+  writeRawServer(server.source, name, keepSwitch(JSON.parse(text), rawEntry(server.source, name)));
+  return getMcpServer(cwd, name);
 }
 
 const ORIGIN_ORDER: Record<McpOrigin, number> = { project: 0, user: 1, copilot: 2 };
@@ -500,9 +568,13 @@ function serversOf(root: Record<string, unknown>): Record<string, unknown> {
 }
 
 function writeServer(file: string, name: string, config: McpServerConfig): void {
+  writeRawServer(file, name, config);
+}
+
+function writeRawServer(file: string, name: string, value: unknown): void {
   const root = readRoot(file);
   const servers = serversOf(root);
-  servers[name] = config;
+  servers[name] = value;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(root, null, 2)}\n`, 'utf8');
 }
@@ -516,22 +588,45 @@ function removeServer(file: string, name: string): boolean {
   return true;
 }
 
-function existingSource(cwd: string, target: 'user' | 'project', name: string): string {
-  if (target === 'user') return userMcpFile();
+function existingSource(cwd: string, target: 'user' | 'project', name: string, intoLibrary = false): string {
+  if (target === 'user') {
+    if (intoLibrary) return userMcpFile();
+    // A Copilot server is changed in its own file, not shadowed by a copy in howlness's.
+    const existing = listMcpServers(cwd).find((entry) => entry.name === name);
+    return existing?.origin === 'copilot' ? existing.source : userMcpFile();
+  }
   const existing = listMcpServers(cwd).find((entry) => entry.name === name && entry.origin === 'project');
   return existing?.source ?? path.join(cwd, '.mcp.json');
 }
 
-export function saveMcpServer(input: McpServerInput): McpServerInfo {
+/** `intoLibrary` copies the server into howlness's own file even when Copilot defines one of that name (an import). */
+export function saveMcpServer(input: McpServerInput, intoLibrary = false): McpServerInfo {
   const name = input.name.trim();
   const config = normalizeMcpServer(name, input.config);
   const target = input.target ?? 'user';
   if (target === 'project' && !input.cwd) throw new AssetError('Choose a folder before saving an MCP server into it.');
-  const file = existingSource(input.cwd ?? '', target, name);
+  const file = existingSource(input.cwd ?? '', target, name, intoLibrary);
   if (target === 'project' && !file.startsWith(path.resolve(input.cwd ?? ''))) {
     throw new AssetError('That MCP server is outside the active folder.');
   }
-  writeServer(file, name, config);
+  const origin: McpOrigin = target === 'project' ? 'project' : path.resolve(file) === path.resolve(copilotMcpFile()) ? 'copilot' : 'user';
+  const key = editKey(origin, name);
+  if (key && input.preset) forgetEdits(key);
+  else if (key) {
+    const before = rawEntry(file, name);
+    if (before !== undefined) rememberOriginal(key, JSON.stringify(before));
+    overrideSaved(key);
+  }
+  if (origin === 'copilot') {
+    // Keep what Copilot's entry has that howlness does not model; what it models is replaced, so a removed field goes.
+    const before = rawEntry(file, name);
+    const kept = Object.fromEntries(Object.entries(before && typeof before === 'object' ? before : {})
+      .filter(([field]) => !MODELLED_FIELDS.has(field)));
+    writeRawServer(file, name, { ...kept, ...config });
+  } else {
+    writeServer(file, name, config);
+  }
+  if (key && input.preset) rememberOriginal(key, JSON.stringify(rawEntry(file, name)), true);
   if (target === 'project') {
     const trust = readTrust();
     trust[trustKey(file, name)] = configHash(config);
@@ -601,7 +696,7 @@ export function importMcpServers(input: { cwd: string; json: string; target?: 'u
       name,
       config,
       target: input.target,
-    }));
+    }, true));
   }
   if (!saved.length) throw new AssetError('No MCP servers found in that JSON.');
   return saved;
@@ -672,7 +767,7 @@ export function importMcpDetailed(input: {
         outcomes.push({ name, status: 'conflict', description: config.description, error: `"${name}" is already configured.` });
         continue;
       }
-      if (!input.dryRun) saveMcpServer({ cwd: input.cwd, name, config, target });
+      if (!input.dryRun) saveMcpServer({ cwd: input.cwd, name, config, target }, true);
       outcomes.push({ name, status: exists ? 'replaced' : 'added', description: config.description, path: file });
     } catch (error) {
       outcomes.push({ name, status: 'invalid', error: error instanceof Error ? error.message : String(error) });

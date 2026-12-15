@@ -241,6 +241,7 @@ export async function installKubernetesPreset(options: { run?: Runner } = {}): P
     name: KUBERNETES_SERVER_NAME,
     config: kubernetesServerConfig({ binary, kubeconfig: kubeconfigFile() }),
     target: 'user',
+    preset: 'kubernetes',
     cwd: '',
   });
   return { preset: kubernetesPresetInfo({ binary: override }), server };

@@ -4,6 +4,7 @@ import { hookIdOf, type HookDefinition, type HookInfo, type HookRunRecord, type 
 import { customizeDir } from '../../home.js';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
+import { overrideReverted, overrideSaved, overrideState, takeDiscarded } from '../../resource-edits.js';
 import { parseHook, serializeHook } from './format.js';
 import { builtinDefinition, builtinHooks } from './builtin.js';
 
@@ -59,8 +60,19 @@ export class HookStore {
     }
     const userIds = new Set(hooks.map((hook) => hook.id));
     const shipped = builtinHooks(this.#builtinState());
-    for (const hook of hooks) if (shipped.some((item) => item.id === hook.id)) hook.overrides = true;
-    for (const hook of shipped) hooks.push(userIds.has(hook.id) ? { ...hook, shadowed: true } : hook);
+    for (const hook of hooks) {
+      if (!shipped.some((item) => item.id === hook.id)) continue;
+      hook.overrides = true;
+      hook.edit = overrideState(builtinHookKey(hook.id), true);
+    }
+    for (const hook of shipped) {
+      if (userIds.has(hook.id)) {
+        hooks.push({ ...hook, shadowed: true });
+        continue;
+      }
+      const edit = overrideState(builtinHookKey(hook.id), false);
+      hooks.push(edit ? { ...hook, edit } : hook);
+    }
     this.#cache = { at: now, dir, hooks };
     return hooks;
   }
@@ -107,6 +119,7 @@ export class HookStore {
       for (let n = 2; taken(target); n += 1) target = `${base}-${n}`;
     }
     fs.writeFileSync(path.join(dir, `${target}${HOOK_SUFFIX}`), serializeHook(hook), 'utf8');
+    if (builtinDefinition(target)) overrideSaved(builtinHookKey(target));
     this.#changed();
     return this.get(target, 'user')!;
   }
@@ -117,8 +130,30 @@ export class HookStore {
     if (!target) throw fail('invalid hook id');
     fs.mkdirSync(hooksDir(), { recursive: true });
     fs.writeFileSync(path.join(hooksDir(), `${target}${HOOK_SUFFIX}`), text, 'utf8');
+    if (builtinDefinition(target)) overrideSaved(builtinHookKey(target));
     this.#changed();
     return this.get(target, 'user')!;
+  }
+
+  /**
+   * Back to the shipped version of a hook the user changed: their copy is removed (its on/off carries over) and its
+   * text kept for `restoreBuiltin` until they save again.
+   */
+  revertBuiltin(id: string): HookInfo {
+    const mine = this.get(id, 'user');
+    if (!mine?.overrides) throw fail('that hook has no edit to revert', 404);
+    overrideReverted(builtinHookKey(id), fs.readFileSync(mine.path, 'utf8'));
+    fs.rmSync(mine.path, { force: true });
+    writeJson(builtinStateFile(), { ...this.#builtinState(), [id]: mine.enabled });
+    this.#changed();
+    return this.get(id, 'builtin')!;
+  }
+
+  /** Write back the copy `revertBuiltin` kept. */
+  restoreBuiltin(id: string): HookInfo {
+    const text = builtinDefinition(id) ? takeDiscarded(builtinHookKey(id)) : undefined;
+    if (text === undefined) throw fail('that hook has no edit to restore', 404);
+    return this.saveRaw(id, text);
   }
 
   setEnabled(id: string, enabled: boolean, origin?: 'user' | 'builtin'): HookInfo {
@@ -129,7 +164,7 @@ export class HookStore {
       this.#changed();
       return this.get(id, 'builtin')!;
     }
-    const { id: _id, path: _path, errors: _errors, lastRun: _last, origin: _origin, overrides: _overrides, shadowed: _shadowed, tag: _tag, ...definition } = hook;
+    const { id: _id, path: _path, errors: _errors, lastRun: _last, origin: _origin, overrides: _overrides, shadowed: _shadowed, tag: _tag, edit: _edit, ...definition } = hook;
     return this.save(id, { ...definition, enabled });
   }
 
@@ -150,6 +185,8 @@ export class HookStore {
     return Object.fromEntries(Object.entries(stored ?? {}).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean>;
   }
 }
+
+const builtinHookKey = (id: string) => `builtin-hook:${id}`;
 
 function safeId(id: string): string | null {
   const clean = String(id ?? '').trim();

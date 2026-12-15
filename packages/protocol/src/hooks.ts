@@ -3,7 +3,7 @@
  * or act (docs/AGENTIC-HOOKS.md). The catalog below is the one source of what each trigger offers, read by the engine
  * (validation, dispatch) and by Configure's editor (which shows only what fits the chosen triggers).
  */
-import type { SessionKind, BackendId } from './index.js';
+import type { SessionKind, BackendId, ResourceEditState } from './index.js';
 
 export type HookGroupId = 'session' | 'prompt' | 'tools' | 'output' | 'work' | 'limits' | 'git' | 'time';
 
@@ -310,6 +310,8 @@ export interface HookInfo extends HookDefinition {
   shadowed?: boolean;
   /** Shipped hooks: who it is for. */
   tag?: HookTag;
+  /** A shipped hook the user changed (their copy), or one they reverted whose edit can be restored. */
+  edit?: ResourceEditState;
 }
 
 /**
