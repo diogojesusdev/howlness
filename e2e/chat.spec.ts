@@ -446,6 +446,27 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
   await expect(page.locator('.hz-sess-archived')).toHaveCount(0);
 });
 
+test('starts session todos collapsed and expands them on request', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[plan] Check the release notes');
+  const plan = page.locator('.hl-plan').getByRole('button', { name: /^Ship it: Check the release notes/ });
+  const steps = page.locator('.hl-plan-todos');
+
+  await expect(plan).toContainText('1/3');
+  await expect(plan).toHaveAttribute('aria-expanded', 'false');
+  await expect(steps).toHaveCount(0);
+  await plan.press('Enter');
+  await expect(plan).toHaveAttribute('aria-expanded', 'true');
+  await expect(steps.getByText('Make the change')).toBeVisible();
+
+  await waitForAssistant(page, 'mock provider');
+  await startSession(page, '[plan] Prepare the release checklist');
+  const nextPlan = page.locator('.hl-plan').getByRole('button', { name: /^Ship it: Prepare the release checklist/ });
+  await expect(nextPlan).toContainText('1/3');
+  await expect(nextPlan).toHaveAttribute('aria-expanded', 'false');
+  await expect(steps).toHaveCount(0);
+});
+
 test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[rich] show me everything');

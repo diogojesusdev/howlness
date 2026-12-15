@@ -17,18 +17,18 @@ const done = $derived(todos.filter((todo) => todo.status === 'completed').length
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
 const status = $derived(goal?.status ?? 'active');
 
-let open = $state(true);
+let open = $state(false);
 let showAll = $state(false);
 let sessionFor = $state<string | null>(null);
 const windowed = $derived(planWindow(todos));
 const shown = $derived(showAll ? { items: todos, before: 0, after: 0 } : windowed);
 
-// Every session opens with its plan showing the step in progress and its neighbours; the full list is one click away.
+// Reset the plan disclosure when switching sessions, not when the plan updates.
 $effect(() => {
   const id = store.sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
-  open = true;
+  open = false;
   showAll = false;
 });
 </script>

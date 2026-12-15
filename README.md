@@ -19,7 +19,7 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
   backend from a hand-off summary.
 - **Questions and approvals** — the agent asks with choice cards, and every tool call can be gated (allow once, for the
   session, always, or deny) with deny-by-default rules for dangerous commands and secret paths.
-- **Visible plan** — a goal and a todo list stay above the chat, so you always see what the agent is doing and what is left.
+- **Visible plan** — the goal and todo progress stay above the chat. Expand the bar to see the steps.
 - **Sub-agents and orchestrator** — delegate to child sessions, or let an orchestrator start, message and link the
   sessions of a workspace.
 - **Personas, skills and MCP servers** — built-in and your own personas (Copilot `.agent.md` agent files) and `SKILL.md` skills (project, personal
