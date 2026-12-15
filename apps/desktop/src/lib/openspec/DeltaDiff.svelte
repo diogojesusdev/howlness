@@ -4,6 +4,7 @@ import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
 import { openspec } from './openspec.svelte';
 import { collapseRows, lineDiff, numberRows, type DiffRow, type ShownRow } from './textDiff';
+import { fileFind } from '../fileFind.svelte';
 
 /**
  * What a delta spec does to its capability's main spec, requirement by
@@ -53,7 +54,7 @@ function shown(item: DeltaChange, rows: DiffRow[]): ShownRow[] {
 {:else if !data}
   <p class="ws-faint small"><Spinner size={11} /> Comparing with the main spec…</p>
 {:else}
-  <div class="os-delta">
+  <div class="os-delta" use:fileFind={{ key: path, onopen: () => (full = true) }}>
     <header class="os-delta-summary">
       <div class="os-delta-title">
         <strong>{data.capability}</strong>

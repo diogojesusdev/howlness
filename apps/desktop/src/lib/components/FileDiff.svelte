@@ -1,5 +1,6 @@
 <script lang="ts">
 import { fullFileDiff, highlightDiff, parsePatch } from '../fileDiff';
+import { fileFind } from '../fileFind.svelte';
 
 /**
  * One file's unified patch: added lines green, removed lines red, with the old and new line numbers. With `path` the
@@ -28,7 +29,7 @@ const markers = $derived.by(() => {
 {#if rows.length === 0}
   <p class="fd-empty">{empty}</p>
 {:else}
-  <div class="fd-wrap">
+  <div class="fd-wrap" use:fileFind={{ key: path }}>
     <div class="fd hl-syntax" role="table" aria-label="Changes in the file">
       {#each rows as row, index (index)}
         {#if row.kind === 'hunk'}

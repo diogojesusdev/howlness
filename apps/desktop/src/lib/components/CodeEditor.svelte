@@ -1,6 +1,7 @@
 <script lang="ts">
 import hljs from 'highlight.js/lib/common';
 import { indent, lineCount } from '../editing';
+import { fileFind } from '../fileFind.svelte';
 
 /**
  * The app's plain text editor: a monospace text area with a line-number gutter, no wrapping, Tab / Shift+Tab to
@@ -87,7 +88,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 </script>
 
-<div class={`ce ${extra}`} class:readonly>
+<div class={`ce ${extra}`} class:readonly use:fileFind={{ key: label }}>
   <div class="ce-gutter" bind:this={gutter} aria-hidden="true">
     {#each { length: lines } as _, index (index)}<div>{index + 1}</div>{/each}
   </div>

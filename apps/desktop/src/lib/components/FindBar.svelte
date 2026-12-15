@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * The find bar of a session: a query, "n of m", previous / next and close. The search itself lives in ChatView;
+ * Shared session/file find controls: a query, "n of m", previous / next and close.
  * Enter and F3 step forward, Shift+Enter and Shift+F3 step back, Escape closes.
  */
 import Input from '../ui/Input.svelte';
@@ -13,6 +13,7 @@ let {
   total,
   onstep,
   onclose,
+  label = 'Find in session',
 }: {
   query?: string;
   el?: HTMLInputElement | null;
@@ -21,6 +22,7 @@ let {
   total: number;
   onstep: (step: 1 | -1) => void;
   onclose: () => void;
+  label?: string;
 } = $props();
 
 function onkeydown(event: KeyboardEvent) {
@@ -36,7 +38,7 @@ function onkeydown(event: KeyboardEvent) {
 </script>
 
 <div class="hl-find" role="search" data-find-skip>
-  <Input bind:value={query} bind:el type="text" placeholder="Find in session" aria-label="Find in session" spellcheck={false} autocomplete="off" {onkeydown} class="hl-find-input" />
+  <Input bind:value={query} bind:el type="text" placeholder={label} aria-label={label} spellcheck={false} autocomplete="off" {onkeydown} class="hl-find-input" />
   <span class="hl-find-count ws-faint small" aria-live="polite">
     {#if !query.trim()}&nbsp;{:else if total === 0}no results{:else}{index + 1} of {total}{/if}
   </span>
@@ -52,7 +54,9 @@ function onkeydown(event: KeyboardEvent) {
     background: var(--surface-solid); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
   }
   .hl-find :global(.hl-find-input) { width: 200px; }
-  .hl-find-count { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hl-find-count { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
   :global(::highlight(hl-find)) { background: rgba(217, 164, 65, 0.35); color: inherit; }
   :global(::highlight(hl-find-current)) { background: #e0b865; color: #1f1b18; }
+  :global(::highlight(hl-file-find)) { background: rgba(217, 164, 65, 0.35); color: inherit; }
+  :global(::highlight(hl-file-find-current)) { background: #e0b865; color: #1f1b18; }
 </style>

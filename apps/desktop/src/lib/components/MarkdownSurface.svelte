@@ -5,6 +5,7 @@ import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table
 import { Markdown } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 import { untrack } from 'svelte';
+import { fileFind } from '../fileFind.svelte';
 
 /**
  * A Markdown file as one rich-text surface: the rendered document is what the
@@ -92,7 +93,7 @@ $effect(() => {
 });
 </script>
 
-<div class="os-md-surface" class:readonly={!editable} bind:this={host}></div>
+<div class="os-md-surface" class:readonly={!editable} bind:this={host} use:fileFind={{ key: `${label}:${version}` }}></div>
 
 <style>
   .os-md-surface { border: 1px solid var(--border); background: #17140f; cursor: text; min-height: 200px; }

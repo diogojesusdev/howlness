@@ -4,6 +4,7 @@ import type { ArtifactContent, RepoArtifact } from '@howlness/protocol';
 import { api } from '../api';
 import { canEdit, isConflict, sameText } from '../editing';
 import { artifactQuote, artifactSelectionQuote } from '../fileQuote';
+import { fileFind } from '../fileFind.svelte';
 import { fmtTime } from '../format';
 import type { IconName } from '../icons';
 import { buildCanvasContext, handleCanvasMessage, isCanvasRequest, isScopeEvent, type CanvasStoreDeps } from '../canvasBridge';
@@ -315,7 +316,7 @@ function openInTab(): void {
 }
 </script>
 
-<section class="av" aria-label={`Artifact ${artifact.title}`}>
+<section class="av" aria-label={`Artifact ${artifact.title}`} use:fileFind={{ key: artifact.id, content: '.av-body', onopen: () => { if (artifact.kind === 'html') source = true; } }}>
   <div class="av-head">
     <span class="av-ico" aria-hidden="true"><Icon name={KIND_ICON[artifact.kind]} size={15} /></span>
     <div class="av-title">

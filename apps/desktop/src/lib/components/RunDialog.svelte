@@ -11,6 +11,7 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import TextOverlay from '../openspec/TextOverlay.svelte';
 import { store } from '../store.svelte';
+import { fileFind } from '../fileFind.svelte';
 import {
   fetchWorkspaceEnv,
   fetchWorkspaceLog,
@@ -201,7 +202,7 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
 <svelte:window onkeydown={onKey} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay rd-dialog" role="dialog" aria-modal="true" aria-label={`Run ${label}`}>
+  <div class="hl-modal os-dialog os-artifact-overlay rd-dialog" role="dialog" aria-modal="true" aria-label={`Run ${label}`} use:fileFind={{ key: scopeId, content: '.rd-runbook' }}>
     <header class="hl-modal-head">
       <Icon name="play" size={14} />
       <h2>Run <span class="os-id">{label}</span></h2>
@@ -262,7 +263,7 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
           </section>
         {/if}
 
-        <section class="rd-runbook" aria-label="Runbook">
+        <section class="rd-runbook" aria-label="Runbook" use:fileFind={{ key: scopeId }}>
           <div class="rd-runbook-head">
             <span class="ws-row-label">RUNBOOK.md</span>
             {#if runbook && !runbook.exists}<span class="ws-faint small">not written yet — the template the agent starts from</span>

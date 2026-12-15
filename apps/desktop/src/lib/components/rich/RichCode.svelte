@@ -9,6 +9,7 @@ import Button from '../../ui/Button.svelte';
   import Icon from '../Icon.svelte';
   import Markdown from '../Markdown.svelte';
   import Spinner from '../Spinner.svelte';
+  import { fileFind } from '../../fileFind.svelte';
 
   let { block, sessionId = null }: { block: RichBlock; sessionId?: string | null } = $props();
 
@@ -32,7 +33,7 @@ import Button from '../../ui/Button.svelte';
   const folded = $derived(snippet?.status === 'ok' && snippet.lines.length > FOLD_AT && !expanded);
 </script>
 
-<div class="rich">
+<div class="rich" use:fileFind={{ key: block.meta.file ?? title, content: '.rich-snip, .hl-prose', onopen: () => (expanded = true) }}>
   <div class="rich-head">
     <span class="rich-head-ico"><Icon name="file-code" size={13} /></span>
     <span class="rich-title">{title}</span>

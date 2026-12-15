@@ -4,6 +4,7 @@ import IconButton from '../ui/IconButton.svelte';
 import Markdown from '../components/Markdown.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import Spinner from '../components/Spinner.svelte';
+import { fileFind } from '../fileFind.svelte';
 
 /** A document over the Sessions tab: a code review, the env runbook or a service log. */
 let { title, subtitle = null, text, markdown = true, loading = false, error = null, edit = null, onClose }: {
@@ -28,7 +29,7 @@ function close() {
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={title}>
+  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={title} use:fileFind={{ key: title, content: '.hl-modal-body' }}>
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{title}{#if subtitle} <span class="os-id">{subtitle}</span>{/if}</h2>

@@ -19,13 +19,43 @@ const registry = (): HighlightRegistry | null => {
 };
 
 /** The text nodes of one item the reader can read (labels and buttons are not part of what is searched). */
-function readableNodes(root: Element): Text[] {
+function readableNodes(root: Element, skip = SKIP): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => (node.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (node) => (node.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   const nodes: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
   return nodes;
+}
+
+/** Matches in one document, including words split across inline markup, without changing its DOM. */
+export function textRanges(root: HTMLElement, query: string, skip = SKIP): Range[] {
+  const needle = query.trim();
+  if (!needle) return [];
+  const nodes = readableNodes(root, skip);
+  if (!nodes.length) return [];
+  const text = nodes.map((node) => node.data).join('');
+  const ranges: Range[] = [];
+  let nodeIndex = 0;
+  let nodeStart = 0;
+  for (const start of occurrences(text, needle)) {
+    const end = start + needle.length;
+    while (nodeIndex < nodes.length - 1 && nodeStart + nodes[nodeIndex]!.length <= start) {
+      nodeStart += nodes[nodeIndex]!.length;
+      nodeIndex += 1;
+    }
+    const range = document.createRange();
+    range.setStart(nodes[nodeIndex]!, start - nodeStart);
+    let endIndex = nodeIndex;
+    let endStart = nodeStart;
+    while (endIndex < nodes.length - 1 && endStart + nodes[endIndex]!.length < end) {
+      endStart += nodes[endIndex]!.length;
+      endIndex += 1;
+    }
+    range.setEnd(nodes[endIndex]!, Math.min(nodes[endIndex]!.length, end - endStart));
+    ranges.push(range);
+  }
+  return ranges;
 }
 
 /** Every hit of `query` in the mounted items, keyed by the item's id, each list in reading order. */
@@ -35,50 +65,26 @@ export function scanRanges(root: HTMLElement, query: string): Map<string, Range[
   if (!needle) return found;
   for (const holder of root.querySelectorAll<HTMLElement>('[data-find-id]')) {
     const id = holder.dataset.findId ?? '';
-    const nodes = readableNodes(holder);
-    if (!nodes.length) continue;
-    const text = nodes.map((node) => node.data).join('');
-    const starts = occurrences(text, needle);
-    if (!starts.length) continue;
-    const ranges: Range[] = [];
-    let nodeIndex = 0;
-    let nodeStart = 0;
-    for (const start of starts) {
-      const end = start + needle.length;
-      while (nodeIndex < nodes.length - 1 && nodeStart + nodes[nodeIndex]!.length <= start) {
-        nodeStart += nodes[nodeIndex]!.length;
-        nodeIndex += 1;
-      }
-      const first = nodes[nodeIndex]!;
-      const range = document.createRange();
-      range.setStart(first, start - nodeStart);
-      let endIndex = nodeIndex;
-      let endStart = nodeStart;
-      while (endIndex < nodes.length - 1 && endStart + nodes[endIndex]!.length < end) {
-        endStart += nodes[endIndex]!.length;
-        endIndex += 1;
-      }
-      range.setEnd(nodes[endIndex]!, Math.min(nodes[endIndex]!.length, end - endStart));
-      ranges.push(range);
-    }
+    const ranges = textRanges(holder, needle);
+    if (!ranges.length) continue;
     found.set(id, (found.get(id) ?? []).concat(ranges));
   }
   return found;
 }
 
 /** Paints all hits, and the current one on top. */
-export function paintHighlights(all: Range[], current: Range | null): void {
+export function paintHighlights(all: Range[], current: Range | null, name = 'hl-find'): void {
   const highlights = registry();
   const Highlight = (globalThis as { Highlight?: HighlightCtor }).Highlight;
   if (!highlights || !Highlight) return;
-  if (all.length) highlights.set('hl-find', new Highlight(...all));
-  else highlights.delete('hl-find');
-  if (current) highlights.set('hl-find-current', new Highlight(current));
-  else highlights.delete('hl-find-current');
+  if (all.length) highlights.set(name, new Highlight(...all));
+  else highlights.delete(name);
+  if (current) highlights.set(`${name}-current`, new Highlight(current));
+  else highlights.delete(`${name}-current`);
 }
 
-export function clearHighlights(): void {
-  paintHighlights([], null);
+export function clearHighlights(name = 'hl-find'): void {
+  paintHighlights([], null, name);
 }
 
 /** Opens every closed `<details>` around a node, so a hit inside a folded tool card or reasoning is visible. */

@@ -11,6 +11,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { onDestroy, untrack } from 'svelte';
 import { api } from '../api';
 import { fmtTime } from '../format';
+import { fileFind } from '../fileFind.svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
@@ -204,7 +205,7 @@ onDestroy(() => {
 });
 </script>
 
-<div class="notes">
+<div class="notes" use:fileFind={{ key: scopeId, content: '.notes-surface' }}>
   <header class="notes-head">
     <div class="notes-intro">
       <h2>My Notes</h2>

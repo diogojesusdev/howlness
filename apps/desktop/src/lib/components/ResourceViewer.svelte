@@ -4,6 +4,7 @@
  * Mounted once in the app shell. Nothing here edits: authoring stays in Configure.
  */
 import { api } from '../api';
+import { fileFind } from '../fileFind.svelte';
 import { closeResourceView, openResourceFolder, resourceViewing } from '../resourceView.svelte';
 import { resourceQuery, withFrontmatterBlock } from '../resourceMarkdown';
 import IconButton from '../ui/IconButton.svelte';
@@ -36,7 +37,7 @@ const noun = $derived(target?.kind === 'mcp' ? 'MCP server' : target?.kind === '
 
 {#if target}
   <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeResourceView(); }}>
-    <div class="hl-modal res-viewer" role="dialog" aria-modal="true" aria-label={`${noun} ${target.name}`} data-testid="resource-viewer">
+    <div class="hl-modal res-viewer" role="dialog" aria-modal="true" aria-label={`${noun} ${target.name}`} data-testid="resource-viewer" use:fileFind={{ key: target.name, content: '.res-body' }}>
       <header class="hl-modal-head">
         <span class="res-title"><Icon name="file-text" size={14} /> {noun}: {target.name}</span>
         {#if loaded?.dir}

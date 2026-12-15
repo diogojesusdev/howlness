@@ -5,6 +5,7 @@ import Button from '../ui/Button.svelte';
 import type { GitFileChange } from '@howlness/protocol';
 import { api } from '../api';
 import { FILE_KIND_COLORS, fileKind } from '../fileTypes';
+import { fileFind } from '../fileFind.svelte';
 import { SNIPPET_LIMIT, fileQuote, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
@@ -538,7 +539,7 @@ $effect(() => {
   <FileDiff patch={shownPatch} {content} path={selected ?? ''} empty="The file is empty." />
 {/snippet}
 
-<div class="hl-artifacts">
+<div class="hl-artifacts" use:fileFind={{ key: selected ?? '', content: '.hl-split-main' }}>
   <div class="hl-split" style={`--split-rail:${splitWidth}px`}>
     <div class="hl-split-rail">
       <div class="hl-rail-head">

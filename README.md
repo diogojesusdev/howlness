@@ -42,7 +42,7 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 
 - **Workspaces** — repos (app-owned clones) and folders, each with its sessions, git state, an optional worktree per
   session and a pre-push guard.
-- **Files and source control** — browse and edit files, with changed-file badges and a diff against `HEAD` or the base. The Source control tab flags open review comments, failing CI, uncommitted changes, and unpushed changes once per workspace, and lists the approvals on each pull request.
+- **Files and source control** — browse and edit files, with changed-file badges and a diff against `HEAD` or the base. Ctrl/Cmd+F searches the open text file, including embedded viewers, editors, document overlays, notes, and diffs. Enter/F3 goes to the next match, Shift goes back, and Escape closes find without discarding edits. HTML artifacts search their source; live sandboxed previews stay isolated. The Source control tab flags open review comments, failing CI, uncommitted changes, and unpushed changes once per workspace, and lists the approvals on each pull request.
 - **Terminal and Run** — interactive shells in the folder; one click has an agent work out how to run the project.
 - **Notes and memory** — a private notebook only you write, and a small agent memory its sessions keep and reread, so a new
   session starts knowing the place.

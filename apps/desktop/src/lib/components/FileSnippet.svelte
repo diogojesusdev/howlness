@@ -1,6 +1,7 @@
 <script lang="ts">
   import { highlightLines, type Snippet } from '../fileSnippet';
   import Markdown from './Markdown.svelte';
+  import { fileFind } from '../fileFind.svelte';
 
   /**
    * The lines of a read snippet, numbered and highlighted; `limit` shows the first lines and says how many more there
@@ -8,13 +9,15 @@
    */
   let { snippet, limit = null }: { snippet: Extract<Snippet, { status: 'ok' }>; limit?: number | null } = $props();
 
-  const shown = $derived(limit ? snippet.lines.slice(0, limit) : snippet.lines);
+  let finding = $state(false);
+  $effect(() => { void snippet.path; void snippet.from; finding = false; });
+  const shown = $derived(limit && !finding ? snippet.lines.slice(0, limit) : snippet.lines);
   const markdown = $derived(/\.(md|markdown|mdx)$/i.test(snippet.path));
   const html = $derived(markdown ? [] : highlightLines(shown, snippet.path));
   const more = $derived(snippet.lines.length - shown.length);
 </script>
 
-<div class="fs" class:hljs={!markdown} class:hl-syntax={!markdown} class:fs-md={markdown}>
+<div class="fs" class:hljs={!markdown} class:hl-syntax={!markdown} class:fs-md={markdown} use:fileFind={{ key: `${snippet.path}:${snippet.from}`, onopen: () => (finding = true) }}>
   {#if markdown}
     <div class="fs-prose"><Markdown text={shown.join('\n')} /></div>
   {:else}

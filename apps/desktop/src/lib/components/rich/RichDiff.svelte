@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RichBlock } from '../../rich';
   import Icon from '../Icon.svelte';
+  import { fileFind } from '../../fileFind.svelte';
 
   let { block }: { block: RichBlock } = $props();
 
@@ -26,7 +27,7 @@
   const removed = $derived(lines.filter((line) => line.kind === 'del').length);
 </script>
 
-<div class="rich">
+<div class="rich" use:fileFind={{ key: block.meta.file ?? block.meta.title, content: '.rich-difflines' }}>
   <div class="rich-head">
     <Icon name="git-commit" size={13} />
     <span class="rich-title">{block.meta.title ?? block.meta.file ?? 'Diff'}</span>

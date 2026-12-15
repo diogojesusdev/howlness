@@ -6,6 +6,7 @@ import IconButton from '../ui/IconButton.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
+import { fileFind } from '../fileFind.svelte';
 
 /**
  * One artifact of a change in an overlay, so it can be read, edited in place
@@ -42,7 +43,7 @@ function close() {
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={`${heading} of ${detail.name}`}>
+  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={`${heading} of ${detail.name}`} use:fileFind={{ key: `${detail.id}:${artifact}`, content: '.hl-modal-body' }}>
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{heading} <span class="os-id">{detail.name}</span></h2>

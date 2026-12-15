@@ -8,6 +8,7 @@ import Markdown from '../components/Markdown.svelte';
 import MarkdownSurface from '../components/MarkdownSurface.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { fileLanguage } from '../fileTypes';
+import { fileFind } from '../fileFind.svelte';
 import { lineRange } from '../fileQuote';
 import { keepFormatting } from './keepFormatting';
 import { openspec, saveArtifact } from './openspec.svelte';
@@ -139,7 +140,7 @@ async function save(force = false) {
 }
 </script>
 
-<section class="os-doc">
+<section class="os-doc" use:fileFind={{ key: doc.path }}>
   <header class="os-doc-head">
     <code class="os-doc-path" title={doc.path}>{doc.path}</code>
     {#if children}

@@ -3,6 +3,7 @@ import Chip from '../ui/Chip.svelte';
 import type { SpecDetail } from '@howlness/protocol';
 import Markdown from '../components/Markdown.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
+import { fileFind } from '../fileFind.svelte';
 
 /** A main spec: its requirements one by one, or the whole file (editable). */
 let { spec }: { spec: SpecDetail } = $props();
@@ -10,7 +11,7 @@ let { spec }: { spec: SpecDetail } = $props();
 let mode = $state<'requirements' | 'file'>('requirements');
 </script>
 
-<div class="os-spec">
+<div class="os-spec" use:fileFind={{ key: spec.path }}>
   <header class="os-detail-head">
     <div class="os-detail-title">
       <span class="ws-key">Spec</span>
