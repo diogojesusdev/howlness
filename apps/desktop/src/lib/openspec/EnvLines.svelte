@@ -115,21 +115,21 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         <span class={`os-env-state ${service.status}`} class:os-sr={part === 'services'}>{statusText[service.status]}</span>
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
         {#if part !== 'services'}<span class="grow"></span>{/if}
-        <!-- Actions show on hover and keyboard focus of the repo row (see parity-env.css). -->
+        <!-- Actions are always visible and outline-free (see parity-env.css). -->
         <span class="os-svc-actions">
         {#if service.url && (service.remote || service.status === 'running' || service.status === 'unhealthy')}
-          <IconButton icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
+          <IconButton quiet icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
         {/if}
         {#if service.log}
-          <IconButton icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
+          <IconButton quiet icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
         {/if}
         {#if !service.remote}
           {#if live}
             {#if service.canStop}
-              <IconButton icon="square" label={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} disabled={!!env.busy} busy={env.busy === `stop:${service.name}`} onclick={() => void env.stop(service)} />
+              <IconButton quiet icon="square" label={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} disabled={!!env.busy} busy={env.busy === `stop:${service.name}`} onclick={() => void env.stop(service)} />
             {/if}
           {:else if service.canStart}
-            <IconButton icon="play" label="Run its start command from env.json, in the background" disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.start(service)} />
+            <IconButton quiet icon="play" label="Run its start command from env.json, in the background" disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.start(service)} />
           {/if}
         {/if}
         </span>
