@@ -30,7 +30,6 @@ import { shellBuildOptions } from './lib/electron-build.mjs';
 import { watchEngineBundle } from './lib/engine-bundle.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
 import { keepPageBuilt, pageDirs, pageIsFresh } from './lib/dev-page.mjs';
-import { devElectronEnvironment, devElectronExecutable } from './lib/dev-electron-executable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
@@ -54,18 +53,6 @@ try {
   console.error(`Electron is not installed: ${error instanceof Error ? error.message : error}\n`
     + 'Run npm install. Behind a proxy that blocks GitHub, set ELECTRON_MIRROR (or ELECTRON_CUSTOM_DIR) first.');
   process.exit(1);
-}
-
-if (process.platform === 'win32') {
-  try {
-    // electron-builder already installs this resource editor through electron-winstaller.
-    const installer = createRequire(import.meta.url).resolve('electron-winstaller/package.json');
-    const editor = path.join(path.dirname(installer), 'vendor', 'rcedit.exe');
-    electronPath = devElectronExecutable({ root, electronPath, editor });
-  } catch (error) {
-    console.error(`howlness: could not prepare the branded dev executable: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  }
 }
 
 console.log(`howlness desktop dev · ${fake ? 'mock model' : 'OpenRouter'} · page http://localhost:${uiPort} · launcher node ${process.version}`);
@@ -148,7 +135,7 @@ function killTree(child) {
 
 function startElectron() {
   // A shell that has ELECTRON_RUN_AS_NODE set (some terminals do) would start as plain Node and show nothing.
-  const env = devElectronEnvironment({ ...process.env, ...(servedPage ? { HOWLNESS_PAGE_DIR: pageDirs(root).page } : { HOWLNESS_DEV_URL: `http://localhost:${uiPort}` }) });
+  const env = { ...process.env, ...(servedPage ? { HOWLNESS_PAGE_DIR: pageDirs(root).page } : { HOWLNESS_DEV_URL: `http://localhost:${uiPort}` }) };
   delete env.ELECTRON_RUN_AS_NODE;
   env.HOWLNESS_LAUNCH_NODE = process.execPath;
   if (fake) env.HOWLNESS_FAKE_MODEL = '1';
@@ -163,9 +150,11 @@ function startElectron() {
     console.error(`Electron failed to start: ${error.message}`);
     shutdown(1);
   });
-  child.on('exit', async (code) => {
+  child.on('exit', async (code, signal) => {
     if (electron === child) electron = null;
     if (stopping) return;
+    // A crash before the shell logs anything would otherwise leave no trace in the log at all.
+    if (!intentionalRestart && (signal || code)) console.error(`howlness: Electron exited with ${signal ?? describeExitCode(code)}.`);
     if (intentionalRestart) {
       intentionalRestart = false;
       console.log('howlness: restarting the window after a shell rebuild…');
@@ -176,6 +165,11 @@ function startElectron() {
     // The window was quit (tray → Quit), or a second copy left because one is already running.
     shutdown(code ?? 0);
   });
+}
+
+// Windows reports crash statuses as negative int32s: show them as the NTSTATUS hex that a search finds (0x80000003).
+function describeExitCode(code) {
+  return code < 0 ? `code ${code} (0x${(code >>> 0).toString(16).toUpperCase()})` : `code ${code}`;
 }
 
 let pageKeeper = null;

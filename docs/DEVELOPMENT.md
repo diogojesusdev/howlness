@@ -22,8 +22,6 @@ npm run app          # or: npm run app:mock
 `npm run dev` starts the engine on port 8787 and Vite on <http://localhost:1420> with a per-launch token. In the Electron
 shell the main process starts the engine, reads the key and hands the page the port and token through `window.howlness`
 (the preload bridge); there is no build step in development — `npm run app` bundles the shell in milliseconds.
-On Windows, the first dev launch also creates a branded Electron copy in `.dev-cache/electron`, so Task Manager shows
-howlness instead of Electron. The cache is rebuilt when Electron or the app icon changes.
 
 The globe button in the desktop top bar opens the running app in your local browser. It uses the same engine and data,
 and only works while howlness is running. The browser does not have the desktop's native folder picker, notifications,

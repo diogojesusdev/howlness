@@ -165,7 +165,7 @@ export interface LayoutInput {
   packaged: boolean;
   /** `<appDir>/engine/main.mjs` exists, which only the npm payload has. */
   hasBundledEngine: boolean;
-  /** HOWLNESS_LAYOUT: forces a layout for tests and the renamed Windows dev executable. */
+  /** HOWLNESS_LAYOUT: forces one layout (tests only). */
   forced?: string | null;
 }
 
