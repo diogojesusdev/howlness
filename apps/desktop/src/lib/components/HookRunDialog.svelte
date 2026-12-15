@@ -83,6 +83,12 @@ function openHook(): void {
             {#if run.outcome === 'failed'}<p class="hr-detail">The session was allowed to continue.</p>{/if}
           {/if}
         </section>
+        {#if run.answer}
+          <section class="hr-section">
+            <h4>{run.prompt ? 'Hook response' : 'Command output'}</h4>
+            <div class="hr-answer"><Markdown text={run.answer} /></div>
+          </section>
+        {/if}
         <dl class="hr-meta">
           <div>
             <dt>Trigger</dt>
@@ -126,12 +132,6 @@ function openHook(): void {
           <section class="hr-section">
             <h4>{run.dry ? 'Previewed actions' : 'Actions recorded'}</h4>
             <ul class="hr-actions">{#each run.actions as action}<li>{actionLabel(action)}</li>{/each}</ul>
-          </section>
-        {/if}
-        {#if run.answer}
-          <section class="hr-section">
-            <h4>{run.prompt ? 'Hook response' : 'Command output'}</h4>
-            <div class="hr-answer"><Markdown text={run.answer} /></div>
           </section>
         {/if}
         {#if run.prompt}
