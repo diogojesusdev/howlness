@@ -262,6 +262,9 @@ export function versionSupportsQuestions(version: string | null): boolean {
 export interface ElicitationMapping {
   question: string;
   choices: string[];
+  multiple: boolean;
+  /** The array property receiving selected values for a multi-choice question. */
+  choiceArrayKey: string | null;
   allowFreeform: boolean;
   /** The schema property the answer goes into, when it is a single text field. */
   textKey: string | null;
@@ -284,11 +287,14 @@ export function mapElicitation(request: CopilotElicitationRequest): ElicitationM
   const required = Array.isArray(value.required) ? value.required.filter((key): key is string => typeof key === 'string') : [];
   const choices: string[] = [];
   const choiceValues = new Map<string, string>();
+  const choiceFields: Array<{ key: string; multiple: boolean }> = [];
   let textKey: string | null = null;
   for (const [key, property] of Object.entries(properties)) {
     if (!property || typeof property !== 'object') continue;
-    const enums = enumValues(property);
+    const choice = choiceEnums(property);
+    const enums = choice.values;
     if (enums.length) {
+      choiceFields.push({ key, multiple: choice.multiple });
       for (const item of enums) {
         const label = item.label ?? item.value;
         if (!choices.includes(label)) choices.push(label);
@@ -298,12 +304,17 @@ export function mapElicitation(request: CopilotElicitationRequest): ElicitationM
     }
     if (property.type === 'string' && !textKey) textKey = key;
   }
+  // The card presents one choice list. Only treat it as multi-select when the
+  // schema has exactly one choice field and that field is an array of enums.
+  const multiple = choiceFields.length === 1 && choiceFields[0].multiple;
   const question = typeof request.message === 'string' && request.message.trim()
     ? request.message.trim()
     : 'The agent has a question.';
   return {
     question,
     choices,
+    multiple,
+    choiceArrayKey: multiple ? choiceFields[0].key : null,
     allowFreeform: true,
     textKey,
     choiceValues,
@@ -325,24 +336,45 @@ export function elicitationContent(
 ): Record<string, unknown> | null {
   const content: Record<string, unknown> = {};
   const trimmed = answer.trim();
-  const matched = [...mapping.choiceValues.entries()].find(([label, value]) => (
-    label.toLowerCase() === trimmed.toLowerCase() || value.toLowerCase() === trimmed.toLowerCase()
-  ));
-  const fieldKeys = Object.keys(mapping.properties).filter((key) => {
-    const property = mapping.properties[key];
-    return !!property && typeof property === 'object';
-  });
-  const choiceKey = matched
-    ? fieldKeys.find((key) => enumValues(mapping.properties[key]).some((item) => item.value === matched[1]))
-    : undefined;
-  if (matched && choiceKey) {
-    content[choiceKey] = matched[1];
+  if (mapping.multiple && mapping.choiceArrayKey) {
+    const paragraphs = trimmed.split(/\r?\n\r?\n/);
+    const first = paragraphs[0] ?? '';
+    const lines = first.split(/\r?\n/);
+    const hasChoiceList = lines.length > 1 && lines.every((line) => line.startsWith('- '));
+    const selections = hasChoiceList ? lines.map((line) => line.slice(2).trim()).filter(Boolean) : [first];
+    const notes = paragraphs.slice(1).join('\n\n').trim();
+    const values = selections.map((selection) => {
+      const match = [...mapping.choiceValues.entries()].find(([label, value]) => (
+        label.toLowerCase() === selection.toLowerCase() || value.toLowerCase() === selection.toLowerCase()
+      ));
+      // Copilot treats choice labels as suggestions; preserve reworded or
+      // free-form selections rather than silently dropping what the user chose.
+      return match?.[1] ?? selection;
+    }).filter(Boolean);
+    if (values.length || (!mapping.textKey && notes)) {
+      content[mapping.choiceArrayKey] = [...values, ...(!mapping.textKey && notes ? [notes] : [])];
+    }
+    if (notes && mapping.textKey) content[mapping.textKey] = notes;
   } else {
-    const key = mapping.textKey
-      ?? fieldKeys.find((candidate) => enumValues(mapping.properties[candidate]).length > 0)
-      ?? fieldKeys[0];
-    if (!key) return null;
-    content[key] = freeformValue(mapping.properties[key], trimmed);
+    const matched = [...mapping.choiceValues.entries()].find(([label, value]) => (
+      label.toLowerCase() === trimmed.toLowerCase() || value.toLowerCase() === trimmed.toLowerCase()
+    ));
+    const fieldKeys = Object.keys(mapping.properties).filter((key) => {
+      const property = mapping.properties[key];
+      return !!property && typeof property === 'object';
+    });
+    const choiceKey = matched
+      ? fieldKeys.find((key) => choiceEnums(mapping.properties[key]).values.some((item) => item.value === matched[1]))
+      : undefined;
+    if (matched && choiceKey) {
+      content[choiceKey] = mapping.properties[choiceKey].type === 'array' ? [matched[1]] : matched[1];
+    } else {
+      const key = mapping.textKey
+        ?? fieldKeys.find((candidate) => enumValues(mapping.properties[candidate]).length > 0)
+        ?? fieldKeys[0];
+      if (!key) return null;
+      content[key] = freeformValue(mapping.properties[key], trimmed);
+    }
   }
   for (const key of mapping.requiredKeys) {
     if (key in content) continue;
@@ -350,6 +382,8 @@ export function elicitationContent(
     if (!property || typeof property !== 'object') return null;
     if (property.type === 'boolean') content[key] = false;
     else if (property.type === 'number' || property.type === 'integer') content[key] = 0;
+    else if (property.type === 'array') content[key] = [];
+    else if (mapping.multiple) content[key] = freeformValue(property, '');
     else content[key] = freeformValue(property, trimmed);
   }
   return content;
@@ -357,6 +391,16 @@ export function elicitationContent(
 
 function freeformValue(property: Record<string, unknown> | undefined, text: string): unknown {
   return property?.type === 'array' ? [text] : text;
+}
+
+function choiceEnums(property: Record<string, unknown>): { values: Array<{ value: string; label?: string }>; multiple: boolean } {
+  const items = property.type === 'array' && property.items && typeof property.items === 'object'
+    ? property.items as Record<string, unknown>
+    : null;
+  const itemValues = items ? enumValues(items) : [];
+  return itemValues.length
+    ? { values: itemValues, multiple: true }
+    : { values: enumValues(property), multiple: false };
 }
 
 function enumValues(property: Record<string, unknown>): Array<{ value: string; label?: string }> {

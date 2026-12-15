@@ -4408,7 +4408,12 @@ export class SessionHost {
     const mapping = mapElicitation(request);
     if (!mapping) return { action: 'decline' };
     const reply = await this.askUser(live, {
-      questions: [{ question: mapping.question, choices: mapping.choices, allowFreeform: mapping.allowFreeform }],
+      questions: [{
+        question: mapping.question,
+        choices: mapping.choices,
+        allowFreeform: mapping.allowFreeform,
+        ...(mapping.multiple ? { multiple: true } : {}),
+      }],
     }, { rawAnswer: true });
     if (isDismissedAnswer(reply.text)) return { action: 'cancel' };
     const content = elicitationContent(mapping, reply.text);

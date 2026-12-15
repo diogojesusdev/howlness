@@ -228,22 +228,41 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
-  if (text.includes('[ask]')) {
+  if (text.includes('[ask]') || text.includes('[ask-multi]')) {
+    const multi = text.includes('[ask-multi]');
     const answer = await requestClient('elicitation/create', {
       sessionId,
       toolCallId: 'call_fake_question',
       mode: 'form',
-      message: 'Which colour should the fake Copilot use?',
+      message: multi ? 'Which platforms should be included?' : 'Which colour should the fake Copilot use?',
       requestedSchema: {
         type: 'object',
-        properties: {
-          colour: { type: 'string', title: 'Colour', enum: ['red', 'blue'], enumNames: ['Red', 'Blue'] },
-        },
-        required: ['colour'],
+        properties: multi
+          ? {
+            platforms: {
+              type: 'array',
+              items: {
+                type: 'string',
+                oneOf: [
+                  { const: 'web', title: 'Web app' },
+                  { const: 'desktop', title: 'Desktop app' },
+                ],
+              },
+            },
+            note: { type: 'string' },
+          }
+          : {
+            colour: { type: 'string', title: 'Colour', enum: ['red', 'blue'], enumNames: ['Red', 'Blue'] },
+          },
+        required: [multi ? 'platforms' : 'colour'],
       },
     });
-    const picked = answer?.action === 'accept' ? answer.content?.colour : null;
-    await streamText(sessionId, picked ? `Picked ${picked}` : 'No answer arrived.');
+    const picked = answer?.action === 'accept'
+      ? (multi ? answer.content?.platforms : answer.content?.colour)
+      : null;
+    await streamText(sessionId, Array.isArray(picked)
+      ? `Picked ${picked.join(', ')}${answer.content?.note ? ` — ${answer.content.note}` : ''}`
+      : picked ? `Picked ${picked}` : 'No answer arrived.');
     finish('end_turn');
     return;
   }

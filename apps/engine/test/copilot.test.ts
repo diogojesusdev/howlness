@@ -99,6 +99,7 @@ describe('Copilot ACP wire mapping', () => {
     expect(mapping).not.toBeNull();
     expect(mapping!.question).toBe('Which colour should the fake Copilot use?');
     expect(mapping!.choices).toEqual(['red', 'blue']);
+    expect(mapping!.multiple).toBe(false);
     expect(mapping!.allowFreeform).toBe(true);
     expect(elicitationContent(mapping!, 'Blue')).toEqual({ colour: 'blue' });
     // Copilot treats choices as suggestions: an answer outside them is sent as typed, never declined.
@@ -133,6 +134,45 @@ describe('Copilot ACP wire mapping', () => {
     expect(elicitationContent(multi!, 'mobile too')).toEqual({ platforms: ['mobile too'] });
     // A form with no field has nowhere to put the answer.
     expect(elicitationContent(mapElicitation({ sessionId: 's', requestedSchema: {} })!, 'hello')).toBeNull();
+  });
+
+  it('maps array-of-enum elicitations to multi-select choices and returns schema values', () => {
+    const mapping = mapElicitation({
+      sessionId: 's',
+      mode: 'form',
+      message: 'Which platforms should be included?',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          platforms: {
+            type: 'array',
+            items: {
+              type: 'string',
+              oneOf: [
+                { const: 'web', title: 'Web app' },
+                { const: 'desktop', title: 'Desktop app' },
+              ],
+            },
+          },
+          note: { type: 'string' },
+        },
+        required: ['platforms'],
+      },
+    });
+
+    expect(mapping).not.toBeNull();
+    expect(mapping!.choices).toEqual(['Web app', 'Desktop app']);
+    expect(mapping!.multiple).toBe(true);
+    expect(elicitationContent(mapping!, '- Web app\n- Desktop app\n\nInclude tablet too')).toEqual({
+      platforms: ['web', 'desktop'],
+      note: 'Include tablet too',
+    });
+    expect(elicitationContent(mapping!, 'Desktop app')).toEqual({ platforms: ['desktop'] });
+    expect(elicitationContent(mapping!, 'Desktop app\n\nPrefer desktop')).toEqual({
+      platforms: ['desktop'],
+      note: 'Prefer desktop',
+    });
+    expect(elicitationContent(mapping!, 'Custom platform')).toEqual({ platforms: ['Custom platform'] });
   });
 
   it('declines an elicitation it cannot render', () => {

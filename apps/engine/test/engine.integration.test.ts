@@ -1562,7 +1562,7 @@ rl.on('line', (line) => {
     type CopilotChat = {
       items: TimelineLike[];
       metrics: { costUsd: number; contextTokens: number; contextWindow: number | null };
-      questions: Array<{ id: string; question: string; choices: Array<{ label: string }>; answeredAt?: string | null }>;
+      questions: Array<{ id: string; question: string; choices: Array<{ label: string }>; multiple?: boolean; answeredAt?: string | null }>;
       approvals: Array<{ id: string; toolName: string; title: string; decision?: string | null }>;
       capabilities?: { costUnit: string; steering: boolean; approvals: boolean; questions: boolean };
     };
@@ -1706,6 +1706,23 @@ rl.on('line', (line) => {
         answer: 'red',
       });
       await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Picked red'));
+    }, 60_000);
+
+    it('shows a Copilot array elicitation as multi-select and returns selected schema values', async () => {
+      const session = await createSession('[ask-multi] pick platforms');
+      const question = await harness.waitFor(async () => {
+        const data = await copilotChat(session.id);
+        return data.questions.find((item) => item.question === 'Which platforms should be included?' && !item.answeredAt) ?? null;
+      });
+      expect(question.multiple).toBe(true);
+      expect(question.choices.map((choice) => choice.label)).toEqual(['Web app', 'Desktop app']);
+      await harness.api('POST', `/api/sessions/${session.id}/answer`, {
+        questionId: question.id,
+        answer: '- Web app\n- Desktop app\n\nInclude tablet too',
+      });
+      await waitForItem(harness, session.id, (item) => (
+        item.kind === 'assistant' && (item.text ?? '').includes('Picked web, desktop — Include tablet too')
+      ));
     }, 60_000);
 
     it('stops a running Copilot turn into a cancelled message', async () => {
