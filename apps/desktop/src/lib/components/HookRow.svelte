@@ -80,19 +80,21 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 {#if open}<HookRunDialog runId={open} onClose={() => (open = null)} />{/if}
 
 <style>
-  .hk-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; margin: 2px 0; font-size: 11.5px; color: var(--muted); }
+  /* One tight line, drawn like the other quiet rows around it (a setting changed, a step group's head): no box, no
+     vertical padding, so a turn that fires a hook per tool call does not double the height of its thread. */
+  .hk-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; font-size: 11px; line-height: 15px; color: var(--faint); }
   .hk-row-trigger { flex: none; }
-  .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 100%; padding: 0 6px; line-height: 18px; border: 1px solid var(--border); background: var(--panel); }
-  .hk-run:hover { border-color: var(--primary); color: var(--text); }
+  .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding: 0 3px; border-radius: 3px; color: var(--muted); }
+  .hk-run:hover { background: rgba(240, 228, 212, 0.06); color: var(--text); }
   .hk-run:focus-visible { outline: 1px solid var(--primary); }
   .hk-run-name { color: var(--text); font-weight: 600; white-space: nowrap; }
   .hk-run-outcome { white-space: nowrap; }
-  .hk-run.running { cursor: progress; border-style: dashed; }
-  .hk-run-time, .hk-row-total { font: 10.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+  .hk-run.running { cursor: progress; }
+  .hk-run-time, .hk-row-total { font: 10px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
   .hk-run-detail { min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tone-err .hk-run-outcome { color: var(--danger, #e06c6c); }
   .tone-warn .hk-run-outcome { color: var(--warn); }
   .tone-ok .hk-run-outcome { color: var(--ok); }
   .tone-info .hk-run-outcome { color: var(--info); }
-  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 4px 17px; font-size: 11.5px; color: var(--muted); }
+  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px 17px; font-size: 11.5px; color: var(--muted); }
 </style>

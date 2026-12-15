@@ -300,6 +300,11 @@ hooks**, menu words `hook`, `hooks`, `var`, `value`):
   - At the end of the row: the trigger's total wall time, and `· waited` when the session was held. Background hooks
     run in parallel, so the total is wall time, not the sum.
   - Durations use `fmtDuration`, like tool cards.
+  - The row is one quiet line with no box around a run, drawn like the chat's other quiet rows (a step group's head, a
+    setting applied now): a hook firing before every tool call must not double the height of the thread.
+  - Below the chat's verbose mode (`focus`) a row whose runs all ended in `nothing` is hidden with the reasoning; a
+    refusal, a failure, anything a hook changed, sent back or noted, and a live run all stay (`isQuietItem`). A refused
+    call still shows its *switch the hook off* buttons there.
 - **Session status.** While the session waits on hooks, its status reads *Running hooks…* instead of looking idle.
   Stop cancels waiting hooks (fail-open: the call goes on as if they had answered `none`).
 - **Run dialog.** It opens on a running hook and follows it live, including the hidden session's transcript.

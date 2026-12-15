@@ -168,7 +168,7 @@ const clearedAt = $derived(readClearedAt(session?.id));
  * Output mode, one reading preference with two levels (the "verbose" toggle in the metrics footer). Every mode keeps
  * the whole history of tool calls; they differ in how densely it is drawn:
  * - focus: each turn's work is one folded line (counts and the kinds of tool used), opened with a click;
- * - full (verbose on): nothing merged or hidden, reasoning and compactions included.
+ * - full (verbose on): nothing merged or hidden, reasoning, compactions and every hook row included.
  * At every level the live line under the thread says what the agent is doing right now, and the proposed next steps,
  * the related-session cards, questions, approvals, sub-agents and errors always show. Only focus folds a step group on
  * its own, and a click on a group's header always wins. Kept in this browser; older stored values map onto the two levels (`steps` becomes full).
@@ -187,8 +187,8 @@ $effect(() => {
 });
 
 const DENSITY_HELP: Record<Density, string> = {
-  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning is hidden and each step group keeps one short line of what the agent said first. Click a line to open its steps.',
-  full: 'Verbose is on: every step, reasoning and compactions all show.'
+  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning and the hook rows that changed nothing are hidden, and each step group keeps one short line of what the agent said first. Click a line to open its steps.',
+  full: 'Verbose is on: every step, reasoning, compaction and hook row shows.'
 };
 
 /** Automatic notifications folded into "Received N notifications" heads (see notifications.ts). */

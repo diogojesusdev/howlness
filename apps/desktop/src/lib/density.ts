@@ -52,12 +52,23 @@ export function isMergeableRead(item: TimelineItem): item is ToolItem {
 }
 
 /**
- * Whether the mode drops a timeline row. Only reasoning and compactions are ever dropped, and only below `full`:
- * tool calls, questions, approvals, sub-agents, errors, next steps and session cards are never noise.
+ * A hook row that brings no news: no run is still going and every one ended in `nothing`. A refused or failed call,
+ * anything a hook changed, sent back or asked, and a live run all stay visible below `full` — they explain why the
+ * thread does what it does.
+ */
+export function isQuietHook(item: Extract<TimelineItem, { kind: 'hook' }>): boolean {
+  return item.runs.every((run) => run.state !== 'running' && run.outcome === 'nothing');
+}
+
+/**
+ * Whether the mode drops a timeline row. Below `full` only the rows that say nothing on their own are dropped — reasoning,
+ * compactions and the hook rows that changed nothing: tool calls, questions, approvals, sub-agents, errors, next steps
+ * and session cards are never noise.
  */
 export function isQuietItem(item: TimelineItem, density: Density): boolean {
   if (density === 'full') return false;
-  return item.kind === 'thinking' || item.kind === 'compaction';
+  if (item.kind === 'thinking' || item.kind === 'compaction') return true;
+  return item.kind === 'hook' && isQuietHook(item);
 }
 
 /** One row of a step group as drawn: a plain item, or a run of consecutive successful calls of one kind shown as one line. */

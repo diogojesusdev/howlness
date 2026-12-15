@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TimelineItem } from '@howlness/protocol';
+import type { HookOutcomeKind, TimelineItem } from '@howlness/protocol';
 import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, toolActivity, type Density } from './density';
 
 const at = '2026-01-01T00:00:00Z';
@@ -8,6 +8,22 @@ const tool = (name: string, args: unknown = {}, extra: Partial<Extract<TimelineI
   ({ kind: 'tool', id: `t${(n += 1)}`, at, callId: name, name, title: '', args, resultText: 'ok', ok: true, ...extra });
 const next: TimelineItem = { kind: 'next', id: 'n', at, steps: [{ label: 'Go', action: { kind: 'send_prompt', prompt: 'go' } }] } as TimelineItem;
 const thinking: TimelineItem = { kind: 'thinking', id: 'th', at, text: 'hm' };
+const hook = (
+  outcomes: Array<HookOutcomeKind | 'running'>,
+  extra: Partial<Extract<TimelineItem, { kind: 'hook' }>> = {},
+): Extract<TimelineItem, { kind: 'hook' }> => ({
+  kind: 'hook',
+  id: `h${(n += 1)}`,
+  at,
+  trigger: 'before-tool-call',
+  runs: outcomes.map((outcome) => ({
+    runId: `r${(n += 1)}`, hookId: 'secret-guard', name: 'Secret guard', trigger: 'before-tool-call' as const,
+    outcome: outcome === 'running' ? 'nothing' as const : outcome,
+    state: outcome === 'running' ? 'running' as const : 'done' as const,
+    durationMs: 1200, at,
+  })),
+  ...extra,
+});
 
 describe('parseDensity', () => {
   it('maps the older stored values onto the two levels', () => {
@@ -23,14 +39,25 @@ describe('parseDensity', () => {
 });
 
 describe('isQuietItem', () => {
-  it('drops only reasoning and compactions below full, and never a tool call', () => {
+  it('drops reasoning, compactions and the hook rows that changed nothing below full, and never a tool call', () => {
     for (const density of ['focus'] as Density[]) {
       expect(isQuietItem(thinking, density)).toBe(true);
       expect(isQuietItem({ kind: 'compaction', id: 'c', at }, density)).toBe(true);
+      expect(isQuietItem(hook(['nothing']), density)).toBe(true);
+      expect(isQuietItem(hook(['nothing', 'nothing']), density)).toBe(true);
       expect(isQuietItem(tool('read'), density)).toBe(false);
       expect(isQuietItem(next, density)).toBe(false);
     }
     expect(isQuietItem(thinking, 'full')).toBe(false);
+    expect(isQuietItem(hook(['nothing']), 'full')).toBe(false);
+  });
+
+  it('keeps every hook row that did something, refused something, or is still running', () => {
+    for (const outcome of ['denied', 'failed', 'noted', 'acted', 'changed', 'rewritten', 'redo', 'asked', 'allowed'] as HookOutcomeKind[]) {
+      expect(isQuietItem(hook([outcome]), 'focus')).toBe(false);
+      expect(isQuietItem(hook(['nothing', outcome]), 'focus')).toBe(false);
+    }
+    expect(isQuietItem(hook(['running']), 'focus')).toBe(false);
   });
 });
 
