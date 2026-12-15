@@ -27,8 +27,8 @@ let {
   change,
   detail: given = undefined,
   compact = false,
-  qa = {},
-  qaStep = null,
+  qaCount = 0,
+  qaOpen = false,
   onQa,
   after,
   beforeNext,
@@ -37,11 +37,9 @@ let {
   change: string;
   detail?: ChangeDetail | null;
   compact?: boolean;
-  /** Questions answered during each step: a 💬 bubble that shows them in place of the chat. */
-  qa?: Partial<Record<OpenSpecStep, number>>;
-  /** The step whose questions are shown now. */
-  qaStep?: OpenSpecStep | null;
-  onQa?: (step: OpenSpecStep) => void;
+  qaCount?: number;
+  qaOpen?: boolean;
+  onQa?: () => void;
   after?: Snippet<[ChangeDetail]>;
   /** Drawn between the step rail and the Next button (the task bar). */
   beforeNext?: Snippet<[ChangeDetail]>;
@@ -163,10 +161,10 @@ async function setOverride(on: boolean) {
             <strong class="ws-stage-name">{step}</strong>
             <span class="ws-stage-sub" title={sub}>{sub}</span>
           </span>
-          {#if onQa && (qa[step] ?? 0) > 0}
-            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaStep === step}
-              title={`${qa[step]} question${qa[step] === 1 ? '' : 's'} answered during ${step}: show them in place of the chat`}
-              onclick={() => onQa(step)}><span aria-hidden="true">💬</span> {qa[step]}</button>
+          {#if step === 'Propose' && onQa && qaCount > 0}
+            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
+              aria-label={`Clarify questions and answers (${qaCount})`} title="Show the questions and answers recorded in Clarify"
+              onclick={onQa}><span aria-hidden="true">💬</span> {qaCount}</button>
           {/if}
           {#if busy}
             <Button size="sm" class="ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)} title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`} aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>

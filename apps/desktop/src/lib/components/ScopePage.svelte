@@ -305,7 +305,7 @@ async function refreshSource() {
   await Promise.all([loadGit(true), id && change && loadChangeGit(id, change, () => id === scopeKey && change === sourceChange, true)]);
 }
 
-const qa = $derived(scope && progressView.qa?.scopeId === scope.id ? progressView.qa : null);
+const qa = $derived(scope && progressView.openQa?.scopeId === scope.id ? progressView.openQa : null);
 // Opening a session (or a draft) brings the chat back, as in MAI.
 let qaSession: string | null | undefined;
 $effect(() => {
@@ -486,7 +486,7 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
       <div class="hz-sessions-row">
       <div class="ws-main hz-chat-pane">
         {#if qa}
-          <QuestionLog scopeId={qa.scopeId} change={qa.change} step={qa.step} onClose={() => (progressView.qa = null)} />
+          <QuestionLog questions={qa.questions} onClose={() => (progressView.qa = null)} />
         {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}

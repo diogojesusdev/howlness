@@ -32,7 +32,6 @@ export async function pickCodeRepo(scopeId: string, change: string, storeDir: st
     git(['commit', '-q', '-m', 'start']);
   }
   const repos = { repos: [{ kind: 'folder', path: dir }] };
-  await put(`/api/scopes/${scopeId}/openspec/repos`, repos);
   await put(`/api/scopes/${scopeId}/openspec/changes/${encodeURIComponent(change)}/repos`, repos);
   return dir;
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import type { ChangeDetail } from '@howlness/protocol';
 import { pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -84,19 +85,32 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('The focused change');
 
-  // The Apply step gets a 💬 bubble that opens its questions in place of the chat, and the Retro tab logs it too.
-  const apply = panel.locator('.os-stage', { hasText: 'Apply' });
-  await apply.locator('.ws-qa-bubble').click({ timeout: 30_000 });
-  const qa = page.getByRole('region', { name: 'Apply questions and answers' });
-  await expect(qa).toContainText('Which approach should I take for the change?');
-  await expect(qa).toContainText('The focused change');
-  await qa.getByRole('button', { name: 'Close' }).click();
-  await expect(qa).toHaveCount(0);
+  // Retro still logs the session answer. Progress has no Q&A until Clarify records a pair.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Retro' }).click();
   const log = page.getByRole('region', { name: 'Questions and decisions' });
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' }).click();
+  await expect(panel.getByRole('button', { name: 'Other actions of Propose' })).toBeVisible();
+  await expect(panel.locator('.ws-qa-bubble')).toHaveCount(0);
+
+  const detail = await api<ChangeDetail>('GET', `${base}/changes/harden-auth`);
+  const clarify = detail.documents.find((doc) => doc.name === 'clarify.md')!;
+  await api('PUT', `${base}/file`, {
+    path: clarify.path,
+    etag: clarify.etag,
+    text: `${clarify.text}\n## Clarifying Q&A\n\n**Q1:** Which packages should be finalized?\n**A1:** Only selected packages.\n\n**Q2:** Who approves?\n**A2:**\n\n## Open decisions\n\nNot part of the Q&A.\n`,
+  });
+  const propose = panel.locator('.os-stage', { hasText: 'Propose' });
+  const questions = propose.getByRole('button', { name: 'Clarify questions and answers (1)' });
+  await expect(panel.locator('.ws-qa-bubble')).toHaveCount(1);
+  await questions.press('Enter');
+  const qa = page.getByRole('region', { name: 'Clarify questions and answers' });
+  await expect(qa.getByRole('listitem')).toHaveCount(1);
+  await expect(qa.locator('.ws-qa-q')).toHaveText('Which packages should be finalized?');
+  await expect(qa.locator('.ws-qa-answer')).toHaveText('Only selected packages.');
+  await page.keyboard.press('Escape');
+  await expect(qa).toHaveCount(0);
   // The cost is not in the stage list: it is in the Credits tab, per step and in total.
   await expect(panel.locator('.os-stage .os-cost')).toHaveCount(0);
   await panel.getByRole('tab', { name: /Credits/ }).click();

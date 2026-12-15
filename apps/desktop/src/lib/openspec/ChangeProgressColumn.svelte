@@ -1,7 +1,7 @@
 <script lang="ts">
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
-import type { ChangeLog, OpenSpecOverview, OpenSpecStep } from '@howlness/protocol';
+import type { OpenSpecOverview } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { fmtCredits } from '../format';
 import Icon from '../components/Icon.svelte';
@@ -16,8 +16,9 @@ import FilesRow from './FilesRow.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
-import { ChangeWatch, checkNames, fetchChangeLog, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
+import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
+import { clarifyQuestions } from './clarifyQuestions';
 import { readPanelCollapsed, writePanelCollapsed } from './panelState';
 import { untrack } from 'svelte';
 import './openspec.css';
@@ -42,7 +43,6 @@ let overviewError = $state<string | null>(null);
 // on the first paint, and one they did not must not flash open and then fold.
 let collapsed = $state(untrack(() => readPanelCollapsed(scopeId)));
 let artifact = $state<string | null>(null);
-let log = $state<ChangeLog | null>(null);
 /** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
 let tab = $state<'progress' | 'credits'>('progress');
 const watch = new ChangeWatch();
@@ -97,22 +97,18 @@ $effect(() => {
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
 
-// The questions answered during each step: the 💬 bubbles of the rail.
-// Only the id is read: a reloaded `detail` of the same change must not blank the bubbles.
 const detailId = $derived(detail?.id ?? null);
-$effect(() => {
-  const id = scopeId;
-  const change = detailId;
-  log = change ? lastSeen<ChangeLog>(`log\n${id}\n${change}`) : null;
-  if (!change) return;
-  let alive = true;
-  const load = () => fetchChangeLog(id, change).then((next) => { if (alive) log = remember(`log\n${id}\n${change}`, next); }, () => {});
-  void load();
-  const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === change) void load(); }, 400);
-  return () => { alive = false; stop(); };
+const clarifyText = $derived.by(() => {
+  if (!detail) return '';
+  const path = detail.artifacts.find((item) => item.id === 'clarify')?.paths[0];
+  return detail.documents.find((doc) => path ? doc.path === path : doc.name === 'clarify.md')?.text ?? '';
 });
-const answered = $derived(Object.fromEntries((log?.steps ?? []).map((step) => [step.step, step.questions.length])) as Partial<Record<OpenSpecStep, number>>);
-const qaStep = $derived(progressView.qa && progressView.qa.scopeId === scopeId && progressView.qa.change === detail?.id ? progressView.qa.step : null);
+const questions = $derived(clarifyQuestions(clarifyText));
+$effect(() => {
+  progressView.clarifications = detailId ? { scopeId, change: detailId, questions } : null;
+  return () => { progressView.clarifications = null; };
+});
+const qaOpen = $derived(progressView.openQa?.scopeId === scopeId && progressView.openQa.change === detailId);
 
 // The step menus leave out what the Checks row offers: read the change's check names once.
 $effect(() => {
@@ -179,8 +175,8 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
                 {/if}
                 {#if selected}
-                  <ChangeProgress {scopeId} change={selected} {detail} compact qa={answered} {qaStep}
-                    onQa={(step) => detail && progressView.toggleQa(scopeId, detail.id, step)}>
+                  <ChangeProgress {scopeId} change={selected} {detail} compact qaCount={questions.length} {qaOpen}
+                    onQa={() => detail && progressView.toggleQa(scopeId, detail.id)}>
                     {#snippet beforeNext(shown)}
                       {#if shown.taskList && shown.taskList.total > 0}
                         <TaskChecklist list={shown.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />

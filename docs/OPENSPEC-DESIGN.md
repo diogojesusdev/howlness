@@ -458,7 +458,8 @@ default templates, the template variables and the skills that can run a stage. Q
 > **Superseded again (10 December 2026, user-directed: 1:1 with MAI Workstation 53c35e9):** the tabbed panel became
 > MAI's **Change progress** column (`ChangeProgressColumn.svelte`), always visible between the session rail and the
 > chat, with no sub-tabs. Later the same day it was renamed **OpenSpec progress** and moved to the right of the chat. Top to bottom, as MAI's: change picker and title with cost, the step rail (each step with
-> its cost and a 💬 bubble of its answered questions that opens `QuestionLog` in place of the chat), Next, the
+> a 💬 bubble on Propose only, when the change's Clarify artifact has complete Q&A pairs; it opens `QuestionLog`
+> in place of the chat), Next, the
 > **Code** row (repos with VS Code/folder buttons, Prepare and add/remove of the change's picks, local and feature env, code reviews, PR comments),
 > the **Checks** row (tick-to-run bubbles with ○/✓/↻ badges, Tick outdated, Start N sessions, parallel or one by
 > one), a folded **Files** row of chips, and the Tasks bar (opens tasks.md). What belongs to the whole store moved
@@ -616,6 +617,8 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
   Code quality variants) by adding entries to the library or by passing more `extras` to `mergeStages`.
 
 **4.5 Questions and decisions log, corrections (retro).**
+- The progress column is separate from Retro: its Propose bubble counts only complete pairs in the Clarify artifact's
+  `## Clarifying Q&A` section (`**Q1:**` / `**A1:**`, etc.). The pane and Markdown copy use that text, not session history.
 - Questions are not copied: `buildChangeLog` (`log.ts`) reads the `ask_user` questions the core keeps per session
   (`SessionHost.chat(id).questions`, cached) of the change's tagged sessions. Unanswered questions are left out.
 - `record_decision { decision, question?, reason?, change? }` and `record_correction { summary, fix, cause?,
