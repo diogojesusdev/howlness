@@ -430,15 +430,20 @@ async function chooseModel(item: ModelInfo) {
   .hl-pickers.inline .hl-picker-btn { min-width: 80px; max-width: 136px; }
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
-  /* In the composer a picker has no outline: its icon, its name over the chosen value, and a fill on hover. A narrow
-     composer drops the names and keeps the icons and values. */
+  /* In the composer a picker has no outline: its icon, its name over the chosen value, and a fill on hover. As the
+     composer narrows the value goes first (it stays in the tooltip and the open menu), then the name. */
   .hl-pickers.inline { gap: 0; }
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; column-gap: 6px; min-height: 34px; min-width: 0; max-width: 128px; padding: 3px 7px; border-color: transparent; background: transparent; }
   .hl-pickers.inline.compact .hl-picker-btn:hover, .hl-pickers.inline.compact .hl-picker-btn.on { background: rgba(240, 228, 212, 0.08); border-color: transparent; }
   .hl-pickers.inline.compact .hl-picker-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  @container (max-width: 940px) {
+    .hl-pickers.inline.compact .hl-picker-btn { grid-template-areas: "ico label"; grid-template-columns: auto auto; min-height: 28px; }
+    .hl-pickers.inline.compact .hl-picker-label { font-size: 11.5px; color: var(--muted); }
+    .hl-pickers.inline.compact .hl-picker-value { display: none; }
+  }
   @container (max-width: 560px) {
-    .hl-pickers.inline.compact .hl-picker-btn { grid-template-areas: "ico value"; }
     .hl-pickers.inline.compact .hl-picker-label { display: none; }
+    .hl-pickers.inline.compact .hl-picker-btn { padding: 3px 8px; }
   }
   /* Three tabs share a narrow popover: one line, tighter type and padding than the page's tab strips. */
   .hl-picker-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 0 5px; border-bottom: 1px solid var(--border); }
