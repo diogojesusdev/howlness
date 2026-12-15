@@ -26,7 +26,10 @@ export function fixture() {
   fs.mkdirSync(path.join(root, 'node_modules'));
   write('scripts/worktree.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/worktree.mjs'), 'utf8'));
   write('scripts/lib/landing-deps.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/lib/landing-deps.mjs'), 'utf8'));
+  // The real module sits beside the stub, so the hook rules a batch obeys are the ones that ship.
+  write('scripts/lib/landing-checks-real.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/lib/landing-checks.mjs'), 'utf8'));
   write('scripts/lib/landing-checks.mjs', `
+    export { landingHooks } from './landing-checks-real.mjs';
     export const checksFor = () => ({
       label: 'fixture', steps: [{ name: 'fixture', command: 'node', args: ['scripts/fixture-check.mjs'] }]
     });
