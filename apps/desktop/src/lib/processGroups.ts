@@ -170,7 +170,8 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
         return;
       }
       const inAnswer = index >= answerStart;
-      if (!inAnswer && isProcess(item)) {
+      // Only the answer's text is shown open: thinking and bookkeeping calls between its paragraphs still fold as work.
+      if (isProcess(item) && !(inAnswer && item.kind === 'assistant')) {
         run.push(item);
         return;
       }

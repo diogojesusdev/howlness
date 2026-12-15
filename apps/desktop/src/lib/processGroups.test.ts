@@ -77,6 +77,13 @@ describe('groupTimeline', () => {
     expect(answer.kind === 'item' && answer.answer).toEqual({ label: true });
   });
 
+  it('shows the text before a bookkeeping call but folds the thinking and the call around it', () => {
+    const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'mcp__howlness__suggest_next_steps', title: 'next' };
+    const entries = groupTimeline([user(), tool(), say('| a | b |'), think(), book, think(), say('final')]);
+    expect(shape(entries)).toEqual(['user', 'process:1', 'assistant', 'process:3', 'assistant']);
+    expect(entries.map((entry) => (entry.kind === 'item' ? entry.answer ?? null : null))).toEqual([null, null, { label: true }, null, { label: false }]);
+  });
+
   it('does not label the answer of a turn that ran no tools', () => {
     const entries = groupTimeline([user(), say('hi')]);
     expect(entries[1].kind === 'item' && entries[1].answer).toEqual({ label: false });
