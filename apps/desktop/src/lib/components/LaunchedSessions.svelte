@@ -16,9 +16,13 @@ import StateMark from './StateMark.svelte';
  * turn ends. It is one of the header's two groups (see `HeaderGroup`); a
  * session's own sub-agents sit in the group beside it.
  */
-let { orchestrator }: { orchestrator: SessionSummary } = $props();
+let { orchestrator, part = 'all', open = $bindable(false) }: {
+  orchestrator: SessionSummary;
+  /** `toggle` sits on the header's role line, `list` in the strip under it; the header owns `open` for both. */
+  part?: 'all' | 'toggle' | 'list';
+  open?: boolean;
+} = $props();
 
-let open = $state(false);
 /** The sessions whose todo list is unfolded. */
 let unfolded = $state<Record<string, boolean>>({});
 
@@ -38,7 +42,7 @@ $effect(() => {
   const id = orchestrator.id;
   if (shownId === undefined || shownId === id) { shownId = id; return; }
   shownId = id;
-  open = false;
+  if (part !== 'list') open = false;
 });
 </script>
 
@@ -47,6 +51,7 @@ $effect(() => {
   label={`Launched by this ${leadRole(orchestrator) ?? 'orchestrator'}`}
   ariaLabel={`Sessions launched by this ${leadRole(orchestrator) ?? 'orchestrator'}`}
   count={shown.length}
+  {part}
   {open}
   ontoggle={() => (open = !open)}
   groupClass="hl-launched">

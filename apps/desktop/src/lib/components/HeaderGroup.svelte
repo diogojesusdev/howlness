@@ -18,6 +18,7 @@ let {
   ontoggle,
   groupClass = '',
   ariaLabel = undefined,
+  part = 'all',
   children,
 }: {
   icon: IconName;
@@ -32,22 +33,33 @@ let {
   /** Extra class on the wrapper (the e2e suite and the styles of a group's own rows hang off it). */
   groupClass?: string;
   ariaLabel?: string;
+  /** `all`: the toggle and its rows together. `toggle` / `list`: only one of them, so the header can put the toggle on
+   *  another line (a lead's role row) while the rows stay in the strip; both parts share one `open`. */
+  part?: 'all' | 'toggle' | 'list';
   children: Snippet;
 } = $props();
 </script>
 
+{#snippet toggle(inline: boolean)}
+  <button type="button" class="hl-group-toggle" class:hl-group-inline={inline} aria-expanded={open} {title} onclick={ontoggle}>
+    <Icon name={open ? 'chevron-down' : 'chevron-right'} size={11} />
+    <Icon name={icon} size={11} />
+    <span class="hl-group-label">{label}</span>
+    <span class="hz-sess-count">{count}</span>
+  </button>
+{/snippet}
+
 {#if count > 0}
-  <div class={`hl-group ${groupClass}`.trim()} role="group" aria-label={ariaLabel ?? label}>
-    <button type="button" class="hl-group-toggle" aria-expanded={open} {title} onclick={ontoggle}>
-      <Icon name={open ? 'chevron-down' : 'chevron-right'} size={11} />
-      <Icon name={icon} size={11} />
-      <span class="hl-group-label">{label}</span>
-      <span class="hz-sess-count">{count}</span>
-    </button>
-    {#if open}
-      <ul class="hl-group-list" aria-label={ariaLabel ?? label}>
-        {@render children()}
-      </ul>
-    {/if}
-  </div>
+  {#if part === 'toggle'}
+    {@render toggle(true)}
+  {:else if part === 'all' || open}
+    <div class={`hl-group ${groupClass}`.trim()} role="group" aria-label={ariaLabel ?? label}>
+      {#if part === 'all'}{@render toggle(false)}{/if}
+      {#if open}
+        <ul class="hl-group-list" aria-label={ariaLabel ?? label}>
+          {@render children()}
+        </ul>
+      {/if}
+    </div>
+  {/if}
 {/if}

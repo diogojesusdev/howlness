@@ -41,3 +41,7 @@
 .hl-head-sessions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 2px 16px; min-width: 0; }
 .hl-head-sessions > * { flex: 0 1 auto; min-width: 0; }
 .hl-head-sessions:empty { display: none; }
+
+/* A group's toggle on a header line of its own kind (a lead's role row): it sits beside the badge and gives way first
+   when the row is narrow. */
+.hl-group-toggle.hl-group-inline { flex: 0 1 auto; min-width: 0; margin-left: 4px; }

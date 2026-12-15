@@ -71,8 +71,9 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   await expect(page.locator('h2.hl-session-title')).toHaveCount(0);
 
   // What it started or messaged sits in a folded header strip (e25d2a6 dropped the waiting line above it).
+  // The toggle sits on the role line beside the badge; its rows open in the strip under the header.
+  await page.getByRole('button', { name: /^Launched by this orchestrator/ }).click();
   const launched = page.getByRole('group', { name: 'Sessions launched by this orchestrator' });
-  await launched.getByRole('button', { name: /^Launched by this orchestrator/ }).click();
   const notesRow = launched.locator('.hl-launched-row', { hasText: 'Release notes' });
   await expect(notesRow).toContainText('Finished · “You said: “Write the release notes”', { timeout: 30_000 });
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');

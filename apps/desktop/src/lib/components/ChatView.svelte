@@ -1084,6 +1084,8 @@ function showCleared() {
 
 /** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
+/** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
+let launchedOpen = $state(false);
 /** What the header's strip would hold: the sessions this one launched (a lead only) and the sub-agents it spawned. */
 const headSessions = $derived(session ? {
   launched: session.kind === 'orchestrator' ? launchedSessions(session, store.app?.sessions ?? []).length : 0,
@@ -1321,6 +1323,9 @@ const kindLabel = $derived(session && !lead
             : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}>
             <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
           </span>
+          <!-- What the lead launched folds from this same line; its rows open in the strip under the header. A session
+               that is not a lead keeps its groups in the strip. -->
+          <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
         {/if}
         {#if lead}
           <!-- A lead is known by its role, not by a name: nothing to show and nothing to rename. -->
@@ -1392,9 +1397,9 @@ const kindLabel = $derived(session && !lead
       {#if head}{@render head(session)}{/if}
       <!-- The header's two groups of sessions, one strip: what a lead launched (for a lead), and the sub-agents this
            session spawned (for every kind of session, a lead included). A session with neither adds no row. -->
-      {#if headSessions && (headSessions.launched > 0 || headSessions.subagents > 0)}
+      {#if headSessions && ((lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0) || headSessions.subagents > 0)}
         <div class="hl-head-sessions">
-          {#if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
+          {#if lead}<LaunchedSessions orchestrator={session} part="list" bind:open={launchedOpen} />{:else if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
           <SessionSubagents {session} />
         </div>
       {/if}
