@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checksFor } from './lib/landing-checks.mjs';
+import { checksFor, testWorkers } from './lib/landing-checks.mjs';
 import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
@@ -457,7 +457,9 @@ function runStep(id, step, cwd, running) {
   const started = Date.now();
   fs.appendFileSync(log, `\n### ${step.name}: ${step.command} ${step.args.join(' ')}\n`);
   return new Promise((resolve) => {
-    const child = spawn(isWindows && step.command === 'npm' ? 'npm.cmd' : step.command, step.args, { cwd, shell: isWindows, windowsHide: true });
+    const child = spawn(isWindows && step.command === 'npm' ? 'npm.cmd' : step.command, step.args, {
+      cwd, shell: isWindows, windowsHide: true, env: step.env ? { ...process.env, ...step.env } : process.env,
+    });
     running.add(child);
     let tail = '';
     let pending = '';
@@ -525,6 +527,8 @@ async function runChecks(entry, plan, cwd, tree) {
   const publish = (names) => updateEntry(id, { running: names, phase: 'checks', runningSince: new Date().toISOString(), steps: { ...timings } });
   const live = new Set();
   let failed = null;
+  const workers = testWorkers(plan, os.availableParallelism());
+  const withEnv = (step) => (workers ? { ...step, env: { HOWLNESS_TEST_WORKERS: String(workers) } } : step);
   const pass = (step, result) => {
     timings[step.name] = result.seconds;
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -535,10 +539,10 @@ async function runChecks(entry, plan, cwd, tree) {
   const started = Date.now();
   const results = await Promise.all(
     todo.map(async (step) => {
-      let result = await runStep(id, step, cwd, live);
+      let result = await runStep(id, withEnv(step), cwd, live);
       // A flake is retried at once, alone, while the other steps carry on.
       if (!result.ok && !failed && FLAKE.test(result.output)) {
-        const retry = await runStep(id, { ...step, name: `${step.name} (retry)` }, cwd, live);
+        const retry = await runStep(id, withEnv({ ...step, name: `${step.name} (retry)` }), cwd, live);
         result = { ...retry, seconds: Math.round((result.seconds + retry.seconds) * 10) / 10, output: retry.output };
       }
       if (result.ok) pass(step, result);

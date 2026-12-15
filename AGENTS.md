@@ -219,7 +219,7 @@ For individual entries it:
    | docs, `.github/`, `e2e/` | none | 0 s |
    | `apps/engine/test/**` (unit tests) | engine unit | ~35 s |
    | `apps/desktop/**` | svelte-check + desktop tsc + desktop unit | ~90 s |
-   | `apps/engine/src/**`, integration tests | engine typecheck + engine unit + integration | ~70 s |
+   | `apps/engine/src/**`, integration tests | engine typecheck + engine unit + integration (only the files of the area changed, see `INTEGRATION_AREAS`, when every changed file is in one; otherwise all) | 1-4 min, depending on load |
    | `packages/`, root files, `scripts/` | both unit suites and applicable checks | ~90 s |
 
    Times are for an idle machine. They grow several times over when other sessions are running tests.

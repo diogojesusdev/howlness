@@ -10,6 +10,7 @@
  * cannot change what these commands run.
  *
  * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|unit-scripts|unit-launcher|integration|integration-engine|integration-landing|e2e|all] [...playwright args]
+ * `integration-engine` takes test files to run instead of all of them (test/x.integration.test.ts ...).
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -75,9 +76,15 @@ function writeConfig(label, projectRoot, test) {
   return { file, projectRoot };
 }
 
-function vitestProject(label, projectRoot, test) {
-  const { file } = writeConfig(label, projectRoot, test);
-  run(node, [vitest, 'run', '--root', projectRoot, '--config', file], projectRoot);
+/**
+ * HOWLNESS_TEST_WORKERS caps vitest's workers (the landing runner sets it when several suites share the CPU).
+ * `filters` are file paths relative to the project, as vitest takes them.
+ */
+const workerCap = Number(process.env.HOWLNESS_TEST_WORKERS) > 0 ? Number(process.env.HOWLNESS_TEST_WORKERS) : null;
+
+function vitestProject(label, projectRoot, test, filters = []) {
+  const { file } = writeConfig(label, projectRoot, workerCap ? { ...test, maxWorkers: Math.min(workerCap, test.maxWorkers ?? workerCap) } : test);
+  run(node, [vitest, 'run', '--root', projectRoot, '--config', file, ...filters], projectRoot);
 }
 
 function unitEngine() {
@@ -137,7 +144,7 @@ function unit() {
   unitLauncher();
 }
 
-async function integration(includeLanding = true) {
+async function integration(includeLanding = true, filters = []) {
   await buildTestEngine();
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine integration tests · ${node}`);
@@ -147,7 +154,7 @@ async function integration(includeLanding = true) {
     include: ['test/**/*.integration.test.ts'],
     exclude: [
       '**/node_modules/**', '**/ui-browser.integration.test.ts', '**/ui-agent.integration.test.ts',
-      ...(includeLanding ? [] : ['test/landing-batch.integration.test.ts']),
+      ...(includeLanding ? [] : ['test/landing-batch*.integration.test.ts']),
     ],
     environment: 'node',
     // The engine these tests boot inherits this environment, so the same sandbox
@@ -159,15 +166,19 @@ async function integration(includeLanding = true) {
     // time cuts the wall time from the sum of the files to about the longest one (engine.integration, ~65 s).
     fileParallelism: true,
     maxWorkers: 4,
-  });
+  }, filters);
 }
 
 function integrationLanding() {
   vitestProject('integration-landing', path.join(root, 'apps', 'engine'), {
-    include: ['test/landing-batch.integration.test.ts'],
+    include: ['test/landing-batch*.integration.test.ts'],
     environment: 'node',
     testTimeout: 90_000,
     hookTimeout: 90_000,
+    // The tests drive git and the landing script synchronously, so they only overlap across files. The file is split
+    // in three for that: about a third of the wall time.
+    fileParallelism: true,
+    maxWorkers: 3,
   });
 }
 
@@ -236,7 +247,7 @@ else if (mode === 'unit-ui') unitUi();
 else if (mode === 'unit-scripts') unitScripts();
 else if (mode === 'unit-launcher') unitLauncher();
 else if (mode === 'integration') await integration();
-else if (mode === 'integration-engine') await integration(false);
+else if (mode === 'integration-engine') await integration(false, passthrough);
 else if (mode === 'integration-landing') integrationLanding();
 else if (mode === 'e2e') await e2e();
 else if (mode === 'all') {

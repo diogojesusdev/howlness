@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script module, no declarations
-import { checksFor, scopeOf } from '../../../scripts/lib/landing-checks.mjs';
+import { checksFor, integrationFilesFor, scopeOf, testWorkers } from '../../../scripts/lib/landing-checks.mjs';
 
 const names = (files: string[]): string[] => checksFor(files).steps.map((step: { name: string }) => step.name);
 
@@ -45,5 +45,29 @@ describe('landing checks', () => {
   it('syntax-checks the landing script when only it changes', () => {
     expect(names(['scripts/worktree.mjs'])).toEqual(['unit-engine', 'unit-ui', 'integration-landing', 'script-syntax']);
     expect(names(['apps/engine/test/landing-batch.integration.test.ts'])).toEqual(['integration-landing']);
+    expect(names(['apps/engine/test/landing-batch-recovery.integration.test.ts'])).toEqual(['integration-landing']);
+    expect(names(['apps/engine/test/helpers/landing-fixture.ts'])).toEqual(['integration-landing']);
+  });
+
+  it('runs only the integration files of the area an engine change is in, plus the smoke test', () => {
+    expect(integrationFilesFor(['apps/engine/src/reviews.ts'])).toEqual(['engine.integration.test.ts', 'reviews.integration.test.ts']);
+    expect(integrationFilesFor(['apps/engine/src/features/hooks/run.ts', 'apps/engine/src/user-memory.ts', 'apps/desktop/src/a.ts'])).toEqual([
+      'engine.integration.test.ts', 'hooks.integration.test.ts', 'user-memory.integration.test.ts',
+    ]);
+    const step = checksFor(['apps/engine/src/reviews.ts']).steps.find((item: { name: string }) => item.name === 'integration');
+    expect(step.args).toEqual(['scripts/chat-suite.mjs', 'integration-engine', 'test/engine.integration.test.ts', 'test/reviews.integration.test.ts']);
+  });
+
+  it('runs every integration file when any changed engine file is outside a known area, or the change is shared', () => {
+    expect(integrationFilesFor(['apps/engine/src/reviews.ts', 'apps/engine/src/server.ts'])).toBeNull();
+    expect(integrationFilesFor(['apps/engine/src/reviews.ts', 'packages/protocol/src/index.ts'])).toBeNull();
+    expect(integrationFilesFor(['apps/engine/src/reviews.ts', 'apps/engine/test/helpers/engine.ts'])).toBeNull();
+    expect(checksFor(['apps/engine/src/server.ts']).steps.find((item: { name: string }) => item.name === 'integration').args).toEqual(['scripts/chat-suite.mjs', 'integration-engine']);
+  });
+
+  it('caps vitest workers only when several suites share the machine', () => {
+    expect(testWorkers(checksFor(['apps/desktop/src/a.ts']), 6)).toBeNull();
+    expect(testWorkers(checksFor(['apps/engine/src/server.ts']), 6)).toBe(3);
+    expect(testWorkers(checksFor(['package.json']), 2)).toBe(2);
   });
 });

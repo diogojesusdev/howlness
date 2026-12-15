@@ -5,9 +5,11 @@
  * Everything slower (the whole integration suite on every change, e2e) is CI's job on `main`
  * (.github/workflows/release.yml runs `npm run verify` on every push and publishes only when it is green).
  *
- * Measured on an idle machine (seconds), each step on its own:
- *   engine-typecheck 25-65 · svelte-check 25-90 · desktop-tsc 15 · integration 175 serial, ~70 in parallel
- * The steps are independent, so a plan runs them all at once and takes about as long as its slowest one.
+ * Measured over the landing queue (median / p90 seconds, with other sessions running):
+ *   svelte-check 76/150 · engine-typecheck 49/70 · desktop-tsc 22/37 · unit-engine 81/104 · unit-ui 24/39
+ *   integration (all 14 files) 281/432 · integration-landing 172/276 (before it was split in three files)
+ * The steps are independent, so a plan runs them all at once, but they share the CPU: `testWorkers` caps each
+ * vitest run so that three suites together do not start 15 workers on 6 cores.
  */
 
 const STEPS = {
@@ -32,7 +34,7 @@ export function scopeOf(file) {
   if (file.startsWith('packages/launcher/')) return 'launcher';
   if (file === 'scripts/package-npm.mjs' || /^scripts\/lib\/npm-[\w-]+\.(test\.)?mjs$/.test(file)) return 'packaging';
   if (file === 'scripts/worktree.mjs' || /^scripts\/lib\/landing-[\w-]+\.(test\.)?mjs$/.test(file)) return 'tooling';
-  if (file === 'apps/engine/test/landing-batch.integration.test.ts') return 'landing-integration';
+  if (/^apps\/engine\/test\/landing-batch[\w-]*\.integration\.test\.ts$|^apps\/engine\/test\/helpers\/landing-fixture\.ts$/.test(file)) return 'landing-integration';
   if (file.startsWith('apps/desktop/')) return 'desktop';
   if (file.startsWith('apps/engine/test/')) {
     // An integration test or its helpers only run in the integration suite.
@@ -40,6 +42,41 @@ export function scopeOf(file) {
   }
   if (file.startsWith('apps/engine/')) return 'engine';
   return 'shared';
+}
+
+/**
+ * Engine source that only the named integration files exercise. The integration suite boots the whole engine, so
+ * an unlisted file (or any change outside apps/engine/src) runs all of them; a listed one runs `engine.integration`
+ * (the general smoke test) plus its own files. Keep the entries narrow: a feature folder or one module with its own
+ * integration file. CI runs the full suite on every push to main, so a wrong entry costs a red CI, not a bad release.
+ */
+const SMOKE = 'engine.integration.test.ts';
+const INTEGRATION_AREAS = [
+  [/^apps\/engine\/src\/features\/openspec\//, ['openspec.integration.test.ts', 'openspec-env.integration.test.ts', 'openspec-extras.integration.test.ts', 'openspec-orchestrator.integration.test.ts', 'openspec-parity.integration.test.ts', 'openspec-repos.integration.test.ts']],
+  [/^apps\/engine\/src\/features\/hooks\//, ['hooks.integration.test.ts']],
+  [/^apps\/engine\/src\/(source-control|git)\.ts$/, ['source-control.integration.test.ts']],
+  [/^apps\/engine\/src\/reviews\.ts$/, ['reviews.integration.test.ts']],
+  [/^apps\/engine\/src\/user-memory\.ts$/, ['user-memory.integration.test.ts']],
+  [/^apps\/engine\/src\/resilience\.ts$/, ['resilience.integration.test.ts']],
+  [/^apps\/engine\/src\/mcp[\w-]*\.ts$/, ['mcp-on-request.integration.test.ts']],
+  [/^apps\/engine\/src\/copilot\//, ['copilot-only.integration.test.ts']],
+];
+
+/**
+ * The integration files a change needs, or null for all of them. Only engine source changes can be narrowed, and
+ * only when every changed engine file belongs to a known area and nothing else (desktop, protocol, scripts) is shared.
+ */
+export function integrationFilesFor(changed) {
+  const relevant = changed.filter((file) => scopeOf(file) !== 'ignore');
+  const engineSource = relevant.filter((file) => scopeOf(file) === 'engine');
+  if (engineSource.length === 0 || relevant.some((file) => !['engine', 'desktop'].includes(scopeOf(file)))) return null;
+  const files = new Set([SMOKE]);
+  for (const file of engineSource) {
+    const area = INTEGRATION_AREAS.find(([pattern]) => pattern.test(file));
+    if (!area) return null;
+    area[1].forEach((name) => files.add(name));
+  }
+  return [...files].sort();
 }
 
 /**
@@ -70,6 +107,19 @@ export function checksFor(changed) {
   if (shared || scopes.has('engine') || scopes.has('engine-integration') || scopes.has('engine-unit-test') || scopes.has('tooling')) names.add('unit-engine');
   if (shared || scopes.has('desktop') || scopes.has('tooling')) names.add('unit-ui');
 
-  const steps = Object.keys(STEPS).filter((name) => names.has(name)).map((name) => STEPS[name]);
+  const only = names.has('integration') ? integrationFilesFor(changed) : null;
+  const steps = Object.keys(STEPS).filter((name) => names.has(name)).map((name) => (
+    name === 'integration' && only ? { ...STEPS[name], args: [...STEPS[name].args, ...only.map((file) => `test/${file}`)] } : STEPS[name]
+  ));
   return { label: steps.map((step) => step.name).join(' + '), steps };
+}
+
+/**
+ * Vitest workers per suite when a plan runs several suites at once. Each suite alone would start one worker per core
+ * (unit) or four (integration); together that is far more than the machine has, and the extra processes only slow each
+ * other down until tests time out and are retried. Half the cores each, never fewer than two.
+ */
+export function testWorkers(plan, cores) {
+  const suites = plan.steps.filter((step) => /^(unit-engine|unit-ui|integration)$/.test(step.name)).length;
+  return suites > 1 ? Math.max(2, Math.floor(cores / 2)) : null;
 }
