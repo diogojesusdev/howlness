@@ -93,7 +93,7 @@ const activate = (item: SessionSummary) => {
   title={[empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
-  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
+  <span class="hz-sess-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
   <span class="os-lead-name ws-lead-name"><Icon name={master ? 'target' : 'workflow'} size={12} />{label}</span>
   {#if empty}
     <span class="os-lead-empty">empty</span>
@@ -152,7 +152,7 @@ const activate = (item: SessionSummary) => {
           onclick={() => activate(item)}>
           <span class="hz-sess-mark">
             {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
-            <StateMark state={stateMark(item)} seed={item.id} approval={awaitsApproval(item)} />
+            <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
           {#if row.worker}
             <span class="ws-launched-title">{workerTitle(item.title)}</span>

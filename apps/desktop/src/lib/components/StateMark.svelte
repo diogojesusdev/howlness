@@ -5,7 +5,8 @@
  * and the mark of what it waits for: the amber question mark for a question, the red
  * permissions shield for a tool approval (`approval`). A session that waits on either
  * is still `running` to the engine (its turn is open), which is why the caller passes
- * `launchedState`'s `needs`.
+ * `launchedState`'s `needs`. The check can be left out (`check={false}`): the rail
+ * reads a finished session from its own row, and a column of ticks there is noise.
  */
 import Icon from './Icon.svelte';
 import { pulseDelay } from '../pulse';
@@ -16,6 +17,7 @@ let {
   seed = '',
   title,
   approval = false,
+  check = true,
 }: {
   /** `needs` \| `running` \| `failed` \| `done`, or empty for no mark (a session that never ran). */
   state?: string;
@@ -27,6 +29,8 @@ let {
   title?: string;
   /** What a `needs` session waits for is a tool approval, not a question: the shield instead of the question mark. */
   approval?: boolean;
+  /** Draw the check of a finished session (default). Off leaves the slot empty; an unread finish still shows its dot. */
+  check?: boolean;
 } = $props();
 
 const label = $derived(title ?? (state === 'needs' ? (approval ? 'Waiting for you to allow a tool' : 'Waiting for your answer')
@@ -40,6 +44,8 @@ const delay = $derived(seed ? `--run-delay: ${pulseDelay(seed)}` : undefined);
   <span class="state-q" class:approval role="img" aria-label={label} title={label}><Icon name={approval ? 'shield-alert' : 'circle-help'} size={12} stroke={2.1} /></span>
 {:else if unread && state === 'done'}
   <span class="state-unread" role="img" aria-label={label} title={label}></span>
+{:else if state === 'done' && !check}
+  <!-- Finished and nothing to add: the caller keeps the mark's slot so the rows stay lined up. -->
 {:else}
   <span class={`ws-status ${state}`} style={delay} title={label ?? undefined}></span>
 {/if}

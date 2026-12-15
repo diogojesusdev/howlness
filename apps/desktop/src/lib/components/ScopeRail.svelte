@@ -750,7 +750,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {:else if archived}
             <Icon name="archive" size={11} />
           {:else if mark}
-            <StateMark state={mark} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
+            <StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
           {/if}
         </span>
         <span class="hz-sess-body">
@@ -811,7 +811,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} unread={dot === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
@@ -1082,7 +1082,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
                       <span class="hz-group-label">{group.label}</span>
                       {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
-                      {#if group.state}<StateMark state={group.state} />{/if}
+                      {#if group.state}<StateMark state={group.state} check={false} />{/if}
                       {#if !groupOpen && group.sessions.length > 0}
                         {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
                         {#if n > 0}<span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
