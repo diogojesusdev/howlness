@@ -1822,7 +1822,7 @@ const kindLabel = $derived(session && !lead
       </div>
     {/if}
     {#if parent && !draft}
-      <div class="hl-back-line">
+      <div class="hl-back-line" class:with-strip={!!strip}>
         <button type="button" class="hl-back-btn" class:orch={parentLead === 'orchestrator'} class:master={parentLead === 'change master'}
           title={parentLead ? `Open ${parent.session.title}, the ${parentLead} that ${session?.launchedBy === parent.session.id ? 'started' : 'messaged'} this session` : `Open ${parent.session.title}, the session that started this one`}
           onclick={() => store.selectSession(parent.session.id)}>
@@ -1907,6 +1907,8 @@ const kindLabel = $derived(session && !lead
   /* "Back to …" is a tab on the composer's top edge: the line takes no height, and the tab overlaps the end of the
      transcript instead of pushing the composer down. Its bottom covers the composer's border so the two read as one. */
   .hl-back-line { position: relative; height: 0; z-index: 4; }
+  /* Over the live strip ("working…") the tab would cover its label, so it takes a row of its own instead. */
+  .hl-back-line.with-strip { height: 22px; }
   .hl-back-btn {
     position: absolute; left: 10px; bottom: -1px;
     display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 3px; font-size: 12px; line-height: 16px; cursor: pointer;
