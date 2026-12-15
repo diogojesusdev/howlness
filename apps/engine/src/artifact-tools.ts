@@ -41,7 +41,10 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       + 'relative to the working folder or absolute). Publishing again with the same id updates it; passing id + open: true with no content/path '
       + 'opens that existing artifact in the right-side panel. If the user or another '
       + 'session changed it since you last wrote it, pass the etag you read with read_artifacts, after taking their change into '
-      + 'account. Link it in your reply as [title](howlness:artifact/<id>). Not for code changes, short answers or logs.',
+      + 'account. Link it in your reply as [title](howlness:artifact/<id>). Not for code changes, short answers or logs. '
+      + 'It is the user\'s surface, not a mailbox: publish only what they will read, open or interact with — never a note to '
+      + 'yourself or to another session (a handover goes in the prompt or message_session you send, and lasting knowledge in '
+      + 'the repo). The list is finite and only the user can clear it.',
     promptSnippet: 'publish_artifact: put an interactive HTML canvas (with window.howlness bridge), mockup, image, report or plan in the right-side panel / Artifacts tab (not in the repo).',
     properties: {
       title: { type: 'string', description: 'Short title shown in the tab, e.g. "Icon concepts".' },
@@ -51,7 +54,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       path: { type: 'string', description: 'Instead of content: a file you wrote to copy in (an image, a page).' },
       id: { type: 'string', description: 'The id a previous publish returned, to update or open that artifact.' },
       etag: { type: 'string', description: 'When updating something the user or another session changed: the etag you read.' },
-      open: { type: 'boolean', description: 'Open it in the right-side panel right away (default true for .html canvases; also works with just id + open: true).' },
+      open: { type: 'boolean', description: 'Focus it in the user\'s side panel: opened right away when they are looking at this session, otherwise when they come back to it (default true for .html canvases; also works with just id + open: true).' },
     },
     required: [],
     run: (host, params) => host.publish({
@@ -71,7 +74,8 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
     description:
       'Read the Artifacts tab of this repo/folder: without id the list (who made each, who changed it last, the user included), '
       + `with an id the text of that artifact and its etag (${READ_ARTIFACT_DEFAULT} characters by default, at most `
-      + `${READ_ARTIFACT_MAX}; offset reads further). Read an artifact before changing it: the user may have edited it.`,
+      + `${READ_ARTIFACT_MAX}; offset reads further). Read an artifact before changing it: the user may have edited it. `
+      + 'The list is the user\'s surface, not a mailbox: it is no place for a note to yourself or to another session.',
     promptSnippet: 'read_artifacts: list or read this repo\'s artifacts (and see whether the user edited one).',
     properties: {
       id: { type: 'string', description: 'The artifact to read; omit for the list.' },

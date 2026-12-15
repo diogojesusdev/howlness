@@ -73,6 +73,7 @@ import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type Ses
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
+import { focusOwner, focusRequest, readFocusRequests, recordFocus, withoutFocus, writeFocusRequests, type FocusRequests } from './artifactFocus';
 import { ChatCache } from './chatCache';
 import { sharedInstance } from './sharedInstance';
 import { nextAppState, stateRetryDelay } from './stateGuard';
@@ -219,6 +220,11 @@ class Store {
   sessionsSeen = $state<Record<string, SessionsSeen>>({});
   /** An artifact a link asked for: the Artifacts views select it, then clear this. */
   pendingArtifact = $state<{ id: string; panel: boolean } | null>(null);
+  /**
+   * The artifact each session asked to have focused while the user was elsewhere (`lib/artifactFocus.ts`): the side panel
+   * opens on it when the user comes back to that session. Read and consumed by `components/RightPanel.svelte`.
+   */
+  artifactFocus = $state<FocusRequests>(readFocusRequests());
   /** The loaded chat payload: it says what this session's backend can do. */
   chat = $state<ChatPayload | null>(null);
   /** Text snippets the user selected in the thread and attached to the next message. */
@@ -837,11 +843,16 @@ class Store {
           this.deletedArtifacts = event.deleted;
         }
         const openId = (event as { openArtifactId?: string | null }).openArtifactId;
-        if (openId && event.scopeId === this.scopeId && this.scopeView === 'sessions') {
+        if (openId) {
           const target = event.artifacts.find((item) => item.id === openId);
-          if (target && (!this.sessionId || target.sessionId === this.sessionId || target.lastEditor?.sessionId === this.sessionId)) {
-            this.pendingArtifact = { id: openId, panel: true };
-          }
+          const showing = event.scopeId === this.scopeId && this.scopeView === 'sessions'
+            && !!target
+            && (!this.sessionId || target.sessionId === this.sessionId || target.lastEditor?.sessionId === this.sessionId);
+          const owner = target ? focusOwner(target) : null;
+          // Looking at that session: the panel opens now. Anywhere else: nothing moves on screen, and the request waits
+          // for the session that made it (the side panel applies it when the user comes back).
+          if (showing) this.pendingArtifact = { id: openId, panel: true };
+          else if (owner) this.#rememberFocus(recordFocus(this.artifactFocus, owner, openId));
         }
         return;
       }
@@ -1683,6 +1694,22 @@ class Store {
 
   // ---------- artifacts (repo-artifacts.ts in the engine) ----------
 
+  /** What this session asked to have focused, or null; the side panel applies and consumes it. */
+  waitingFocus(sessionId: string | null): string | null {
+    return focusRequest(this.artifactFocus, sessionId);
+  }
+
+  /** The session's focus request is applied (or can never be): it is forgotten, quietly. */
+  dropFocus(sessionId: string): void {
+    this.#rememberFocus(withoutFocus(this.artifactFocus, sessionId));
+  }
+
+  #rememberFocus(next: FocusRequests): void {
+    if (next === this.artifactFocus) return;
+    this.artifactFocus = next;
+    writeFocusRequests(next);
+  }
+
   /** Loads a repo's Artifacts collection; later changes arrive as `artifacts` events. */
   async loadArtifacts(scopeId: string, force = false): Promise<void> {
     if (!force && this.artifactsScope === scopeId) return;
@@ -1918,6 +1945,8 @@ class Store {
     const worktree = archived ? this.session(id)?.worktree ?? null : null;
     await api.post(`/api/sessions/${id}/archive`, { archived });
     await this.refreshState();
+    // A request to focus something in a session the user put away can never be honoured the way it was asked.
+    if (archived) this.dropFocus(id);
     if (archived && this.sessionId === id) {
       const next = this.workSessions[0] ?? this.orchestrator ?? null;
       await this.selectSession(next?.id ?? null);
@@ -1961,6 +1990,7 @@ class Store {
     const unique = [...new Set(ids.filter(Boolean))];
     if (unique.length === 0) return;
     for (const id of unique) await api.del(`/api/sessions/${id}`);
+    for (const id of unique) this.dropFocus(id);
     if (this.sessionId && unique.includes(this.sessionId)) await this.selectSession(null);
     for (const id of unique) this.#chats.delete(id);
     await this.refreshState();

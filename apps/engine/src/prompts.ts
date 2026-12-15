@@ -66,6 +66,9 @@ export const ARTIFACT_GUIDANCE = [
   + 'title and a one-line summary. The tool answers with an id; link it in your reply as [title](howlness:artifact/<id>) and keep '
   + 'the reply short instead of pasting the artifact again. Do not publish short answers, command output or fragments: one good '
   + 'artifact beats several. When the work moves, update the same artifact (publish again with its id and etag) instead of adding a copy.',
+  'An artifact is a user-facing surface, not an agent mailbox: publish only what the user will read, open or interact with. Do not publish for your own '
+  + 'bookkeeping or to pass something to another session — a handover belongs in the prompt or message_session you send, and knowledge that must outlive the '
+  + 'session belongs in the repo (docs, an OpenSpec change, a comment). The user\'s artifact list is finite and only they can clear it. ',
   'Artifacts are shared by every session of this repo/folder: read_artifacts lists them (without an id) or reads one (with an id). '
   + 'The user can edit an artifact too: when it says the user edited it last, read it first and keep their changes. A refused '
   + 'publish means someone changed it since you read it: read it again, then publish with the new etag.',

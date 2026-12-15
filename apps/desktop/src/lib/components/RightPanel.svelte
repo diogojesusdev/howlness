@@ -115,6 +115,22 @@ $effect(() => {
   show('artifacts');
 });
 
+// A session asked to focus an artifact while the user was on another session, another workspace or another tab: it
+// waited for them (lib/artifactFocus.ts), and now that they are here the panel opens on it exactly as a publish does —
+// one path, not two. One-shot; dropped when the artifact is gone before they came back.
+$effect(() => {
+  const id = store.sessionId;
+  const wanted = store.waitingFocus(id);
+  if (!id || !wanted) return;
+  // This workspace's collection is not the loaded one yet: keep waiting for it.
+  if (store.artifactsScope !== scopeId) return;
+  store.dropFocus(id);
+  if (!store.repoArtifacts.some((artifact) => artifact.id === wanted)) return;
+  pinnedId = wanted;
+  reveal = { id: wanted };
+  show('artifacts');
+});
+
 // A change that just started waiting for the user is what this workspace is about: bring its progress forward. What
 // already waited when the workspace opened is not an event — it is on the tab's badge, and the panel keeps the open
 // state the user left it in. So the first look at a workspace (and a load before the session list has arrived) only
