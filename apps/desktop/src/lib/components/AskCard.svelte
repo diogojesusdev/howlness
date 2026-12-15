@@ -472,8 +472,8 @@ async function dismiss() {
           Dismiss and stop
         </Button>
       </div>
-      {#if step === total - 1 && answeredCount < total}
-        <div class="hl-ask-note">Questions left blank are reported to the agent as left blank.</div>
+      {#if answeredCount < total}
+        <div class="hl-ask-hint">Questions left blank are reported to the agent as left blank.</div>
       {/if}
     {/if}
   {/if}
@@ -487,6 +487,7 @@ async function dismiss() {
   .hl-ask-pickers { display: flex; min-width: 0; }
   .hl-ask.drag { border-color: var(--primary); }
   .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
+  .hl-ask-hint { font: 11px var(--mono); color: var(--muted); }
   .hl-ask-results { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hl-ask-results li { display: flex; flex-direction: column; gap: 2px; }
   .hl-ask-results-q { font-weight: 600; }
