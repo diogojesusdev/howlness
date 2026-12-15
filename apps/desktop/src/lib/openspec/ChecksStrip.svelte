@@ -11,8 +11,8 @@ import { lastSeen, remember } from './lastSeen';
  * The Checks row of a change, MAI Workstation's Stepper checks: a chip per
  * code check (Code review, Code quality, SonarQube and custom check stages)
  * with ○ never run, ✓ up to date, ↻ out of date because the code changed
- * after the last run. A chip only ticks it (☐/☑); "Tick outdated" ticks what
- * never ran or went stale, and "Start N sessions" starts the ticked ones each
+ * after the last run. A chip only ticks it (☐/☑); what
+ * never ran or went stale starts ticked, and "Start N sessions" starts the ticked ones each
  * in its own session, one after another in the order ▲ ▼ set for this folder:
  * the checks never run side by side, as one can change the code another one
  * reads. The running check shows only a spinner (plus "waiting for you" when it asks), the ones waiting
@@ -79,6 +79,14 @@ $effect(() => {
 
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);
 const outdated = $derived(report ? report.checks.filter(due).map((check) => check.name) : []);
+// The checks that never ran or went stale come ticked: the strip offers what is due, and a click on a chip drops or adds one.
+let seededFor = '';
+$effect(() => {
+  const key = outdated.join('\n');
+  if (key === seededFor) return;
+  seededFor = key;
+  ticked = Object.fromEntries(outdated.map((name) => [name, true]));
+});
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
 const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
 /** Checks are hidden until Apply has completed at least one run, or the tasks are all done (Apply may have run outside howlness). */
@@ -225,9 +233,6 @@ async function run() {
           <Button size="sm" quiet title="Clear the selection" onclick={() => (ticked = {})}>Clear</Button>
         {:else}
           <span class="ws-faint small">Select the checks to run again</span>
-          {#if outdated.length > 0}
-            <Button size="sm" quiet title={`Selects the checks that never ran or are out of date: ${outdated.join(', ')}`} onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Select outdated ({outdated.length})</Button>
-          {/if}
         {/if}
       </div>
       {#if codeNote}<span class="ws-faint small" title={codeNote}>{codeNote}</span>{/if}

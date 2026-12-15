@@ -458,6 +458,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {#if newCandidates.length}
           <Card
             as="form"
+            class="os-suggest"
             aria-label="Suggested repos"
             onsubmit={(event: SubmitEvent) => {
               event.preventDefault();
@@ -511,7 +512,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 <style>
   .os-code-lock { display: inline-flex; align-items: center; color: var(--faint); }
   .os-code-locked { margin: 4px 0 0; }
-  .os-suggest-actions { display: flex; align-items: center; gap: 6px; }
+  /* The suggestion card follows the width of the panel: long paths wrap, and the buttons share a line or stack. */
+  :global(.os-suggest) { min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+  .os-suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .os-suggest-actions :global(button) { flex: 1 1 auto; min-width: 0; max-width: 100%; white-space: normal; justify-content: center; }
+  .os-repo-candidate input { flex: none; margin-top: 3px; }
+  .os-repo-candidate small { white-space: normal; overflow-wrap: anywhere; }
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

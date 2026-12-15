@@ -376,7 +376,6 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
-  add({ id: 'repoArtifacts', label: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') });
   add({ id: 'notes', label: 'My Notes', icon: 'square-pen', badges: [] });
   if (store.terminalAvailable) add({ id: 'terminal', label: 'Terminal', icon: 'terminal', description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
@@ -488,6 +487,10 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     </Tab>
     <Tab class="hz-tab" selected={tab === 'artifacts'} aria-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} data-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} aria-description={scope?.openspec ? 'The open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
       <Icon name="files" size={15} />
+    </Tab>
+    <Tab class="hz-tab" selected={tab === 'repoArtifacts'} aria-label="Artifacts" data-label="Artifacts" aria-description="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
+      <Icon name="artifact" size={15} />
+      {#if artifactCount > 0}<span class="ws-tab-badge" title="Artifacts">{artifactCount}</span>{/if}
     </Tab>
     <span class="hz-tabs-more">
       {#each tabsView.visible as extra (extra.id)}

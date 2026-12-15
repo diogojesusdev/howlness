@@ -184,13 +184,13 @@ const activate = (item: SessionSummary) => {
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
-  .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 10px; gap: 6px; align-items: center; }
+  .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
   /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */
   .os-lead-empty { flex: none; font-size: 10px; letter-spacing: 0.04em; color: var(--faint); font-style: italic; }
-  .os-lead-card.empty { background: color-mix(in srgb, var(--lead) 6%, #1b1714); box-shadow: none; }
+  .os-lead-card.empty { background: color-mix(in srgb, var(--lead) 3%, #1b1714); box-shadow: none; }
   .os-lead-card.empty :global(.ws-lead-name) { opacity: 0.6; }
-  .os-lead-card.empty.selected { background: color-mix(in srgb, var(--lead) 16%, #2a241f); }
+  .os-lead-card.empty.selected { background: color-mix(in srgb, var(--lead) 9%, #2a241f); }
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
   .os-lead-card.unread:not(.selected) { border-style: solid; box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: os-lead-unread-in 1.6s ease-out 1; }
   .os-lead-card.unread :global(.ws-lead-name) { color: #fff6e6; font-weight: 700; opacity: 1; }

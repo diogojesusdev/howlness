@@ -1295,6 +1295,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* A scope with nothing under it keeps the slot (so the repo icons line up) but no chevron */
   .hz-scope-caret:disabled { visibility: hidden; }
   .hz-scope-node.dragging { opacity: .45; }
+  /* A workspace and everything in it (its orchestrator, change masters, sessions) sit on one faint tint, so what belongs to it reads at a glance. */
+  .hz-scope-node { padding-bottom: 3px; background: rgba(240, 228, 212, 0.04); }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
   .hz-group { list-style: none; margin-top: 3px; }

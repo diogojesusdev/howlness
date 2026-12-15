@@ -550,10 +550,10 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-delete p { margin: 0; color: var(--muted); font-size: 12px; }
 .ws-delete-actions { display: flex; gap: 8px; }
 /* A lead's card on top of the rail: the workspace orchestrator (purple) and a change's change master (teal), in a filled, edged look no other session has. Gold marks the selection. */
-.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); background: color-mix(in srgb, var(--lead) 15%, #1b1714); box-shadow: inset 3px 0 0 var(--lead); }
+.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); background: color-mix(in srgb, var(--lead) 7%, #1b1714); }
 .ws-card.ws-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
 .ws-card.ws-lead:hover { border-color: var(--lead); }
-.ws-card.ws-lead.selected { border-color: var(--primary); background: color-mix(in srgb, var(--lead) 26%, #2a241f); }
+.ws-card.ws-lead.selected { border-color: var(--primary); background: color-mix(in srgb, var(--lead) 13%, #2a241f); }
 .ws-card.ws-lead.selected.needs { border-color: var(--warn); background: #1e1a10; }
 .ws-lead-name { color: var(--lead-text); }
 .ws-launched.lead-orchestrator { --launched-line: rgba(140, 127, 209, 0.7); }

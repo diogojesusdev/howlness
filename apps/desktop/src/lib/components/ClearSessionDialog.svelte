@@ -24,40 +24,50 @@ let { open, title, forgetNote, onClearView, onForget, onCancel }: {
 {#if open}
   <div class="hl-modal-backdrop" role="presentation"
     onclick={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
-    <div class="hl-modal cs-dialog" role="dialog" aria-modal="true" aria-label="Clear this session">
-      <header class="hl-modal-head">
-        <span><Icon name="eraser" size={14} /> Clear {title}?</span>
-        <IconButton icon="x" label="Cancel" onclick={onCancel} />
+    <div class="cs-dialog" role="dialog" aria-modal="true" aria-label="Clear this session">
+      <header class="cs-head">
+        <h2>Clear {title}?</h2>
+        <IconButton quiet icon="x" label="Cancel" onclick={onCancel} />
       </header>
-      <div class="hl-modal-body">
+      <div class="cs-options">
         <button type="button" class="cs-choice" onclick={onClearView}>
-          <span class="cs-choice-head"><Icon name="eye" size={13} /> Clear view</span>
-          <small>Hides what the chat shows now. The history stays and the agent still remembers it; you can show it again.</small>
+          <span class="cs-icon"><Icon name="eye" size={16} /></span>
+          <span class="cs-text">
+            <strong>Clear view</strong>
+            <small>Hides what the chat shows now. The history stays and the agent still remembers it; you can show it again.</small>
+          </span>
         </button>
         <button type="button" class="cs-choice cs-danger" onclick={onForget}>
-          <span class="cs-choice-head"><Icon name="trash" size={13} /> Delete history</span>
-          <small>{forgetNote} This cannot be undone.</small>
+          <span class="cs-icon"><Icon name="trash" size={16} /></span>
+          <span class="cs-text">
+            <strong>Delete history</strong>
+            <small>{forgetNote} This cannot be undone.</small>
+          </span>
         </button>
-        <div class="cs-foot">
-          <Button onclick={onCancel}>Cancel</Button>
-        </div>
       </div>
+      <footer class="cs-foot">
+        <Button onclick={onCancel}>Cancel</Button>
+      </footer>
     </div>
   </div>
 {/if}
 
 <style>
-  .cs-dialog { width: min(460px, 92vw); }
+  .cs-dialog { width: min(440px, 92vw); background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }
+  .cs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 8px 4px 16px; }
+  .cs-head h2 { margin: 0; font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cs-options { display: grid; gap: 8px; padding: 8px 16px 4px; }
   .cs-choice {
-    display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left;
-    padding: 9px 10px; margin-bottom: 6px; border-radius: 8px;
-    border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer;
+    display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; padding: 11px 12px;
+    border: 1px solid var(--border); background: rgba(240, 228, 212, 0.04); color: var(--text); cursor: pointer;
+    transition: border-color .14s, background .14s;
   }
-  .cs-choice:hover { border-color: var(--primary); background: var(--hover, rgba(127, 127, 127, 0.08)); }
-  .cs-choice-head { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
-  .cs-choice small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-  .cs-danger { border-color: color-mix(in srgb, var(--error) 55%, var(--border)); }
-  .cs-danger .cs-choice-head { color: var(--error); font-weight: 600; }
-  .cs-danger:hover { border-color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
-  .cs-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .cs-choice:hover, .cs-choice:focus-visible { border-color: var(--primary); background: rgba(240, 228, 212, 0.08); outline: none; }
+  .cs-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--muted); background: rgba(240, 228, 212, 0.07); }
+  .cs-text { display: grid; gap: 3px; min-width: 0; }
+  .cs-text strong { font-size: 13px; font-weight: 600; }
+  .cs-text small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .cs-danger .cs-icon { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
+  .cs-danger:hover, .cs-danger:focus-visible { border-color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+  .cs-foot { display: flex; justify-content: flex-end; padding: 8px 16px 14px; }
 </style>
