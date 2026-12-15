@@ -37,9 +37,9 @@ function collect(candidates: Array<SuggestedPrompt | null | false | undefined>):
   return out;
 }
 
-const WHERE_DO_WE_STAND: SuggestedPrompt = {
-  label: 'Where do we stand?',
-  prompt: 'Where do we stand?',
+const STATUS_UPDATE: SuggestedPrompt = {
+  label: 'Status update',
+  prompt: 'Status update',
   icon: 'activity',
 };
 
@@ -93,7 +93,7 @@ export function changeMasterSuggestions(input: {
   if (!detail) {
     return collect([
       ...urgent,
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       { label: "What's the next step?", prompt: 'What should we do next on this change?', icon: 'arrow-right' },
       { label: 'Review open sessions', prompt: 'Summarize the current sessions for this change and whether anything needs attention.', icon: 'messages' },
     ]);
@@ -147,7 +147,7 @@ export function changeMasterSuggestions(input: {
       : openPrReady
         ? { label: 'Open specs PR', prompt: 'Start Open PR to commit the specs and open or update the pull request.', icon: 'git-pull-request' }
         : { label: 'Check spec consistency', prompt: 'Cross-check proposal.md, design.md, and the delta specs for any inconsistencies.', icon: 'shield-check' };
-    return collect([...urgent, first, WHERE_DO_WE_STAND, third]);
+    return collect([...urgent, first, STATUS_UPDATE, third]);
   }
 
   // Propose phase (before tasks.md exists).
@@ -156,7 +156,7 @@ export function changeMasterSuggestions(input: {
       if (reviewAction?.running) {
         return collect([
           ...urgent,
-          WHERE_DO_WE_STAND,
+          STATUS_UPDATE,
           { label: 'Check Review progress', prompt: 'Check how the running Review session is doing and whether it needs anything from me.', icon: 'hourglass' },
           openPrReady ? { label: 'Open specs PR', prompt: 'Start Open PR to commit the specs and open or update the pull request.', icon: 'git-pull-request' } : null,
         ]);
@@ -164,7 +164,7 @@ export function changeMasterSuggestions(input: {
       return collect([
         ...urgent,
         { label: 'Start Review', prompt: 'Start the Review stage to review the proposal, design, and delta specs and write tasks.md.', icon: 'scan-search' },
-        WHERE_DO_WE_STAND,
+        STATUS_UPDATE,
         openPrReady
           ? { label: 'Open specs PR', prompt: 'Start Open PR to commit the specs and open or update the pull request.', icon: 'git-pull-request' }
           : { label: 'Check spec consistency', prompt: 'Cross-check proposal.md, design.md, and the delta specs for any gaps before Review.', icon: 'shield-check' },
@@ -174,7 +174,7 @@ export function changeMasterSuggestions(input: {
     if (proposeAction?.running) {
       return collect([
         ...urgent,
-        WHERE_DO_WE_STAND,
+        STATUS_UPDATE,
         { label: 'Check Propose progress', prompt: 'Check how the running Propose session is doing and whether it needs anything from me.', icon: 'hourglass' },
         { label: 'Check open questions', prompt: 'Check if the current proposal and specs have any gaps or open questions.', icon: 'file-text' },
       ]);
@@ -189,7 +189,7 @@ export function changeMasterSuggestions(input: {
           : 'Start the Propose stage for this change.',
         icon: 'play',
       },
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       { label: 'Check target repos', prompt: 'Check which code repos this change should target and whether they are set up.', icon: 'git-branch' },
     ]);
   }
@@ -226,7 +226,7 @@ export function changeMasterSuggestions(input: {
       syncDone && archiveAction?.enabled && !archiveAction.running
         ? { label: 'Archive change', prompt: 'Start the Archive stage to sync specs and archive this change.', icon: 'archive' }
         : null,
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       ...extras,
       finished.length >= 2 ? { label: 'Archive finished sessions', prompt: 'Archive the finished stage sessions for this change.', icon: 'archive' } : null,
     ]);
@@ -236,7 +236,7 @@ export function changeMasterSuggestions(input: {
   if (applyAction?.running) {
     return collect([
       ...urgent,
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       { label: 'Check Apply progress', prompt: 'Check how the running Apply session is progressing on the tasks.', icon: 'hourglass' },
       allTasksDone
         ? checksPrompt() ?? { label: 'Check verification status', prompt: 'Check what still needs to be verified before archiving.', icon: 'circle-check' }
@@ -249,7 +249,7 @@ export function changeMasterSuggestions(input: {
     return collect([
       ...urgent,
       { label: 'Verify the change', prompt: 'Run Apply to verify the completed implementation against the specs and write verify.md.', icon: 'circle-check' },
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       checksPrompt()
         ?? (localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can test the change locally before archiving.', icon: 'terminal' } : null)
         ?? (openPrReady ? { label: 'Open / update PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' } : null),
@@ -264,7 +264,7 @@ export function changeMasterSuggestions(input: {
     return collect([
       ...urgent,
       { label: 'Start Apply', prompt: 'Start the Apply stage to implement the tasks in tasks.md.', icon: 'play' },
-      WHERE_DO_WE_STAND,
+      STATUS_UPDATE,
       openPrReady
         ? { label: 'Open specs PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' }
         : { label: 'Check target repos', prompt: 'Verify the target code repos and branches are ready before starting Apply.', icon: 'git-branch' },
@@ -279,7 +279,7 @@ export function changeMasterSuggestions(input: {
       prompt: `Continue the Apply stage for the remaining ${remaining} task${remaining === 1 ? '' : 's'}.`,
       icon: 'play',
     },
-    WHERE_DO_WE_STAND,
+    STATUS_UPDATE,
     checksPrompt()
       ?? (localEnvReady ? { label: 'Start Local env', prompt: 'Start the Local env stage so I can try the change locally.', icon: 'terminal' } : null)
       ?? { label: 'Update specs or tasks', prompt: 'Check if the specs or tasks need updating based on what Apply changed so far.', icon: 'pencil' },

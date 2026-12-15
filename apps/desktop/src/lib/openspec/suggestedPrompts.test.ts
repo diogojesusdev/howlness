@@ -122,7 +122,7 @@ describe('changeMasterSuggestions', () => {
       }),
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Start Apply', 'Where do we stand?', 'Open specs PR']);
+    expect(out.map((item) => item.label)).toEqual(['Start Apply', 'Status update', 'Open specs PR']);
   });
 
   it('proposes fixing review findings when review gate blocks Apply with REVISE', () => {
@@ -133,7 +133,7 @@ describe('changeMasterSuggestions', () => {
       }),
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Fix review findings', 'Where do we stand?', 'Re-run Review']);
+    expect(out.map((item) => item.label)).toEqual(['Fix review findings', 'Status update', 'Re-run Review']);
   });
 
   it('proposes applying review changes when review gate blocks with APPROVE_WITH_CHANGES', () => {
@@ -186,7 +186,7 @@ describe('changeMasterSuggestions', () => {
       checks: makeChecks([{ name: 'Code review', kind: 'stale' }, { name: 'Code quality', kind: 'fresh' }]),
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Continue Apply (5 left)', 'Where do we stand?', 'Run Code review']);
+    expect(out.map((item) => item.label)).toEqual(['Continue Apply (5 left)', 'Status update', 'Run Code review']);
   });
 
   it('proposes verification and checks once all tasks are ticked', () => {
@@ -199,7 +199,7 @@ describe('changeMasterSuggestions', () => {
       checks: makeChecks([{ name: 'Code review', kind: 'never' }, { name: 'Code quality', kind: 'never' }]),
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Verify the change', 'Where do we stand?', 'Run code checks']);
+    expect(out.map((item) => item.label)).toEqual(['Verify the change', 'Status update', 'Run code checks']);
   });
 
   it('proposes Archive when ready to archive, prioritising outdated checks first', () => {
@@ -216,7 +216,7 @@ describe('changeMasterSuggestions', () => {
       checks: makeChecks([{ name: 'Code review', kind: 'fresh' }]),
       sessions: [],
     });
-    expect(out.map((item) => item.label)).toEqual(['Archive change', 'Where do we stand?', 'Start Local env']);
+    expect(out.map((item) => item.label)).toEqual(['Archive change', 'Status update', 'Start Local env']);
   });
 
   it('surfaces failed and user-waiting sessions ahead of routine steps while capping at 5', () => {
@@ -232,7 +232,7 @@ describe('changeMasterSuggestions', () => {
       selfId: 'self',
     });
     expect(out).toHaveLength(MAX_SUGGESTIONS);
-    expect(out.map((item) => item.label)).toEqual(['Check failed Apply', 'What needs my input?', 'Start Apply', 'Where do we stand?', 'Check target repos']);
+    expect(out.map((item) => item.label)).toEqual(['Check failed Apply', 'What needs my input?', 'Start Apply', 'Status update', 'Check target repos']);
   });
 
   it('suggests Sync only once tasks are done and code PRs are merged, and Archive only after Sync', () => {
@@ -269,7 +269,7 @@ describe('changeMasterSuggestions', () => {
 
     const fallback = changeMasterSuggestions({ detail: null, sessions: [] });
     expect(fallback.length).toBeLessThanOrEqual(MAX_SUGGESTIONS);
-    expect(fallback[0]?.label).toBe('Where do we stand?');
+    expect(fallback[0]?.label).toBe('Status update');
   });
 });
 
