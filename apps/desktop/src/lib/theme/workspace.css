@@ -1325,7 +1325,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-scope-new { display: inline-flex; align-items: center; justify-content: center; width: 28px; align-self: stretch; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; padding: 0; cursor: pointer; transition: color .14s, background .14s; }
 .hz-scope-new:hover, .hz-scope-new:focus-visible { color: #201c19; background: var(--primary); }
 /* The one action that belongs to no repo or folder: above the list, never inside a row */
-.hz-new { width: 100%; justify-content: flex-start; gap: 7px; padding: 7px 10px; font-weight: 600; }
+.hz-new { width: 100%; justify-content: center; gap: 7px; padding: 7px 10px; font-weight: 600; }
 .hz-new-note { margin-left: auto; color: var(--faint); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .hz-new:hover .hz-new-note { color: #edd9b7; }
 .hz-new.is-busy .hz-new-note { color: var(--faint); }
@@ -1374,10 +1374,13 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-branch-field { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ws-branch-field input { background: #201c19; color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: 13px; }
 .ws-sc-path { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The collapse button sits on the title row; Add and Import take the row below and wrap when the rail is narrow */
-.hz-ws-head { row-gap: 6px; }
-.hz-ws-head .hz-head-actions { display: flex; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; margin-left: 0; }
-.hz-head-actions { display: inline-flex; align-items: center; gap: 5px; flex: none; margin-left: auto; }
+/* The fixed top of the rail: one title row (name and count on the left, add and collapse on the right), the new-session
+   button, then the search. The line under it keeps the list that scrolls apart from it. */
+.hz-rail-head { display: grid; gap: 8px; padding: 2px 0 9px; margin-bottom: 2px; border-bottom: 1px solid var(--border-strong); }
+.hz-ws-head { flex-wrap: nowrap; justify-content: space-between; gap: 6px; }
+.hz-ws-title { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
+.hz-ws-count { color: var(--faint); font: 600 10.5px var(--mono); letter-spacing: 0; }
+.hz-head-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
 /* Add is pressed while its form is open: the button says Close and keeps the accent */
 .hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
 .hz-strip { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }

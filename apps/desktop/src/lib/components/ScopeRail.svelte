@@ -842,45 +842,48 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 <div class="ws-top hz-scopes">
-  <!-- The Workspaces header comes first; the session and add/import controls are calm and sit below it. -->
-  <!-- The title and the arrow both collapse the panel (the same toggle as every side panel). -->
-  <div class="ws-sessions-head hz-ws-head">
-    <h3 class="ws-sessions-title">
-      {#if onCollapse}<CollapseToggle variant="title" side="left" collapsed={false} label="repos and folders panel" title="Workspaces" onToggle={() => onCollapse?.()} />{:else}Workspaces{/if}
-    </h3>
-    {#if onCollapse}
-      <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
-    {/if}
-    <span class="hz-head-actions">
-      <Popover label="Workspaces actions" align="end" bind:open={wsMenu} class="hz-ws-pop">
-        {#snippet trigger({ open, toggle })}
-          <IconButton quiet icon="more" size="sm" label="Add or import workspaces" expanded={open}
-            onclick={(event) => { event.stopPropagation(); toggle(); }} />
-        {/snippet}
-        <Menu>
-          <MenuItem onclick={() => { wsMenu = false; adding = true; }}><Icon name="plus" size={14} />Add workspace…</MenuItem>
-          {#if importer?.isInstalled()}
-            <MenuItem onclick={() => { wsMenu = false; void importer?.show(); }}><Icon name="arrow-down" size={14} />Import from Copilot</MenuItem>
-          {/if}
-        </Menu>
-      </Popover>
-      <CopilotAppImport bind:this={importer} />
-    </span>
-  </div>
-
-  <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
-  <Button quiet class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
-    {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
-    New Session
-  </Button>
-
-
-  {#if workspaceCount > 3}
-    <div class="hz-search-wrap">
-      <Icon name="search" size={13} />
-      <Input type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions" oninput={(event) => (query = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} class="hz-search" />
+  <!-- The fixed top of the rail: the title and what you add with, the one session that belongs to no workspace, and the
+       search. A line under it separates it from the list, which is the only part that scrolls. -->
+  <header class="hz-rail-head">
+    <div class="ws-sessions-head hz-ws-head">
+      <!-- The title and the arrow both collapse the panel (the same toggle as every side panel). -->
+      <h3 class="ws-sessions-title hz-ws-title">
+        {#if onCollapse}<CollapseToggle variant="title" side="left" collapsed={false} label="repos and folders panel" title="Workspaces" onToggle={() => onCollapse?.()} />{:else}Workspaces{/if}
+        {#if workspaceCount > 0}<span class="hz-ws-count">{workspaceCount}</span>{/if}
+      </h3>
+      <span class="hz-head-actions">
+        <Popover label="Workspaces actions" align="end" bind:open={wsMenu} class="hz-ws-pop">
+          {#snippet trigger({ open, toggle })}
+            <IconButton quiet icon="plus" size="sm" label="Add or import workspaces" expanded={open}
+              onclick={(event) => { event.stopPropagation(); toggle(); }} />
+          {/snippet}
+          <Menu>
+            <MenuItem onclick={() => { wsMenu = false; adding = true; }}><Icon name="plus" size={14} />Add workspace…</MenuItem>
+            {#if importer?.isInstalled()}
+              <MenuItem onclick={() => { wsMenu = false; void importer?.show(); }}><Icon name="arrow-down" size={14} />Import from Copilot</MenuItem>
+            {/if}
+          </Menu>
+        </Popover>
+        <CopilotAppImport bind:this={importer} />
+        {#if onCollapse}
+          <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
+        {/if}
+      </span>
     </div>
-  {/if}
+
+    <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
+    <Button class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
+      {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
+      New session
+    </Button>
+
+    {#if workspaceCount > 3}
+      <div class="hz-search-wrap">
+        <Icon name="search" size={13} />
+        <Input type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions" oninput={(event) => (query = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} class="hz-search" />
+      </div>
+    {/if}
+  </header>
 
   {#if adding}
     <RepoPicker
@@ -1327,11 +1330,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-swap { display: grid; grid-template-columns: auto; align-items: center; justify-items: end; }
   .hz-swap > * { grid-area: 1 / 1; }
   .hz-swap > .hz-new-tag { grid-area: 1 / 1; }
-  .hz-card .ws-card-actions { display: flex; opacity: 0; pointer-events: none; }
-  .hz-card:hover .ws-card-actions, .hz-card.selected .ws-card-actions, .hz-card:focus-within .ws-card-actions, .hz-card.menu-open .ws-card-actions { opacity: 1; pointer-events: auto; }
+  /* At rest the actions take no width, so the title gets the whole row; hovering (or focusing, or opening the menu) gives them
+     their room and the title shortens to fit. The buttons stay in the tab order: focusing one expands them. */
+  .hz-card .ws-card-actions { display: flex; width: 0; overflow: hidden; opacity: 0; }
+  .hz-card:hover .ws-card-actions, .hz-card:focus-within .ws-card-actions, .hz-card.menu-open .ws-card-actions { width: auto; overflow: visible; opacity: 1; }
   .hz-card:hover .hz-new-tag, .hz-card:focus-within .hz-new-tag, .hz-card.menu-open .hz-new-tag { visibility: hidden; }
   .hz-card .hz-sess-menu { align-self: center; }
-  .hz-card .hz-sess-more { opacity: 1; }
+  .hz-card .hz-sess-more { width: 22px; opacity: 1; }
   .hz-card .ws-card-title { font-size: 12.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
   .hz-tag-ico { margin-right: 3px; }
@@ -1387,11 +1392,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
-  .hz-sess-pencil { flex: none; display: flex; align-self: center; opacity: 0; }
-  .hz-sess:hover .hz-sess-pencil, .hz-sess-pencil:focus-within { opacity: 1; }
-  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
-  /* The ⋯ shows only on hover (or keyboard focus, or while its menu is open); it stays in the tab order and keeps its width. */
-  .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { opacity: 1; color: var(--muted); }
+  /* The pencil and the ⋯ take no width until the row is hovered (or focused, or its menu is open): at rest the title has the
+     whole row, and on hover it shortens to make room. They stay in the tab order, and focusing one brings them in. */
+  .hz-sess-pencil { flex: none; display: flex; align-self: center; width: 0; overflow: hidden; opacity: 0; }
+  .hz-sess:hover .hz-sess-pencil, .hz-sess-pencil:focus-within, .hz-sess.menu-open .hz-sess-pencil { width: auto; overflow: visible; opacity: 1; }
+  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
+  .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { width: 22px; opacity: 1; color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
