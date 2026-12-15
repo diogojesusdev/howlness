@@ -9,7 +9,7 @@ import { tempDir } from './helpers/tmp.js';
 
 /**
  * PR Reviews on a booted engine with the mock model and a fake gh CLI: a
- * review runs as a read-only session, can be stopped mid-turn, and the run
+ * review runs in its own session, can be stopped mid-turn, and the run
  * history keeps the stopped run next to the next one.
  */
 let harness: Harness;

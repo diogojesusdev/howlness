@@ -27,7 +27,7 @@ import { MAI_ARTIFACTS } from './parse.js';
  * Verify inside Apply. Review runs in the Propose step too, but always in a new
  * session: the change is judged without the context that wrote it. Code review
  * and Code quality run in the Apply step: Code review starts on the
- * `code-reviewer` preset and only reports; Code quality fixes what it finds,
+ * `code-reviewer` preset, which is asked not to change the code; Code quality fixes what it finds,
  * uncommitted. Open PR runs on the `pr-description` skill that ships with
  * howlness unless the folder has its own.
  */

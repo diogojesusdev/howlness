@@ -1742,7 +1742,7 @@ rl.on('line', (line) => {
       expect((marked as { taintedBy?: string[] }).taintedBy?.[0]).toContain('bash');
     }, 60_000);
 
-    it('lets a read-only reviewer call howlness\'s own tools the CLI labels as edits', async () => {
+    it('lets a reviewer call howlness\'s own tools the CLI labels as edits', async () => {
       const session = await createSession('[own] rename yourself', { presetId: 'code-reviewer', approvals: 'all' });
       await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('Own tool allowed'));
     }, 60_000);

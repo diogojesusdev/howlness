@@ -18,6 +18,7 @@ import {
   type ReviewSessionPort,
 } from '../src/reviews.js';
 import { reviewPrDetails, toPullRequest, type GhReviewComment } from '../src/github.js';
+import { paths } from '../src/paths.js';
 
 const SHA = 'a'.repeat(40);
 const NEW_SHA = 'b'.repeat(40);
@@ -59,9 +60,12 @@ interface Started {
   prompt: string;
   presetId: string;
   skills: string[];
-  writableDirs: string[];
   configuration?: ReviewConfiguration;
 }
+
+/** The folder a single review's reviewer writes into: `paths.reviews()/<review>/<run>/review`. */
+const reviewFolder = (reviewId: string, runId: string, slot: 'review' | 'judge' | 'a' | 'b' = 'review'): string =>
+  path.join(paths.reviews(), reviewId, runId, slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
 
 /** A review store with fake GitHub and sessions. Sessions stay running until the test ends them. */
 function setup() {
@@ -74,7 +78,7 @@ function setup() {
   const port: ReviewSessionPort = {
     async start(input) {
       const id = `s${started.length + 1}`;
-      started.push({ id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, writableDirs: input.writableDirs, configuration: input.configuration });
+      started.push({ id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, configuration: input.configuration });
       states.set(id, 'running');
       return id;
     },
@@ -362,17 +366,17 @@ describe('review runs', () => {
   it('reports a missing findings file and the failed tool reason instead of a zero-finding success', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
-    await t.store.start(review.id, 'single');
+    const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
-    write(t.started[0]!.writableDirs[0]!, 'review.md', '# Review\n\nVERDICT: REVISE\n');
-    t.setFailure('s1', 'This is a read-only review session: redirecting output into a file outside the review folder is blocked.');
+    write(reviewFolder(review.id, run.id), 'review.md', '# Review\n\nVERDICT: REVISE\n');
+    t.setFailure('s1', 'My Notes belongs to the user: no agent tool can write it.');
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]?.state === 'error');
     const failed = t.store.get(review.id).runs[0]!;
     expect(failed.state).toBe('error');
     expect(failed.verdict).toBeNull();
     expect(failed.error).toContain('The reviewer did not write a valid findings.json.');
-    expect(failed.error).toContain('redirecting output into a file outside the review folder is blocked.');
+    expect(failed.error).toContain('My Notes belongs to the user: no agent tool can write it.');
     expect(failed.slots?.[0]?.state).toBe('error');
   });
 
@@ -409,7 +413,7 @@ describe('review runs', () => {
     expect(toPullRequest({ ...pr, reviews: [] }).approvers).toEqual([]);
     expect(toPullRequest(pr).approvers).toBeUndefined();
   });
-  it('a single review runs one read-only reviewer with the pr-review skill and keeps its findings', async () => {
+  it('a single review runs one reviewer with the pr-review skill and keeps its findings', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'single');
@@ -417,9 +421,8 @@ describe('review runs', () => {
     const [reviewer] = t.started;
     expect(reviewer!.presetId).toBe('code-reviewer');
     expect(reviewer!.skills).toEqual(['pr-review']);
-    expect(reviewer!.writableDirs).toHaveLength(1);
     expect(reviewer!.prompt).toContain(SHA);
-    write(reviewer!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [{ id: 'B1', severity: 'blocker', file: 'src/a.ts', line: 2, problem: 'broken' }] });
+    write(reviewFolder(review.id, run.id), 'findings.json', { verdict: 'REVISE', findings: [{ id: 'B1', severity: 'blocker', file: 'src/a.ts', line: 2, problem: 'broken' }] });
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
     const done = t.store.get(review.id).runs[0]!;
@@ -434,20 +437,19 @@ describe('review runs', () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const configuration: ReviewConfiguration = { backend: 'copilot', model: 'copilot/test', thinking: 'high' };
-    await t.store.start(review.id, 'complex', undefined, configuration);
+    const complex = await t.store.start(review.id, 'complex', undefined, configuration);
     await wait(() => t.started.length === 2);
     const [a, b] = t.started;
-    expect(a!.writableDirs[0]).not.toBe(b!.writableDirs[0]);
     expect(a!.prompt).toContain('one of two reviewers');
-    write(a!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, complex.id, 'a'), 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     t.end('s2', 'error');
     await wait(() => t.started.length === 3);
     const judge = t.started[2]!;
     expect(t.started.map((session) => session.configuration)).toEqual([configuration, configuration, configuration]);
-    expect(judge.prompt).toContain(a!.writableDirs[0]!);
+    expect(judge.prompt).toContain(reviewFolder(review.id, complex.id, 'a'));
     expect(judge.prompt).toContain('this reviewer failed');
-    write(judge.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, complex.id, 'judge'), 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s3');
     await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
     const run = t.store.get(review.id).runs[0]!;
@@ -474,7 +476,7 @@ describe('review runs', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'complex');
     await wait(() => t.started.length === 2);
-    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, run.id, 'a'), 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]!.slots?.[0]?.state === 'done');
 
@@ -493,7 +495,7 @@ describe('review runs', () => {
     expect(() => after.resume(review.id, run.id)).toThrow(/Only an interrupted run/);
     t.end('s2');
     await wait(() => t.started.length === 3);
-    write(t.started[2]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, run.id, 'judge'), 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s3');
     await wait(() => after.get(review.id).runs[0]!.state === 'done');
 
@@ -510,7 +512,7 @@ describe('review runs', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const first = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
-    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, first.id), 'findings.json', { verdict: 'APPROVE', findings: [] });
     t.end('s1');
     await wait(() => t.store.get(review.id).runs[0]!.state === 'done');
     for (let index = 0; index < 11; index += 1) {
@@ -622,9 +624,8 @@ describe('addressed checks', () => {
     const session = t.started.at(-1)!;
     expect(session.prompt).toContain('fix this');
     expect(session.prompt).toContain('thread from github');
-    expect(session.writableDirs).toHaveLength(1);
     await expect(t.store.checkAddressed(review.id)).rejects.toThrow(/already running/);
-    write(session.writableDirs[0]!, 'addressed.json', {
+    write(path.join(paths.reviews(), review.id, 'checks', check.id), 'addressed.json', {
       results: [
         { id: posted[0]!.id, status: 'addressed', evidence: 'src/a.ts:2 now checks null' },
         { id: posted[1]!.id, status: 'not-addressed', evidence: 'unchanged' },
@@ -670,10 +671,10 @@ describe('review helpers', () => {
     expect(readFindings(md)).toEqual({ findings: [], verdict: 'APPROVE_WITH_CHANGES' });
   });
 
-  it('the prompts keep reviewers read-only and apart, and send the judge to both folders', () => {
+  it('the prompts tell reviewers to leave the code alone and send the judge to both folders', () => {
     const review = { id: 'r', number: 5, host: 'h.example', repo: 'acme/widgets', title: 'T', url: '', createdAt: '', runs: [] };
     const a = reviewerPrompt(review, { headSha: SHA }, '/out/a', 'a');
-    expect(a).toMatch(/read-only by policy/);
+    expect(a).toMatch(/Do not change a file of the repository/);
     expect(a).toMatch(/pr-review skill/);
     expect(a).toContain('/out/a');
     expect(a).toContain(path.join('/out/a', 'pr.diff'));
@@ -736,7 +737,7 @@ describe('what a push does to findings and comments', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
-    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [
+    write(reviewFolder(review.id, run.id), 'findings.json', { verdict: 'REVISE', findings: [
       { id: 'B1', severity: 'major', file: 'src/a.ts', line: 2, problem: 'edited later' },
       { id: 'B2', severity: 'minor', file: 'src/b.ts', line: 7, problem: 'untouched file' },
     ] });
@@ -866,7 +867,7 @@ describe('targeted re-review and richer findings', () => {
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     const first = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
-    write(t.started[0]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [
+    write(reviewFolder(review.id, first.id), 'findings.json', { verdict: 'REVISE', findings: [
       { id: 'B1', severity: 'major', file: 'src/a.ts', line: 2, problem: 'first' },
       { id: 'B2', severity: 'minor', file: 'src/a.ts', line: 3, problem: 'second' },
     ] });
@@ -890,7 +891,7 @@ describe('targeted re-review and richer findings', () => {
     expect(prompt).toContain('a draft');
     expect(prompt).not.toContain('second');
     expect(prompt).toMatch(/resolved/);
-    write(t.started[1]!.writableDirs[0]!, 'findings.json', { verdict: 'REVISE', findings: [{ id: 'B1', severity: 'major', file: 'src/a.ts', line: 4, problem: 'still there' }],
+    write(reviewFolder(review.id, run.id), 'findings.json', { verdict: 'REVISE', findings: [{ id: 'B1', severity: 'major', file: 'src/a.ts', line: 4, problem: 'still there' }],
       resolved: [{ id: draftId, reason: 'fixed at src/a.ts:2' }] });
     t.end('s2');
     await wait(() => t.store.get(review.id).runs[0]!.state === 'done');

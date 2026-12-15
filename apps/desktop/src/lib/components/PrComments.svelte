@@ -315,7 +315,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
           </div>
           <div class="hl-prc-action">
             <Button disabled={!!busy} onclick={discuss} icon="message-square">Ask AI about comments</Button>
-            <span>Prepares a read-only question in the composer. You choose when to send.</span>
+            <span>Prepares a question in the composer. You choose when to send.</span>
           </div>
         </div>
       </section>

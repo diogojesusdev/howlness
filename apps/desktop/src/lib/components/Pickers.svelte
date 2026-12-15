@@ -166,7 +166,7 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
  * Read-only review sessions and the My Notes guard stay enforced either way.
  */
 const approvalModes = [
-  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns, secret paths and read-only folders still apply.' },
+  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns and secret paths still apply.' },
   { mode: 'safe' as const, label: 'Allow reads', icon: 'shield-check' as const, hint: 'File reads and searches run freely; writes and shell commands ask first.' },
   { mode: 'ask' as const, label: 'Always ask', icon: 'message-circle-question' as const, hint: 'Every tool call asks before it runs.' },
 ];

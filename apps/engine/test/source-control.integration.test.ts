@@ -79,7 +79,7 @@ describe('source control (fake gh)', () => {
       expect(data.items[1]).toMatchObject({ kind: 'thread', commentId: 950, path: 'src/a.ts', line: 2, author: 'reviewer' });
     });
 
-    it('starts a read-only triage session with the pr-comment-triage skill', async () => {
+    it('starts a triage session with the pr-comment-triage skill', async () => {
       const session = await harness.api<{ id: string; title: string; skills?: string[]; cwd: string }>('POST', `/api/scopes/${scopeId}/git/triage`, { checkout: 'clone' });
       expect(session.title).toBe('Triage PR #5 comments');
       expect(session.skills).toEqual(['pr-comment-triage']);

@@ -784,7 +784,7 @@ async function mark(input: { postedId?: string; threadId?: number }, value: stri
 async function check(input: { postedIds?: string[]; threadIds?: number[] } = {}) {
   if (!selected) return;
   const reviewId = selected.id;
-  await act('check', () => store.checkAddressed(reviewId, input), 'Addressed check started: a read-only session reads the current code.');
+  await act('check', () => store.checkAddressed(reviewId, input), 'Addressed check started: a session reads the current code.');
 }
 
 /** Opens a review session in the Workspace tab, where it is an ordinary session: its header links back here. */

@@ -22,7 +22,7 @@ consequences need the user.
 - **MCP tool-description changes** after install do not need re-approval yet.
 - **Pattern rules are not a sandbox.** Shell is Turing-complete: `eval`, base64, split strings or a tool the rules do not know can hide a network call or a path. The rules catch the obvious and the common; they raise the cost of an attack, they do not remove it.
 - **Hosts the user names count as trusted**, and so does any host in a call the user approved.
-- **"Allow all" contains nothing.** That mode is the user's standing "never ask me", so in it an injected instruction may write outside the folder, read secrets and send data out; only the deny patterns, the Notes guard, the CLI/MCP settings and a read-only review scope still stop it. The session is still marked (`taintedBy`) and the envelope stays, so the text is still data to the model.
+- **"Allow all" contains nothing.** That mode is the user's standing "never ask me", so in it an injected instruction may write outside the folder, read secrets and send data out; only the deny patterns, the Notes guard and the CLI/MCP settings still stop it. The session is still marked (`taintedBy`) and the envelope stays, so the text is still data to the model.
 - **A compromised model** that ignores the envelope is stopped only by the gate, not by the prompt.
 - **Not verified against a real model.** The integration test uses the mock provider: it proves that the gate asks, not that a real model obeys the envelope text.
 

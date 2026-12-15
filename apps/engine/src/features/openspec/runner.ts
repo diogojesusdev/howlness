@@ -117,7 +117,6 @@ const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
 const MAX_TITLE = 60;
 export const ORCHESTRATOR_PRESET = 'orchestrator';
-const CODE_REVIEW_STAGE = 'Code review';
 
 /** The change as the stage rules see it, from what its files say. */
 export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
@@ -390,8 +389,6 @@ export class StageRunner {
       openspec: { change: plan.change, stage: stage.name },
       // A check started from the UI is reported to the change's master when it ends, as if the master had launched it.
       launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
-      // Code review only reports: read-only by policy, writing nothing but its review files.
-      ...(stage.name === CODE_REVIEW_STAGE && writesReviews ? { writableDirs: [reviews] } : {}),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
     });
     return created.summary;

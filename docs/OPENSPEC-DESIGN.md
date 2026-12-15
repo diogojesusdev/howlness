@@ -905,8 +905,8 @@ detail): Code reviews, PR comments, then Local env.
 - **`{review folder}`** = `<dataDir>/openspec/reviews/<scopeId>/<change>` (a template variable, `StageRunner.reviewFolder`).
   Code review's template now writes one Markdown file per repo there, named after the repo's short name
   (`widgets.md` for `acme/widgets`), replacing older ones; its follow-up context says so too. The runner creates the
-  folder when the prompt names it and starts Code review **read-only by policy** (`writableDirs: [review folder]`, the
-  PR-review guard): until now it was read-only by prompt only.
+  folder when the prompt names it and starts Code review on the `code-reviewer` preset, which is asked to write only
+  there: howlness enforces no scope of its own since the read-only review gate was removed.
 - **Staleness:** `reviews.ts` lists the folder (newest first, at most 50) and marks a review out of date when the code of
   its repo (matched by name to the Checks strip's `CodeChange` places, `StageRunner.codeReadings`; any place when none
   matches) changed more than `CHANGE_SLACK_MS` after the file was written. Routes: `GET …/changes/:change/reviews`

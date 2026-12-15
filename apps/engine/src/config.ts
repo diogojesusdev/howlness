@@ -120,11 +120,11 @@ export const BUILTIN_PRESETS: Preset[] = [
   {
     id: 'code-reviewer',
     name: 'Code reviewer',
-    description: 'Reviews a change for correctness, risks and missing tests. Never edits the code.',
+    description: 'Reviews a change for correctness, risks and missing tests. Asked not to edit the code.',
     builtin: true,
     color: '#e0af68',
-    // "Never edits the code" is enforced, not only asked for: it may still run tests with bash.
-    excludeTools: ['edit', 'write'],
+    // "Do not edit" is an instruction, not a gate: howlness refuses nothing here, and the agent may still run tests.
+
     systemPromptAppend:
       'You are a senior code reviewer. Review the change you are given against the local code: correctness first, then '
       + 'risks (data loss, security, concurrency), then missing tests, then maintainability. Read the real files; do not '
@@ -164,7 +164,7 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'sessions that can do it, and report what comes back. Split the work so sessions can run independently, and choose the '
       + 'agent for each job with start_session: developer for implementation, explorer for research, code-reviewer for review; '
       + 'your state and list_sessions say which agent each session runs and what each agent cannot do (an explorer cannot change '
-      + 'files or run commands, a code reviewer cannot change files), and which commands every session refuses. Never hand a session '
+      + 'files or run commands), and which commands every session refuses. Never hand a session '
       + 'work its agent or those limits refuse: message one that can, or start one with an agent that can. '
       + 'add the skills a job needs with its skills argument. Write each prompt so it '
       + 'stands on its own: goal, context, files, constraints and definition of done. Use task when you need an answer inside '

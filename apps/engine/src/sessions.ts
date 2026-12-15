@@ -139,7 +139,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, READ_ONLY_FIX, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
+import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -251,8 +251,6 @@ export interface SessionRecord {
   reviewId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
-  /** Read-only sessions (PR reviews) may write only in these folders; see readOnlyDenial. */
-  writableDirs?: string[] | null;
   /** On-request MCP servers attached to this session, by name (see sessionMcpConfig). */
   mcp?: string[] | null;
   /** This session's own tool-approval mode; unset means the global settings decide. */
@@ -1158,8 +1156,7 @@ export class SessionHost {
       ...(target.backend === 'openrouter' ? { contextLimit: hook.contextLimit } : {}),
       backend: target.backend,
       prompt: `${system}\n\n${prompt}`,
-      // `none` and `read-only` may not write anywhere; `session` works like the session, never with more.
-      writableDirs: hook.tools === 'session' ? null : [],
+      // `none` and `read-only` run the explorer preset, which has no tool that writes; `session` works like the session.
       approvals: hook.tools === 'session' ? parent?.approvals ?? null : 'safe',
       wait: true,
       from: 'hook',
@@ -1267,9 +1264,8 @@ export class SessionHost {
     return listAgents(cwd, scopeId);
   }
 
-  /** What a session cannot do (its preset's tool list, a read-only review scope), for the leads that hand it work. */
+  /** What a session cannot do (its preset's tool list), for the leads that hand it work. */
   #limitsOf(record: SessionRecord): string[] {
-    if (readOnlyScope(record)) return ['read-only: writes only in its review folder, never commits, pushes or posts'];
     return presetLimits(this.preset(record.presetId, record.cwd, record.scopeId));
   }
 
@@ -1548,8 +1544,6 @@ export class SessionHost {
     parentWaits?: boolean;
     reviewId?: string | null;
     openspec?: OpenSpecSessionTag | null;
-    /** Makes the session read-only by policy: it may write only in these folders. */
-    writableDirs?: string[] | null;
     /**
      * On-request MCP servers (`McpServerConfig.onRequest`) this session connects, by
      * name; defaults to the preset's `mcp`. Other sessions never get them.
@@ -1663,7 +1657,6 @@ export class SessionHost {
       ...(input.parentWaits === true ? { parentWaits: true } : {}),
       reviewId: input.reviewId ?? null,
       ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
-      writableDirs: input.writableDirs ?? null,
       mcp: mcp.length ? mcp : null,
       approvals: input.approvals ?? null,
       depth: input.depth ?? 0,
@@ -1799,7 +1792,6 @@ export class SessionHost {
       parentId: null,
       launchedBy: null,
       reviewId: null,
-      writableDirs: null,
       mcp: null,
       approvals: null,
       depth: 0,
@@ -1914,7 +1906,7 @@ export class SessionHost {
           runId: () => liveRef.current?.runId ?? '',
           policy: permissionPolicy(),
           classify: (toolName, input) => classify(toolName, input, permissionPolicy(), sessionAllowed),
-          taintReason: (toolName, input) => taintReason(toolName, input, taint, { cwd: record.cwd, writableDirs: [...(record.writableDirs ?? []), ...(record.worktree ? [record.worktree] : [])] }),
+          taintReason: (toolName, input) => taintReason(toolName, input, taint, this.#taintContext(record)),
           onApproved: (toolName, input) => noteHosts(taint, toolName, input),
           onUntrusted: (source) => {
             markTainted(taint, source);
@@ -1930,7 +1922,6 @@ export class SessionHost {
             : undefined),
           // The user's My Notes are off-limits to every tool, whatever the policy.
           notesDir: paths.notes(),
-          readOnly: readOnlyScope(record),
           // A command that gives no timeout gets the default, so a hung one ends with a message the agent can act on.
           shellTimeout: (toolName, input) => shellTimeout(toolName, input, this.#resilience()),
           // The CLI tool settings are read at every call, so a change in Customize binds the running session too.
@@ -2244,7 +2235,6 @@ export class SessionHost {
       cwd: old.cwd || undefined,
       mcp: old.mcp ?? null,
       approvals: old.approvals ?? null,
-      writableDirs: old.writableDirs ?? null,
       launchedBy: old.id,
     });
     // Same checkout: the new session shows the old one's branch and worktree.
@@ -4421,7 +4411,7 @@ export class SessionHost {
 
   /** Where a tainted session may write without asking: its folder, its worktree and the folders it was given. */
   #taintContext(record: SessionRecord): { cwd: string; writableDirs: string[] } {
-    return { cwd: record.cwd, writableDirs: [...(record.writableDirs ?? []), ...(record.worktree ? [record.worktree] : [])] };
+    return { cwd: record.cwd, writableDirs: record.worktree ? [record.worktree] : [] };
   }
 
   /** Records that untrusted content entered a session, keeps it on the record and tells the header. */
@@ -4467,10 +4457,8 @@ export class SessionHost {
     const ownTool = copilotOwnTool(request.toolCall);
     const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
-    const readOnly = readOnlyDenial(toolName, args, readOnlyScope(live.record), ownTool ? '' : request.toolCall.title ?? '');
     const denial = notesWriteDenial(toolName, args, paths.notes())
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
-      ?? readOnly
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
@@ -4482,7 +4470,7 @@ export class SessionHost {
       );
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
-      const text = denial === readOnly ? `${denial} ${READ_ONLY_FIX}` : denial;
+      const text = denial;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${text}`);
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
       return 'deny';
@@ -4534,8 +4522,6 @@ export class SessionHost {
       live.sessionAllowed.add(toolName);
       return 'allow_once';
     }
-    // "Always" makes the CLI stop asking, which would bypass the read-only gate of a review session.
-    if (answer === 'allow_always' && readOnlyScope(live.record)) return 'allow_once';
     return answer === 'allow_always' ? 'allow_always' : answer === 'allow_once' ? 'allow_once' : 'deny';
   }
 
@@ -6319,12 +6305,6 @@ function uiTitle(name: string, value: Record<string, unknown>): string {
   if (name === 'ui_eval') return typeof value.expression === 'string' ? value.expression.slice(0, 100) : 'eval';
   if (name === 'ui_logs') return value.all === true ? 'all console entries' : 'new console errors';
   return name;
-}
-
-/** PR review sessions are read-only by policy, whatever the approval mode: see readOnlyDenial. */
-function readOnlyScope(record: SessionRecord): ReadOnlyScope | null {
-  if (record.kind !== 'review' && !record.writableDirs) return null;
-  return { cwd: record.cwd, writableDirs: record.writableDirs ?? [] };
 }
 
 /** A backend name a tool gives: `pi` and `openrouter` are the same loop. */

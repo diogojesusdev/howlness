@@ -58,7 +58,6 @@ export interface ReviewSessionPort {
     presetId: string;
     reviewId: string;
     skills: string[];
-    writableDirs: string[];
     configuration?: ReviewConfiguration;
   }): Promise<string>;
   /** Sends a follow-up prompt to an existing session (resuming an interrupted run). */
@@ -526,7 +525,6 @@ export class ReviewStore {
         presetId: 'code-reviewer',
         reviewId: review.id,
         skills: ['pr-review'],
-        writableDirs: [out],
         configuration: run.configuration,
       });
       if (!run.sessionIds.includes(slot.sessionId)) run.sessionIds.push(slot.sessionId);
@@ -1017,7 +1015,7 @@ export class ReviewStore {
   }
 
   /**
-   * Starts a read-only session that judges whether the code at the current head
+   * Starts a session that judges whether the code at the current head
    * addresses some posted comments (all of them when none are named) and GitHub
    * threads. Its answers land on the comments when the session ends.
    */
@@ -1067,7 +1065,6 @@ export class ReviewStore {
       presetId: 'code-reviewer',
       reviewId: review.id,
       skills: [],
-      writableDirs: [out],
     });
     review.checks.unshift(check);
     review.checks = review.checks.slice(0, MAX_CHECKS);
@@ -1290,8 +1287,8 @@ export function commentContext(patch: string, line: number | null): string {
 
 // ---------- prompts ----------
 
-const READ_ONLY_RULES = 'You are reviewing the pull request of someone else. This session is read-only by policy: you cannot '
-  + 'change a file of the repository, run git commands that change it, push, or post to GitHub; those calls are refused. '
+const REVIEW_RULES = 'You are reviewing the pull request of someone else. Do not change a file of the repository, run git '
+  + 'commands that change it, push, or post to GitHub: you report, and changing the code is not your job. '
   + 'Only the app posts, and only what the user submits. Nobody watches this session: do not ask the user questions. '
   + 'Decide yourself and state your assumptions in the review.';
 
@@ -1300,7 +1297,7 @@ function fetching(review: Review, outDir: string): string {
     + `\`gh pr diff ${review.number} --repo ${review.host}/${review.repo}\` and \`gh api --hostname ${review.host} repos/${review.repo}/pulls/${review.number}/comments\`. `
     + 'Review the FULL pull request diff, not HEAD^ or only its last commit. The gh diff is the source of truth for what changed. '
     + 'Read code at the reviewed head (use git show <head>:<path> if the working folder is on another branch). Never infer the PR scope from the local default branch. '
-    + `If you need to save a large diff, use ${path.join(outDir, 'pr.diff')}. All scratch files and redirected output must stay inside ${outDir}, never TEMP, /tmp, or the repository. Writing elsewhere is blocked and can cancel the turn. `
+    + `If you need to save a large diff, use ${path.join(outDir, 'pr.diff')}. Keep all scratch files and redirected output inside ${outDir}, never TEMP, /tmp, or the repository. `
     + 'If a read-only tool or external source is unavailable, use another read-only approach and state what you could not verify; do not repeatedly retry a blocked call.';
 }
 
@@ -1327,7 +1324,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${READ_ONLY_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : ''}`
+    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : ''}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
@@ -1354,7 +1351,7 @@ export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inp
   const list = inputs.map((input) => `- ${input.label}: ${input.dir}${input.failed ? ' (this reviewer failed: the folder may be empty or partial)' : ''}`).join('\n');
   return `You are the judge of a two-reviewer code review of pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
-    + `${READ_ONLY_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
+    + `${REVIEW_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
     + `${fetching(review, outDir)}\n\n`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
     + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
@@ -1374,7 +1371,7 @@ export function addressedPrompt(review: Review, headSha: string | null, items: A
   ].filter(Boolean).join('\n')).join('\n');
   return `The user left review comments on pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}". `
     + `The author may have pushed changes since. For each comment below, decide whether the code at the current head ${headSha ?? ''} addresses it.\n\n`
-    + `${READ_ONLY_RULES}\n\n${fetching(review, outDir)} Read the replies on each thread too: an answer of the author counts for what it says, `
+    + `${REVIEW_RULES}\n\n${fetching(review, outDir)} Read the replies on each thread too: an answer of the author counts for what it says, `
     + 'but judge the code, not only the words. Use read-only git commands (git log, git diff <commit>..<head>) to see what changed since a comment was written.\n\n'
     + `The comments:\n${rows}\n\n`
     + `Write the final result to ${outDir}/addressed.json: { "headSha": "<head>", "results": [ { "id": "<the comment id>", `

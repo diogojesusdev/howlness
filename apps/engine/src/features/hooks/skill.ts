@@ -57,7 +57,7 @@ One Markdown file per hook in \`${dir}\` (the user's \`~/.howlness/customize/age
 3. Show the whole file and wait for the user's yes before you write it. Write it with your normal file tools to the
    folder above (create the folder if needed). Editing a hook is editing its file.
 4. Link the user to it, and say how to try it (what to do in a session to make it fire).
-Never write a hook that weakens a protection (approvals, the read-only review gate, secret paths) unless the user asks
+Never write a hook that weakens a protection (approvals, secret paths) unless the user asks
 for exactly that and understands it.
 
 ## File format

@@ -2607,7 +2607,7 @@ export interface Review {
   posted?: PostedReviewComment[];
   /** Every review submitted from this app, newest first. */
   submissions?: ReviewSubmissionRecord[];
-  /** Addressed checks: a read-only session that judges whether posted comments were addressed. Newest first. */
+  /** Addressed checks: a session that judges whether posted comments were addressed. Newest first. */
   checks?: AddressedCheck[];
   /** Manual (or checked) status of GitHub review threads not posted from this app, by root comment id. */
   threadStatus?: Record<string, AddressedVerdict>;
