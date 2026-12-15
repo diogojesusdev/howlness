@@ -140,6 +140,8 @@ let expanded = $state<Record<string, boolean>>({});
 let diffMode = $state<DiffMode>(localStorage.getItem('howlness.artifacts.diffmode') === 'base' ? 'base' : 'head');
 let fileDiffData = $state<(FileDiffData & { path: string }) | null>(null);
 let fileDiffSeq = 0;
+let fileDiffError = $state<string | null>(null);
+let fileDiffLoading = $state(false);
 /** A deleted file has no content to open: the pane shows its removal only. */
 let deletedOpen = $state(false);
 
@@ -173,15 +175,19 @@ function setDiffMode(next: DiffMode): void {
 async function loadFileDiff(): Promise<void> {
   const path = selected;
   const seq = ++fileDiffSeq;
+  fileDiffError = null;
+  fileDiffData = null;
+  fileDiffLoading = !!path && changeMarks.has(path);
   if (!path || !changeMarks.has(path)) {
-    fileDiffData = null;
     return;
   }
   try {
     const data = await api.get<FileDiffData>(`/api/scopes/${scopeId}/file-diff?path=${encodeURIComponent(path)}&mode=${mode}`);
     if (seq === fileDiffSeq) fileDiffData = { ...data, path };
-  } catch {
-    if (seq === fileDiffSeq) fileDiffData = null;
+  } catch (error) {
+    if (seq === fileDiffSeq) fileDiffError = error instanceof Error ? error.message : String(error);
+  } finally {
+    if (seq === fileDiffSeq) fileDiffLoading = false;
   }
 }
 
@@ -404,6 +410,8 @@ function addPicked(): void {
 async function saveFile(text: string, quoted: string, force: boolean): Promise<{ etag: string }> {
   if (!selected) throw new Error('No file is open');
   const result = await api.put<{ etag?: string }>(`/api/scopes/${scopeId}/file`, { path: selected, content: text, etag: quoted, force });
+  content = text;
+  etag = result.etag ?? '';
   store.toast('info', 'Saved');
   void loadChanges();
   void loadRelated();
@@ -525,7 +533,9 @@ $effect(() => {
 
 {#snippet diffPane()}
   <p class={`hl-compare c-${mode}`}>{MARK_WORD[changeMarks.get(selected ?? '') ?? 'M']} · vs <code>{comparing}</code></p>
-  <FileDiff patch={shownPatch} path={selected ?? ''} empty="No differences in this file for this comparison." />
+  {#if fileDiffError}<p class="hl-file-hint" role="alert">Could not load changes: {fileDiffError}</p>
+  {:else if fileDiffLoading}<p class="hl-file-hint" role="status">Loading changes…</p>{/if}
+  <FileDiff patch={shownPatch} {content} path={selected ?? ''} empty="The file is empty." />
 {/snippet}
 
 <div class="hl-artifacts">
@@ -648,6 +658,8 @@ $effect(() => {
           <header class="hl-deleted-head"><code class="hl-deleted-path" title={selected}>{selected}</code>
             <span class="hl-tree-mark k-D">deleted</span></header>
           <p class={`hl-compare c-${mode}`}>Removed · vs <code>{comparing}</code></p>
+          {#if fileDiffError}<p class="hl-file-hint" role="alert">Could not load changes: {fileDiffError}</p>
+          {:else if fileDiffLoading}<p class="hl-file-hint" role="status">Loading changes…</p>{/if}
           <FileDiff patch={shownPatch} path={selected ?? ''} empty="The file is gone from the working tree." />
         </section>
       {:else if selected}
@@ -795,9 +807,9 @@ $effect(() => {
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce)) { display: flex; flex-direction: column; overflow: hidden; }
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce) > .os-doc) { flex: 1; min-height: 0; }
   .hl-artifacts :global(.hl-split-main .os-doc > .ce) { flex: 1; min-height: 0; height: auto; }
-  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd)),
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd-wrap)),
   .hl-artifacts :global(.hl-split-main:has(.hl-deleted)) { display: flex; flex-direction: column; overflow: hidden; }
-  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd) > .os-doc) { flex: 1; min-height: 0; }
+  .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd-wrap) > .os-doc) { flex: 1; min-height: 0; }
   .hl-file-dirty { color: var(--warn); }
   .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
   .hl-filter :global(input) { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }

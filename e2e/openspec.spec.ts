@@ -46,6 +46,50 @@ const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'Ope
 /** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
 
+test('Files shows the whole changed file with a change overview', async ({ page }, testInfo) => {
+  const repo = path.join(path.dirname(workspace), `files-diff-${testInfo.retry}`);
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  const file = path.join(repo, 'example.txt');
+  const lines = Array.from({ length: 120 }, (_, index) => `Line ${String(index + 1).padStart(3, '0')}`);
+  fs.writeFileSync(file, `${lines.join('\n')}\n`);
+  git('add', 'example.txt');
+  git('commit', '-qm', 'Initial file');
+  lines[10] = 'First changed line';
+  lines[75] = 'Second changed line';
+  fs.writeFileSync(file, `${lines.join('\n')}\n`);
+  await addScope(repo);
+  await page.addInitScript(() => localStorage.setItem('howlness.artifacts.diffmode', 'head'));
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, path.basename(repo));
+  await filesTab(page).click();
+  await page.locator('.hl-tree-row', { has: page.locator('[title="example.txt"]') }).click();
+
+  const diff = page.getByRole('table', { name: 'Changes in the file' });
+  await expect(diff.locator('.fd-add')).toHaveCount(2);
+  await expect(diff.locator('.fd-del')).toHaveCount(2);
+  await expect(diff.locator('.fd-row').first()).toContainText('Line 001');
+  await expect(diff.locator('.fd-row').last()).toContainText('Line 120');
+  const overview = page.getByRole('img', { name: /Change locations/ });
+  await expect(overview.locator('.fd-marker-add')).toHaveCount(2);
+  await expect(overview.locator('.fd-marker-del')).toHaveCount(2);
+  expect(await diff.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('full-file-diff.png') });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(overview).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('full-file-diff-narrow.png') });
+
+  await page.getByRole('button', { name: 'Editor', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Edit example.txt' });
+  await editor.fill(`${lines.join('\n')}\nSaved final line\n`);
+  await editor.press('Control+s');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Diff', exact: true }).click();
+  await expect(diff.locator('.fd-add')).toContainText(['First changed line', 'Second changed line', 'Saved final line']);
+  await expect(page.getByText('The diff does not match the displayed file.', { exact: false })).toHaveCount(0);
+});
+
 test('the OpenSpec progress column shows a store\'s change, its tasks, its delta, archived changes, and the specs tab', async ({ page }) => {
   // The first navigation of a run waits for Vite to compile the app.
   test.setTimeout(180_000);

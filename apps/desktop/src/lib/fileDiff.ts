@@ -50,6 +50,48 @@ export function parsePatch(patch: string): DiffRow[] {
   return rows;
 }
 
+/** Fill the gaps between patch hunks from the working file, without guessing if the file changed meanwhile. */
+export function fullFileDiff(content: string, patch: string): { rows: DiffRow[]; matched: boolean } {
+  const text = content.replace(/\r\n/g, '\n');
+  const lines = text === '' ? [] : (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+  const patchRows = parsePatch(patch);
+  const rows: DiffRow[] = [];
+  let oldLine = 1;
+  let newLine = 1;
+  const plain = () => ({
+    rows: lines.map((line, index): DiffRow => ({ kind: 'ctx', text: line, newLine: index + 1 })),
+    matched: false,
+  });
+  for (const row of patchRows) {
+    if (row.kind === 'hunk') {
+      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row.text);
+      if (!hunk) return plain();
+      const oldStart = Number(hunk[1]) + (hunk[2] === '0' ? 1 : 0);
+      const newStart = Number(hunk[3]) + (hunk[4] === '0' ? 1 : 0);
+      if (newStart < newLine || newStart > lines.length + 1) return plain();
+      while (newLine < newStart) {
+        rows.push({ kind: 'ctx', text: lines[newLine - 1]!, oldLine: oldLine++, newLine: newLine++ });
+      }
+      if (oldLine !== oldStart) return plain();
+    } else if (row.kind === 'del') {
+      if (row.oldLine !== oldLine) return plain();
+      rows.push(row);
+      oldLine++;
+    } else if (row.kind === 'ctx' || row.kind === 'add') {
+      if (row.newLine !== newLine || row.text !== lines[newLine - 1] || (row.kind === 'ctx' && row.oldLine !== oldLine)) return plain();
+      rows.push(row);
+      newLine++;
+      if (row.kind === 'ctx') oldLine++;
+    } else {
+      rows.push(row);
+    }
+  }
+  while (newLine <= lines.length) {
+    rows.push({ kind: 'ctx', text: lines[newLine - 1]!, oldLine: oldLine++, newLine: newLine++ });
+  }
+  return { rows, matched: true };
+}
+
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
