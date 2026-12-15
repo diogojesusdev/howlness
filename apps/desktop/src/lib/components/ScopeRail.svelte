@@ -879,18 +879,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {#if onCollapse}<CollapseToggle variant="title" side="left" collapsed={false} label="repos and folders panel" title="Workspaces" onToggle={() => onCollapse?.()} />{:else}Workspaces{/if}
         {#if workspaceCount > 0}<span class="hz-ws-count">{workspaceCount}</span>{/if}
       </h3>
+      <!-- One glyph per way to add something: the quiet button the rail uses elsewhere, with no second mark stacked
+           on it. The collapse toggle follows after a wider gap, so it reads as the panel's own control. -->
       <span class="hz-head-actions">
-        <IconButton quiet icon="message-square" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
-          class={`hz-add ${newBusy ? 'is-busy' : ''}`} onclick={() => void newTopLevel()}>
-          <Icon name="plus" size={10} stroke={2.6} />
-        </IconButton>
-        <IconButton quiet icon="folder" label="Add workspace" class="hz-add" onclick={() => (adding = true)}>
-          <Icon name="plus" size={10} stroke={2.6} />
-        </IconButton>
+        <IconButton quiet icon="message-square-plus" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
+          class="hz-head-btn" onclick={() => void newTopLevel()} />
+        <IconButton quiet icon="folder-plus" label="Add workspace" class="hz-head-btn" onclick={() => (adding = true)} />
         {#if importer?.isInstalled()}
-          <IconButton quiet icon="copilot" label="Import Workspaces From Copilot" class="hz-add" onclick={() => void importer?.show()}>
-            <Icon name="arrow-down" size={10} stroke={2.6} />
-          </IconButton>
+          <IconButton quiet icon="copilot" label="Import Workspaces From Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
         {/if}
         <CopilotAppImport bind:this={importer} />
         {#if onCollapse}

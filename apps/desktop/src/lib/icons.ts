@@ -46,6 +46,7 @@ import {
   Folder,
   FolderGit2,
   FolderOpen,
+  FolderPlus,
   Gauge,
   CornerDownRight,
   GitBranch,
@@ -164,6 +165,7 @@ export const ICONS = {
   flask: FlaskConical,
   folder: Folder,
   'folder-open': FolderOpen,
+  'folder-plus': FolderPlus,
   worktree: FolderGit2,
   'nested-under': CornerDownRight,
   /** A queued message steered into the running turn. */
