@@ -51,8 +51,8 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
 {#if chips.length}
   <div class="ws-files-row">
     <div class="os-files-head">
-      <Button size="sm" aria-expanded={expanded} title={expanded ? 'Hide the files' : 'Show the files of the change'} onclick={() => (expanded = !expanded)}>
-        {expanded ? '▾' : '▸'} 📄 Files {chips.length}
+      <Button size="sm" quiet aria-expanded={expanded} title={expanded ? 'Hide the artifacts' : 'Show the artifacts of the change'} onclick={() => (expanded = !expanded)}>
+        {expanded ? '▾' : '▸'} 📄 Artifacts
       </Button>
       <span class="os-files-reviewed" class:done={reviewedCount === chips.length} class:changed={changedCount > 0}
         title={`${reviewedCount} of ${chips.length} files reviewed${changedCount ? `, ${changedCount} changed since you reviewed them` : ''}`}>

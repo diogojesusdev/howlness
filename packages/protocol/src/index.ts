@@ -2526,6 +2526,11 @@ export interface Settings {
   cliTools?: Record<string, import('./cli-tools.js').CliToolSetting>;
   /** The user memory's limits and write switch (Settings > You); every field falls back to its default when missing. */
   userMemory?: UserMemorySettings;
+  /**
+   * The model, effort and persona of the sessions that write a runbook and env.json: a workspace's Run, and an
+   * OpenSpec change's Local env, Feature env and "Regenerate with AI". A missing field falls back to the stage's own choice.
+   */
+  runbookGenerator?: { model?: string | null; thinking?: string | null; presetId?: string | null };
 }
 
 export interface ResilienceSettings {

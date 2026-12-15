@@ -393,6 +393,35 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
+  <Card as="section" aria-label="Runbook generator" icon="file-text" title="Runbook generator">
+    <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and persona. An empty choice keeps what each one uses today.</p>
+    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div class="hl-field" style="min-width:280px">
+        <span>Model</span>
+        <SearchSelect
+          options={modelOptions.map((option) => option.value === '' ? { ...option, label: 'Each one\'s own' } : option)}
+          value={settings?.runbookGenerator?.model ?? ''}
+          placeholder="Each one's own"
+          searchPlaceholder="Filter models…"
+          ariaLabel="Model of the runbook generator"
+          onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, model: next || null } }, 'runbookGenerator')} />
+      </div>
+      <Field label="Effort" style="min-width:160px">
+        <Select options={[{ value: '', label: 'Each one\'s own' }, ...['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))]} value={settings?.runbookGenerator?.thinking ?? ''} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next || null } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
+      </Field>
+      <div class="hl-field" style="min-width:200px">
+        <span>Persona</span>
+        <SearchSelect
+          options={[{ value: '', label: 'Each one\'s own' }, ...presetOptions]}
+          value={settings?.runbookGenerator?.presetId ?? ''}
+          placeholder="Each one's own"
+          searchPlaceholder="Filter personas…"
+          ariaLabel="Persona of the runbook generator"
+          onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, presetId: next || null } }, 'runbookGenerator')} />
+      </div>
+    </div>
+  </Card>
+
   <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="OpenSpec stages">
     <GlobalStageSettings />
   </Card>

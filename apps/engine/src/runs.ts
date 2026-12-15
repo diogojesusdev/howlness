@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import type { RunState, Scope } from '@howlness/protocol';
+import type { RunState, Scope, Settings } from '@howlness/protocol';
 import { exec } from './exec.js';
 import { paths } from './paths.js';
 import type { ScopeStore } from './scopes.js';
@@ -128,8 +128,10 @@ export class RunManager {
   #scopes: ScopeStore;
   #sessions: SessionHost;
   #envs: LocalEnvs;
+  #settings: () => Settings | null;
 
-  constructor(scopes: ScopeStore, sessions: SessionHost, envs: LocalEnvs = new LocalEnvs()) {
+  constructor(scopes: ScopeStore, sessions: SessionHost, envs: LocalEnvs = new LocalEnvs(), settings: () => Settings | null = () => null) {
+    this.#settings = settings;
     this.#scopes = scopes;
     this.#sessions = sessions;
     this.#envs = envs;
@@ -239,12 +241,15 @@ export class RunManager {
       + (seen ? `\n\nThe user's current ${RUNBOOK} (respect it; correct only what is wrong):\n\n${seen}\n` : '')
       + (note?.trim() ? `\n\nWhat the user wants looked at again: ${note.trim().slice(0, 2000)}\n` : '')
       + `\n\n${runInstruction(dir, scope)}`;
+    const generator = this.#settings()?.runbookGenerator;
     await this.#sessions.create({
       scope,
       title: `Run ${scope.label}`,
       kind: 'temporary',
       prompt,
-      presetId: 'default',
+      presetId: generator?.presetId || 'default',
+      ...(generator?.model ? { model: generator.model } : {}),
+      ...(generator?.thinking ? { thinking: generator.thinking } : {}),
     });
     return this.state(scope);
   }

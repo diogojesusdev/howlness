@@ -202,6 +202,9 @@ export class ChangeEnv {
     });
     this.doc = null;
     store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null);
+    // The runbook generator setting picks the model, effort and persona of this draft.
+    const generator = store.app?.settings.runbookGenerator;
+    if (generator) store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...(generator.presetId ? { presetId: generator.presetId } : {}) };
     store.prefillComposer(null, prompt);
   }
 

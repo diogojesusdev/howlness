@@ -179,7 +179,7 @@ async function main(): Promise<void> {
 
   // The one environment store: a workspace's Run and an OpenSpec change's env use the same code.
   const envs = new LocalEnvs();
-  const runs = new RunManager(scopes, sessions, envs);
+  const runs = new RunManager(scopes, sessions, envs, () => settings.get());
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions), { onFindings: (input) => sessions.hookReviewFindings(input) });
   const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
