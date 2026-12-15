@@ -704,8 +704,9 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
 - **`REPOS.md` lists candidates, not the change's picks.** In the Code row, **Auto-detect from REPOS.md** reads
   the list on demand. Only checked and confirmed candidates are added to that change. `REPOS.local.md` overrides the paths
   (the tdd-workflow schema's convention) for whoever reads it.
-- **Proposal.md keeps its "Affected repos" section** as a human note the Propose prompt keeps in step with the
-  tool, so the change reads on its own; it decides nothing.
+- **Auto-detect from proposal.md** suggests only the repos listed under that change's **Affected Repositories**
+  heading. Names are matched against the same repo lists, including local overrides; explicit remote URLs can
+  also be picked without a list entry. As with the REPOS.md picker, nothing is added until confirmed.
 
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
 (MAI's `validBranchName`), else `feat/<change>`.

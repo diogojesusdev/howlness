@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
-import { changeDetail, listChanges } from './changes.js';
+import { changeDetail, findChange, listChanges, readArtifact } from './changes.js';
 import type { OpenSpecDetector } from './detect.js';
 import type { TargetRepos } from './repos.js';
 import { changeRef } from './runner.js';
@@ -10,7 +10,7 @@ import { readSchema } from './schema.js';
 import { openTarget } from '../../open-target.js';
 import { readTextFile } from '../../files.js';
 import { findInCodeRoots, type CodeRoot } from './code-files.js';
-import { readRepoCandidates } from './repo-candidates.js';
+import { readProposalRepoCandidates, readRepoCandidates } from './repo-candidates.js';
 
 const BASE = '/api/scopes/:id/openspec';
 /** gh is asked once per change for the list: keep a big store from fanning out forever. */
@@ -47,6 +47,17 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       return readRepoCandidates(root);
     })
     // ---------- a change's repos ----------
+    .get(`${BASE}/changes/:change/repo-candidates`, async ({ params }) => {
+      const { scope, root } = rootOf(params.id!);
+      requireStore(scope);
+      const change = findChange(root, params.change);
+      if (!change) throw new HttpError(404, 'Change not found.');
+      const proposal = await readArtifact(root, `${change.rel}/proposal.md`).catch((error: unknown) => {
+        if (error instanceof Error && 'status' in error && error.status === 404) return null;
+        throw error;
+      });
+      return readProposalRepoCandidates(root, proposal?.text ?? null);
+    })
     .get(`${BASE}/changes/:change/repos`, async ({ params }): Promise<ChangeRepos> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);

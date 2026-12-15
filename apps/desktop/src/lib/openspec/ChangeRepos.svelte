@@ -15,7 +15,7 @@ import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import PrLine from './PrLine.svelte';
-import { fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
+import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
 import { lastSeen, remember } from './lastSeen';
@@ -30,8 +30,8 @@ import { lastSeen, remember } from './lastSeen';
  *
  * The rows are the repos the change was given: the user picks them here (a
  * folder or a repo), or an agent keeps them up to date with the `openspec_repos`
- * tool (those rows say so). Nothing is parsed out of the
- * change's files. Once the proposal exists a change with no repos says so,
+ * tool (those rows say so). Auto-detection only suggests repos for the user to pick.
+ * Once the proposal exists a change with no repos says so,
  * because its code stages cannot start. Prepare creates the missing worktrees
  * and "Add" puts back a howlness repo or folder that was removed. One repo of
  * its own (a plain OpenSpec root): this folder. The env-wide buttons and the
@@ -48,7 +48,9 @@ let repos = $state<ChangeRepos | null>(null);
 let error = $state<string | null>(null);
 let busy = $state<string | null>(null);
 let adding = $state(false);
-let detecting = $state(false);
+const sources = ['proposal.md', 'REPOS.md'] as const;
+type DetectionSource = typeof sources[number];
+let detecting = $state<DetectionSource | null>(null);
 let detection = $state<RepoCandidates | null>(null);
 let detectionError = $state<string | null>(null);
 let checked = $state<string[]>([]);
@@ -155,20 +157,23 @@ const pickedCandidates = $derived(newCandidates.filter(({ target }) => checked.i
 const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
 
 function closeDetection(): void {
-  detecting = false;
-  detectActions?.querySelector<HTMLButtonElement>('[aria-expanded]')?.focus();
+  detectActions?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+  detecting = null;
 }
 
-async function toggleDetection(): Promise<void> {
+async function toggleDetection(source: DetectionSource): Promise<void> {
   if (busy) return;
-  detecting = !detecting;
-  if (!detecting) return;
+  if (detecting === source) {
+    closeDetection();
+    return;
+  }
+  detecting = source;
   detection = null;
   detectionError = null;
   checked = [];
   busy = 'detect';
   try {
-    detection = await fetchRepoCandidates(scopeId);
+    detection = await (source === 'proposal.md' ? fetchProposalRepoCandidates(scopeId, change) : fetchRepoCandidates(scopeId));
   } catch (failure) {
     detectionError = failure instanceof Error ? failure.message : String(failure);
   } finally {
@@ -184,7 +189,7 @@ async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
     const result = await saveChangeRepos(scopeId, change, next);
     if (change === shown) repos = result;
     adding = false;
-    if (busyKey === 'add-detected') detecting = false;
+    if (busyKey === 'add-detected') detecting = null;
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   } finally {
@@ -336,15 +341,17 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           onAdd={addTarget} />
       {:else}
         <div class="os-repo-actions" bind:this={detectActions}>
-          <Button size="sm" disabled={!!busy} onclick={() => { detecting = false; adding = true; }}><Icon name="plus" size={12} />Add a repo or folder</Button>
-          <Button size="sm" icon="file-text" busy={busy === 'detect'} disabled={!!busy} aria-expanded={detecting} onclick={() => void toggleDetection()}>
-            Auto-detect from REPOS.md
-          </Button>
+          <Button size="sm" disabled={!!busy} onclick={() => { detecting = null; adding = true; }}><Icon name="plus" size={12} />Add a repo or folder</Button>
+          {#each sources as source (source)}
+            <Button size="sm" icon="file-text" busy={busy === 'detect' && detecting === source} disabled={!!busy} aria-expanded={detecting === source} onclick={() => void toggleDetection(source)}>
+              Auto-detect from {source}
+            </Button>
+          {/each}
         </div>
         {#if detecting}
           <Card
             as="form"
-            aria-label="Repositories from REPOS.md"
+            aria-label={`Repositories from ${detecting}`}
             onkeydown={(event: KeyboardEvent) => {
               if (event.key !== 'Escape' || busy) return;
               event.stopPropagation();
@@ -355,7 +362,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               if (pickedCandidates.length && !tooMany) void save([...selection(), ...pickedCandidates.map(({ target }) => target)], 'add-detected');
             }}>
             {#if busy === 'detect'}
-              <p class="ws-faint small" role="status">Reading REPOS.md…</p>
+              <p class="ws-faint small" role="status">Reading {detecting}…</p>
             {:else if detectionError}
               <p class="os-banner err small" role="alert">{detectionError}</p>
             {:else if detection}

@@ -109,6 +109,59 @@ test('Code detects repos from REPOS.md and adds only the confirmed picks', async
   expect(pageErrors).toEqual([]);
 });
 
+test('Code offers proposal detection before the full repo list', async ({ page }, testInfo) => {
+  const root = path.join(path.dirname(workspace), `proposal-candidates-store-${testInfo.retry}`);
+  fs.cpSync(fixture, root, { recursive: true });
+  const proposal = path.join(root, 'openspec', 'changes', 'harden-auth', 'proposal.md');
+  fs.rmSync(proposal);
+  fs.rmSync(path.join(root, 'REPOS.local.md'), { force: true });
+  const folder = path.join(root, 'fixture-app');
+  for (const dir of [folder, path.join(root, 'other-app')]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(root, 'REPOS.md'), '| Repo | Local path |\n|---|---|\n| fixture-app | ./fixture-app |\n| other-app | ./other-app |\n');
+  const scopeId = await addScope(root);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openScope(page, path.basename(root));
+  await pickChange(page, 'harden-auth');
+  const code = openspecPanel(page).getByRole('region', { name: 'Code', exact: true });
+  const detect = code.getByRole('button', { name: 'Auto-detect from proposal.md' });
+  const catalog = code.getByRole('button', { name: 'Auto-detect from REPOS.md' });
+  const form = code.getByRole('form', { name: 'Repositories from proposal.md' });
+  await expect(code.getByRole('button', { name: /^Auto-detect from/ }).first()).toHaveText('Auto-detect from proposal.md');
+  await detect.click();
+  await expect(form).toContainText('No proposal.md found for this change.');
+  await code.screenshot({ path: testInfo.outputPath('proposal-picker-empty.png') });
+  await catalog.click();
+  await expect(form).toBeHidden();
+  await expect(code.getByRole('form', { name: 'Repositories from REPOS.md' }).getByRole('checkbox')).toHaveCount(2);
+
+  fs.writeFileSync(proposal, '## Affected Repositories\n- **Primary:** `fixture-app` — update the UI\n');
+  await detect.click();
+  const item = form.getByRole('checkbox', { name: /^fixture-app/ });
+  const submit = form.getByRole('button', { name: 'Add selected repos' });
+  await expect(form.getByRole('checkbox')).toHaveCount(1);
+  await expect(submit).toBeDisabled();
+  await detect.focus();
+  await page.keyboard.press('Tab');
+  await expect(catalog).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(detect).toBeFocused();
+  await expect(form).toBeHidden();
+  await detect.press('Enter');
+  await item.check();
+  await code.screenshot({ path: testInfo.outputPath('proposal-picker.png') });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await code.screenshot({ path: testInfo.outputPath('proposal-picker-narrow.png') });
+  expect(await code.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes(`/scopes/${scopeId}/openspec/changes/harden-auth/repos`));
+  await submit.click();
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toEqual({ repos: [{ kind: 'folder', path: folder }] });
+  await expect(form).toBeHidden();
+});
+
 test('Files shows the whole changed file with a change overview', async ({ page }, testInfo) => {
   const repo = path.join(path.dirname(workspace), `files-diff-${testInfo.retry}`);
   fs.mkdirSync(repo, { recursive: true });

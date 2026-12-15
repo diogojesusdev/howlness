@@ -13,7 +13,7 @@ import { copyFixture } from './openspec/fixtures.js';
  * December 2026): each change picks its own repos through the route (there is no
  * workspace list), Prepare makes the change's worktree on the branch
  * clarify.md records, Apply hears where it is, and the PR chips come from a
- * fake gh. Nothing is read out of proposal.md to decide any of it.
+ * fake gh. Auto-detection from proposal.md only suggests picks on request.
  */
 let harness: Harness;
 let store = '';
@@ -115,6 +115,39 @@ describe('OpenSpec target repos (engine)', () => {
     });
     const untouched = await harness.api<ChangeRepos>('GET', `${base()}/changes/add-dark-mode/repos`);
     expect(untouched.repos).toEqual([]);
+  });
+
+  it('suggests only the repositories listed by this proposal without saving picks', async () => {
+    const endpoint = `${base()}/changes/add-dark-mode/repo-candidates`;
+    const proposal = path.join(store, 'openspec', 'changes', 'add-dark-mode', 'proposal.md');
+    const original = fs.readFileSync(proposal, 'utf8');
+    try {
+      fs.rmSync(proposal);
+      expect(await harness.api<RepoCandidates>('GET', endpoint)).toMatchObject({ candidates: [], note: 'No proposal.md found for this change.' });
+      fs.writeFileSync(proposal, [
+        '## Affected Repositories',
+        '<!-- - fixture-api -->',
+        '- **Primary:** `fixture-app` — local UI',
+        '- **Also touches:** [support](https://git.example/acme/support.git) — remote only',
+        '- **Also touches:** none',
+        '```md', '- fixture-api', '```',
+        '| Impact | Repository |', '|---|---|', '| docs | unlisted |',
+        '## Out of scope', '- fixture-api',
+      ].join('\n'));
+      expect(await harness.api<RepoCandidates>('GET', endpoint)).toEqual({
+        candidates: [
+          { name: 'fixture-app', target: { kind: 'folder', path: app } },
+          { name: 'acme/support', target: { kind: 'repo', host: 'git.example', repo: 'acme/support' } },
+        ],
+        unavailable: [{ name: 'unlisted', reason: expect.stringContaining('Not found in the repo lists') }],
+        note: null,
+      });
+      expect(await harness.api<ChangeRepos>('GET', `${base()}/changes/add-dark-mode/repos`)).toMatchObject({ repos: [] });
+      expect(await harness.api<RepoCandidates>('GET', `${base()}/changes/harden-auth/repo-candidates`))
+        .toMatchObject({ candidates: [{ name: 'fixture-app' }], unavailable: [] });
+    } finally {
+      fs.writeFileSync(proposal, original);
+    }
   });
 
   it('prepares the worktree on the branch, once', async () => {

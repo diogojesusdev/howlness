@@ -289,6 +289,10 @@ export function fetchRepoCandidates(scopeId: string): Promise<RepoCandidates> {
   return api.get<RepoCandidates>(`${base(scopeId)}/repo-candidates`);
 }
 
+export function fetchProposalRepoCandidates(scopeId: string, change: string): Promise<RepoCandidates> {
+  return api.get<RepoCandidates>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repo-candidates`);
+}
+
 /** Replaces the repos one change works in (an empty list forgets the choice). */
 export async function saveChangeRepos(scopeId: string, change: string, repos: RepoTarget[]): Promise<ChangeRepos> {
   return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, { repos });
