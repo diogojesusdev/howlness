@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listTree, readTextFile, safeJoin, writeTextFile } from '../src/files.js';
+import { listTree, readTextFile, referencedFile, safeJoin, writeTextFile } from '../src/files.js';
 import { tempDir } from './helpers/tmp.js';
 
 let dir = '';
@@ -42,6 +42,20 @@ describe('safeJoin', () => {
 });
 
 describe('files', () => {
+  it('resolves explicit references in another added folder while leaving ordinary file access confined', () => {
+    const current = path.join(dir, 'session');
+    fs.mkdirSync(current);
+    const scopes = [{ id: 'shared', path: path.join(dir, 'src') }];
+    expect(referencedFile(current, '../src/index.ts', scopes)).toMatchObject({ scopeId: 'shared', path: 'index.ts', content: 'export const a = 1;\n', unavailable: false });
+    expect(referencedFile(current, path.join(dir, 'src', 'index.ts'), scopes)).toMatchObject({ scopeId: 'shared', path: 'index.ts' });
+    expect(() => readTextFile(current, '../src/index.ts')).toThrow(/outside/);
+    expect(() => referencedFile(current, '../src/missing.ts', scopes)).toThrow(/ENOENT/);
+  });
+  it('does not read outside added folders, including symlink escapes', () => {
+    expect(referencedFile(dir, 'src/index.ts', [])).toMatchObject({ unavailable: true, scopeId: null });
+    fs.symlinkSync(path.join(dir, 'src'), path.join(dir, 'node_modules', 'escape'), 'junction');
+    expect(referencedFile(dir, 'node_modules/escape/index.ts', [{ id: 'modules', path: path.join(dir, 'node_modules') }])).toMatchObject({ unavailable: true });
+  });
   it('lists files without node_modules', () => {
     const entries = listTree(dir, '', 3);
     const paths = entries.map((entry) => entry.path);

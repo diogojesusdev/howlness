@@ -21,7 +21,7 @@ import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
-import { gitChanges, listTree, readTextFile, searchFiles, writeTextFile } from './files.js';
+import { gitChanges, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
 import { runCommand } from './terminal.js';
 import { readNotes, writeNotes } from './notes.js';
@@ -573,11 +573,11 @@ async function main(): Promise<void> {
     .post('/api/scopes/:id/open', async ({ params, body }) => {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
-      const input = jsonBody<{ target: 'folder' | 'vscode'; path?: string }>(body);
+      const input = jsonBody<{ target: 'folder' | 'vscode'; path?: string; line?: number }>(body);
       const target = input.target;
       // A checkout of the change in another folder (Source control columns); else the scope's own folder.
       const dir = input.path && path.isAbsolute(input.path) ? input.path : scope.path;
-      try { await openTarget(dir, target === 'vscode' ? 'vscode' : 'folder'); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
+      try { await openTarget(dir, target === 'vscode' ? 'vscode' : 'folder', input.line); } catch (error) { throw new HttpError(500, error instanceof Error ? error.message : String(error)); }
       return { ok: true };
     })
     .get('/api/scopes/:id/sessions', ({ params }) => ({ sessions: sessions.summaries(params.id) }))
@@ -651,6 +651,11 @@ async function main(): Promise<void> {
       const scope = scopes.get(params.id);
       if (!scope) throw new HttpError(404, 'scope not found');
       return readTextFile(scope.path, url.searchParams.get('path') ?? '');
+    })
+    .get('/api/scopes/:id/referenced-file', ({ params, url }) => {
+      const scope = scopes.get(params.id);
+      if (!scope) throw new HttpError(404, 'scope not found');
+      return referencedFile(scope.path, url.searchParams.get('path') ?? '', scopes.list());
     })
     // The Terminal tab: interactive shells in the scope folder. Output and keystrokes go over /terminals/:id.
     .get('/api/terminals/profiles', () => terminals.profiles())

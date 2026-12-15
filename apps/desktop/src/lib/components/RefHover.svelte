@@ -5,7 +5,7 @@
    * gets it without wiring.
    */
   import { jiraTitle, jiraUrl } from '../chips';
-  import { parseInternalHref } from '../internalLinks';
+  import { isOutsideFilePath, parseInternalHref } from '../internalLinks';
   import { readSnippet, type Snippet } from '../fileSnippet';
   import { codeFileUrl } from '../codeFiles';
   import FileSnippet from './FileSnippet.svelte';
@@ -15,6 +15,7 @@
   import { store } from '../store.svelte';
   import type { IconName } from '../icons';
   import Icon from './Icon.svelte';
+  import { IconButton } from '../ui';
 
   type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
 
@@ -189,7 +190,7 @@
       {@const artifact = snippet?.status === 'ok' ? snippet.artifact : undefined}
       <div class="hl-refcard-head">
         <Icon name={artifact ? 'artifact' : 'file-code'} size={13} />
-        <span class="hl-refcard-id">{artifact?.title ?? fileTarget.path.split('/').pop()}</span>
+        <span class="hl-refcard-id">{artifact?.title ?? fileTarget.path.split(/[\\/]/).pop()}</span>
         {#if artifact}<span class="hl-refcard-state">artifact of this session</span>
         {:else if fileTarget.from}<span class="hl-refcard-state">{fileTarget.to ? `lines ${fileTarget.from}–${fileTarget.to}` : `line ${fileTarget.from}`}</span>{/if}
       </div>
@@ -201,6 +202,9 @@
         <button type="button" class="hl-refcard-open" onclick={open}><Icon name={artifact ? 'artifact' : 'file-code'} size={11} />{artifact ? 'Open in Artifacts' : 'Open in Files'}</button>
       {:else}
         <p class="hl-refcard-text ws-faint">{snippet.message}</p>
+        {#if isOutsideFilePath(fileTarget.path)}
+          <IconButton icon="open-vscode" label="Open file in VS Code" onclick={open} />
+        {/if}
       {/if}
     {:else if card.kind === 'task'}
       <div class="hl-refcard-head">

@@ -12,6 +12,7 @@ export async function openTarget(rawDir: string, target: 'folder' | 'vscode', li
   if (!fs.existsSync(dir)) throw new Error(`The folder does not exist yet: ${dir}`);
   const win = process.platform === 'win32';
   if (target === 'vscode') {
+    if (win && /["%\r\n]/.test(dir)) throw new Error('This path cannot be passed safely to VS Code on Windows.');
     if (line !== undefined && (!Number.isInteger(line) || line < 1)) throw new Error('Choose a positive file line.');
     const destination = line ? `${dir}:${line}` : dir;
     const result = win

@@ -1,0 +1,25 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
+import { renderMarkdown } from './markdown';
+
+describe('file destinations in agent replies', () => {
+  it('keeps remote source URLs intact instead of dropping their repo and revision', () => {
+    const url = 'https://ghe.example.com/team/shared-actions/blob/feature/cache-fix/action.yml#L320-L323';
+    for (const options of [{}, { highlight: false }, { github: true }]) {
+      const html = renderMarkdown(`[shared action](${url})`, options);
+      expect(html).toContain(`href="${url}"`);
+      expect(html).not.toContain('data-hl=');
+    }
+  });
+  it('links explicit local destinations without losing folders, spaces or lines', () => {
+    const html = renderMarkdown('[action](file:///C:/other%20repo/action.yml#L320-L323)');
+    expect(html).toContain('data-hl="howlness:file/C%3A%2Fother%20repo%2Faction.yml#L320-323"');
+    expect(renderMarkdown('[action](../shared/action.yml#L7)')).toContain('data-hl="howlness:file/..%2Fshared%2Faction.yml#L7"');
+    expect(renderMarkdown('[action](action.yml)')).toContain('data-hl="howlness:file/action.yml"');
+  });
+  it('keeps unsafe URL schemes non-navigable', () => {
+    expect(renderMarkdown('[bad](javascript:alert)')).toContain('href="#"');
+    expect(renderMarkdown('[bad](javascript:alert)')).not.toContain('data-hl=');
+  });
+});

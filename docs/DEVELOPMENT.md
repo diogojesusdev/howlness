@@ -39,6 +39,12 @@ containing `[tool]` to trigger a shell tool call (and the approval card), `[ask]
 
 ## Testing a UI without the user
 
+File references in agent replies keep their destination. Relative links resolve in the current workspace; absolute
+paths, `file:///` links and `../` paths can point to another folder. Hover previews only read files inside added
+workspaces (including symlink checks); clicking a file outside those folders opens it in VS Code. Remote HTTPS links,
+including GitHub blob links, open the original URL with its revision and line anchor and do not request a local preview.
+Agents must use the full local path or original remote URL, not a shortened filename from another repository.
+
 Every agent that can change a UI also has the browser in which to check it. The tools are embedded in the engine, so the
 agent does not have to write a throwaway Playwright script to find out that a button does nothing:
 

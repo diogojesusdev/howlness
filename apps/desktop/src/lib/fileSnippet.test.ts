@@ -6,6 +6,17 @@ vi.mock('./api', () => ({ api: { get } }));
 import { clampRange, readSnippet, splitHighlighted, textLines } from './fileSnippet';
 
 describe('readSnippet', () => {
+  it('previews an explicit path from another added folder without looking in the current repo', async () => {
+    get.mockImplementation(async (url: string) => {
+      expect(url).toContain('/api/scopes/other/referenced-file?path=');
+      return { content: 'shared action\ncache', binary: false, unavailable: false, absolutePath: 'C:/shared/action.yml' };
+    });
+    expect(await readSnippet('/api/scopes/other', 'C:/shared/action.yml', 2, null)).toMatchObject({ status: 'ok', path: 'C:/shared/action.yml', lines: ['cache'] });
+  });
+  it('does not read unregistered folders automatically or report them as missing', async () => {
+    get.mockResolvedValue({ unavailable: true, absolutePath: 'C:/private/action.yml' });
+    expect(await readSnippet('/api/scopes/other', 'C:/private/action.yml', null, null)).toMatchObject({ status: 'error', message: 'Preview unavailable outside added folders. Click to open in VS Code.' });
+  });
   it('shows a file a session linked from its own state folder as an artifact', async () => {
     get.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/sessions/s1/linked-file')) return { content: '# Summary\nbody', binary: false, title: 'OPENSPEC SUMMARY', artifact: { id: 'a1' } };

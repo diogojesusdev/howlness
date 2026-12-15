@@ -87,8 +87,8 @@ export function parseInternalHref(href: string): InternalTarget | null {
   }
   if (kind === 'file') {
     const [path = '', hash = ''] = rest.split('#', 2);
-    if (!path.trim() || path.includes('..')) return null;
-    return { kind: 'file', path: path.replace(/^\.?\//, ''), ...range(hash) };
+    if (!path.trim()) return null;
+    return { kind: 'file', path: path.replace(/^\.\//, ''), ...range(hash) };
   }
   const id = rest.trim();
   return id ? { kind: kind as 'session' | 'change' | 'artifact', id } : null;
@@ -97,19 +97,45 @@ export function parseInternalHref(href: string): InternalTarget | null {
 /** Hosts a path in code that starts with one of these is a web address, not a file. */
 const WEB_HOST = /^[\w-]+\.(com|org|net|io|dev|app|ai|co|gov|edu)$/i;
 
+/** Explicit local destinations need not belong to the current workspace. */
+export function isOutsideFilePath(path: string): boolean {
+  return /^(?:[A-Za-z]:[\\/]|[\\/]|\.{2}[\\/])/.test(path) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path);
+}
+
+/** Local markdown links, including file URLs; web URLs are never rewritten as workspace files. */
+export function fileOfHref(href: string): Extract<InternalTarget, { kind: 'file' }> | null {
+  let value = href.trim();
+  if (/^file:/i.test(value)) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'file:' || url.hostname && url.hostname !== 'localhost') return null;
+      value = decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:\/)/, '$1') + url.hash;
+    } catch {
+      return null;
+    }
+  } else {
+    if (/^[A-Za-z][\w+.-]*:/.test(value) && !/^[A-Za-z]:[\\/]/.test(value)) return null;
+    try { value = decodeURIComponent(value); } catch { return null; }
+  }
+  const [path = '', hash = ''] = value.split('#', 2);
+  if (!path || /[\r\n<>]/.test(path)) return null;
+  if (!isOutsideFilePath(path) && !fileOfCode(path) && !/^[\w@.+-]+\.[A-Za-z]\w{0,9}$/.test(path)) return null;
+  return { kind: 'file', path: path.replace(/^\.\//, ''), ...range(hash) };
+}
+
 /**
  * A file the agent wrote as inline code: `apps/engine/src/plan.ts`, `src/a.ts:139-169`, `src/a.ts#L10`. It becomes the
  * same link as `howlness:file/...` (click to open, hover to see the lines), so the agent does not have to remember
- * to write one. Only a relative path with an extension counts, and it needs a folder in it or a line number after it:
- * `index.ts` alone, `v1.2.3`, `a/b`, a URL or an absolute path stays plain code.
+ * to write one. A local path with an extension counts when it has a folder or a line number:
+ * `index.ts` alone, `v1.2.3`, `a/b` and web URLs stay plain code.
  */
 export function fileOfCode(text: string): Extract<InternalTarget, { kind: 'file' }> | null {
-  const match = /^([\w@.+-]+(?:\/[\w@.+-]+)*\/)?([\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?:(?::|#L?)(\d+)(?:-L?(\d+))?)?(?::\d+)?$/.exec(String(text ?? '').trim());
+  const value = String(text ?? '').trim().replace(/\\/g, '/');
+  const match = /^((?:[A-Za-z]:\/|\/)?[\w@.+-]+(?:\/[\w@.+-]+)*\/|\/)?([\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?:(?::|#L?)(\d+)(?:-L?(\d+))?)?(?::\d+)?$/.exec(value);
   if (!match) return null;
   const [, folder = '', name = '', from, to] = match;
   if (!folder && !from) return null;
   const path = `${folder}${name}`;
-  if (path.includes('..')) return null;
   if (WEB_HOST.test(path.split('/')[0] ?? '')) return null;
   return { kind: 'file', path: path.replace(/^\.\//, ''), from: from ? Number(from) : null, to: to ? Number(to) : null };
 }
@@ -170,8 +196,8 @@ export function parseRefLine(line: string): RefItem | null {
   }
   if (kind === 'file') {
     const found = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/.exec(value);
-    const path = (found?.[1] ?? '').trim().replace(/^\.?\//, '');
-    if (!path || path.includes('..')) return null;
+    const path = (found?.[1] ?? '').trim().replace(/^\.\//, '');
+    if (!path) return null;
     const from = found?.[2] ? Number(found[2]) : null;
     const to = found?.[3] ? Number(found[3]) : null;
     return { target: { kind: 'file', path, from, to }, label: label ?? value };

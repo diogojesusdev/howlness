@@ -1,6 +1,7 @@
 import hljs from 'highlight.js/lib/common';
 import { api } from './api';
 import { fileLanguage } from './fileTypes';
+import { isOutsideFilePath } from './internalLinks';
 
 /** Reading a few lines of a file for a hover card or an inline snippet. Pure helpers first, then a small cached reader. */
 
@@ -95,8 +96,16 @@ export async function readSnippet(base: string, path: string, from: number | nul
     try {
       let artifact: { title: string; id: string | null } | undefined;
       let found = path;
-      const file = await api.get<Read>(`${base}/file?path=${encodeURIComponent(path)}`)
+      const explicit = isOutsideFilePath(path) && base.startsWith('/api/scopes/');
+      const file = await (explicit
+        ? api.get<Read & { unavailable: boolean; absolutePath: string }>(`${base}/referenced-file?path=${encodeURIComponent(path)}`).then((read) => {
+          if (read.unavailable) throw new Error('Preview unavailable outside added folders. Click to open in VS Code.');
+          found = read.absolutePath;
+          return read;
+        })
+        : api.get<Read>(`${base}/file?path=${encodeURIComponent(path)}`))
         .catch(async (error): Promise<Read> => {
+          if (explicit) throw error;
           if (!notFound(error)) throw error;
           if (codeFileUrl) {
             try {

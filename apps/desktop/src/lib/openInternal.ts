@@ -5,7 +5,7 @@ import { jiraUrl, prUrl } from './chips';
 import { refs } from './refs.svelte';
 import { openExternal } from './shell';
 import { progressView } from './openspec/progress.svelte';
-import type { InternalTarget } from './internalLinks';
+import { isOutsideFilePath, type InternalTarget } from './internalLinks';
 import { store } from './store.svelte';
 
 /** Takes the user to a file, session, artifact or OpenSpec change a message pointed at. */
@@ -79,6 +79,21 @@ async function openReference(target: Extract<InternalTarget, { kind: 'pr' | 'jir
 async function openFile(target: Extract<InternalTarget, { kind: 'file' }>): Promise<void> {
   const scopeId = store.scopeId;
   const sessionId = store.sessionId;
+  if (scopeId && isOutsideFilePath(target.path)) {
+    try {
+      const file = await api.get<{ path: string; absolutePath: string; scopeId: string | null; unavailable: boolean }>(`/api/scopes/${scopeId}/referenced-file?path=${encodeURIComponent(target.path)}`);
+      if (file.scopeId) {
+        if (scopeId !== file.scopeId) await store.selectScope(file.scopeId);
+        store.pendingFile = { path: file.path, from: target.from, to: target.to };
+        store.scopeView = 'artifacts';
+      } else {
+        await api.post(`/api/scopes/${scopeId}/open`, { target: 'vscode', path: file.absolutePath, ...(target.from ? { line: target.from } : {}) });
+      }
+    } catch (error) {
+      store.toast('error', error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
   if (scopeId && sessionId) {
     const inRepo = await api.get(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(target.path)}`).then(() => true, () => false);
     if (!inRepo) {

@@ -150,6 +150,24 @@ export function readTextFile(root: string, relative: string): { content: string;
   return { content: buffer.subarray(0, MAX_READ).toString('utf8'), truncated, binary: false, etag: etagOf(buffer) };
 }
 
+/** Hover reads stay within added workspaces. Other explicit destinations can still be opened by the user. */
+export function referencedFile(root: string, reference: string, scopes: Array<{ id: string; path: string }>) {
+  if (!reference.trim()) throw new SafePathError('A file path is required.');
+  const full = path.resolve(root, reference);
+  const candidates = [...scopes].sort((a, b) => b.path.length - a.path.length);
+  for (const scope of candidates) {
+    try {
+      safeJoin(scope.path, full);
+    } catch (error) {
+      if (error instanceof SafePathError) continue;
+      throw error;
+    }
+    const relative = path.relative(scope.path, full).replace(/\\/g, '/');
+    return { ...readTextFile(scope.path, relative), path: relative, scopeId: scope.id, absolutePath: full, unavailable: false };
+  }
+  return { path: full, absolutePath: full, scopeId: null, unavailable: true };
+}
+
 export class FileConflictError extends Error {
   status = 409;
 }

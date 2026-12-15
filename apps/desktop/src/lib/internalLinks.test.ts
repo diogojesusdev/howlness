@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileCodeHref, fileOfBlobUrl, fileOfCode, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
+import { fileCodeHref, fileOfBlobUrl, fileOfCode, fileOfHref, parseInternalHref, parseRefLine, parseRefs } from './internalLinks';
 import { parseRich } from './rich';
 
 describe('parseInternalHref', () => {
@@ -13,9 +13,10 @@ describe('parseInternalHref', () => {
     expect(parseInternalHref('howlness:change/add-thing')).toEqual({ kind: 'change', id: 'add-thing' });
   });
 
-  it('refuses other schemes and paths that climb out of the folder', () => {
+  it('refuses other schemes but preserves explicit paths in other folders', () => {
     expect(parseInternalHref('https://example.com')).toBeNull();
-    expect(parseInternalHref('howlness:file/../secret')).toBeNull();
+    expect(parseInternalHref('howlness:file/../shared/action.yml#L9')).toMatchObject({ path: '../shared/action.yml', from: 9 });
+    expect(parseInternalHref('howlness:file//home/me/action.yml')).toMatchObject({ path: '/home/me/action.yml' });
     expect(parseInternalHref('howlness:session/')).toBeNull();
   });
 });
@@ -39,7 +40,7 @@ describe('parseRefLine', () => {
   });
 
   it('skips lines that are not references', () => {
-    expect(parseRefs('hello\nchange: c1 | Plan\nfile: ../x')).toHaveLength(1);
+    expect(parseRefs('hello\nchange: c1 | Plan\nfile: ../x')).toHaveLength(2);
   });
 
   it('is a block the rich parser recognises', () => {
@@ -84,12 +85,29 @@ describe('files written as inline code', () => {
     expect(fileOfCode('index.ts:12')).toEqual({ kind: 'file', path: 'index.ts', from: 12, to: null });
     expect(fileOfCode('src/a.ts:12:5')?.from).toBe(12);
     expect(fileOfCode('.github/workflows/release.yml')?.path).toBe('.github/workflows/release.yml');
+    expect(fileOfCode('C:\\repos\\shared\\action.yml:320-323')).toMatchObject({ path: 'C:/repos/shared/action.yml', from: 320, to: 323 });
+    expect(fileOfCode('/etc/hosts.conf')?.path).toBe('/etc/hosts.conf');
+    expect(fileOfCode('../shared/action.yml')?.path).toBe('../shared/action.yml');
   });
 
   it('leaves everything else as code', () => {
-    for (const text of ['index.ts', 'package.json', 'v1.2.3', 'a/b', 'PlanWatch', '#nudgeStalePlan', 'set_goal', 'github.com/a/b.go', 'https://x.com/a.ts', '/etc/hosts.conf', 'C:\\a\\b.ts', '../secret.ts', 'src/a.ts foo', 'npm run build.sh now', 'x = a.b']) {
+    for (const text of ['index.ts', 'package.json', 'v1.2.3', 'a/b', 'PlanWatch', '#nudgeStalePlan', 'set_goal', 'github.com/a/b.go', 'https://x.com/a.ts', 'src/a.ts foo', 'npm run build.sh now', 'x = a.b']) {
       expect(fileOfCode(text), text).toBeNull();
     }
+  });
+
+  describe('explicit local markdown destinations', () => {
+    it('keeps absolute paths, spaces and line ranges', () => {
+      expect(fileOfHref('file:///C:/other%20repo/action.yml#L320-L323')).toEqual({ kind: 'file', path: 'C:/other repo/action.yml', from: 320, to: 323 });
+      expect(fileOfHref('C:\\other%20repo\\action.yml#L7')).toMatchObject({ path: 'C:\\other repo\\action.yml', from: 7 });
+      expect(fileOfHref('action.yml')).toMatchObject({ path: 'action.yml' });
+      expect(fileOfHref('../shared/action.yml')).toMatchObject({ path: '../shared/action.yml' });
+    });
+    it('does not reinterpret remote URLs or unsafe schemes as local files', () => {
+      for (const href of ['https://github.com/o/r/blob/main/action.yml#L320', 'https://example.com/src/a.ts', 'javascript:alert(1)', 'file://remote/share/a.ts', 'mailto:a@example.com']) {
+        expect(fileOfHref(href)).toBeNull();
+      }
+    });
   });
 
   it('writes the link the app opens, with the lines', () => {

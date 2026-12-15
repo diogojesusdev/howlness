@@ -102,6 +102,22 @@ describe('engine and chat flows (mock provider)', () => {
 
   afterAll(() => harness?.stop());
 
+  it('previews explicit file references across added folders without widening the ordinary file route', async () => {
+    const source = await createScope('file-reference-source');
+    const destination = await createScope('file-reference-destination');
+    const full = path.join(harness.workspace, 'file-reference-destination', 'action.yml');
+    fs.writeFileSync(full, 'shared action\ncache hit\n');
+    const query = `path=${encodeURIComponent(full)}`;
+    expect(await harness.api('GET', `/api/scopes/${source}/referenced-file?${query}`)).toMatchObject({
+      scopeId: destination, path: 'action.yml', content: 'shared action\ncache hit\n', unavailable: false,
+    });
+    await expect(harness.api('GET', `/api/scopes/${source}/file?${query}`)).rejects.toThrow(/outside/);
+    const outside = path.join(path.dirname(harness.workspace), 'not-added', 'action.yml');
+    const unavailable = await harness.api<Record<string, unknown>>('GET', `/api/scopes/${source}/referenced-file?path=${encodeURIComponent(outside)}`);
+    expect(unavailable).toMatchObject({ scopeId: null, absolutePath: outside, unavailable: true });
+    expect(unavailable).not.toHaveProperty('content');
+  });
+
   it('streams an answer with usage and cost', async () => {
     const session = await createSession('Say hello in the mock provider.');
     const assistant = await waitForAssistant(session.id);
