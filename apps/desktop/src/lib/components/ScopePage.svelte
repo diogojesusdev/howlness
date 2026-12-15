@@ -7,7 +7,7 @@ import type { ChangeGitColumn, OpenSpecOverview, ScopeGitRepo, SessionSummary } 
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
-import { fmtSpent, fmtUsd, spentTitle } from '../format';
+import { fmtUsd } from '../format';
 import { openExternal } from '../shell';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
@@ -449,9 +449,6 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       {/if}
       {#if agentsWorking > 0}
         <Chip variant="tag" class="ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</Chip>
-      {/if}
-      {#if current?.spent && fmtSpent(current.spent)}
-        <Chip quiet class="hz-spent" title={spentTitle(current.spent)}><Icon name="coins" size={12} />{fmtSpent(current.spent)}</Chip>
       {/if}
       {#if openError}<span class="ws-err small" role="alert">{openError}</span>{/if}
     </span>
