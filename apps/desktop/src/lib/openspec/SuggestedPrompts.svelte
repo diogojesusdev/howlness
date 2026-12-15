@@ -141,7 +141,7 @@ async function pick(item: SuggestedPrompt) {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
     padding: 2px 0 4px;
   }
   .os-suggest.master {
@@ -157,10 +157,16 @@ async function pick(item: SuggestedPrompt) {
     opacity: 0.85;
     margin-right: 2px;
   }
+  /* A quiet shortcut above the composer, one size under the kit's small button and with tighter edges: four of them
+     then sit on one line instead of dropping to a second, while the target stays 24px tall. */
   .os-suggest :global(.os-suggest-btn) {
     border-color: transparent;
     background: color-mix(in srgb, var(--lead) 10%, var(--bg-soft));
     color: var(--text);
+    gap: 4px;
+    padding: 2px 8px;
+    min-height: 24px;
+    font-size: 11px;
   }
   .os-suggest :global(.os-suggest-btn:hover:not(:disabled)) {
     border-color: transparent;
